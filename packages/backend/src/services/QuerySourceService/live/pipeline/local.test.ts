@@ -750,7 +750,7 @@ describe('custom fields from stored YAML on a source with no local step', async 
         );
     });
 
-    it('refuses a join instead of joining in the local step', () => {
+    it("refuses a join SOQL can't follow instead of joining in the local step", () => {
         const joined = build(
             `${opportunities.yaml}joins:\n  - join: ${sourceName}_leads\n    sql_on: \${${sourceName}_opportunities.account_name} = \${${sourceName}_leads.company}\n    relationship: many-to-one\n`,
         );
@@ -767,7 +767,7 @@ describe('custom fields from stored YAML on a source with no local step', async 
                 }),
             ),
         ).toThrow(
-            "Salesforce can't join Leads to Opportunities in one query. Query them separately.",
+            "Leads can't be joined on Salesforce: SOQL joins through a lookup field of Opportunities matched to the record ID of Leads.",
         );
     });
 });

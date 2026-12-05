@@ -8,6 +8,7 @@ import {
     isDimension,
     isFilterGroup,
     isMetric,
+    JoinRelationship,
     MetricType,
     ParameterError,
     UnitOfTime,
@@ -257,6 +258,138 @@ const SOQL_AGGREGATES: Partial<Record<MetricType, string>> = {
 
 const FIELD_REF = /^\$\{\s*([A-Za-z0-9_]+)\s*\}$/;
 
+const JOIN_ON =
+    /^\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*=\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*$/;
+
+/**
+ * The relationship a lookup field reads its parent record through, by
+ * Salesforce's naming: AccountId reads Account, Region__c reads Region__r.
+ */
+const toRelationshipName = (lookup: string): string | undefined => {
+    if (lookup.includes('.')) return undefined;
+    if (lookup.endsWith('__c')) return `${lookup.slice(0, -3)}__r`;
+    return lookup.length > 2 && lookup.endsWith('Id')
+        ? lookup.slice(0, -2)
+        : undefined;
+};
+
+/** A joined table SOQL reads through a lookup of the base object. */
+type SalesforceLookup = {
+    /** The base object's lookup field, such as AccountId. */
+    field: string;
+    /** Its relationship, such as Account. */
+    relationship: string;
+    /** An inner join keeps only records whose lookup is set. */
+    isInner: boolean;
+};
+
+/**
+ * How SOQL reads a joined table: through the lookup the join matches to
+ * the joined record's Id, a many-to-one join. Anything else refuses, naming
+ * the joined table: Salesforce has no local step to join it.
+ */
+const toSalesforceLookup = (
+    explore: Explore,
+    table: string,
+): SalesforceLookup => {
+    const apiSource = getLiveExplore(explore);
+    const joinedLabel = explore.tables[table]?.label ?? table;
+    const baseLabel =
+        explore.tables[explore.baseTable]?.label ?? explore.baseTable;
+    const refuse = (reason: string) =>
+        refuseLiveQuery(
+            'live_source.refused.join',
+            `${joinedLabel} can't be joined on Salesforce: ${reason}.`,
+        );
+    const join = explore.joinedTables.find((each) => each.table === table);
+    if (!join) throw refuse(`it isn't joined to ${baseLabel}`);
+    if (
+        join.relationship === JoinRelationship.ONE_TO_MANY ||
+        join.relationship === JoinRelationship.MANY_TO_MANY
+    ) {
+        throw refuse(
+            `SOQL reads the one record a lookup points to, not records pointing at ${baseLabel}`,
+        );
+    }
+    if (join.type && join.type !== 'left' && join.type !== 'inner') {
+        throw refuse(`SOQL can't run a ${join.type} join`);
+    }
+    const match = JOIN_ON.exec(join.sqlOn);
+    const sides = match
+        ? [
+              { table: match[1], name: match[2] },
+              { table: match[3], name: match[4] },
+          ]
+        : [];
+    const base = sides.find((side) => side.table === explore.baseTable);
+    const joined = sides.find((side) => side.table === table);
+    const baseField = base && explore.tables[base.table]?.dimensions[base.name];
+    const joinedField =
+        joined && explore.tables[joined.table]?.dimensions[joined.name];
+    if (!baseField || !joinedField || base === joined) {
+        throw refuse(
+            `a join must match a field of ${baseLabel} with a field of ${joinedLabel}, with "="`,
+        );
+    }
+    const lookupField = getApiName(apiSource, getItemId(baseField));
+    const relationship = toRelationshipName(lookupField);
+    if (
+        getApiName(apiSource, getItemId(joinedField)) !== 'Id' ||
+        relationship === undefined
+    ) {
+        throw refuse(
+            `SOQL joins through a lookup field of ${baseLabel} matched to the record ID of ${joinedLabel}`,
+        );
+    }
+    return {
+        field: lookupField,
+        relationship,
+        isInner: join.type === 'inner',
+    };
+};
+
+/** A joined table's field read through its lookup, such as Account.Industry. */
+const toLookupExpression = (
+    explore: Explore,
+    fieldId: string,
+    table: string,
+    lookups: Map<string, SalesforceLookup>,
+): string => {
+    const apiSource = getLiveExplore(explore);
+    const item = getItemMap(explore)[fieldId];
+    const label = item ? getItemLabelWithoutTableName(item) : fieldId;
+    const joinedLabel = explore.tables[table]?.label ?? table;
+    const refuse = (reason: string) =>
+        refuseLiveQuery(
+            'live_source.refused.join',
+            `${joinedLabel} ${label} can't run on Salesforce: ${reason}.`,
+        );
+    const lookup = lookups.get(table) ?? toSalesforceLookup(explore, table);
+    lookups.set(table, lookup);
+    if (apiSource.fields[fieldId]?.local) {
+        throw refuse("SOQL runs a joined table's own fields only");
+    }
+    const expression = parseSalesforceExpression(
+        getApiName(apiSource, fieldId),
+    );
+    if (!expression || expression.kind === 'aggregate') {
+        throw refuse(
+            `SOQL totals ${explore.tables[explore.baseTable]?.label ?? explore.baseTable}, so totals of ${joinedLabel} can't run`,
+        );
+    }
+    if (expression.field.includes('.')) {
+        throw refuse(
+            'SOQL follows one lookup here, and this reads through two',
+        );
+    }
+    // The joined record's ID is the lookup itself, which SOQL can group by
+    if (expression.kind === 'field' && expression.field === 'Id') {
+        return lookup.field;
+    }
+    const path = `${lookup.relationship}.${expression.field}`;
+    return expression.kind === 'date' ? `${expression.fn}(${path})` : path;
+};
+
 /**
  * A field's SOQL expression. A field stored YAML composes from other fields
  * runs in SOQL when SOQL can say it: a dimension naming another dimension,
@@ -267,9 +400,14 @@ const FIELD_REF = /^\$\{\s*([A-Za-z0-9_]+)\s*\}$/;
 const toSoqlExpression = (
     explore: Explore,
     fieldId: string,
+    lookups: Map<string, SalesforceLookup>,
     seen: string[] = [],
 ): string => {
     const apiSource = getLiveExplore(explore);
+    const owner = getItemMap(explore)[fieldId];
+    if (owner && 'table' in owner && owner.table !== explore.baseTable) {
+        return toLookupExpression(explore, fieldId, owner.table, lookups);
+    }
     const sql = Object.hasOwn(apiSource.fields, fieldId)
         ? apiSource.fields[fieldId].local?.sql
         : undefined;
@@ -295,7 +433,10 @@ const toSoqlExpression = (
     if (readId === fieldId || seen.includes(readId)) {
         throw refuse(`it reads itself through ${read.label}`);
     }
-    const inner = toSoqlExpression(explore, readId, [...seen, fieldId]);
+    const inner = toSoqlExpression(explore, readId, lookups, [
+        ...seen,
+        fieldId,
+    ]);
     if (!item || isDimension(item)) {
         if (readsMetric) {
             throw refuse(`it reads ${read.label}, which is a metric`);
@@ -368,7 +509,10 @@ export const compileSalesforceQuery = ({
     today: string;
 }): LiveCompiledRequest => {
     const itemsMap = getItemMap(explore);
-    const apiName = (fieldId: string) => toSoqlExpression(explore, fieldId);
+    // The joined tables the query reads, each through its lookup
+    const lookups = new Map<string, SalesforceLookup>();
+    const apiName = (fieldId: string) =>
+        toSoqlExpression(explore, fieldId, lookups);
     const dimensionOf = (fieldId: string) => {
         const item = itemsMap[fieldId];
         return item && isDimension(item) ? item : undefined;
@@ -439,28 +583,48 @@ export const compileSalesforceQuery = ({
           )
         : null;
 
+    const columns = [
+        ...metricQuery.dimensions.map((fieldId) => ({
+            name: apiName(fieldId),
+            type: COLUMN_TYPE[typeOf(fieldId)] ?? ('string' as const),
+        })),
+        ...metricQuery.metrics.map((fieldId) => ({
+            name: apiName(fieldId),
+            type: 'number' as const,
+        })),
+    ];
+    const sorts = metricQuery.sorts.map(({ fieldId, descending }) => ({
+        name: apiName(fieldId),
+        descending,
+    }));
+    // A join that always applies holds whether or not its fields are read
+    explore.joinedTables
+        .filter(({ always, table }) => always && !lookups.has(table))
+        .forEach(({ table }) =>
+            lookups.set(table, toSalesforceLookup(explore, table)),
+        );
+    // An inner join keeps only the records whose lookup is set
+    const lookupFilters: SalesforceFilter[] = [...lookups.values()]
+        .filter(({ isInner }) => isInner)
+        .map(({ field }) => ({
+            field,
+            operator: 'not_null',
+            values: [],
+            valueType: 'string',
+        }));
     const request: SalesforceRequest = {
         // A discovered object's explore names it; a declared one is named for it
         object:
             getLiveExploreApiName(explore) ??
             toSalesforceObject(getLiveDefinitionName(explore)),
         kind: isAggregate ? 'aggregate' : 'records',
-        columns: [
-            ...metricQuery.dimensions.map((fieldId) => ({
-                name: apiName(fieldId),
-                type: COLUMN_TYPE[typeOf(fieldId)] ?? ('string' as const),
-            })),
-            ...metricQuery.metrics.map((fieldId) => ({
-                name: apiName(fieldId),
-                type: 'number' as const,
-            })),
-        ],
-        where,
+        columns,
+        where:
+            lookupFilters.length > 0
+                ? all([...(where ? [where] : []), ...lookupFilters])
+                : where,
         having,
-        sorts: metricQuery.sorts.map(({ fieldId, descending }) => ({
-            name: apiName(fieldId),
-            descending,
-        })),
+        sorts,
     };
     // A column per selected field, which SOQL names by its expression
     const fieldIdsByColumn: Record<string, string> = {};
