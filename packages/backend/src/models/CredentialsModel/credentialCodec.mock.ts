@@ -159,6 +159,13 @@ export const codecCases: Array<
     },
     {
         purpose: 'shared_login',
+        warehouseType: WarehouseTypes.FABRIC,
+        authMode: 'service_principal',
+        identity: { clientId: 'principal' },
+        secrets: { clientSecret: 'secret-fabric-client' },
+    },
+    {
+        purpose: 'shared_login',
         warehouseType: WarehouseTypes.DUCKDB,
         authMode: 'token',
         identity: {},

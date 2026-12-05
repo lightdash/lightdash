@@ -4,6 +4,7 @@ import {
     DatabricksAuthenticationType,
     DatabricksTokenError,
     DuckdbConnectionType,
+    FabricAuthenticationType,
     MissingWarehouseCredentialsError,
     WarehouseTypes,
     type CreateWarehouseCredentials,

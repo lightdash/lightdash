@@ -27,7 +27,7 @@ customer_orders as (
         count(order_id) as number_of_orders
     from orders
 
-    group by 1
+    group by {{ 'customer_id' if target.type == 'fabric' else '1' }}
 
 ),
 
@@ -47,9 +47,10 @@ customer_payments as (
 
     from payments
 
-    left join orders using (order_id)
+    -- T-SQL has no JOIN ... USING and cannot group by position
+    left join orders {{ 'on orders.order_id = payments.order_id' if target.type == 'fabric' else 'using (order_id)' }}
 
-    group by 1
+    group by {{ 'orders.customer_id' if target.type == 'fabric' else '1' }}
 
 ),
 
@@ -75,11 +76,11 @@ final as (
 
     from customers
 
-    left join customer_orders using (customer_id)
+    left join customer_orders {{ 'on customer_orders.customer_id = customers.customer_id' if target.type == 'fabric' else 'using (customer_id)' }}
 
-    left join customer_payments using (customer_id)
+    left join customer_payments {{ 'on customer_payments.customer_id = customers.customer_id' if target.type == 'fabric' else 'using (customer_id)' }}
 
-    LEFT JOIN customer_orders_latest USING(customer_id)
+    LEFT JOIN customer_orders_latest {{ 'ON customer_orders_latest.customer_id = customers.customer_id' if target.type == 'fabric' else 'USING(customer_id)' }}
 
 )
 

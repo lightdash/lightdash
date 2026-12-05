@@ -15,6 +15,7 @@ describe('AiServiceAccountConnectionCard', () => {
         [WarehouseTypes.CLICKHOUSE, 'ClickHouse'],
         [WarehouseTypes.ATHENA, 'Athena'],
         [WarehouseTypes.DUCKDB, 'DuckDB'],
+        [WarehouseTypes.FABRIC, 'Microsoft Fabric'],
     ] as const)(
         'explains %s service access without a badge or action',
         (warehouseType, name) => {

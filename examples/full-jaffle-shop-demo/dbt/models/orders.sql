@@ -25,7 +25,7 @@ order_payments as (
 
     from payments
 
-    group by 1
+    group by {{ 'order_id' if target.type == 'fabric' else '1' }}
 
 ),
 
@@ -41,7 +41,11 @@ final as (
         orders.customer_id,
         orders.order_date,
         orders.status,
+        {% if target.type == 'fabric' -%}
+        CAST(case when status = 'completed' then 1 else 0 end AS BIT) AS is_completed,
+        {%- else -%}
         case when status = 'completed' then TRUE else FALSE end AS is_completed,
+        {%- endif %}
         orders.order_source,
         orders.shipping_method,
         orders.promo_code,
@@ -63,7 +67,7 @@ final as (
 
     from orders
 
-    left join order_payments using (order_id)
+    left join order_payments {{ 'on order_payments.order_id = orders.order_id' if target.type == 'fabric' else 'using (order_id)' }}
 
 )
 
