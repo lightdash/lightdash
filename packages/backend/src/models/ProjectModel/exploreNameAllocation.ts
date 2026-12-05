@@ -26,6 +26,7 @@ import {
     CachedExploreTableName,
 } from '../../database/entities/projects';
 import { rewriteAllocatedExplore } from './allocatedExploreReferences';
+import { type PublishedSave } from './carriedExplores';
 import { planExploreNameClaims } from './exploreNameReservationPolicy';
 import { type FailedDbtSource } from './exploresJoiningFailedSources';
 
@@ -36,7 +37,10 @@ export type ExploreNaming = {
     refreshedSourceUuids: string[];
     failedSources?: readonly FailedDbtSource[];
     warnings: string[];
-    onPublished?: (explores: (Explore | ExploreError)[]) => void;
+    onPublished?: (
+        explores: (Explore | ExploreError)[],
+        save?: PublishedSave,
+    ) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;
     // Last compile position of each staged explore name, set by the save.
     stagedPositions?: ReadonlyMap<string, number>;

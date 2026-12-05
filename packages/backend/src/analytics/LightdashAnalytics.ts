@@ -1690,6 +1690,8 @@ type ProjectCompiledEvent = BaseTrack & {
         levelOfDetailMetricsCount: number;
         hasProjectContext: boolean;
         dbtSourceCount: number;
+        skippedSourceCount: number;
+        keptExploresCount: number;
     };
 };
 

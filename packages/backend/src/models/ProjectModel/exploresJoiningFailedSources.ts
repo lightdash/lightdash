@@ -322,6 +322,7 @@ export const keepExploresJoiningFailedSources = async (
     stagedConnections: ReadonlyMap<string, string | null>,
     keptAt: Date,
 ): Promise<{
+    kept: KeptJoiningExplore[];
     carriedNames: string[];
     stagedNames: string[];
     keptExplores: Explore[];
@@ -336,6 +337,7 @@ export const keepExploresJoiningFailedSources = async (
         .map(({ name }) => name);
     if (candidateNames.length === 0)
         return {
+            kept: [],
             carriedNames: [],
             stagedNames: [],
             keptExplores: [],
@@ -386,6 +388,7 @@ export const keepExploresJoiningFailedSources = async (
         plan.refusedExplores,
     );
     return {
+        kept: plan.kept,
         carriedNames: plan.carriedNames,
         stagedNames: plan.stagedNames,
         keptExplores: plan.keptExplores,

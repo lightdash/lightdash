@@ -1,5 +1,6 @@
 import {
     assertValidDbtManifestIdentifiers,
+    compilationSourceStatuses,
     getDeferredExploreName,
     getErrorMessage,
     getModelsFromManifest,
@@ -65,6 +66,7 @@ import {
     type DbtManifestFetchResult,
     type TrackingParams,
 } from '../../types';
+import { type CompiledSourceSet } from '../../utils/ExploreCompilationSummary';
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
 import {
     getCliDeployDestinations,
@@ -119,12 +121,14 @@ export type MultiConnectionSave = {
     carry: MultiConnectionCarry;
     persistArtifacts: (options?: { exploresCommitted: true }) => Promise<void>;
     naming?: ExploreNaming;
+    deployedSource?: { sourceUuid: string; sourceName: string };
 };
 
 export type MultiConnectionCompilation = MultiConnectionSave & {
     originalAdapter: DbtBaseProjectAdapter;
     warnings: string[];
     skippedSources: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
 };
 
 type CompiledExtraGroup = {
@@ -1018,25 +1022,60 @@ export class MultiConnectionCompiler {
             }, Promise.resolve());
             warnings.push(...projectConfigWarnings);
         }
+        const skippedPlanSources = [originalPlan, ...extraPlans].flatMap(
+            (plan) =>
+                plan.sources
+                    .filter(
+                        (source) =>
+                            isolation.failedSourceUuids.includes(
+                                source.projectDbtSourceUuid,
+                            ) ||
+                            (plan.warehouseConnectionUuid !== null &&
+                                failedConnectionUuids.includes(
+                                    plan.warehouseConnectionUuid,
+                                )),
+                    )
+                    .map((source) => ({
+                        sourceUuid: source.projectDbtSourceUuid,
+                        sourceName: source.name,
+                    })),
+        );
         const failedSources = compileSourcesIndividually
-            ? [originalPlan, ...extraPlans].flatMap((plan) =>
-                  plan.sources
-                      .filter(
-                          (source) =>
-                              isolation.failedSourceUuids.includes(
-                                  source.projectDbtSourceUuid,
-                              ) ||
-                              (plan.warehouseConnectionUuid !== null &&
-                                  failedConnectionUuids.includes(
-                                      plan.warehouseConnectionUuid,
-                                  )),
-                      )
-                      .map((source) => ({
-                          sourceUuid: source.projectDbtSourceUuid,
-                          sourceName: source.name,
-                      })),
-              )
+            ? skippedPlanSources
             : [];
+        const refreshedSourceUuids = [
+            ...(compileSourcesIndividually ? [] : [identity.dbtSourceUuid]),
+            ...originalSources.map((source) => source.dbtSourceUuid),
+            ...compiledExtraGroups.flatMap((group) =>
+                group.sourceManifests.map((source) => source.dbtSourceUuid),
+            ),
+        ];
+        const compiledSources: CompiledSourceSet = {
+            strategy: compileSourcesIndividually
+                ? 'individual_sources'
+                : 'merged_manifest',
+            sources: compilationSourceStatuses({
+                sources: [
+                    ...(listedDbtSources
+                        ? []
+                        : [
+                              {
+                                  projectDbtSourceUuid: identity.dbtSourceUuid,
+                                  name: identity.dbtSourceName,
+                              },
+                          ]),
+                    ...namedSources,
+                ].map((source) => ({
+                    sourceUuid: source.projectDbtSourceUuid,
+                    sourceName: source.name,
+                })),
+                compiledSourceUuids: refreshedSourceUuids,
+                skippedSourceUuids: [
+                    ...isolation.failedSourceUuids,
+                    ...skippedPlanSources.map((source) => source.sourceUuid),
+                ],
+            }),
+        };
         return {
             originalAdapter,
             exploreStream: MultiConnectionCompiler.groupExplores(
@@ -1072,22 +1111,13 @@ export class MultiConnectionCompiler {
                 ...isolation.skippedSources,
                 ...skippedConnections,
             ],
+            compiledSources,
             naming: {
                 mode: 'refresh',
                 compileSourcesIndividually,
                 warnings,
                 ...(failedSources.length > 0 ? { failedSources } : {}),
-                refreshedSourceUuids: [
-                    ...(compileSourcesIndividually
-                        ? []
-                        : [identity.dbtSourceUuid]),
-                    ...originalSources.map((source) => source.dbtSourceUuid),
-                    ...compiledExtraGroups.flatMap((group) =>
-                        group.sourceManifests.map(
-                            (source) => source.dbtSourceUuid,
-                        ),
-                    ),
-                ],
+                refreshedSourceUuids,
                 models: [
                     ...(originalMerged === null
                         ? []
@@ -1337,6 +1367,10 @@ export class MultiConnectionCompiler {
                 : stamped;
         });
         return {
+            deployedSource: {
+                sourceUuid: dbtSourceUuid,
+                sourceName: dbtSourceName,
+            },
             naming: {
                 mode: 'deploy',
                 models: [],

@@ -175,13 +175,13 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             'UserController.getAuthenticatedUser',
         ]),
         external(
-            'analytics/analytics.ts:637',
+            'analytics/analytics.ts:639',
             'POST',
             "'https://analytics.lightdash.com/v1/track'",
             'External fetch or API transport delegates authorization to the inventoried Lightdash caller.',
         ),
         external(
-            'analytics/analytics.ts:666',
+            'analytics/analytics.ts:668',
             'POST',
             "'https://analytics.lightdash.com/v1/identify'",
             'External fetch or API transport delegates authorization to the inventoried Lightdash caller.',

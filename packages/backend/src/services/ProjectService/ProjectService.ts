@@ -40,6 +40,7 @@ import {
     ChartSummary,
     combineManifestSources,
     CompilationSource,
+    compilationSourceStatuses,
     CompiledDimension,
     CompileJobSkippedSource,
     ComposerAvailableFilterSource,
@@ -319,6 +320,7 @@ import {
     type AgentSqlScope,
     type ApiCreateProjectResults,
     type ChartUsageIn,
+    type CompilationDeployReport,
     type DashboardTileParameterInputs,
     type DataTimezonePreviewRequest,
     type MergeCompiledLeg,
@@ -432,6 +434,7 @@ import {
     ProjectDbtSourcesModel,
     type BoundProjectDbtSource,
 } from '../../models/ProjectDbtSourcesModel';
+import { type SavedExplores } from '../../models/ProjectModel/carriedExplores';
 import {
     getExploreIdentities,
     type ExploreNaming,
@@ -530,7 +533,10 @@ import { isExploreOfDisabledLiveIntegration } from '../../utils/disabledLiveInte
 import { redactExploreSql, redactFieldSql } from '../../utils/embedCompiledSql';
 import { pickEmbedProject } from '../../utils/embedProject';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
-import { ExploreCompilationSummary } from '../../utils/ExploreCompilationSummary';
+import {
+    ExploreCompilationSummary,
+    type CompiledSourceSet,
+} from '../../utils/ExploreCompilationSummary';
 import { inheritUpstreamSshTunnelPrivateKey } from '../../utils/inheritUpstreamSshTunnelPrivateKey';
 import { createComposeMergeQueryBuilder } from '../../utils/QueryBuilder/composeMergeSql';
 import { updateExploreWithDateZoom } from '../../utils/QueryBuilder/dateZoom';
@@ -581,7 +587,6 @@ import {
 } from '../modelSourceCompile';
 import {
     MultiConnectionCompiler,
-    withConnectionWarnings,
     type MultiConnectionCompilation,
     type MultiConnectionSave,
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
@@ -929,6 +934,7 @@ type ResolvedCompileAdapter = {
     failedDbtSourceUuids?: string[];
     skippedSources?: CompileJobSkippedSource[];
     exploreNaming?: PendingExploreNaming;
+    compiledSources?: CompiledSourceSet;
 };
 /** Explore naming whose models are null until the compile reports the models it compiled. */
 type PendingExploreNaming = Omit<ExploreNaming, 'models'> & {
@@ -954,6 +960,8 @@ type SaveCompiledExploresArgs = {
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
     skippedSources?: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
+    deploy?: CompilationDeployReport;
 };
 
 const connectionCheckedExploreStreams = new WeakSet<
@@ -968,6 +976,7 @@ type PreparedExploreStream = {
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
     skippedSources?: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
     onCompiled?: (summary: ExploreCompilationSummary) => void;
     exploreNaming?: ExploreNaming;
     multiConnection: PreparedMultiConnectionSave | null;
@@ -976,6 +985,7 @@ type PreparedExploreStream = {
 type PreparedMultiConnectionSave = MultiConnectionSave & {
     warnings: string[];
     skippedSources?: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
 };
 
 type WarehouseTableFields = {
@@ -4342,7 +4352,11 @@ export class ProjectService
                 args.projectUuid,
                 args.explores,
             );
-        const { cliDeploy, ...deploy } = args;
+        const { cliDeploy, ...deployArgs } = args;
+        const deploy = {
+            ...deployArgs,
+            deploy: { complete: args.complete === true },
+        };
         const connectionRoute = await this.projectModel.getConnectionRoute(
             args.projectUuid,
             { kind: 'original' },
@@ -4567,6 +4581,11 @@ export class ProjectService
         }
         const result = await this.saveExploresAndIndexCatalog({
             ...metadata,
+            deploy: {
+                ...sourceDeploy.deployedSource,
+                selection: cliDeploy.sourceUuid !== null ? 'named' : 'inferred',
+                complete: true,
+            },
             connectionWarnings: sourceDeploy.naming?.warnings ?? [],
             readSavedExploreNames: true,
             saveExplores: async (summary) => {
@@ -4701,6 +4720,7 @@ export class ProjectService
             connectionWarnings = [],
             failedDbtSourceUuids = [],
             skippedSources = [],
+            compiledSources,
             ...metadata
         } = args;
         const multiConnection =
@@ -4740,6 +4760,8 @@ export class ProjectService
                 ...skippedSources,
                 ...(multiConnection?.skippedSources ?? []),
             ],
+            compiledSources:
+                compiledSources ?? preparedMultiConnection?.compiledSources,
             saveExplores: async (summary) => {
                 async function* observedExplores() {
                     for await (const explore of exploreStream) {
@@ -4758,10 +4780,13 @@ export class ProjectService
                                 ? {
                                       naming: {
                                           ...multiConnection.naming,
-                                          onPublished: (published) => {
+                                          onPublished: (published, save) => {
                                               multiConnection.naming?.onPublished?.(
                                                   published,
+                                                  save,
                                               );
+                                              if (save)
+                                                  summary.recordSave(save);
                                               published.forEach((explore) =>
                                                   summary.add(
                                                       explore,
@@ -4819,7 +4844,7 @@ export class ProjectService
         args: SaveCompiledExploresArgs & {
             saveExplores: (
                 summary: ExploreCompilationSummary,
-            ) => Promise<{ cachedExploreUuids: string[] }>;
+            ) => Promise<SavedExplores>;
             connectionWarnings: string[];
             readSavedExploreNames?: boolean;
         },
@@ -4837,8 +4862,10 @@ export class ProjectService
             complete,
             readSavedExploreNames = false,
             skippedSources = [],
+            compiledSources,
+            deploy,
         } = args;
-        const summary = new ExploreCompilationSummary();
+        const summary = new ExploreCompilationSummary(skippedSources.length);
         const prevCatalogItemsWithTags =
             await this.catalogModel.getCatalogItemsWithTags(projectUuid, {
                 onlyTagged: true, // We only need the tagged catalog items
@@ -4879,7 +4906,9 @@ export class ProjectService
                 'compileProject',
             );
         throwIfCompileAborted();
-        const { cachedExploreUuids } = await saveExplores(summary);
+        const { cachedExploreUuids, ...savedExplores } =
+            await saveExplores(summary);
+        summary.recordSave(savedExplores);
         markCompilePublished();
         const connectionIndexCatalogJob = connectionProject
             ? await this.schedulerClient.indexCatalog({
@@ -4909,7 +4938,7 @@ export class ProjectService
             const newNames =
                 args.dbtModelNames !== undefined || readSavedExploreNames
                     ? await this.projectModel.getCachedExploreNames(projectUuid)
-                    : summary.names;
+                    : (savedExplores.exploreNames ?? summary.names);
             const previousNameSet = new Set(previousExploreNames ?? []);
             const newNameSet = new Set(newNames);
             const removed = reconciled
@@ -4952,10 +4981,21 @@ export class ProjectService
             });
         }
 
-        const compilationReport = {
-            ...withConnectionWarnings(summary.report, connectionWarnings),
-            ...(skippedSources.length > 0 ? { skippedSources } : {}),
-        };
+        const skippedSourcesFailRefresh =
+            skippedSources.length > 0
+                ? await this.isIndividualDbtSourceCompileEnabled(
+                      userUuid,
+                      organizationUuid,
+                  )
+                : undefined;
+        const compilationReport = summary.historyReport({
+            connectionWarnings,
+            skippedSources,
+            compiledSources,
+            deploy,
+            failsRefresh: skippedSourcesFailRefresh,
+            cliVersion,
+        });
         const project = await this.projectModel.get(projectUuid);
 
         Logger.info('compile.case_sensitive_resolution', {
@@ -5016,15 +5056,8 @@ export class ProjectService
             errorCount: summary.report.errorExploresCount,
             total: summary.report.totalExploresCount,
             ...(connectionWarnings.length > 0 ? { connectionWarnings } : {}),
-            ...(skippedSources.length > 0
-                ? {
-                      skippedSources,
-                      skippedSourcesFailRefresh:
-                          await this.isIndividualDbtSourceCompileEnabled(
-                              userUuid,
-                              organizationUuid,
-                          ),
-                  }
+            ...(skippedSourcesFailRefresh !== undefined
+                ? { skippedSources, skippedSourcesFailRefresh }
                 : {}),
         };
     }
@@ -7370,6 +7403,7 @@ export class ProjectService
                             | CompileJobSkippedSource[]
                             | undefined;
                         let pendingNaming: PendingExploreNaming | undefined;
+                        let compiledSources: CompiledSourceSet | undefined;
                         let multiConnection: MultiConnectionCompilation | null =
                             null;
                         try {
@@ -7417,6 +7451,7 @@ export class ProjectService
                                     failedDbtSourceUuids,
                                     skippedSources,
                                     exploreNaming: pendingNaming,
+                                    compiledSources,
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
                                     jobUuid: job.jobUuid,
@@ -7521,6 +7556,7 @@ export class ProjectService
                                         connectionWarnings,
                                         failedDbtSourceUuids,
                                         skippedSources,
+                                        compiledSources,
                                         exploreNaming,
                                         compilationSource,
                                         jobUuid: job.jobUuid,
@@ -9877,6 +9913,29 @@ export class ProjectService
                 ...carriedDbtSourceUuids,
             ],
             skippedSources: isolation.skippedSources,
+            compiledSources: {
+                strategy: compileSourcesIndividually
+                    ? 'individual_sources'
+                    : 'merged_manifest',
+                sources: compilationSourceStatuses({
+                    sources: (
+                        dbtSources ?? [
+                            {
+                                projectDbtSourceUuid: identity.dbtSourceUuid,
+                                name: identity.dbtSourceName,
+                            },
+                            ...sources,
+                        ]
+                    ).map((source) => ({
+                        sourceUuid: source.projectDbtSourceUuid,
+                        sourceName: source.name,
+                    })),
+                    compiledSourceUuids: successful.map(
+                        ({ task }) => task.context.uuid,
+                    ),
+                    skippedSourceUuids: isolation.failedSourceUuids,
+                }),
+            },
             exploreNaming: {
                 mode: 'refresh',
                 compileSourcesIndividually,
@@ -14740,6 +14799,7 @@ export class ProjectService
                             | CompileJobSkippedSource[]
                             | undefined;
                         let pendingNaming: PendingExploreNaming | undefined;
+                        let compiledSources: CompiledSourceSet | undefined;
                         const trackingParams = {
                             projectUuid,
                             organizationUuid: project.organizationUuid,
@@ -14782,6 +14842,7 @@ export class ProjectService
                                 failedDbtSourceUuids,
                                 skippedSources,
                                 exploreNaming: pendingNaming,
+                                compiledSources,
                             } = await this.resolveCompileAdapter({
                                 projectUuid,
                                 jobUuid,
@@ -14841,6 +14902,7 @@ export class ProjectService
                                     warehouseType:
                                         project.warehouseConnection?.type,
                                     ...summary.analytics,
+                                    ...summary.sourceAnalytics,
                                     hasProjectContext:
                                         (projectContext?.length ?? 0) > 0,
                                     packagesCount: packages
@@ -14859,6 +14921,7 @@ export class ProjectService
                             connectionWarnings,
                             failedDbtSourceUuids,
                             skippedSources,
+                            compiledSources,
                             exploreNaming,
                             onCompiled,
                             multiConnection,
@@ -15364,6 +15427,7 @@ export class ProjectService
                                 connectionWarnings,
                                 failedDbtSourceUuids,
                                 skippedSources,
+                                compiledSources,
                                 exploreNaming,
                                 onCompiled,
                                 multiConnection,
@@ -15466,6 +15530,7 @@ export class ProjectService
                                             connectionWarnings,
                                             failedDbtSourceUuids,
                                             skippedSources,
+                                            compiledSources,
                                             exploreNaming,
                                             compilationSource: 'refresh_dbt',
                                             jobUuid: job.jobUuid,

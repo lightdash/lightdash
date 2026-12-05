@@ -281,6 +281,7 @@ import {
     type CachedExploreSource,
     type CachedSourceCatalog,
 } from './cachedExploreSource';
+import { carriedExploreSources, type SavedExplores } from './carriedExplores';
 import { copyComposerChartsToPreview } from './copyComposerChartsToPreview';
 import {
     allocateStagedExploreNames,
@@ -4554,7 +4555,7 @@ export class ProjectModel {
         // Use only statements on the given transaction; no other I/O or connection.
         beforeWrite?: StagedExploreWriteCheck,
         failedDbtSourceUuids: string[] = [],
-    ): Promise<{ cachedExploreUuids: string[] }> {
+    ): Promise<SavedExplores> {
         async function* boundExplores() {
             for await (const explore of explores)
                 yield { explore, warehouseConnectionUuid: null };
@@ -4770,6 +4771,7 @@ export class ProjectModel {
                         },
                     );
                     return {
+                        exploreNames: resultNames,
                         cachedExploreUuids: resultNames.map((name) => {
                             const cachedExploreUuid =
                                 cachedExploreUuidsByName.get(name);
@@ -5000,7 +5002,7 @@ export class ProjectModel {
         // Use only statements on the given transaction; no other I/O or connection.
         beforeWrite?: StagedExploreWriteCheck,
         naming?: ExploreNaming,
-    ): Promise<{ cachedExploreUuids: string[] }> {
+    ): Promise<SavedExplores> {
         return wrapSentryTransaction(
             'ProjectModel.saveMultiConnectionExplores',
             {},
@@ -5075,6 +5077,8 @@ export class ProjectModel {
                         promotedRows,
                         managedNames,
                         carriedNames,
+                        carriedExplores,
+                        keptJoiningExplores,
                         namedExplores,
                         namingWarnings,
                     } = await this.database.transaction(async (trx) => {
@@ -5325,6 +5329,11 @@ export class ProjectModel {
                                 ({ name }) => name,
                             ),
                             carriedNames: carriedResult,
+                            carriedExplores: carriedExploreSources(
+                                carriedResult,
+                                lockedStagedRows,
+                            ),
+                            keptJoiningExplores: keptJoining?.kept ?? [],
                             namedExplores: named?.explores ?? [],
                             namingWarnings: [
                                 ...(named?.warnings ?? []),
@@ -5334,7 +5343,10 @@ export class ProjectModel {
                     });
                     if (naming) {
                         naming.warnings.push(...namingWarnings);
-                        naming.onPublished?.(namedExplores);
+                        naming.onPublished?.(namedExplores, {
+                            carriedExplores,
+                            keptJoiningExplores,
+                        });
                     }
                     markCompilePublished();
 
@@ -5361,6 +5373,9 @@ export class ProjectModel {
                         `dbt.compile.saveMultiConnectionExplores projectUuid=${projectUuid} explores=${cachedExploreUuidsByName.size} carried=${carriedNames.length}`,
                     );
                     return {
+                        exploreNames: resultNames,
+                        carriedExplores,
+                        keptJoiningExplores,
                         cachedExploreUuids: resultNames.map((name) => {
                             const cachedExploreUuid =
                                 cachedExploreUuidsByName.get(name);

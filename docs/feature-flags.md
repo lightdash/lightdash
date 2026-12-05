@@ -858,6 +858,45 @@ one. When an explore also has errors, the icon stays the red error icon and the
 tooltip lists the errors first. This applies with the flag on and off. A report
 with no `skippedSources` shows as before.
 
+The icon is also yellow when the report has connection warnings other than the
+skipped sources, for example a config key conflict. The tooltip lists them. The
+tooltip shows each line of an error or a message on its own line. It has a
+maximum height and scrolls.
+
+The compile log report also records what the compile did to each source. Each
+of these fields is optional, so old reports still read, and the page does not
+show them yet:
+
+- `sources`: one entry for each source of the project at this compile. Each
+  entry has `sourceUuid`, `sourceName` and a `status`: `compiled`, `skipped`,
+  or `not_read` for a source that Lightdash does not read, such as a CLI
+  source. `exploreCount` is the number of explores that this compile saved for
+  the source. `keptExploreCount` is the number of explores kept for it from an
+  earlier refresh. `strategy` is `individual_sources` or `merged_manifest`.
+  Both fields are set only when the project has more than one source.
+- `savedExploresCount`: the number of explores that the project holds after a
+  full save.
+- `keptExplores`: the explores kept because they join a skipped source, with
+  the alias and the source name of each join. The list holds at most 50
+  explores. `keptJoiningExploresCount` gives the full count.
+- `warningCount`, `warningExploreCount` and `exploresWithWarnings`: the
+  warnings of the explores, such as skipped joins. The list holds at most 50
+  explores.
+- `failsRefresh`: the `skippedSourcesFailRefresh` value of the job, when a
+  source is skipped.
+- `deploy`: for a CLI deploy, `complete`. For a project with more than one
+  source it also gives the source that the deploy filled and `selection`:
+  `named` when `--source` names it, `inferred` when the server chooses it.
+- `cliVersion`: the version of the CLI, when the request gives it.
+
+With the flag off the report gets the same fields when the compile already
+knows them. No field adds a query. `keptExplores` is absent, because a compile
+with the flag off keeps no explore for a join.
+
+The `project.compiled` event gives `skippedSourceCount` and
+`keptExploresCount`. The `compile.completed` log line does not count kept
+explores as removed.
+
 `lightdash refresh` prints each skipped source with its reason, with the flag
 on and off. When `skippedSourcesFailRefresh` is true, it says that the explores
 of the sources that compiled are saved and exits with code 1. With
@@ -866,6 +905,10 @@ sources. With the flag off, a failure of the primary source fails the job, and
 the CLI exits with code 1 as before; a skipped additional source does not change
 the exit code. A CLI that does not read these fields, and a server that does not
 send them, behave as before.
+
+`lightdash refresh` sends the `refresh.completed` event after it decides the
+exit code. The event gives `outcome` (`success`, `skipped_sources` or `failed`)
+and `skippedSourceCount`.
 
 With the flag on, the primary source is no longer special in three places:
 
@@ -1120,7 +1163,8 @@ so it gets no row. A project whose dbt connection was set to "none" in its
 settings keeps the explores of its first source, so it gets the row. `GET /api/v1/projects/{projectUuid}/dbt-sources/cli-deployed-explores`
 gives the number. It gives null with the flag off, for a project with its own
 dbt connection, and when there are no such explores. The row shows no deploy
-time: the compile log does not record which source a deploy wrote.
+time. The compile log records the source of a deploy in `deploy`, but the row
+does not read it.
 
 An uploaded manifest source is not one of these states. A refresh with the flag
 off compiles a manifest source as before, also when the source was added with

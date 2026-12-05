@@ -161,8 +161,8 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
     }
     const spinner = GlobalState.startSpinner(`  Refreshing dbt project`);
     let finalJob: Job;
+    const refreshStartTime = Date.now();
     try {
-        const refreshStartTime = Date.now();
         await LightdashAnalytics.track({
             event: 'refresh.started',
             properties: {
@@ -173,15 +173,6 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
 
         const refreshResults = await refreshProject(projectUuid);
         finalJob = await getFinalJobState(refreshResults.jobUuid);
-
-        await LightdashAnalytics.track({
-            event: 'refresh.completed',
-            properties: {
-                executionId,
-                projectId: projectUuid,
-                durationMs: Date.now() - refreshStartTime,
-            },
-        });
         spinner.stop();
     } catch (e) {
         await LightdashAnalytics.track({
@@ -198,6 +189,23 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
 
     const skippedSourcesReport = getSkippedSourcesReport(finalJob, {
         ignoreSourceErrors: options.ignoreSourceErrors ?? false,
+    });
+    const skippedSourceCount =
+        finalJob.jobResults && 'skippedSources' in finalJob.jobResults
+            ? (finalJob.jobResults.skippedSources?.length ?? 0)
+            : 0;
+    let outcome: 'success' | 'skipped_sources' | 'failed' = 'success';
+    if (skippedSourcesReport.failure !== undefined) outcome = 'failed';
+    else if (skippedSourceCount > 0) outcome = 'skipped_sources';
+    await LightdashAnalytics.track({
+        event: 'refresh.completed',
+        properties: {
+            executionId,
+            projectId: projectUuid,
+            durationMs: Date.now() - refreshStartTime,
+            outcome,
+            skippedSourceCount,
+        },
     });
     skippedSourcesReport.lines.forEach((line) => console.error(line));
     if (skippedSourcesReport.failure !== undefined) {
