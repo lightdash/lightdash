@@ -1,3 +1,13 @@
+# [3.529.0](https://github.com/lightdash/lightdash/compare/3.528.0...3.529.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** compute Records metrics and filters in composer ([#34153](https://github.com/lightdash/lightdash/issues/34153)) ([9783405](https://github.com/lightdash/lightdash/commit/9783405dfb12154b1a26392b87a590a1cb7936cf))
+* **live-sources:** count GitHub search rows locally when Count is split ([#34214](https://github.com/lightdash/lightdash/issues/34214)) ([861084c](https://github.com/lightdash/lightdash/commit/861084c5f45f529a9f842c974a0055ebd8cf1cab))
+* **live-sources:** run Records joins as dependent fetches joined in composer ([#34168](https://github.com/lightdash/lightdash/issues/34168)) ([88c1150](https://github.com/lightdash/lightdash/commit/88c1150bbb996c8ca7e99431856e1a10fdce6777))
+* **live-sources:** split HubSpot Count by fields, counted from records ([#34187](https://github.com/lightdash/lightdash/issues/34187)) ([34656b2](https://github.com/lightdash/lightdash/commit/34656b2f61a73c500863373ba26d40516c13abb3))
+
 # [3.528.0](https://github.com/lightdash/lightdash/compare/3.527.0...3.528.0) (2026-12-04)
 
 

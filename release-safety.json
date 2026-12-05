@@ -1,8 +1,8 @@
 {
   "schemaVersion": "2",
-  "version": "3.528.0",
-  "previousVersion": "3.527.0",
-  "releaseDate": "2026-12-04T22:57:20.223Z",
+  "version": "3.529.0",
+  "previousVersion": "3.528.0",
+  "releaseDate": "2026-12-05T00:35:27.632Z",
   "migrations": {
     "present": false,
     "count": 0,
@@ -17,9 +17,11 @@
   "api": {
     "rest": {
       "checked": true,
-      "breaking": false,
-      "changes": [],
-      "breakingCount": 0,
+      "breaking": true,
+      "changes": [
+        "POST /api/v1/projects/{projectUuid}/code/liveSources/{slug} — removed the enum value `hydra` of the request property `liveSource/integration`"
+      ],
+      "breakingCount": 1,
       "advisories": [],
       "advisoryCount": 0
     },
@@ -42,5 +44,21 @@
     "requiredStops": []
   },
   "declaredBreaks": [],
-  "declaredAdvisories": []
+  "declaredAdvisories": [
+    {
+      "id": "live-source-hydra-integration-removed",
+      "reason": "Removes the hydra value from the live source integration enum. Hydra was a seeded test integration behind a test-only flag and was never offered to customers, so no saved live source uses it.",
+      "requiredStop": false,
+      "impact": {
+        "kind": "no-external-callers",
+        "firstPartyOnly": "Only Lightdash's own seed data and tests created hydra live sources; it was never listed as an integration customers could connect.",
+        "covers": {
+          "rest": [
+            "POST /api/v1/projects/{projectUuid}/code/liveSources/{slug}"
+          ],
+          "mcp": []
+        }
+      }
+    }
+  ]
 }

@@ -10220,7 +10220,6 @@ const models: TsoaRoute.Models = {
             'sentry',
             'airtable',
             'statsig',
-            'hydra',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -16746,68 +16745,6 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    'ApiConnectorType.HYDRA': {
-        dataType: 'refEnum',
-        enums: ['hydra'],
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    HydraObjectField: {
-        dataType: 'refAlias',
-        type: {
-            dataType: 'nestedObjectLiteral',
-            nestedProperties: {
-                system: { dataType: 'boolean' },
-                type: {
-                    dataType: 'union',
-                    subSchemas: [
-                        { dataType: 'enum', enums: ['string'] },
-                        { dataType: 'enum', enums: ['number'] },
-                        { dataType: 'enum', enums: ['date'] },
-                        { dataType: 'enum', enums: ['boolean'] },
-                    ],
-                    required: true,
-                },
-                label: { dataType: 'string', required: true },
-                id: { dataType: 'string', required: true },
-            },
-            validators: {},
-        },
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    HydraObject: {
-        dataType: 'refAlias',
-        type: {
-            dataType: 'nestedObjectLiteral',
-            nestedProperties: {
-                fields: {
-                    dataType: 'array',
-                    array: { dataType: 'refAlias', ref: 'HydraObjectField' },
-                    required: true,
-                },
-                recordCount: { dataType: 'double' },
-                label: { dataType: 'string', required: true },
-                id: { dataType: 'string', required: true },
-            },
-            validators: {},
-        },
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    HydraApiSource: {
-        dataType: 'refAlias',
-        type: {
-            dataType: 'nestedObjectLiteral',
-            nestedProperties: {
-                objects: {
-                    dataType: 'array',
-                    array: { dataType: 'refAlias', ref: 'HydraObject' },
-                },
-                rowCount: { dataType: 'double' },
-                connector: { ref: 'ApiConnectorType.HYDRA', required: true },
-            },
-            validators: {},
-        },
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ExternalConnectionApiSource: {
         dataType: 'refAlias',
         type: {
@@ -16832,7 +16769,6 @@ const models: TsoaRoute.Models = {
                 { ref: 'SentryApiSource' },
                 { ref: 'AirtableApiSource' },
                 { ref: 'StatsigApiSource' },
-                { ref: 'HydraApiSource' },
             ],
             validators: {},
         },
