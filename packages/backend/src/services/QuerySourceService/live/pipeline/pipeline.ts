@@ -1,17 +1,26 @@
 import {
     assertUnreachable,
+    FilterOperator,
     QuerySourceType,
     UnexpectedServerError,
     type ApiSourceQuery,
+    type Explore,
+    type FieldId,
     type ItemsMap,
+    type MetricQuery,
     type QueryNodeId,
     type ResultColumns,
 } from '@lightdash/common';
-import { assertLiveResultComplete, toLiveResult } from '../explores/build';
+import {
+    assertLiveResultComplete,
+    compileLiveMetricQuery,
+    toLiveResult,
+} from '../explores/build';
 import type { CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
+import { joinLiveRows, type LiveJoin } from './join';
 import { regroupLiveRows, type LiveRegroup } from './regroup';
 
 /**
@@ -31,9 +40,29 @@ export type LiveFetchNode = {
 };
 
 /**
+ * A vendor fetch that runs after another: it reads the records whose
+ * `key.to` field equals one of the `key.from` values in the rows of the
+ * fetch it depends on, so it compiles only once those rows are read.
+ * Composer joins its rows to them. It always reads every row it needs.
+ */
+export type LiveDependentFetchNode = {
+    nodeId: QueryNodeId;
+    title: string;
+    connectionUuid: string;
+    /** The explore of the one table the fetch reads. */
+    explore: Explore;
+    /** The fetch's query before the key filter: no metrics, no sorts. */
+    metricQuery: MetricQuery;
+    key: { reads: QueryNodeId; from: FieldId; to: FieldId };
+    timezone: string;
+    now: Date;
+};
+
+/**
  * The composer step over the fetches' rows: pass-through returns the one
  * fetch it reads as it is; regroup groups its rows by fewer or coarser
- * dimensions, combining each metric by its additivity.
+ * dimensions, combining each metric by its additivity, after joining the
+ * rows of the fetches its joins read.
  */
 export type LiveComposeNode =
     | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
@@ -41,11 +70,16 @@ export type LiveComposeNode =
           kind: 'regroup';
           nodeId: QueryNodeId;
           reads: QueryNodeId;
+          joins?: LiveJoin[];
       } & LiveRegroup);
 
-/** A query on a live source explore as vendor fetches and one composer step. */
+/**
+ * A query on a live source explore as vendor fetches and one composer step.
+ * Dependent fetches run after the fetches they depend on.
+ */
 export type LivePipeline = {
     fetches: LiveFetchNode[];
+    dependentFetches?: LiveDependentFetchNode[];
     compose: LiveComposeNode;
 };
 
@@ -133,17 +167,46 @@ export const runLiveCompose = (
         case 'pass_through':
             return rows;
         case 'regroup':
-            return regroupLiveRows(rows, compose);
+            return regroupLiveRows(
+                joinLiveRows(
+                    rows,
+                    (compose.joins ?? []).map((join) => {
+                        const joined = rowsByNodeId[join.reads];
+                        if (!joined) {
+                            throw new UnexpectedServerError(
+                                `Live pipeline fetch "${join.reads}" returned no rows`,
+                            );
+                        }
+                        return { join, rows: joined };
+                    }),
+                ),
+                compose,
+            );
         default:
             return assertUnreachable(compose, 'Unknown live composer step');
     }
 };
 
+/** A fetch the composer step combines must read every row it needs. */
+const assertReadsEveryRow = (fetch: LiveFetchNode) => {
+    // Combining would total only the rows it reads: the fetch must refuse
+    // when cut short, and hand over every row, unsorted and unsliced
+    if (
+        !fetch.needsEveryRow ||
+        fetch.compiled.localSorts.length > 0 ||
+        fetch.compiled.limit < fetch.compiled.requestLimit
+    ) {
+        throw new UnexpectedServerError(
+            `Live pipeline combines fetch "${fetch.query.nodeId}", which doesn't read every row`,
+        );
+    }
+};
+
 /**
  * Reads every fetch's result, complete or refused, before the composer step
- * sees any of them, then runs it.
+ * sees any of them.
  */
-export const composeLiveFetches = ({
+const readLiveFetches = ({
     pipeline,
     resultsByNodeId,
     fields,
@@ -155,26 +218,15 @@ export const composeLiveFetches = ({
     fields: ItemsMap;
     label: string;
     maxRows: number;
-}): LiveRows => {
+}): Record<QueryNodeId, LiveRows> => {
     const { compose } = pipeline;
-    // Regrouping would total only the rows it reads: the fetch must refuse
-    // when cut short, and hand over every row, unsorted and unsliced
     if (compose.kind === 'regroup') {
         const fetch = pipeline.fetches.find(
             ({ query }) => query.nodeId === compose.reads,
         );
-        if (
-            fetch &&
-            (!fetch.needsEveryRow ||
-                fetch.compiled.localSorts.length > 0 ||
-                fetch.compiled.limit < fetch.compiled.requestLimit)
-        ) {
-            throw new UnexpectedServerError(
-                `Live pipeline regroups fetch "${compose.reads}", which doesn't read every row`,
-            );
-        }
+        if (fetch) assertReadsEveryRow(fetch);
     }
-    const rowsByNodeId = Object.fromEntries(
+    return Object.fromEntries(
         pipeline.fetches.map((fetch) => {
             const result = resultsByNodeId[fetch.query.nodeId];
             if (!result) {
@@ -188,5 +240,148 @@ export const composeLiveFetches = ({
             ];
         }),
     );
-    return runLiveCompose(pipeline, rowsByNodeId);
+};
+
+/**
+ * Reads every fetch's result, complete or refused, then runs the composer
+ * step. For pipelines without dependent fetches.
+ */
+export const composeLiveFetches = (args: {
+    pipeline: LivePipeline;
+    resultsByNodeId: Record<QueryNodeId, LiveQueryResult>;
+    fields: ItemsMap;
+    label: string;
+    maxRows: number;
+}): LiveRows => {
+    if ((args.pipeline.dependentFetches ?? []).length > 0) {
+        throw new UnexpectedServerError(
+            'Live pipeline has dependent fetches, which run with runLivePipeline',
+        );
+    }
+    return runLiveCompose(args.pipeline, readLiveFetches(args));
+};
+
+/** The `key.to` values a dependent fetch reads: the distinct keys in `rows`. */
+const getDependentKeys = (
+    { key }: LiveDependentFetchNode,
+    rows: LiveRows,
+): string[] => [
+    ...new Set(
+        rows.rows.flatMap((row) => {
+            const value = row[key.from];
+            return value === null || value === undefined ? [] : [String(value)];
+        }),
+    ),
+];
+
+/**
+ * A dependent fetch compiled for the keys it reads, which filter its
+ * records to those equal to one of them. With no keys it compiles
+ * unfiltered, for its columns only: there is nothing to read.
+ */
+const toDependentFetchNode = (
+    dependent: LiveDependentFetchNode,
+    keys: string[],
+): LiveFetchNode => {
+    const { metricQuery, key } = dependent;
+    const keyRules =
+        keys.length > 0
+            ? [
+                  {
+                      id: `${dependent.nodeId}_key`,
+                      target: { fieldId: key.to },
+                      operator: FilterOperator.EQUALS,
+                      values: keys,
+                  },
+              ]
+            : [];
+    const existing = metricQuery.filters.dimensions;
+    return toLiveFetchNode({
+        nodeId: dependent.nodeId,
+        title: dependent.title,
+        connectionUuid: dependent.connectionUuid,
+        compiled: compileLiveMetricQuery({
+            explore: dependent.explore,
+            metricQuery: {
+                ...metricQuery,
+                filters: {
+                    ...metricQuery.filters,
+                    dimensions: {
+                        id: `${dependent.nodeId}_filters`,
+                        and: existing ? [existing, ...keyRules] : keyRules,
+                    },
+                },
+            },
+            timezone: dependent.timezone,
+            now: dependent.now,
+        }),
+        needsEveryRow: true,
+    });
+};
+
+/**
+ * Runs a pipeline from its fetches' results: reads them, complete or
+ * refused, runs each dependent fetch through `runFetch` with the keys of
+ * the rows it depends on, refusing one cut short, then runs the composer
+ * step over all of them.
+ */
+export const runLivePipeline = async ({
+    pipeline,
+    resultsByNodeId,
+    runFetch,
+    fields,
+    label,
+    maxRows,
+}: {
+    pipeline: LivePipeline;
+    resultsByNodeId: Record<QueryNodeId, LiveQueryResult>;
+    runFetch: (fetch: LiveFetchNode) => Promise<LiveQueryResult>;
+    fields: ItemsMap;
+    label: string;
+    maxRows: number;
+}): Promise<LiveRows> => {
+    const rowsByNodeId = readLiveFetches({
+        pipeline,
+        resultsByNodeId,
+        fields,
+        label,
+        maxRows,
+    });
+    const dependentRows = await Promise.all(
+        (pipeline.dependentFetches ?? []).map(
+            async (dependent): Promise<[QueryNodeId, LiveRows]> => {
+                const rows = rowsByNodeId[dependent.key.reads];
+                if (!rows) {
+                    throw new UnexpectedServerError(
+                        `Live pipeline fetch "${dependent.nodeId}" depends on "${dependent.key.reads}", which no fetch reads`,
+                    );
+                }
+                const keys = getDependentKeys(dependent, rows);
+                // Nothing to look up: an empty fetch, never a call
+                if (keys.length === 0) {
+                    const { compiled } = toDependentFetchNode(dependent, []);
+                    return [
+                        dependent.nodeId,
+                        toLiveResult({ compiled, rows: [], fields }),
+                    ];
+                }
+                const fetch = toDependentFetchNode(dependent, keys);
+                assertReadsEveryRow(fetch);
+                return [
+                    dependent.nodeId,
+                    toLiveFetchRows({
+                        fetch,
+                        result: await runFetch(fetch),
+                        fields,
+                        label,
+                        maxRows,
+                    }),
+                ];
+            },
+        ),
+    );
+    return runLiveCompose(pipeline, {
+        ...rowsByNodeId,
+        ...Object.fromEntries(dependentRows),
+    });
 };
