@@ -15621,7 +15621,7 @@ describe('AsyncQueryService', () => {
         it('threads the source dateZoom from request_parameters into the totals query', async () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
                 savedChartModel: {
-                    get: vi.fn().mockResolvedValue({
+                    getAccessTarget: vi.fn().mockResolvedValue({
                         uuid: 'chart-uuid',
                         projectUuid,
                         organizationUuid: projectSummary.organizationUuid,
@@ -19349,7 +19349,7 @@ describe('saved chart query result access', () => {
             directOnly: false,
         });
         const service = getMockedAsyncQueryService(lightdashConfigMock, {
-            savedChartModel: { get: getChart },
+            savedChartModel: { get: getChart, getAccessTarget: getChart },
             spacePermissionService: { resolveAccess },
             featureFlagModel: {
                 get: vi.fn(async ({ featureFlagId }) => ({
@@ -19481,11 +19481,9 @@ describe('saved chart query result access', () => {
             await expect(
                 readOrDownload(service, account, operation),
             ).rejects.toThrow(ForbiddenError);
-            expect(getChart).toHaveBeenCalledWith(
-                'source-chart-uuid',
-                undefined,
-                { projectUuid },
-            );
+            expect(getChart).toHaveBeenCalledWith('source-chart-uuid', {
+                projectUuid,
+            });
         });
 
         it('allows access through the current owning dashboard', async () => {
@@ -27846,6 +27844,7 @@ describe('fresh execution producer to result reader', () => {
         });
         Object.assign(service.savedChartModel, {
             get: vi.fn(async () => savedChart),
+            getAccessTarget: vi.fn(async () => savedChart),
         });
         Object.assign(service.spacePermissionService, {
             resolveAccess: vi.fn(async () => ({

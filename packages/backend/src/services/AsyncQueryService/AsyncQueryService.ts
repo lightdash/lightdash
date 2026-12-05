@@ -2599,7 +2599,7 @@ export class AsyncQueryService extends ProjectService {
             return;
         }
 
-        const chart = await this.savedChartModel.get(chartUuid, undefined, {
+        const chart = await this.savedChartModel.getAccessTarget(chartUuid, {
             projectUuid,
         });
         const context = await this.spacePermissionService.resolveAccess(
