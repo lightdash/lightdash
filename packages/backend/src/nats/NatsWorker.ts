@@ -1,4 +1,8 @@
-import { getErrorMessage, QueryExecutionContext } from '@lightdash/common';
+import {
+    getErrorMessage,
+    QueryExecutionContext,
+    QueryHistoryStatus,
+} from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
 import { StringCodec, type Consumer, type JsMsg } from 'nats';
@@ -6,6 +10,7 @@ import { z } from 'zod';
 import { type NatsClient } from '../clients/NatsClient';
 import Logger from '../logging/logger';
 import { type QueryHistoryModel } from '../models/QueryHistoryModel/QueryHistoryModel';
+import type PrometheusMetrics from '../prometheus/PrometheusMetrics';
 import {
     noopOrganizationNameResolver,
     type OrganizationNameResolver,
@@ -55,6 +60,7 @@ type NatsWorkerArgs = {
     streams: NatsWorkerStream[];
     workerConcurrency: number;
     resolveOrganizationName?: OrganizationNameResolver;
+    prometheusMetrics?: PrometheusMetrics;
 };
 
 const FETCH_EXPIRES_MS = 30 * 1000;
@@ -78,6 +84,8 @@ export class NatsWorker {
 
     private readonly resolveOrganizationName: OrganizationNameResolver;
 
+    private readonly prometheusMetrics: PrometheusMetrics | null;
+
     private readonly runningQueries = new Map<symbol, string>();
 
     public isRunning = false;
@@ -94,6 +102,7 @@ export class NatsWorker {
         this.workerConcurrency = args.workerConcurrency;
         this.resolveOrganizationName =
             args.resolveOrganizationName ?? noopOrganizationNameResolver;
+        this.prometheusMetrics = args.prometheusMetrics ?? null;
         this.activeConfigs = args.streams
             .filter((s) => STREAM_CONFIGS[s] !== undefined)
             .map((s) => STREAM_CONFIGS[s]);
@@ -386,11 +395,20 @@ export class NatsWorker {
     // One attempt: a retry would hold this worker loop while the database is unreachable
     private async failUnclaimedQuery(queryUuid: string): Promise<void> {
         try {
-            await this.queryHistoryModel.updateUnclaimedQueryToError(
-                queryUuid,
-                UNCLAIMED_QUERY_ERROR,
-            );
+            const failed =
+                await this.queryHistoryModel.updateUnclaimedQueryToError(
+                    queryUuid,
+                    UNCLAIMED_QUERY_ERROR,
+                );
+            // No state transition: the prior status, pending or queued, is not known here
+            if (failed) {
+                this.prometheusMetrics?.incrementQueryStatus(
+                    QueryHistoryStatus.ERROR,
+                    failed.context,
+                );
+            }
         } catch (error) {
+            this.prometheusMetrics?.incrementQueryUnclaimedStatusWriteFailure();
             Logger.error('NATS query status write failed', {
                 queryUuid,
                 error: getErrorMessage(error),

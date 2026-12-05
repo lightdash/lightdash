@@ -1,9 +1,14 @@
-import { type QueryHistory } from '@lightdash/common';
+import {
+    QueryExecutionContext,
+    QueryHistoryStatus,
+    type QueryHistory,
+} from '@lightdash/common';
 import { StringCodec, type JsMsg } from 'nats';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type NatsClient } from '../clients/NatsClient';
 import Logger from '../logging/logger';
 import { type QueryHistoryModel } from '../models/QueryHistoryModel/QueryHistoryModel';
+import type PrometheusMetrics from '../prometheus/PrometheusMetrics';
 import { type AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
 import { registerPreAggregateStream, STREAM_CONFIGS } from './natsConfig';
 import { NatsWorker } from './NatsWorker';
@@ -26,6 +31,8 @@ const jobMessage = (subject: string): JsMsg =>
         working: vi.fn(),
     }) as unknown as JsMsg;
 
+const failedQuery = { context: QueryExecutionContext.DASHBOARD };
+
 describe('NatsWorker subject dispatch', () => {
     const asyncQueryService = {
         runAsyncWarehouseQueryFromHistory: vi.fn(async () => true),
@@ -38,9 +45,13 @@ describe('NatsWorker subject dispatch', () => {
         getByQueryUuid: vi.fn<() => Promise<QueryHistory | undefined>>(
             async () => undefined,
         ),
-        updateUnclaimedQueryToError: vi.fn<() => Promise<number>>(
-            async () => 1,
-        ),
+        updateUnclaimedQueryToError: vi.fn<
+            () => Promise<{ context: QueryExecutionContext } | null>
+        >(async () => failedQuery),
+    };
+    const prometheusMetrics = {
+        incrementQueryStatus: vi.fn(),
+        incrementQueryUnclaimedStatusWriteFailure: vi.fn(),
     };
 
     const buildWorker = () =>
@@ -52,6 +63,8 @@ describe('NatsWorker subject dispatch', () => {
                 queryHistoryModel as unknown as QueryHistoryModel,
             streams: [],
             workerConcurrency: 1,
+            prometheusMetrics:
+                prometheusMetrics as unknown as PrometheusMetrics,
         });
 
     beforeEach(() => {
@@ -59,7 +72,9 @@ describe('NatsWorker subject dispatch', () => {
         vi.spyOn(Logger, 'warn');
         vi.spyOn(Logger, 'error');
         queryHistoryModel.getByQueryUuid.mockResolvedValue(undefined);
-        queryHistoryModel.updateUnclaimedQueryToError.mockResolvedValue(1);
+        queryHistoryModel.updateUnclaimedQueryToError.mockResolvedValue(
+            failedQuery,
+        );
         registerPreAggregateStream();
     });
 
@@ -208,6 +223,15 @@ describe('NatsWorker subject dispatch', () => {
                 'query-1',
                 'This query failed to start. Try again.',
             );
+            expect(
+                prometheusMetrics.incrementQueryStatus,
+            ).toHaveBeenCalledExactlyOnceWith(
+                QueryHistoryStatus.ERROR,
+                QueryExecutionContext.DASHBOARD,
+            );
+            expect(
+                prometheusMetrics.incrementQueryUnclaimedStatusWriteFailure,
+            ).not.toHaveBeenCalled();
             expect(Logger.warn).toHaveBeenCalledWith(
                 'NATS query message disposition',
                 {
@@ -229,6 +253,23 @@ describe('NatsWorker subject dispatch', () => {
             );
         });
 
+        it('counts nothing when the query was no longer unclaimed', async () => {
+            queryHistoryModel.updateUnclaimedQueryToError.mockResolvedValue(
+                null,
+            );
+            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
+
+            await buildWorker().handleMessage(message, 'worker-1');
+
+            expect(
+                prometheusMetrics.incrementQueryStatus,
+            ).not.toHaveBeenCalled();
+            expect(
+                prometheusMetrics.incrementQueryUnclaimedStatusWriteFailure,
+            ).not.toHaveBeenCalled();
+            expect(message.term).toHaveBeenCalledOnce();
+        });
+
         it('logs the stranded query after one attempt and still terminates the job', async () => {
             queryHistoryModel.updateUnclaimedQueryToError.mockRejectedValue(
                 new Error('database unreachable'),
@@ -244,13 +285,19 @@ describe('NatsWorker subject dispatch', () => {
                 'NATS query status write failed',
                 { queryUuid: 'query-1', error: 'database unreachable' },
             );
+            expect(
+                prometheusMetrics.incrementQueryUnclaimedStatusWriteFailure,
+            ).toHaveBeenCalledOnce();
+            expect(
+                prometheusMetrics.incrementQueryStatus,
+            ).not.toHaveBeenCalled();
             expect(message.term).toHaveBeenCalledOnce();
             expect(message.nak).not.toHaveBeenCalled();
         });
 
         it('keeps the delivery in progress while the write waits', async () => {
             vi.useFakeTimers();
-            const write = Promise.withResolvers<number>();
+            const write = Promise.withResolvers<typeof failedQuery>();
             queryHistoryModel.updateUnclaimedQueryToError.mockReturnValueOnce(
                 write.promise,
             );
@@ -262,7 +309,7 @@ describe('NatsWorker subject dispatch', () => {
             expect(message.working).toHaveBeenCalledTimes(2);
             expect(message.term).not.toHaveBeenCalled();
 
-            write.resolve(1);
+            write.resolve(failedQuery);
             await handled;
             vi.useRealTimers();
 

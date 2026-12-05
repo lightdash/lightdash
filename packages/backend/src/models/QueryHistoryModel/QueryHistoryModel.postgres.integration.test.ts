@@ -209,7 +209,10 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
     it('fails only a query that is still pending or queued', async () => {
         const unclaimed = [
             await insert({ status: QueryHistoryStatus.PENDING }),
-            await insert({ status: QueryHistoryStatus.QUEUED }),
+            await insert({
+                status: QueryHistoryStatus.QUEUED,
+                context: QueryExecutionContext.DASHBOARD,
+            }),
         ];
         const untouched = [
             QueryHistoryStatus.EXECUTING,
@@ -228,7 +231,15 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             ),
         );
 
-        expect(updated).toEqual([1, 1, 0, 0, 0, 0, 0]);
+        expect(updated).toEqual([
+            { context: QueryExecutionContext.EXPLORE },
+            { context: QueryExecutionContext.DASHBOARD },
+            null,
+            null,
+            null,
+            null,
+            null,
+        ]);
         const rows = await tx<{
             query_uuid: string;
             status: QueryHistoryStatus;
