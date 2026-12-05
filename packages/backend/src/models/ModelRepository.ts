@@ -243,6 +243,7 @@ export type ModelManifest = {
     /** An implementation signature for these models are not available at this stage */
     releaseHighlightsModel: unknown;
     externalSourceModel: unknown;
+    liveSourceStorageCopyModel: unknown;
     aiAgentModel: unknown;
     homepageRecommendedActionSkipsModel: unknown;
     projectModelDocumentModel: unknown;
@@ -1316,6 +1317,10 @@ export class ModelRepository
 
     public getExternalSourceModel<ModelImplT>(): ModelImplT {
         return this.getModel('externalSourceModel');
+    }
+
+    public getLiveSourceStorageCopyModel<ModelImplT>(): ModelImplT {
+        return this.getModel('liveSourceStorageCopyModel');
     }
 
     public getOrganizationBrandModel(): OrganizationBrandModel {

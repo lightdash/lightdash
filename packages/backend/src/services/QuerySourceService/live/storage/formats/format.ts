@@ -40,6 +40,11 @@ export type StorageFormat = {
     /** What people call it, as in "CSV" or "Excel workbook". */
     label: string;
     accepts: (file: Pick<StorageFile, 'name' | 'mimeType'>) => boolean;
+    /**
+     * The file is Parquet already: queries read it as it is, with no copy
+     * written. Its columns are its own, by name.
+     */
+    inPlace?: true;
     read: (file: StorageFile, bytes: Buffer) => Promise<StorageFileRead>;
 };
 

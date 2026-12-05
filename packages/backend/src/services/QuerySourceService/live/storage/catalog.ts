@@ -343,6 +343,8 @@ export const toStorageTables = (
                         label: name,
                         type,
                         filterOperators: STORAGE_FILTERS_BY_TYPE[type],
+                        // Copies name columns by key: headers can repeat
+                        sql: `\${TABLE}."${keys[index]}"`,
                     }),
                 ),
                 maxDimensions: null,
