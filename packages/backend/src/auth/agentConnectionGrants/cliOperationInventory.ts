@@ -292,7 +292,7 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['apiV1Router GET /health'],
         ),
         allowed(
-            'handlers/dbt/getWarehouseClient.ts:84',
+            'handlers/dbt/getWarehouseClient.ts:85',
             'GET',
             '`/api/v1/projects/${projectUuid}/sqlRunner/fields?tableName=${tableName}&schemaName=${schemaName}&databaseName=${databaseName}`',
             ['SqlRunnerController.getTableFields'],
