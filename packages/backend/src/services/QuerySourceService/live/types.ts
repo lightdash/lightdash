@@ -34,6 +34,8 @@ import type {
     LiveIntegrationSpec,
     LiveRateLimits,
 } from './spec/types';
+import type { StorageFormat } from './storage/formats/format';
+import type { StorageSystem } from './storage/system';
 
 /**
  * One external API Lightdash queries live, in parts read top to bottom:
@@ -60,6 +62,8 @@ export type LiveIntegration<
     model: LiveModel<C>;
     query: LiveQuery<C, Request>;
     spec: LiveIntegrationSpec;
+    /** Set on an integration that reads files: see `defineStorageIntegration`. */
+    storage?: LiveStorage<C>;
 };
 
 /** What an admin enters, what a source may call, and how its sign-in is checked. */
@@ -440,6 +444,25 @@ export type LiveRuntime = {
      * status outside 2xx throws the integration's `toError`.
      */
     fetch<T>(request: LiveHttpRequest, response: z.ZodType<T>): Promise<T>;
+    /**
+     * For a storage integration: runs SQL over the source's tables, each
+     * read from an object of its file at the file's current version. The
+     * service sets it; other integrations never get it.
+     */
+    storage?: LiveStorageRuntime;
+};
+
+export type LiveStorageRuntime = {
+    query: (args: { sql: string; limit: number }) => Promise<LiveRunResult>;
+};
+
+/**
+ * What a storage integration reads files with: its vendor's files, and the
+ * formats it reads. The service reads it to write objects.
+ */
+export type LiveStorage<C extends ApiConnectorType = ApiConnectorType> = {
+    system: StorageSystem<C>;
+    formats: readonly StorageFormat[];
 };
 
 export type LiveHttpRequest = {

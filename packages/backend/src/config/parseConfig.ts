@@ -1941,6 +1941,12 @@ export type LightdashConfig = {
             oauthClientId: string | undefined;
             oauthClientSecret: string | undefined;
         };
+        /** How much storage sources may store in the results bucket. */
+        storage: {
+            maxFileSizeBytes: number;
+            maxRows: number;
+            maxOrganizationBytes: number;
+        };
     };
     contentAsCode: {
         maxDownloads: number;
@@ -4243,6 +4249,20 @@ export const parseConfig = (): LightdashConfig => {
                     process.env.SALESFORCE_OAUTH_CLIENT_ID || undefined,
                 oauthClientSecret:
                     process.env.SALESFORCE_OAUTH_CLIENT_SECRET || undefined,
+            },
+            storage: {
+                maxFileSizeBytes:
+                    getIntegerFromEnvironmentVariable(
+                        'LIVE_SOURCE_STORAGE_MAX_FILE_SIZE_BYTES',
+                    ) ?? 100 * 1024 * 1024,
+                maxRows:
+                    getIntegerFromEnvironmentVariable(
+                        'LIVE_SOURCE_STORAGE_MAX_ROWS',
+                    ) ?? 1_000_000,
+                maxOrganizationBytes:
+                    getIntegerFromEnvironmentVariable(
+                        'LIVE_SOURCE_STORAGE_MAX_ORGANIZATION_BYTES',
+                    ) ?? 5 * 1024 * 1024 * 1024,
             },
         },
         contentAsCode: {

@@ -1,5 +1,13 @@
 import { DimensionType } from '@lightdash/common';
+import { copyFile, mkdir, rm, stat } from 'fs/promises';
+import { dirname, join } from 'path';
 import { type StorageFormat } from './formats/format';
+import {
+    type StorageObjectBucket,
+    type StorageObjectRecord,
+    type StorageObjectStatus,
+    type StorageObjectStore,
+} from './object';
 import {
     type StorageClient,
     type StorageFile,
@@ -12,7 +20,14 @@ export type FakeStorageFile = {
     name: string;
     parentId: string | null;
     version: string;
-    sheets: { id: string; name: string | null; columns: string[] }[];
+    sheets: {
+        id: string;
+        name: string | null;
+        columns: string[];
+        rows?: unknown[][];
+        /** Each column's type; strings when absent. */
+        types?: DimensionType[];
+    }[];
 };
 
 export type FakeStorage = {
@@ -82,18 +97,151 @@ export const FAKE_FORMAT: StorageFormat = {
         return {
             tables: sheets
                 .filter(({ columns }) => columns.length > 0)
-                .map(({ id, name, columns }) => ({
+                .map(({ id, name, columns, rows, types }) => ({
                     sheetId: id,
                     sheetName: name,
-                    columns: columns.map((column) => ({
+                    columns: columns.map((column, index) => ({
                         name: column,
-                        type: DimensionType.STRING,
+                        type: types?.[index] ?? DimensionType.STRING,
                     })),
-                    rows: [],
+                    rows: rows ?? [],
                 })),
             skipped: sheets
                 .filter(({ columns }) => columns.length === 0)
                 .map(({ name }) => ({ sheetName: name, reason: 'Empty' })),
         };
     },
+};
+
+/** An object store in memory, with every object it has recorded and its status. */
+export const createMemoryObjectStore = (): StorageObjectStore & {
+    objects: (StorageObjectRecord & {
+        organizationUuid: string;
+        status: StorageObjectStatus;
+    })[];
+} => {
+    const objects: (StorageObjectRecord & {
+        organizationUuid: string;
+        status: StorageObjectStatus;
+    })[] = [];
+    return {
+        objects,
+        findActive: async ({ sourceUuid, fileId, sheetId, version }) =>
+            objects.find(
+                (object) =>
+                    object.status === 'active' &&
+                    object.sourceUuid === sourceUuid &&
+                    object.fileId === fileId &&
+                    object.sheetId === sheetId &&
+                    object.version === version,
+            ) ?? null,
+        startWriting: async (records) => {
+            objects.push(
+                ...records.map((record) => ({
+                    key: record.key,
+                    organizationUuid: record.organizationUuid,
+                    sourceUuid: record.sourceUuid,
+                    fileId: record.fileId,
+                    sheetId: record.sheetId,
+                    version: record.version,
+                    rows: 0,
+                    bytes: 0,
+                    status: 'writing' as const,
+                })),
+            );
+        },
+        activate: async (written, superseded) => {
+            written.forEach(({ key, rows, bytes }) => {
+                const object = objects.find(
+                    (candidate) =>
+                        candidate.key === key && candidate.status === 'writing',
+                );
+                if (object)
+                    Object.assign(object, { status: 'active', rows, bytes });
+            });
+            objects
+                .filter(
+                    (object) =>
+                        object.status === 'active' &&
+                        object.sourceUuid === superseded.sourceUuid &&
+                        object.fileId === superseded.fileId &&
+                        object.version !== superseded.version,
+                )
+                .forEach((object) =>
+                    Object.assign(object, { status: 'pending_delete' }),
+                );
+        },
+        forget: async (key) => {
+            objects
+                .filter((object) => object.key === key)
+                .forEach((object) =>
+                    Object.assign(object, { status: 'deleted' }),
+                );
+        },
+        getOrganizationBytes: async (organizationUuid) =>
+            objects
+                .filter(
+                    (object) =>
+                        object.organizationUuid === organizationUuid &&
+                        object.status === 'active',
+                )
+                .reduce((sum, object) => sum + object.bytes, 0),
+        listPendingDelete: async (limit) =>
+            objects
+                .filter((object) => object.status === 'pending_delete')
+                .slice(0, limit)
+                .map(({ key }) => key),
+        markDeleted: async (keys) => {
+            objects
+                .filter((object) => keys.includes(object.key))
+                .forEach((object) =>
+                    Object.assign(object, { status: 'deleted' }),
+                );
+        },
+        deleteSource: async (sourceUuid) => {
+            objects
+                .filter(
+                    (object) =>
+                        object.sourceUuid === sourceUuid &&
+                        object.status !== 'deleted',
+                )
+                .forEach((object) =>
+                    Object.assign(object, { status: 'pending_delete' }),
+                );
+        },
+    };
+};
+
+/** A bucket over a local directory, counting what is uploaded. */
+export const createDirectoryBucket = (
+    directory: string,
+): StorageObjectBucket & { uploads: string[] } => {
+    const uploads: string[] = [];
+    const exists = (path: string) =>
+        stat(path).then(
+            () => true,
+            () => false,
+        );
+    return {
+        uploads,
+        upload: async (key, path) => {
+            uploads.push(key);
+            await mkdir(dirname(join(directory, key)), { recursive: true });
+            await copyFile(path, join(directory, key));
+        },
+        download: async (key, path) => {
+            if (!(await exists(join(directory, key)))) return false;
+            await mkdir(dirname(path), { recursive: true });
+            await copyFile(join(directory, key), path);
+            return true;
+        },
+        remove: async (keys) => {
+            await Promise.all(
+                keys.map((key) => rm(join(directory, key), { force: true })),
+            );
+        },
+        removePrefix: async (prefix) => {
+            await rm(join(directory, prefix), { recursive: true, force: true });
+        },
+    };
 };

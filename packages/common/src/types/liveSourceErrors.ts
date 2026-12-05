@@ -32,6 +32,10 @@ export const LIVE_SOURCE_REFUSAL_CODES = [
     'live_source.refused.missing_upstream',
     'live_source.refused.custom_sql',
     'live_source.refused.sql',
+    // A storage file is gone, or isn't a type Lightdash reads
+    'live_source.refused.storage_file',
+    // A storage file is past the file, row or organization limit for objects
+    'live_source.refused.storage_limit',
 ] as const;
 
 /** Lightdash refused the query before calling the API: the source can't run it. */
