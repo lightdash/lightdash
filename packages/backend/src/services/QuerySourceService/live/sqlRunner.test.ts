@@ -111,7 +111,7 @@ describe('SQL on SQL-kind live tables', async () => {
     );
     const salesforce = await buildExplores('Salesforce');
     const OPPORTUNITIES = findExplore(salesforce, 'salesforce_opportunities');
-    const ISSUES = findExplore(await buildExplores('Pylon'), 'pylon_issues');
+    const [REPORT] = await buildExplores('Google Analytics');
 
     it('runs a grouped PostHog query as HogQL', () => {
         const { metricQuery, compiled } = toVendorQuery(
@@ -218,17 +218,102 @@ describe('SQL on SQL-kind live tables', async () => {
         expect(refusal.message).toBe(message);
     });
 
-    it('refuses a Records table, which has no SQL', () => {
+    it('refuses a Reports table, whose grain comes from the report', () => {
         expect(
             refusalOf(() =>
                 compileLiveSql({
-                    sql: 'SELECT pylon_issues_state FROM live.pylon_issues',
-                    explore: ISSUES,
+                    sql: `SELECT ${REPORT.name}_sessions FROM live.${REPORT.name}`,
+                    explore: REPORT,
                     limit: undefined,
                 }),
             ).message,
         ).toBe(
-            "Pylon tables can't be queried in SQL yet. Query Issues from the explorer.",
+            `Google Analytics tables can't be queried in SQL yet. Query ${REPORT.label} from the explorer.`,
+        );
+    });
+
+    it('reads COUNT(*) as the table Count', () => {
+        const { metricQuery, compiled } = toVendorQuery(
+            `SELECT salesforce_opportunities_stage_name, COUNT(*)
+             FROM live.salesforce_opportunities
+             GROUP BY salesforce_opportunities_stage_name`,
+            OPPORTUNITIES,
+        );
+
+        expect(metricQuery).toMatchObject({
+            metrics: ['salesforce_opportunities_count'],
+            additionalMetrics: [],
+        });
+        expect(
+            toSoql(
+                salesforceRequestSchema.parse(
+                    JSON.parse(String(compiled.query)),
+                ),
+                'Opportunity',
+                2000,
+            ).soql,
+        ).toBe(
+            'SELECT StageName c0, COUNT(Id) c1 FROM Opportunity GROUP BY StageName LIMIT 2000',
+        );
+    });
+});
+
+describe('SQL on Records live tables', async () => {
+    const DEALS = findExplore(await buildExplores('HubSpot'), 'hubspot_deals');
+
+    it('fetches records with the filters HubSpot applies, then groups and counts them locally', () => {
+        const sql = `SELECT hubspot_deals_dealstage, COUNT(*)
+             FROM live.hubspot_deals
+             WHERE hubspot_deals_created_at > '2026-01-01'
+             GROUP BY hubspot_deals_dealstage`;
+        const metricQuery = compileLiveSql({
+            sql,
+            explore: DEALS,
+            limit: undefined,
+        });
+        assertLiveQuery(DEALS, metricQuery);
+        const pipeline = planLiveQuery({
+            explore: DEALS,
+            metricQuery,
+            timezone: 'UTC',
+            now: NOW,
+        });
+
+        expect(metricQuery.metrics).toEqual(['hubspot_deals_count']);
+        expect(pipeline.compose.kind).toBe('regroup');
+        expect(
+            JSON.parse(String(getSingleLiveFetch(pipeline).compiled.query)),
+        ).toMatchObject({
+            kind: 'records',
+            object: 'deals',
+            columns: [
+                { name: 'dealstage', type: 'string' },
+                { name: 'id', type: 'string' },
+            ],
+            filters: [
+                {
+                    propertyName: 'createdAt',
+                    operator: 'GTE',
+                    value: String(Date.parse('2026-01-02T00:00:00Z')),
+                },
+            ],
+        });
+    });
+
+    it('refuses a total HubSpot has no metric for, naming it', () => {
+        const refusal = refusalOf(() =>
+            compileLiveSql({
+                sql: 'SELECT hubspot_deals_dealstage, SUM(hubspot_deals_amount) FROM live.hubspot_deals GROUP BY 1',
+                explore: DEALS,
+                limit: undefined,
+            }),
+        );
+
+        expect(refusal.data).toMatchObject({
+            liveSourceErrorCode: 'live_source.refused.sql',
+        });
+        expect(refusal.message).toBe(
+            "Can't run this SQL on HubSpot: SUM(amount) isn't a metric of Deals, and HubSpot can't compute it in SQL. Select one of its metrics, or add SUM(amount) to its model as a metric.",
         );
     });
 });
