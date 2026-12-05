@@ -63,6 +63,11 @@ import {
 } from '../AppGenerateService/appAuthz';
 import { type AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import {
+    assertSupabaseKey,
+    validateApiSourceConnection,
+    withApiSourceAccessRules,
+} from '../connections/apiSourceConnection';
+import {
     assertCanManageConnection,
     assertCanViewConnection,
     connectionKindProperties,
@@ -72,31 +77,26 @@ import {
     ConnectionFetcher,
     UNSAVED_CONNECTION_UUID,
 } from '../connections/ConnectionFetcher';
-import { type EmbedService } from '../EmbedService/EmbedService';
-import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
-import {
-    assertSupabaseKey,
-    validateApiSourceConnection,
-    withApiSourceAccessRules,
-} from './apiSourceConnection';
 import {
     getConnectionKind,
     getConnectionSubject,
     getExternalConnectionSubject,
     getRequestedConnectionKind,
-} from './externalConnectionAuthz';
+} from '../connections/externalConnectionAuthz';
 import {
     validateExternalConnectionConfig,
     validateServiceAccountKeyfile,
-} from './externalConnectionConfigValidation';
-import { type GoogleServiceAccountTokenProvider } from './GoogleServiceAccountTokenProvider';
-import { type OAuthAuthorizationCodeTokenClient } from './OAuthAuthorizationCodeTokenClient';
-import { type OAuthClientCredentialsTokenProvider } from './OAuthClientCredentialsTokenProvider';
+} from '../connections/externalConnectionConfigValidation';
+import { type GoogleServiceAccountTokenProvider } from '../connections/GoogleServiceAccountTokenProvider';
+import { type OAuthAuthorizationCodeTokenClient } from '../connections/OAuthAuthorizationCodeTokenClient';
+import { type OAuthClientCredentialsTokenProvider } from '../connections/OAuthClientCredentialsTokenProvider';
 import {
     computeMinuteWindow,
     normalizeAndValidatePath,
     serializeRequestBody,
-} from './proxyValidation';
+} from '../connections/proxyValidation';
+import { type EmbedService } from '../EmbedService/EmbedService';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 
 type ExternalConnectionServiceArguments = {
     allowedPrivateHostCidrs: AllowedPrivateHostCidrs;

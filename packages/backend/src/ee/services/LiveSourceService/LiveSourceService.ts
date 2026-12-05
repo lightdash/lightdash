@@ -179,6 +179,10 @@ import {
 } from '../../models/LiveSourceModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import {
+    validateApiSourceConnection,
+    withApiSourceAccessRules,
+} from '../connections/apiSourceConnection';
+import {
     assertCanManageConnection,
     assertCanViewConnection,
     connectionKindProperties,
@@ -189,6 +193,20 @@ import {
     UNSAVED_CONNECTION_UUID,
 } from '../connections/ConnectionFetcher';
 import {
+    getConnectionKind,
+    getConnectionSubject,
+} from '../connections/externalConnectionAuthz';
+import { validateExternalConnectionConfig } from '../connections/externalConnectionConfigValidation';
+import { type GoogleServiceAccountTokenProvider } from '../connections/GoogleServiceAccountTokenProvider';
+import {
+    parseStoredOAuthTokens,
+    serializeStoredOAuthTokens,
+    type OAuthAuthorizationCodeClientConfig,
+    type OAuthAuthorizationCodeTokenClient,
+    type StoredOAuthTokens,
+} from '../connections/OAuthAuthorizationCodeTokenClient';
+import { type OAuthClientCredentialsTokenProvider } from '../connections/OAuthClientCredentialsTokenProvider';
+import {
     getGoogleOAuthClient,
     getOAuthClientSecret,
 } from '../connections/oauthClients';
@@ -197,53 +215,35 @@ import {
     getCallTarget,
     type RateLimitTarget,
     type ReachedRateLimit,
-} from '../ExternalConnectionService/ApiSourceCallLimiter';
-import {
-    validateApiSourceConnection,
-    withApiSourceAccessRules,
-} from '../ExternalConnectionService/apiSourceConnection';
-import {
-    getConnectionKind,
-    getConnectionSubject,
-} from '../ExternalConnectionService/externalConnectionAuthz';
-import { validateExternalConnectionConfig } from '../ExternalConnectionService/externalConnectionConfigValidation';
+} from './ApiSourceCallLimiter';
 import {
     buildGoogleAuthorizeUrl,
     GOOGLE_CONNECTORS,
     isGoogleConnector,
     type GoogleApi,
     type GoogleConnectorType,
-} from '../ExternalConnectionService/googleOAuth';
-import { type GoogleServiceAccountTokenProvider } from '../ExternalConnectionService/GoogleServiceAccountTokenProvider';
+} from './googleOAuth';
 import {
     buildLinkedInAdsAuthorizeUrl,
     getLinkedInAdsOAuthRedirectUri,
-} from '../ExternalConnectionService/linkedInAdsOAuth';
-import {
-    parseStoredOAuthTokens,
-    serializeStoredOAuthTokens,
-    type OAuthAuthorizationCodeClientConfig,
-    type OAuthAuthorizationCodeTokenClient,
-    type StoredOAuthTokens,
-} from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
-import { type OAuthClientCredentialsTokenProvider } from '../ExternalConnectionService/OAuthClientCredentialsTokenProvider';
+} from './linkedInAdsOAuth';
 import {
     buildPostHogAuthorizeUrl,
     getPostHogClientMetadata,
     getPostHogGrantedProjectId,
     getPostHogOAuthRedirectUri,
-} from '../ExternalConnectionService/postHogOAuth';
+} from './postHogOAuth';
 import {
     applyAdminRateLimits,
     assertValidRateLimitSettings,
     hasRateLimitSettings,
     startsDailyLimit,
-} from '../ExternalConnectionService/rateLimitSettings';
-import { toRateLimitUsage } from '../ExternalConnectionService/rateLimitUsage';
+} from './rateLimitSettings';
+import { toRateLimitUsage } from './rateLimitUsage';
 import {
     buildSalesforceAuthorizeUrl,
     getSalesforceOAuthRedirectUri,
-} from '../ExternalConnectionService/salesforceOAuth';
+} from './salesforceOAuth';
 
 export type LiveSourceServiceArguments = {
     allowedPrivateHostCidrs: AllowedPrivateHostCidrs;

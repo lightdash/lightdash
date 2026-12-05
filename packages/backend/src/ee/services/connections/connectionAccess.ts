@@ -10,7 +10,7 @@ import { type ExternalConnectionModel } from '../../models/ExternalConnectionMod
 import {
     getConnectionKind,
     getConnectionSubject,
-} from '../ExternalConnectionService/externalConnectionAuthz';
+} from './externalConnectionAuthz';
 
 type ConnectionAbility = CaslAuditWrapper<Ability>;
 

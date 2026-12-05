@@ -19,7 +19,7 @@ import {
     type AllowedPrivateHostCidrs,
 } from '../../../utils/secureFetch/secureFetch';
 import { type ExternalConnectionModel } from '../../models/ExternalConnectionModel';
-import { type GoogleServiceAccountTokenProvider } from '../ExternalConnectionService/GoogleServiceAccountTokenProvider';
+import { type GoogleServiceAccountTokenProvider } from './GoogleServiceAccountTokenProvider';
 import {
     isAccessTokenFresh,
     OAuthGrantRejectedError,
@@ -27,11 +27,12 @@ import {
     serializeStoredOAuthTokens,
     type OAuthAuthorizationCodeClientConfig,
     type OAuthAuthorizationCodeTokenClient,
-} from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
+} from './OAuthAuthorizationCodeTokenClient';
 import {
     type OAuthClientCredentialsConfig,
     type OAuthClientCredentialsTokenProvider,
-} from '../ExternalConnectionService/OAuthClientCredentialsTokenProvider';
+} from './OAuthClientCredentialsTokenProvider';
+import { getOAuthClientSecret } from './oauthClients';
 import {
     assertSafeApiKeyHeaderName,
     buildOutboundUrl,
@@ -39,8 +40,7 @@ import {
     normalizeAndValidatePath,
     serializeRequestBody,
     validateCustomHeaders,
-} from '../ExternalConnectionService/proxyValidation';
-import { getOAuthClientSecret } from './oauthClients';
+} from './proxyValidation';
 
 /** Stands in for the uuid of a connection tested before it is saved. */
 export const UNSAVED_CONNECTION_UUID = 'unsaved';
