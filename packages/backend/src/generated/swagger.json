@@ -23339,8 +23339,70 @@
                 "type": "object",
                 "description": "Back-reference stamped on explores generated from an external source table.\nThe source type is denormalized so the sidebar can pick an icon without\nfetching the source list."
             },
+            "ApiSourceMetricAggregation": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["additive"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["aggregation"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "denominator": {
+                                "type": "string"
+                            },
+                            "numerator": {
+                                "type": "string"
+                            },
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["ratio"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["denominator", "numerator", "aggregation"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["non_additive"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["aggregation"],
+                        "type": "object"
+                    }
+                ],
+                "description": "Whether a metric's values can be summed when rows are re-grouped. A wrong\ntag puts wrong numbers in saved charts, so tags follow the API's docs and\nanything unlisted is `non_additive`."
+            },
             "ApiSourceFieldRule": {
                 "properties": {
+                    "local": {
+                        "properties": {
+                            "sql": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["sql"],
+                        "type": "object",
+                        "description": "A field the stored YAML computes from other fields of the explore,\nwhich the vendor never sees: the live query runs `sql` itself, over\nthe fetched rows. References are `${field name}`; columns are read\nthrough the fields over them."
+                    },
+                    "missingUpstream": {
+                        "type": "string",
+                        "description": "The catalog column the field reads, when the live source's catalog no\nlonger has it: the field stays, and queries using it refuse."
+                    },
+                    "regroup": {
+                        "$ref": "#/components/schemas/ApiSourceMetricAggregation",
+                        "description": "For a metric: how its values regroup, from the catalog column it\nreads, never from its type. Ratio parts are metric names. Absent: the\nvendor's value, which never regroups."
+                    },
                     "valueLabels": {
                         "$ref": "#/components/schemas/Record_string.string_",
                         "description": "Display labels by the API's internal value, for fields that show an\noption's label: filters on the field turn labels back into values."
@@ -23443,50 +23505,6 @@
                 "type": "string",
                 "enum": ["native", "refused", "local"],
                 "description": "How a live source answers a query feature: `native` compiles it into\nthe API call, `refused` rejects the query. `local` (computing it on the\nreturned rows) is reserved for later and no connector uses it yet."
-            },
-            "ApiSourceMetricAggregation": {
-                "anyOf": [
-                    {
-                        "properties": {
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["additive"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["aggregation"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "denominator": {
-                                "type": "string"
-                            },
-                            "numerator": {
-                                "type": "string"
-                            },
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["ratio"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["denominator", "numerator", "aggregation"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["non_additive"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["aggregation"],
-                        "type": "object"
-                    }
-                ],
-                "description": "Whether a metric's values can be summed when rows are re-grouped. A wrong\ntag puts wrong numbers in saved charts, so tags follow the API's docs and\nanything unlisted is `non_additive`."
             },
             "Record_string.ApiSourceMetricAggregation_": {
                 "properties": {},
@@ -83305,7 +83323,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.531.1",
+        "version": "3.532.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
