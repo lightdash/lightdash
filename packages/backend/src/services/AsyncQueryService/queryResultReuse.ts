@@ -80,6 +80,10 @@ export type StoredLiveResult = {
     resultsExpiresAt: Date | null;
     columns: ResultColumns | null;
     liveResultNotices: LiveResultNotice[] | null;
+    /** A pivoted SQL chart's pivot, as the warehouse path stores it. */
+    pivotValuesColumns: QueryHistory['pivotValuesColumns'];
+    pivotTotalColumnCount: number | null;
+    originalColumns: ResultColumns | null;
 };
 
 /** The rows of a live query's result, when they are fresh enough to reuse. */
@@ -95,6 +99,9 @@ export const toStoredLiveResult = (
         | 'resultsExpiresAt'
         | 'columns'
         | 'liveResultNotices'
+        | 'pivotValuesColumns'
+        | 'pivotTotalColumnCount'
+        | 'originalColumns'
     >,
     policy: LiveReusePolicy,
     now: number = Date.now(),
@@ -116,5 +123,8 @@ export const toStoredLiveResult = (
         resultsExpiresAt: result.resultsExpiresAt,
         columns: result.columns,
         liveResultNotices: result.liveResultNotices ?? null,
+        pivotValuesColumns: result.pivotValuesColumns ?? null,
+        pivotTotalColumnCount: result.pivotTotalColumnCount ?? null,
+        originalColumns: result.originalColumns ?? null,
     };
 };

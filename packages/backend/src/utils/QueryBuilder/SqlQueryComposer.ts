@@ -15,7 +15,7 @@ import {
     type SemanticQueryUsage,
     type SortField,
     type UserAccessControls,
-    type WarehouseClient,
+    type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
 import { CompiledQuery } from './MetricQueryBuilder';
@@ -33,7 +33,8 @@ export type SqlQueryComposerArguments = {
     /** User SQL with user attributes already replaced and marked as data. */
     userSql: string;
     columns: SqlQueryColumn[];
-    warehouseClient: WarehouseClient;
+    /** Writes the SQL in its dialect: the warehouse's, or DuckDB's for SQL on live tables. */
+    warehouseClient: WarehouseSqlBuilder;
     pivotConfiguration: PivotConfiguration | undefined;
     limit: number | undefined;
     parameters: ParametersValuesMap | undefined;
