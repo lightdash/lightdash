@@ -568,6 +568,7 @@ describe('keepExploresJoiningFailedSources', () => {
         );
 
         expect(result).toEqual({
+            kept: [],
             carriedNames: [],
             stagedNames: [],
             keptExplores: [],
@@ -604,6 +605,12 @@ describe('keepExploresJoiningFailedSources', () => {
         );
 
         expect(result).toEqual({
+            kept: [
+                {
+                    name: 'payments',
+                    joins: [{ joinName: 'orders', sourceName: 'dbt_project' }],
+                },
+            ],
             carriedNames: ['payments'],
             stagedNames: ['payments'],
             keptExplores: [expect.objectContaining({ name: 'payments' })],
@@ -641,6 +648,7 @@ describe('keepExploresJoiningFailedSources', () => {
         );
 
         expect(result).toEqual({
+            kept: [],
             carriedNames: [],
             stagedNames: [],
             keptExplores: [],

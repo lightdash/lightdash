@@ -259,6 +259,10 @@ import type {
 import { buildCacheHash } from '../../utils/cacheUtils';
 import { metricQueryWithLimit } from '../../utils/csvLimitUtils';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
+import {
+    type CompiledSourceSet,
+    type ExploreCompilationSummary,
+} from '../../utils/ExploreCompilationSummary';
 import { BigqueryWorkloadIdentityResolver } from '../../utils/googleIdentity/BigqueryWorkloadIdentityResolver';
 import {
     METRIC_QUERY,
@@ -13974,6 +13978,284 @@ describe('ProjectService', () => {
         );
     });
 
+    describe('what the compile log records about the sources of a refresh', () => {
+        const sourcedExplore = (name: string, dbtSourceUuid: string) => ({
+            ...validExplore,
+            name,
+            tables: {
+                ...validExplore.tables,
+                a: { ...validExplore.tables.a, dbtSourceUuid },
+            },
+        });
+        const carriedExplores = [
+            { name: 'invoices', sourceUuid: 'finance-uuid' },
+            { name: 'payments', sourceUuid: 'finance-uuid' },
+            { name: 'revenue', sourceUuid: 'core-uuid' },
+        ];
+        const keptJoiningExplores = [
+            {
+                name: 'revenue',
+                joins: [{ joinName: 'invoices', sourceName: 'Finance' }],
+            },
+        ];
+        const compiledSources = {
+            strategy: 'individual_sources' as const,
+            sources: [
+                {
+                    sourceUuid: 'core-uuid',
+                    sourceName: 'Core',
+                    status: 'compiled' as const,
+                },
+                {
+                    sourceUuid: 'finance-uuid',
+                    sourceName: 'Finance',
+                    status: 'skipped' as const,
+                },
+            ],
+        };
+        const skippedSources = [
+            {
+                kind: 'source' as const,
+                name: 'Finance',
+                message: 'Source "Finance" failed.',
+            },
+        ];
+        const publishWithCarriedExplores = () =>
+            projectModel.saveMultiConnectionExplores.mockImplementationOnce(
+                async (_projectUuid, stream, _carry, _beforeWrite, naming) => {
+                    const explores: (Explore | ExploreError)[] = [];
+                    for await (const { explore } of stream)
+                        explores.push(explore);
+                    naming?.onPublished?.(explores, {
+                        carriedExplores,
+                        keptJoiningExplores,
+                    });
+                    return {
+                        cachedExploreUuids: [],
+                        exploreNames: [
+                            ...explores.map(({ name }) => name),
+                            ...carriedExplores.map(({ name }) => name),
+                        ],
+                        carriedExplores,
+                        keptJoiningExplores,
+                    };
+                },
+            );
+        const naming = () => ({
+            mode: 'refresh' as const,
+            compileSourcesIndividually: true,
+            models: [],
+            refreshedSourceUuids: ['core-uuid'],
+            failedSources: [
+                { sourceUuid: 'finance-uuid', sourceName: 'Finance' },
+            ],
+            warnings: [],
+        });
+        const internals = () =>
+            service as unknown as {
+                saveExploreStreamToCacheAndIndexCatalog(
+                    args: Record<string, unknown>,
+                ): Promise<unknown>;
+                saveExploresAndIndexCatalog(
+                    args: Record<string, unknown>,
+                ): Promise<unknown>;
+                logger: { info: (...args: unknown[]) => void };
+            };
+        const enableIndividualCompile = () =>
+            vi
+                .spyOn(
+                    (
+                        service as unknown as {
+                            featureFlagModel: FeatureFlagModel;
+                        }
+                    ).featureFlagModel,
+                    'get',
+                )
+                .mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+        const refresh = (
+            route: 'one connection' | 'several connections',
+            onCompiled?: (summary: unknown) => void,
+        ) => {
+            const exploreStream = (async function* refreshedExplores() {
+                yield sourcedExplore('orders', 'core-uuid');
+                yield sourcedExplore('customers', 'core-uuid');
+            })();
+            const exploreNaming = naming();
+            return internals().saveExploreStreamToCacheAndIndexCatalog({
+                userUuid: user.userUuid,
+                projectUuid,
+                compilationSource: 'refresh_dbt',
+                exploreStream,
+                onCompiled,
+                ...(route === 'one connection'
+                    ? {
+                          multiConnection: null,
+                          exploreNaming,
+                          failedDbtSourceUuids: ['finance-uuid'],
+                          skippedSources,
+                          compiledSources,
+                      }
+                    : {
+                          multiConnection: {
+                              exploreStream,
+                              bindingOf: () => null,
+                              carry: {
+                                  kind: 'connections',
+                                  warehouseConnectionUuids: [],
+                                  dbtSourceUuids: ['finance-uuid'],
+                              },
+                              naming: exploreNaming,
+                              warnings: exploreNaming.warnings,
+                              skippedSources,
+                              compiledSources,
+                              persistArtifacts: async () => {},
+                          },
+                      }),
+            });
+        };
+
+        it.each(['one connection', 'several connections'] as const)(
+            'records each source, the explores kept and the explores the project holds (%s)',
+            async (route) => {
+                enableIndividualCompile();
+                publishWithCarriedExplores();
+                projectCompileLogModel.insert.mockClear();
+
+                await refresh(route);
+
+                expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        report: expect.objectContaining({
+                            successfulExploresCount: 2,
+                            savedExploresCount: 5,
+                            strategy: 'individual_sources',
+                            sources: [
+                                {
+                                    sourceUuid: 'core-uuid',
+                                    sourceName: 'Core',
+                                    status: 'compiled',
+                                    exploreCount: 2,
+                                    keptExploreCount: 1,
+                                },
+                                {
+                                    sourceUuid: 'finance-uuid',
+                                    sourceName: 'Finance',
+                                    status: 'skipped',
+                                    exploreCount: 0,
+                                    keptExploreCount: 2,
+                                },
+                            ],
+                            keptExplores: [
+                                {
+                                    name: 'revenue',
+                                    joins: [
+                                        {
+                                            alias: 'invoices',
+                                            sourceName: 'Finance',
+                                        },
+                                    ],
+                                },
+                            ],
+                            keptJoiningExploresCount: 1,
+                            skippedSources,
+                            failsRefresh: true,
+                        }),
+                    }),
+                );
+            },
+        );
+
+        it('counts the skipped sources and the kept explores before the compile is reported', async () => {
+            enableIndividualCompile();
+            publishWithCarriedExplores();
+            const reported: unknown[] = [];
+
+            await refresh('several connections', (summary) =>
+                reported.push(
+                    (summary as ExploreCompilationSummary).sourceAnalytics,
+                ),
+            );
+
+            expect(reported).toEqual([
+                { skippedSourceCount: 1, keptExploresCount: 3 },
+            ]);
+        });
+
+        it('does not list the kept explores as removed in the compile log line', async () => {
+            enableIndividualCompile();
+            publishWithCarriedExplores();
+            vi.mocked(projectModel.getCachedExploreNames).mockResolvedValueOnce(
+                [
+                    'orders',
+                    'customers',
+                    'invoices',
+                    'payments',
+                    'revenue',
+                ] as never,
+            );
+            const info = vi.spyOn(internals().logger, 'info');
+
+            await refresh('several connections');
+
+            expect(info).toHaveBeenCalledWith(
+                'compile.completed',
+                expect.objectContaining({
+                    newExploreCount: 5,
+                    removedExploreCount: 0,
+                    removedExploreNames: [],
+                }),
+            );
+        });
+
+        it('records the deploy and the CLI version of a deploy', async () => {
+            projectCompileLogModel.insert.mockClear();
+            const deploy = {
+                sourceUuid: 'finance-uuid',
+                sourceName: 'Finance',
+                selection: 'named' as const,
+                complete: true,
+            };
+
+            await internals().saveExploresAndIndexCatalog({
+                userUuid: user.userUuid,
+                projectUuid,
+                compilationSource: 'cli_deploy',
+                cliVersion: '0.2100.0',
+                complete: true,
+                deploy,
+                connectionWarnings: [],
+                readSavedExploreNames: true,
+                saveExplores: async (summary: ExploreCompilationSummary) => {
+                    summary.add(sourcedExplore('invoices', 'finance-uuid'));
+                    return {
+                        cachedExploreUuids: [],
+                        exploreNames: ['orders', 'invoices'],
+                    };
+                },
+            });
+
+            expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    report: expect.objectContaining({
+                        deploy,
+                        cliVersion: '0.2100.0',
+                        savedExploresCount: 2,
+                    }),
+                }),
+            );
+        });
+    });
+
     describe('pre-aggregate refreshes', () => {
         const adminUser: SessionUser = {
             ...user,
@@ -17639,6 +17921,7 @@ type ResolvedCompileAdapter = {
         failedSources?: { sourceUuid: string; sourceName: string }[];
         models: DbtExploreIdentity[];
     };
+    compiledSources?: CompiledSourceSet;
 };
 
 // resolveCompileAdapter/buildMergedManifestAdapter/featureFlagModel/
@@ -18106,6 +18389,51 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         ]);
         expect(downstream.getDbtManifest).toHaveBeenCalledOnce();
         expect(upstream.getDbtManifest).toHaveBeenCalledOnce();
+    });
+
+    it('lists the project source and each additional source with its status for the compile log', async () => {
+        const { projectService } = buildServiceWithMocks([]);
+        const upstream = buildAdapterWithManifest(
+            buildManifest([
+                {
+                    uniqueId: 'model.shared.calendar',
+                    name: 'calendar',
+                    packageName: 'shared',
+                },
+            ]),
+        );
+        const downstream = buildAdapterWithManifest(buildManifest([]));
+        vi.mocked(downstream.getDbtManifest).mockRejectedValue(
+            new DbtError(
+                "depends on a node named 'calendar' in package or project 'shared' which was not found",
+            ),
+        );
+        vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+            downstream,
+        );
+
+        const result = await projectService.buildMergedManifestAdapter({
+            ...baseArgs,
+            primary: { ...primary, adapter: upstream },
+            sources: [buildSource('analytics')],
+            manifestFetchAdapters: [],
+        });
+
+        expect(result.compiledSources).toEqual({
+            strategy: 'merged_manifest',
+            sources: [
+                {
+                    sourceUuid: 'primary-source-uuid',
+                    sourceName: 'dbt_project',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'analytics-uuid',
+                    sourceName: 'analytics',
+                    status: 'skipped',
+                },
+            ],
+        });
     });
 
     it.each([
@@ -19092,6 +19420,73 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             expect(exploreNaming?.failedSources).toEqual([
                 { sourceUuid: 'source-c-uuid', sourceName: 'source-c' },
             ]);
+        });
+
+        it('lists each source with its status for the compile log when sources compile individually', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                buildAdapterWithManifest(
+                    buildManifest([
+                        {
+                            uniqueId: 'model.pkg_b.orders',
+                            name: 'orders',
+                            packageName: 'pkg_b',
+                        },
+                    ]),
+                ),
+            );
+
+            const { compiledSources } =
+                await projectService.buildMergedManifestAdapter({
+                    ...baseArgs,
+                    primary: {
+                        ...primary,
+                        adapter: buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_a.customers',
+                                    name: 'customers',
+                                    packageName: 'pkg_a',
+                                },
+                            ]),
+                        ),
+                    },
+                    sources: [
+                        buildSource('source-b'),
+                        {
+                            ...buildSource('source-c'),
+                            dbtConnection: null,
+                            hasCredentialError: true,
+                        },
+                    ],
+                });
+
+            expect(compiledSources?.strategy).toBe('individual_sources');
+            expect(compiledSources?.sources).toEqual(
+                expect.arrayContaining([
+                    {
+                        sourceUuid: 'source-b-uuid',
+                        sourceName: 'source-b',
+                        status: 'compiled',
+                    },
+                    {
+                        sourceUuid: 'source-c-uuid',
+                        sourceName: 'source-c',
+                        status: 'skipped',
+                    },
+                ]),
+            );
         });
 
         it('fails when every source fails and sources compile individually', async () => {

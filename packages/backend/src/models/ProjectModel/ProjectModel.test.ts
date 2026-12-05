@@ -3483,6 +3483,25 @@ describe('ProjectModel', () => {
             expect(consumed).toBe(true);
         });
 
+        test('returns the name of every explore of the project after the save', async () => {
+            oneRowChunks();
+            mockStagedCacheQueries({
+                getUserManagedExplores: () => [
+                    { explore: { name: 'custom_view', label: 'view' } },
+                ],
+            });
+
+            const saved = await model.saveExploreStreamToCache(
+                projectUuid,
+                stream([exploreWithMetricFilters]),
+            );
+
+            expect(saved.exploreNames).toEqual([
+                exploreWithMetricFilters.name,
+                'custom_view',
+            ]);
+        });
+
         test('locks the project before the exact staged name set and promotion', async () => {
             oneRowChunks();
             mockStagedCacheQueries();
@@ -3585,6 +3604,11 @@ describe('ProjectModel', () => {
                     stream([incomingOverride, incoming]),
                 ),
             ).resolves.toEqual({
+                exploreNames: [
+                    'managed_override',
+                    'incoming',
+                    'managed_append',
+                ],
                 cachedExploreUuids: [
                     'managed_override-incoming',
                     'incoming-incoming',
@@ -3642,6 +3666,7 @@ describe('ProjectModel', () => {
                     stream([first, second, other, third]),
                 ),
             ).resolves.toEqual({
+                exploreNames: ['duplicate', 'other'],
                 cachedExploreUuids: ['duplicate-second', 'other-other'],
             });
             expect(stagedRows.get('duplicate')?.label).toBe('third');

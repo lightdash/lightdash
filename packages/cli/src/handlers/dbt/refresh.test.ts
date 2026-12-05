@@ -7,6 +7,7 @@ import {
     type Job,
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
+import { LightdashAnalytics } from '../../analytics/analytics';
 import { getSkippedSourcesReport, refreshHandler } from './refresh';
 
 const api = vi.hoisted(() => ({
@@ -230,5 +231,99 @@ describe('refreshHandler for a project with no dbt connection of its own', () =>
         expect(api.requests).not.toContain(
             'POST /api/v1/projects/project-uuid/refresh',
         );
+    });
+});
+
+describe('the refresh.completed event', () => {
+    const completedEvents = () =>
+        vi
+            .mocked(LightdashAnalytics.track)
+            .mock.calls.map(([event]) => event)
+            .filter(({ event }) => event === 'refresh.completed');
+
+    beforeEach(() => {
+        api.requests.length = 0;
+        api.responses.clear();
+        api.responses.set('GET /api/v1/projects/project-uuid', {
+            dbtConnection: { type: DbtProjectType.GITHUB },
+        });
+        api.responses.set('POST /api/v1/projects/project-uuid/refresh', {
+            jobUuid: 'job-uuid',
+        });
+        vi.mocked(LightdashAnalytics.track).mockClear();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('says the refresh succeeded when every source compiles', async () => {
+        api.responses.set('GET /api/v1/jobs/job-uuid', compileJob(undefined));
+
+        await refreshHandler({ verbose: false });
+
+        expect(completedEvents()).toEqual([
+            expect.objectContaining({
+                properties: expect.objectContaining({
+                    outcome: 'success',
+                    skippedSourceCount: 0,
+                }),
+            }),
+        ]);
+    });
+
+    it.each([
+        { ignoreSourceErrors: false, failsRefresh: false },
+        { ignoreSourceErrors: true, failsRefresh: true },
+    ])(
+        'says sources were skipped when the refresh exits with code 0 (ignore errors $ignoreSourceErrors, fails refresh $failsRefresh)',
+        async ({ ignoreSourceErrors, failsRefresh }) => {
+            api.responses.set(
+                'GET /api/v1/jobs/job-uuid',
+                compileJob({
+                    skippedSources: [failedSource],
+                    skippedSourcesFailRefresh: failsRefresh,
+                }),
+            );
+
+            await refreshHandler({ verbose: false, ignoreSourceErrors });
+
+            expect(completedEvents()).toEqual([
+                expect.objectContaining({
+                    properties: expect.objectContaining({
+                        outcome: 'skipped_sources',
+                        skippedSourceCount: 1,
+                    }),
+                }),
+            ]);
+        },
+    );
+
+    it('says the refresh failed before it exits with code 1', async () => {
+        api.responses.set(
+            'GET /api/v1/jobs/job-uuid',
+            compileJob({
+                skippedSources: [failedSource, failedConnection],
+                skippedSourcesFailRefresh: true,
+            }),
+        );
+        const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+            throw new Error('exit 1');
+        });
+
+        await expect(refreshHandler({ verbose: false })).rejects.toThrow(
+            'exit 1',
+        );
+
+        expect(completedEvents()).toEqual([
+            expect.objectContaining({
+                properties: expect.objectContaining({
+                    outcome: 'failed',
+                    skippedSourceCount: 2,
+                }),
+            }),
+        ]);
+        expect(LightdashAnalytics.track).toHaveBeenCalledBefore(exit);
     });
 });

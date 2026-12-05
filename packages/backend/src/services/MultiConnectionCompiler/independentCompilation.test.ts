@@ -1700,6 +1700,91 @@ describe('generation-local source availability', () => {
             });
         });
 
+        it('lists a source that the CLI deploys as not read', async () => {
+            const h = harness({ extraCredentials: postgres });
+            h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+                manifest: manifest(
+                    dbtSource.name === 'shared'
+                        ? 'shared_dimensions'
+                        : 'analytics_project',
+                    dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            }));
+
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                compileSourcesIndividually: true,
+                dbtSources: [
+                    ...h.plans.flatMap((plan) => plan.sources),
+                    cliSource(),
+                ],
+                primary: { ...h.input.primary, fetchManifest: primaryFetch() },
+            });
+
+            expect(compilation.compiledSources).toEqual({
+                strategy: 'individual_sources',
+                sources: [
+                    {
+                        sourceUuid: 'shared-uuid',
+                        sourceName: 'shared',
+                        status: 'compiled',
+                    },
+                    {
+                        sourceUuid: 'analytics-uuid',
+                        sourceName: 'analytics',
+                        status: 'compiled',
+                    },
+                    {
+                        sourceUuid: 'marketing_cli-uuid',
+                        sourceName: 'marketing_cli',
+                        status: 'not_read',
+                    },
+                ],
+            });
+        });
+
+        it('names the source that a deploy fills', async () => {
+            const marketing = cliSource();
+            const compiler = new MultiConnectionCompiler({
+                projectModel: {
+                    getDbtSourceIdentity: vi.fn(async () => ({
+                        dbtSourceUuid: 'primary-uuid',
+                        dbtSourceName: 'primary',
+                    })),
+                    getPrimaryDbtSourceBinding: vi.fn(async () => null),
+                },
+                projectDbtSourcesModel: {
+                    getSourcesWithBindings: vi.fn(async () => [marketing]),
+                },
+                warehouseClientFactory: {},
+                warehouseConnectionCompileModel: {},
+            } as unknown as ConstructorParameters<
+                typeof MultiConnectionCompiler
+            >[0]);
+
+            const named = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: marketing.projectDbtSourceUuid,
+                explores: [],
+            });
+            const primary = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: null,
+                explores: [],
+            });
+
+            expect(named.deployedSource).toEqual({
+                sourceUuid: 'marketing_cli-uuid',
+                sourceName: 'marketing_cli',
+            });
+            expect(primary.deployedSource).toEqual({
+                sourceUuid: 'primary-uuid',
+                sourceName: 'primary',
+            });
+        });
+
         it('refuses the refresh before anything is saved when the CLI deploys every source', async () => {
             const h = harness();
             const fetchPrimary = primaryFetch();
@@ -2651,6 +2736,116 @@ describe('explores that join a source that failed', () => {
         await collect(compilation.exploreStream);
 
         expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
+
+    it('lists every source with its status when sources compile individually', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+
+        const compilation = await h.compiler.compile(input);
+
+        expect(compilation.compiledSources).toEqual({
+            strategy: 'individual_sources',
+            sources: [
+                {
+                    sourceUuid: 'primary-uuid',
+                    sourceName: 'primary',
+                    status: 'skipped',
+                },
+                {
+                    sourceUuid: 'shared-uuid',
+                    sourceName: 'shared',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'analytics-uuid',
+                    sourceName: 'analytics',
+                    status: 'compiled',
+                },
+            ],
+        });
+    });
+
+    it('lists the project source and the sources of each connection when sources merge', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const offline = source('offline', 3);
+        h.plans[0].sources.push(offline);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'offline')
+                throw new DbtError('Synthetic manifest failure');
+            return {
+                manifest:
+                    dbtSource.name === 'shared'
+                        ? manifest(
+                              'shared_dimensions',
+                              'calendar',
+                              SupportedDbtAdapter.POSTGRES,
+                          )
+                        : manifest(
+                              'analytics_project',
+                              'orders',
+                              SupportedDbtAdapter.POSTGRES,
+                          ),
+                timings,
+            };
+        });
+
+        const compilation = await h.compiler.compile(h.input);
+
+        expect(compilation.compiledSources).toEqual({
+            strategy: 'merged_manifest',
+            sources: [
+                {
+                    sourceUuid: 'primary-uuid',
+                    sourceName: 'primary',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'shared-uuid',
+                    sourceName: 'shared',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'offline-uuid',
+                    sourceName: 'offline',
+                    status: 'skipped',
+                },
+                {
+                    sourceUuid: 'analytics-uuid',
+                    sourceName: 'analytics',
+                    status: 'compiled',
+                },
+            ],
+        });
+    });
+
+    it('lists the sources of a connection that failed as skipped', async () => {
+        const h = harness({ extraCredentials: postgres });
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+
+        expect(compilation.compiledSources?.sources).toEqual([
+            {
+                sourceUuid: 'primary-uuid',
+                sourceName: 'primary',
+                status: 'compiled',
+            },
+            {
+                sourceUuid: 'shared-uuid',
+                sourceName: 'shared',
+                status: 'compiled',
+            },
+            {
+                sourceUuid: 'analytics-uuid',
+                sourceName: 'analytics',
+                status: 'skipped',
+            },
+        ]);
     });
 
     it('names no source when sources do not compile individually', async () => {
