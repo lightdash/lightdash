@@ -439,6 +439,42 @@ type BodyRowsProps<TData extends RowData> = {
     visibleColumnIds: string;
 };
 
+type BodyRowItem<TData extends RowData> = {
+    row: Row<TData>;
+    virtualRow?: VirtualItem;
+    isDetail: boolean;
+};
+
+const getBodyRowItems = <TData extends RowData>(
+    rows: Row<TData>[],
+    virtualRows: VirtualItem[] | undefined,
+    withDetailRows: boolean,
+): BodyRowItem<TData>[] => {
+    const itemsPerRow = withDetailRows ? 2 : 1;
+    if (virtualRows) {
+        return virtualRows.flatMap((virtualRow) => {
+            const row = rows[Math.floor(virtualRow.index / itemsPerRow)];
+            return row
+                ? [
+                      {
+                          row,
+                          virtualRow,
+                          isDetail: virtualRow.index % itemsPerRow === 1,
+                      },
+                  ]
+                : [];
+        });
+    }
+    return rows.flatMap((row) =>
+        withDetailRows
+            ? [
+                  { row, isDetail: false },
+                  { row, isDetail: true },
+              ]
+            : [{ row, isDetail: false }],
+    );
+};
+
 const BodyRows = <TData extends RowData>({
     table,
     columnWindow,
@@ -448,32 +484,51 @@ const BodyRows = <TData extends RowData>({
 }: BodyRowsProps<TData>) => {
     const options = table.lightdashOptions;
     const columns = table.getVisibleLeafColumns();
-    const rowsToRender = virtualRows
-        ? virtualRows
-              .map((virtualRow) => ({
-                  row: rows[virtualRow.index],
-                  virtualRow,
-              }))
-              .filter(
-                  (
-                      row,
-                  ): row is {
-                      row: NonNullable<(typeof rows)[number]>;
-                      virtualRow: VirtualItem;
-                  } => row.row !== undefined,
-              )
-        : rows.map((row) => ({ row, virtualRow: undefined }));
+    const columnSpan = columnWindow?.slots.length ?? columns.length;
+    const withDetailRows = options.renderDetailPanel !== undefined;
+    const rowsToRender = getBodyRowItems(rows, virtualRows, withDetailRows);
+    const renderDetailPanel = (row: Row<TData>) => {
+        const panel = options.renderDetailPanel?.({ row, table });
+        return panel === null || panel === undefined || panel === false
+            ? null
+            : panel;
+    };
 
     return (
         <>
-            {rowsToRender.map(({ row, virtualRow }) => {
+            {rowsToRender.map(({ row, virtualRow, isDetail }) => {
+                const isLastDataRow = row === rows[rows.length - 1];
+
+                if (isDetail) {
+                    const panel = renderDetailPanel(row);
+                    return (
+                        <Table.Tr
+                            key={`${row.id}-detail`}
+                            hidden={panel === null}
+                            className={cx(isLastDataRow && classes.lastBodyRow)}
+                            data-index={virtualRow?.index}
+                            ref={virtualRow ? measureElement : undefined}
+                        >
+                            {panel === null ? null : (
+                                <Table.Td
+                                    className={classes.detailCell}
+                                    colSpan={columnSpan}
+                                >
+                                    {panel}
+                                </Table.Td>
+                            )}
+                        </Table.Tr>
+                    );
+                }
+
                 const rowProps = sanitizeMantineProps(
                     resolveProps(options.mantineTableBodyRowProps, {
                         row,
                         table,
                     }),
                 );
-                const isLastDataRow = row === rows[rows.length - 1];
+                const hasOpenDetail =
+                    withDetailRows && renderDetailPanel(row) !== null;
                 const cells = columnWindow ? undefined : row.getVisibleCells();
 
                 return (
@@ -485,7 +540,9 @@ const BodyRows = <TData extends RowData>({
                             rowProps.onClick !== undefined &&
                                 classes.clickableRow,
                             row.getIsSelected() && classes.rowSelected,
-                            isLastDataRow && classes.lastBodyRow,
+                            isLastDataRow &&
+                                !hasOpenDetail &&
+                                classes.lastBodyRow,
                             rowProps.className,
                         )}
                         data-index={virtualRow?.index}
@@ -737,11 +794,15 @@ export const ContentTable = <TData extends RowData>({
     const isResizingColumn = Boolean(
         table.getState().columnSizingInfo.isResizingColumn,
     );
+    const withDetailRows = options.renderDetailPanel !== undefined;
+    const estimateRowSize =
+        options.rowVirtualizerProps?.estimateSize ?? defaultEstimateSize;
     const rowVirtualizer = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
-        count: rows.length,
+        count: withDetailRows ? rows.length * 2 : rows.length,
         enabled: enableVirtualization,
-        estimateSize:
-            options.rowVirtualizerProps?.estimateSize ?? defaultEstimateSize,
+        estimateSize: withDetailRows
+            ? (index) => (index % 2 === 1 ? 0 : estimateRowSize())
+            : estimateRowSize,
         getScrollElement: () => containerRef.current,
         overscan: options.rowVirtualizerProps?.overscan ?? 10,
     });
