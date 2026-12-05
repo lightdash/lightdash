@@ -1,5 +1,8 @@
 import {
+    getItemId,
     getLiveIntegrationCatalogEntry,
+    MetricType,
+    type AdditionalMetric,
     type Explore,
     type MetricQuery,
 } from '@lightdash/common';
@@ -23,6 +26,17 @@ const parseOrNull = (sql: string): Statement[] | null => {
     }
 };
 
+/** The names a query's SELECT list gives its columns with AS. */
+const getSelectAliases = (sql: string): Set<string> => {
+    const [statement] = parseOrNull(sql) ?? [];
+    if (statement?.type !== 'select') return new Set();
+    return new Set(
+        (statement.columns ?? []).flatMap((column) =>
+            column.alias ? [column.alias.name] : [],
+        ),
+    );
+};
+
 /** The `live.<table>` names a SQL query reads; none when it reads none or doesn't parse. */
 export const getLiveSqlTables = (sql: string): string[] => {
     const statements = parseOrNull(sql);
@@ -39,11 +53,51 @@ export const getLiveSqlTables = (sql: string): string[] => {
     return [...names];
 };
 
-/** Whether a live source runs SQL over its tables: its catalog is the SQL kind. */
+/**
+ * Whether SQL can read a live explore as a table: a SQL or Records source,
+ * whose tables are objects. A Reports source's grain comes from the
+ * report, so it isn't a free table.
+ */
 export const isSqlLiveExplore = (explore: Explore): boolean =>
     explore.apiSource !== undefined &&
     isLiveIntegrationRegistered(explore.apiSource.integration) &&
-    getLiveIntegration(explore.apiSource.integration).catalog.kind === 'sql';
+    getLiveIntegration(explore.apiSource.integration).catalog.kind !==
+        'reports';
+
+/** What pgwire compiles `COUNT(*)` to: an ad-hoc count of rows. */
+const isRowCount = (metric: AdditionalMetric) =>
+    metric.type === MetricType.COUNT && metric.sql === '*';
+
+/**
+ * `COUNT(*)` reads as the table's own Count, which every live source
+ * answers, rather than an ad-hoc metric most can't run. Tables without a
+ * Count keep the ad-hoc one.
+ */
+const toTableCount = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): MetricQuery => {
+    const rowCount = metricQuery.additionalMetrics?.find(isRowCount);
+    const count = Object.values(
+        explore.tables[explore.baseTable]?.metrics ?? {},
+    ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
+    if (!rowCount || !count) return metricQuery;
+    // HAVING can't name COUNT(*) on a live table (only an alias, which refuses), so selection and sorts do
+    const from = getItemId(rowCount);
+    const to = getItemId(count);
+    const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
+    return {
+        ...metricQuery,
+        metrics: [...new Set(metricQuery.metrics.map(rename))],
+        sorts: metricQuery.sorts.map((sort) => ({
+            ...sort,
+            fieldId: rename(sort.fieldId),
+        })),
+        additionalMetrics: metricQuery.additionalMetrics?.filter(
+            (metric) => metric !== rowCount,
+        ),
+    };
+};
 
 const refuseSql = (message: string) =>
     refuseLiveQuery('live_source.refused.sql', message);
@@ -91,8 +145,10 @@ export const compileLiveSql = ({
             `Can't run this SQL on ${label}: "${calculation.name}" isn't a column of ${explore.label}. Window functions and expressions over columns aren't supported on live tables.`,
         );
     }
+    // Rows come back under each column's key, so a name given with AS would be lost
+    const aliases = getSelectAliases(sql);
     const renamed = compiled.columns.find(
-        (column) => column.name !== column.source,
+        (column) => column.name !== column.source && aliases.has(column.name),
     );
     if (renamed) {
         throw refuseSql(
@@ -109,8 +165,21 @@ export const compileLiveSql = ({
             `Can't run this SQL on ${label}: it selects ${duplicate.source} twice. Select each column once.`,
         );
     }
+    const metricQuery = toTableCount(explore, compiled.metricQuery);
+    const [aggregate] = metricQuery.additionalMetrics ?? [];
+    if (
+        aggregate &&
+        explore.apiSource?.capabilities?.pushdown.customMetrics !== 'native'
+    ) {
+        const expression = aggregate.baseDimensionName
+            ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
+            : aggregate.name;
+        throw refuseSql(
+            `Can't run this SQL on ${label}: ${expression} isn't a metric of ${explore.label}, and ${label} can't compute it in SQL. Select one of its metrics, or add ${expression} to its model as a metric.`,
+        );
+    }
     return {
-        ...compiled.metricQuery,
+        ...metricQuery,
         limit: Math.min(
             compiled.metricQuery.limit,
             limit ?? compiled.metricQuery.limit,

@@ -160,7 +160,7 @@ const getWarehouseTables = (explore: Explore) =>
     [explore.baseTable, ...explore.joinedTables.map((join) => join.table)].map(
         (table) => {
             if (explore.apiSource) {
-                // A live source has no warehouse table; SQL reads a SQL-kind one, joins included, as live.<explore>
+                // A live source has no warehouse table; SQL reads a SQL or Records one, joins included, as live.<explore>
                 return {
                     table,
                     warehouseTable: isSqlLiveExplore(explore)
