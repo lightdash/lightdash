@@ -478,6 +478,12 @@ export type LiveHttpRequest = {
     /** A query string sent exactly as given, for APIs whose syntax must stay unencoded. */
     rawQuery?: string;
     body: unknown;
+    /**
+     * A file download: the response body is a Buffer of the file's bytes,
+     * up to the storage file limit, following one redirect to a signed
+     * download URL.
+     */
+    binary?: boolean;
 };
 
 export type LiveTestSummary = {
@@ -489,7 +495,7 @@ export type LiveHttpResponse = {
     status: number;
     /** Header names in lowercase. */
     headers: Record<string, string>;
-    /** Parsed JSON, or the raw text when the body is not JSON. */
+    /** Parsed JSON, the raw text when the body is not JSON, or a Buffer for a `binary` request. */
     body: unknown;
 };
 

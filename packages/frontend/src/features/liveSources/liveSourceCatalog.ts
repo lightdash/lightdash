@@ -16,6 +16,7 @@ import attioIcon from './icons/attio.svg';
 import githubIcon from './icons/github.svg';
 import googleAdsIcon from './icons/google-ads.svg';
 import googleAnalyticsIcon from './icons/google-analytics.svg';
+import googleDriveIcon from './icons/google-drive.svg';
 import googleSearchConsoleIcon from './icons/google-search-console.svg';
 import hubspotIcon from './icons/hubspot.svg';
 import jiraIcon from './icons/jira.svg';
@@ -93,6 +94,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.SENTRY]: sentryIcon,
     [ApiConnectorType.AIRTABLE]: airtableIcon,
     [ApiConnectorType.STATSIG]: statsigIcon,
+    [ApiConnectorType.GOOGLE_DRIVE]: googleDriveIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -130,6 +132,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.SENTRY,
     ApiConnectorType.AIRTABLE,
     ApiConnectorType.STATSIG,
+    ApiConnectorType.GOOGLE_DRIVE,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */

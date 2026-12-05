@@ -10482,7 +10482,8 @@
                     "supabase",
                     "sentry",
                     "airtable",
-                    "statsig"
+                    "statsig",
+                    "google_drive"
                 ],
                 "type": "string"
             },
@@ -17517,6 +17518,55 @@
                 "type": "object",
                 "description": "A Statsig project, read through the Console API with a Console API key.\nThe key belongs to one project, so the source stores nothing else."
             },
+            "ApiConnectorType.GOOGLE_DRIVE": {
+                "enum": ["google_drive"],
+                "type": "string"
+            },
+            "LiveStorageSelectionItem": {
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Shown in the picker's footer; files are read by id."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["folder", "file"]
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "required": ["name", "kind", "id"],
+                "type": "object",
+                "description": "A file or folder a storage source picks: what its settings store."
+            },
+            "LiveStorageSelection": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveStorageSelectionItem"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["items"],
+                "type": "object",
+                "description": "What a storage source covers: files, and folders covering the files\ndirectly in them. Stored on the source's settings."
+            },
+            "GoogleDriveApiSource": {
+                "properties": {
+                    "selection": {
+                        "$ref": "#/components/schemas/LiveStorageSelection",
+                        "description": "The picked files, each read as one table per sheet."
+                    },
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.GOOGLE_DRIVE"
+                    }
+                },
+                "required": ["selection", "connector"],
+                "type": "object",
+                "description": "Files on Google Drive, read with the `drive.file` scope: Google Sheets,\nxlsx and CSV files the admin picked with the Google Picker."
+            },
             "ExternalConnectionApiSource": {
                 "anyOf": [
                     {
@@ -17575,6 +17625,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/StatsigApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/GoogleDriveApiSource"
                     }
                 ],
                 "description": "Connector settings of a live source; the server fixes its access rules."
