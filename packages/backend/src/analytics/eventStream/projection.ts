@@ -12,7 +12,8 @@ export type StreamName =
     | 'mcp_tool_calls'
     | 'content_views'
     | 'embed_view_events'
-    | 'agent_request_events';
+    | 'agent_request_events'
+    | 'search_events';
 
 /**
  * Common envelope stamped on every row pushed into the usage event stream.

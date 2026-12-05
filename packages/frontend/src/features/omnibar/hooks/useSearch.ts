@@ -2,6 +2,7 @@ import {
     type ApiError,
     type SearchFilters,
     type SearchResults,
+    type SearchSource,
 } from '@lightdash/common';
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
@@ -35,7 +36,8 @@ type Params = UseQueryOptions<SearchResults, ApiError, SearchResultMap> & {
     projectUrlIdentifier?: string;
     query?: string;
     filters?: SearchFilters;
-    source: 'omnibar' | 'ai_search_box';
+    source: SearchSource;
+    searchSessionId?: string;
 };
 
 const useSearch = ({
@@ -44,17 +46,25 @@ const useSearch = ({
     query = '',
     filters,
     source,
+    searchSessionId,
     ...params
 }: Params) => {
     const lightdashApi = useLightdashApi();
     return useQuery<SearchResults, ApiError, SearchResultMap>({
-        queryKey: [projectUuid, 'search', filters ?? 'all', query],
+        queryKey: [
+            projectUuid,
+            'search',
+            filters ?? 'all',
+            query,
+            searchSessionId ?? null,
+        ],
         queryFn: () =>
             getSearchResults(lightdashApi, {
                 projectUuid,
                 query,
                 filters,
                 source,
+                searchSessionId,
             }),
         retry: false,
         enabled: hasMinQueryLength(query),

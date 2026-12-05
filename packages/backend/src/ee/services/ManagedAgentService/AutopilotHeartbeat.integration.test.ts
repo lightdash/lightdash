@@ -1128,6 +1128,7 @@ describe.skipIf(process.env.AUTOPILOT_HEARTBEAT_EVAL !== 'true')(
                 'get_stale_dashboards',
                 'get_broken_content',
                 'get_user_questions',
+                'get_abandoned_searches',
                 'get_inactive_users',
                 'get_orphaned_content',
                 'get_unused_agents',

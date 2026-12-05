@@ -3,11 +3,15 @@ import {
     getRequestMethod,
     LightdashRequestMethodHeader,
     NotFoundError,
+    ParameterError,
     ProjectCatalog,
+    SearchItemType,
     TablesConfiguration,
+    type SearchSource,
 } from '@lightdash/common';
 import express, { type Router } from 'express';
 import path from 'path';
+import { z } from 'zod';
 import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
@@ -71,15 +75,21 @@ projectRouter.get(
     isAuthenticated,
     async (req, res, next) => {
         try {
-            const { type, fromDate, toDate, createdByUuid, verifiedOnly } =
-                req.query;
+            const {
+                type,
+                fromDate,
+                toDate,
+                createdByUuid,
+                verifiedOnly,
+                searchSessionId,
+            } = req.query;
             const results = await req.services
                 .getSearchService()
                 .getSearchResults(
                     req.user!,
                     getObjectValue(req.params, 'projectUuid'),
                     getObjectValue(req.params, 'query'),
-                    req.query.source as 'omnibar' | 'ai_search_box' | undefined,
+                    req.query.source as SearchSource | undefined,
                     {
                         type: type?.toString(),
                         fromDate: fromDate?.toString(),
@@ -87,8 +97,43 @@ projectRouter.get(
                         createdByUuid: createdByUuid?.toString(),
                         verifiedOnly: verifiedOnly === 'true',
                     },
+                    searchSessionId?.toString(),
                 );
             res.json({ status: 'ok', results });
+        } catch (e) {
+            next(e);
+        }
+    },
+);
+
+const searchOpenedBodySchema = z.object({
+    searchSessionId: z.string().uuid(),
+    query: z.string().optional(),
+    source: z.enum(['omnibar', 'ai_search_box']).optional(),
+    resultType: z.nativeEnum(SearchItemType),
+    resultId: z.string().max(500),
+});
+
+projectRouter.post(
+    '/search/opened',
+    allowApiKeyAuthentication,
+    isAuthenticated,
+    async (req, res, next) => {
+        try {
+            const parsed = searchOpenedBodySchema.safeParse(req.body);
+            if (!parsed.success) {
+                throw new ParameterError(
+                    'Invalid search result opened payload',
+                );
+            }
+            await req.services
+                .getSearchService()
+                .trackSearchResultOpened(
+                    req.user!,
+                    getObjectValue(req.params, 'projectUuid'),
+                    parsed.data,
+                );
+            res.json({ status: 'ok' });
         } catch (e) {
             next(e);
         }

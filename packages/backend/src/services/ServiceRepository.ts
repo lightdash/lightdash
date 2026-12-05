@@ -1653,6 +1653,7 @@ export class ServiceRepository
                 new SearchService({
                     documentService: this.getDocumentService(),
                     analytics: this.context.lightdashAnalytics,
+                    analyticsModel: this.models.getAnalyticsModel(),
                     projectModel: this.models.getProjectModel(),
                     searchModel: this.models.getSearchModel(),
                     spaceModel: this.models.getSpaceModel(),

@@ -99,6 +99,11 @@ import {
 } from '../../../analytics/systemExplores/plainNames';
 import { queryContextNameSql } from '../../../analytics/systemExplores/queryContextNames';
 import {
+    searchSessionsColumns,
+    searchSessionsMetrics,
+    searchSessionsSql,
+} from '../../../analytics/systemExplores/searchSessions';
+import {
     semanticUsageColumns,
     semanticUsageMetrics,
     semanticUsageSql,
@@ -220,6 +225,16 @@ const metricLabels: Record<string, Record<string, string>> = {
     tool_activity: { total_calls: 'Tool calls' },
     export_events: { total_downloads: 'Downloads' },
     semantic_usage: { total_queries: 'Queries' },
+    search_sessions: {
+        total_searches: 'Searches',
+        abandoned_searches: 'Abandoned searches',
+        opened_searches: 'Opened searches',
+        zero_result_searches: 'Zero-result searches',
+        zero_result_abandoned_searches: 'Zero-result abandoned searches',
+        distinct_searchers: 'People searching',
+        distinct_abandoned_searchers: 'People who gave up',
+        avg_result_count: 'Average results',
+    },
     people_adoption: {
         people_without_observed_activity: 'People who have not used Lightdash',
     },
@@ -246,6 +261,7 @@ const plainNameLabels: Record<string, string> = {
     field_origin: 'Defined in',
     is_deleted: 'Deleted',
     owner_status: 'Owner status',
+    source: 'Search surface',
 };
 const contentTypeNames = {
     saved_chart: 'Chart',
@@ -286,6 +302,7 @@ export const analyticsExploreNames = [
     'people_membership',
     'embed_reach',
     'embed_view_events',
+    'search_sessions',
 ] as const;
 
 // Keep managed chart field IDs and existing filter targets stable.
@@ -321,6 +338,10 @@ export const createAnalyticsExplores = (): Explore[] => {
             embed_view_events: {
                 columns: embedViewExploreColumns,
                 metrics: embedViewExploreMetrics,
+            },
+            search_sessions: {
+                columns: searchSessionsColumns,
+                metrics: searchSessionsMetrics,
             },
             historical_activity: {
                 columns: historicalActivityColumns,
@@ -470,7 +491,8 @@ export const createAnalyticsExplores = (): Explore[] => {
             name === 'data_app_reach' ||
             name === 'data_app_outcomes' ||
             name === 'people_adoption' ||
-            name === 'people_membership'
+            name === 'people_membership' ||
+            name === 'search_sessions'
                 ? model[name]
                 : {
                       columns: compactedStreamSchemas[name],
@@ -627,6 +649,18 @@ export const createAnalyticsExplores = (): Explore[] => {
                 sql: '1.0 * SUM(${passed_count}) / NULLIF(SUM(${passed_count} + ${failed_count}), 0)',
             };
         }
+        if (name === 'search_sessions') {
+            metrics.abandonment_rate = {
+                ...base,
+                name: 'abandonment_rate',
+                label: 'Abandonment rate',
+                description:
+                    'Share of search sessions that ended without opening any result.',
+                type: MetricType.NUMBER,
+                formatOptions: { type: CustomFormatType.PERCENT, round: 1 },
+                sql: '1.0 * COUNT(${abandoned_session_id}) / NULLIF(COUNT(${search_session_id}), 0)',
+            };
+        }
         const table = {
             name: tableName,
             label,
@@ -651,6 +685,7 @@ export const createAnalyticsExplores = (): Explore[] => {
                           data_app_outcomes: dataAppOutcomesSql,
                           people_adoption: peopleAdoptionSql,
                           people_membership: currentPeopleSql,
+                          search_sessions: searchSessionsSql,
                       } as Partial<Record<typeof name, string>>
                   )[name] ?? `"${name}"`),
 
@@ -847,6 +882,24 @@ export const createAnalyticsExplores = (): Explore[] => {
         if (name === 'semantic_usage') {
             addPlainName('field_kind');
             addPlainName('field_origin');
+        }
+        if (name === 'search_sessions') {
+            addPlainName('source', {
+                names: {
+                    omnibar: 'Omnibar',
+                    ai_search_box: 'AI search box',
+                },
+            });
+            for (const column of [
+                'org_id',
+                'abandoned_session_id',
+                'opened_session_id',
+                'zero_result_session_id',
+                'zero_result_abandoned_session_id',
+                'abandoned_user_id',
+            ]) {
+                table.dimensions[column].hidden = true;
+            }
         }
         // Views and queries of Lightdash's own analytics dashboards are real activity, so they stay in
         // counts of people and queries. A tile that lists the customer's content filters them out.
@@ -1130,7 +1183,11 @@ export const createAnalyticsExplores = (): Explore[] => {
             name === 'historical_activity'
         )
             dimensions.push('agents');
-        if (name === 'ai_usage' || name === 'historical_activity')
+        if (
+            name === 'ai_usage' ||
+            name === 'historical_activity' ||
+            name === 'search_sessions'
+        )
             dimensions.push('projects');
         const dimensionTables = Object.fromEntries(
             dimensions.map((dimension) => {
