@@ -406,6 +406,50 @@ describe('TRINO', () => {
     });
 });
 
+describe('FABRIC', () => {
+    test('composes only personal identity and preserves connection policy', () => {
+        const connection = {
+            type: WarehouseTypes.FABRIC,
+            host: 'connection-host',
+            port: 1433,
+            database: 'connection-db',
+            schema: 'dbo',
+            authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+            tenantId: 'connection-tenant',
+            clientId: 'connection-client',
+            clientSecret: 'connection-secret',
+            requireUserCredentials: true,
+        } as CreateWarehouseCredentials;
+        const stored = {
+            ...maliciousExtras,
+            type: WarehouseTypes.FABRIC,
+            clientId: 'personal-client',
+            clientSecret: 'personal-secret',
+        };
+        const originalConnection = structuredClone(connection);
+        const originalStored = structuredClone(stored);
+        const personal = project(stored);
+        const originalPersonal = structuredClone(personal);
+        expect(
+            composePersonalWarehouseCredentials(connection, personal),
+        ).toEqual({
+            type: WarehouseTypes.FABRIC,
+            host: 'connection-host',
+            port: 1433,
+            database: 'connection-db',
+            schema: 'dbo',
+            authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+            tenantId: 'connection-tenant',
+            clientId: 'personal-client',
+            clientSecret: 'personal-secret',
+            requireUserCredentials: true,
+        });
+        expect(connection).toEqual(originalConnection);
+        expect(stored).toEqual(originalStored);
+        expect(personal).toEqual(originalPersonal);
+    });
+});
+
 describe('CLICKHOUSE', () => {
     test('composes only personal identity and preserves connection policy', () => {
         const connection = {

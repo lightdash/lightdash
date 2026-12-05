@@ -87,10 +87,11 @@ seeds:
           balance_date: date
       sl_lod_orders_raw:
         +column_types:
-          amount: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+          amount: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
     raw_customers:
       +column_types:
-        created: timestamp
+        # T-SQL's timestamp is a row version rather than a date.
+        created: "{{ 'datetime2(6)' if target.type == 'fabric' else 'timestamp' }}"
     raw_orders:
       +column_types:
         order_date: date
@@ -103,10 +104,10 @@ seeds:
         prospect_count: integer
     raw_tracks:
       +column_types:
-        # Snowflake cannot parse the "UTC" suffix; it loads text and tracks.sql converts it.
-        timestamp: "{{ 'varchar' if target.type == 'snowflake' else 'timestamp' }}"
+        # Snowflake and Fabric cannot parse the "UTC" suffix; they load text and tracks.sql converts it.
+        timestamp: "{{ 'varchar' if target.type == 'snowflake' else ('varchar(40)' if target.type == 'fabric' else 'timestamp') }}"
     raw_product_events:
       +column_types:
         event_id: integer
         user_id: integer
-        event_timestamp: timestamp
+        event_timestamp: "{{ 'datetime2(6)' if target.type == 'fabric' else 'timestamp' }}"

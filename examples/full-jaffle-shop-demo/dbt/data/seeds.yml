@@ -17,6 +17,8 @@ seeds:
             timestamp
           {%- elif target.type in ['trino', 'athena'] -%}
             timestamp with time zone
+          {%- elif target.type == 'fabric' -%}
+            varchar(40)
           {%- else -%}
             timestamptz
           {%- endif -%}
@@ -29,6 +31,8 @@ seeds:
             DateTime64(3)
           {%- elif target.type == 'bigquery' -%}
             datetime
+          {%- elif target.type == 'fabric' -%}
+            datetime2(6)
           {%- else -%}
             timestamp
           {%- endif -%}
@@ -41,15 +45,17 @@ seeds:
             timestamp
           {%- elif target.type in ['trino', 'athena'] -%}
             timestamp with time zone
+          {%- elif target.type == 'fabric' -%}
+            varchar(40)
           {%- else -%}
             timestamptz
           {%- endif -%}
   - name: raw_events
     config:
       column_types:
-        timestamp_tz: "{{ 'timestamp_tz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
-        timestamp_ltz: "{{ 'timestamp_ltz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
-        timestamp_ntz: "{{ 'timestamp_ntz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
+        timestamp_tz: "{{ 'timestamp_tz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else ('varchar(40)' if target.type == 'fabric' else 'timestamp'))) }}"
+        timestamp_ltz: "{{ 'timestamp_ltz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else ('varchar(40)' if target.type == 'fabric' else 'timestamp'))) }}"
+        timestamp_ntz: "{{ 'timestamp_ntz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else ('varchar(40)' if target.type == 'fabric' else 'timestamp'))) }}"
   - name: raw_generated
     config:
       column_types:
@@ -86,31 +92,32 @@ seeds:
         primary_key: integer
         # Values arrive as strings like "$54.98"; keep the seed column textual
         # and cast in downstream models so all warehouses can load the raw data.
-        currency: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
+        currency: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar') }}"
         # Only Postgres and Snowflake parse "7:01 AM" as TIME; everywhere else the column stays text.
-        time: "{{ 'time' if target.type in ['postgres', 'redshift', 'snowflake'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
+        time: "{{ 'time' if target.type in ['postgres', 'redshift', 'snowflake'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar')) }}"
   - name: raw_subscriptions
     config:
       column_types:
         id: integer
         customer_id: integer
         plan_id: integer
-        start_date: timestamp
-        end_date: timestamp
-        active: boolean
+        # T-SQL has no boolean, and its timestamp is a row version rather than a date.
+        start_date: "{{ 'datetime2(6)' if target.type == 'fabric' else 'timestamp' }}"
+        end_date: "{{ 'datetime2(6)' if target.type == 'fabric' else 'timestamp' }}"
+        active: "{{ 'bit' if target.type == 'fabric' else 'boolean' }}"
   - name: raw_product_events
     config:
       column_types:
         event_id: integer
         user_id: integer
-        event_timestamp: timestamp
+        event_timestamp: "{{ 'datetime2(6)' if target.type == 'fabric' else 'timestamp' }}"
         # JSON arrives as text; only Postgres loads it into a native JSON column.
-        event_properties: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
+        event_properties: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar')) }}"
   - name: raw_plan
     config:
       column_types:
         # JSON arrives as text; only Postgres loads it into a native JSON column.
-        metadata: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
+        metadata: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar')) }}"
   - name: raw_order_statuses
     description: "Order status lookup table — labels and priority for each status"
     config:
@@ -118,7 +125,7 @@ seeds:
         joins: []
       column_types:
         status_priority: integer
-        is_active: boolean
+        is_active: "{{ 'bit' if target.type == 'fabric' else 'boolean' }}"
     columns:
       - name: status
         description: "Order status code"
@@ -151,7 +158,7 @@ seeds:
         # DuckDB sniffs integer columns as BIGINT; force bigint to avoid type mismatch.
         # BigQuery load jobs only accept its own type names.
         building_id: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
-        address_zip: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
+        address_zip: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar') }}"
         construction_year: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
         last_renovation_year: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
         building_age_years: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
@@ -203,74 +210,74 @@ seeds:
         insurance_claims_5yr: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
         total_work_orders_ytd: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
         open_work_orders: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
-        sprinkler_coverage: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
+        sprinkler_coverage: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else ('varchar(8000)' if target.type == 'fabric' else 'varchar') }}"
   - name: raw_orders
     config:
       column_types:
-        shipping_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        tax_rate: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        shipping_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        tax_rate: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_health_visits
     config:
       column_types:
-        visit_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        visit_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_parts
     config:
       column_types:
-        unit_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        retail_price: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        markup_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        average_monthly_usage: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        weight_lbs: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        import_duty_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        total_value_in_stock: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        inventory_turnover_ratio: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        carrying_cost_annual: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        storage_cost_monthly: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        insurance_value: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        shrinkage_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        damage_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        failure_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        return_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        customer_rating: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        supplier_rating: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        supplier_lead_time_reliability: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        unit_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        retail_price: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        markup_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        average_monthly_usage: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        weight_lbs: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        import_duty_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        total_value_in_stock: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        inventory_turnover_ratio: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        carrying_cost_annual: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        storage_cost_monthly: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        insurance_value: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        shrinkage_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        damage_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        failure_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        return_rate_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        customer_rating: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        supplier_rating: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        supplier_lead_time_reliability: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_technicians
     config:
       column_types:
-        base_salary: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        hourly_rate: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        overtime_rate: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        current_location_lat: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        current_location_lon: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        average_rating: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        average_resolution_time_hours: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        first_time_fix_rate: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        customer_satisfaction_score: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        utilization_rate: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        billable_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        non_billable_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        overtime_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        base_salary: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        hourly_rate: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        overtime_rate: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        current_location_lat: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        current_location_lon: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        average_rating: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        average_resolution_time_hours: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        first_time_fix_rate: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        customer_satisfaction_score: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        utilization_rate: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        billable_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        non_billable_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        overtime_hours_ytd: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_work_orders
     config:
       column_types:
-        labor_hours: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        labor_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        materials_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        total_cost: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        resolution_time_hours: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        sla_resolution_target_hours: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
-        discount_percent: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        labor_hours: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        labor_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        materials_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        total_cost: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        resolution_time_hours: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        sla_resolution_target_hours: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
+        discount_percent: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_regional_sales
     config:
       column_types:
         units_sold: integer
-        revenue: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        revenue: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
         customer_id: integer
   - name: raw_country_orders
     config:
       column_types:
-        amount: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        amount: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"
   - name: raw_order_currencies
     config:
       column_types:
-        converted_amount: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
+        converted_amount: "{{ 'double' if target.type in ['athena', 'trino'] else ('float' if target.type == 'fabric' else 'numeric') }}"

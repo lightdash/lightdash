@@ -185,6 +185,8 @@
     DATEADD('day', {{ days }}, {{ date_col }})
   {% elif target.type == 'clickhouse' %}
     addDays({{ date_col }}, {{ days }})
+  {% elif target.type == 'fabric' %}
+    DATEADD(day, {{ days }}, {{ fabric_current_date(date_col) }})
   {% else %}
     ({{ date_col }} + {{ days }})
   {% endif %}
@@ -201,6 +203,8 @@
     FLOOR(MONTHS_BETWEEN(CURRENT_DATE, CAST({{ date_col }} AS DATE)) / 12)
   {% elif target.type == 'clickhouse' %}
     age('year', toDate({{ date_col }}), today())
+  {% elif target.type == 'fabric' %}
+    FLOOR(DATEDIFF(day, CAST({{ date_col }} AS DATE), GETDATE()) / 365.25)
   {% else %}
     date_part('year', age(current_date, {{ date_col }}::date))
   {% endif %}
@@ -212,6 +216,8 @@
     CAST({{ column }} AS DOUBLE)
   {% elif target.type == 'bigquery' %}
     CAST({{ column }} AS FLOAT64)
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS FLOAT)
   {% else %}
     {{ column }}::float
   {% endif %}
@@ -223,7 +229,7 @@
 {% macro json_extract_string(column, key) %}
   {% if target.type == 'trino' or target.type == 'athena' %}
     JSON_EXTRACT_SCALAR(CAST({{ column }} AS JSON), '$.{{ key }}')
-  {% elif target.type == 'bigquery' %}
+  {% elif target.type == 'bigquery' or target.type == 'fabric' %}
     JSON_VALUE({{ column }}, '$.{{ key }}')
   {% elif target.type in ['databricks', 'spark'] %}
     get_json_object({{ column }}, '$.{{ key }}')
@@ -246,6 +252,9 @@
     listagg(distinct {{ column }}, ', ')
   {% elif target.type == 'clickhouse' %}
     arrayStringConcat(groupUniqArray({{ column }}), ', ')
+  {% elif target.type == 'fabric' %}
+    {# T-SQL STRING_AGG has no DISTINCT, so repeated values are kept. #}
+    STRING_AGG(CAST({{ column }} AS VARCHAR(8000)), ', ')
   {% else %}
     string_agg(distinct {{ column }}, ', ')
   {% endif %}
@@ -265,10 +274,15 @@
     DECODE(DAYOFWEEKISO({{ date_col }}), 1, 'Monday', 2, 'Tuesday', 3, 'Wednesday', 4, 'Thursday', 5, 'Friday', 6, 'Saturday', 7, 'Sunday')
   {% elif target.type == 'clickhouse' %}
     dateName('weekday', {{ date_col }})
+  {% elif target.type == 'fabric' %}
+    DATENAME(weekday, {{ date_col }})
   {% else %}
     to_char({{ date_col }}, 'Day')
   {% endif %}
 {% endmacro %}
+
+{# Models pass a bare current_date, which Fabric Warehouse does not accept. #}
+{% macro fabric_current_date(expression) %}{{ 'CAST(GETDATE() AS DATE)' if expression | lower | trim == 'current_date' else expression }}{% endmacro %}
 
 {# Unsupported feature placeholder #}
 {% macro unsupported(feature_name) %}
