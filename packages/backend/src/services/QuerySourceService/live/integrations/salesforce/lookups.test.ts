@@ -111,7 +111,7 @@ describe('Salesforce joins along lookups', async () => {
             timezone: 'UTC',
             now: NOW,
         });
-        expect(pipeline.compose.kind).toBe('pass_through');
+        expect(pipeline.local.kind).toBe('pass_through');
         const { compiled } = getSingleLiveFetch(pipeline);
         return {
             compiled,

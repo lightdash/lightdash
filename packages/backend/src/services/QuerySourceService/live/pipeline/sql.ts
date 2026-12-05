@@ -1,17 +1,11 @@
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
-import {
-    DimensionType,
-    type FieldId,
-    type ResultColumns,
-} from '@lightdash/common';
-import { refuseLiveQuery } from '../query/refuse';
-import { toNumber } from './bins';
+import { DimensionType, type FieldId } from '@lightdash/common';
 import type { LiveRows } from './pipeline';
 
 /**
- * A column the composer step adds to every row, computed by DuckDB from the
+ * A column the local step adds to every row, computed by DuckDB from the
  * row's other columns. `sql` is a DuckDB expression whose column
- * references are quoted field ids, as `toLiveSqlColumnRef` writes them.
+ * references are written by `toLiveSqlColumnRef` or `toLiveSqlTypedRef`.
  */
 export type LiveSqlColumn = {
     fieldId: FieldId;
@@ -20,9 +14,7 @@ export type LiveSqlColumn = {
     label: string;
 };
 
-const TABLE = 'live_rows';
-const ORDINAL = '__live_row';
-/** Custom SQL past this long stops, instead of holding the query open. */
+/** SQL past this long stops, instead of holding the query open. */
 const TIMEOUT_MS = 30_000;
 /**
  * Each query gets its own database: one thread and a small memory cap keep
@@ -38,11 +30,75 @@ const INSTANCE_OPTIONS = {
     allow_community_extensions: 'false',
 };
 
-/** A column reference in a `LiveSqlColumn`'s SQL. */
-export const toLiveSqlColumnRef = (fieldId: FieldId) =>
+/** The column every loaded table carries: the row's place in its fetch. */
+export const LIVE_ROW_ORDINAL = '__row';
+
+/** A column or table reference in the local step's SQL. */
+export const toLiveSqlColumnRef = (fieldId: string) =>
     `"${fieldId.replaceAll('"', '""')}"`;
 
-const toStoredType = (type: DimensionType | undefined) => {
+/**
+ * A column as custom SQL reads it, typed as its field is: rows hold what
+ * the vendor sent, such as numbers or dates as text.
+ */
+export const toLiveSqlTypedRef = (
+    fieldId: string,
+    type: DimensionType | undefined,
+) => {
+    const ref = toLiveSqlColumnRef(fieldId);
+    switch (type) {
+        case DimensionType.NUMBER:
+            return `TRY_CAST(${ref} AS DOUBLE)`;
+        case DimensionType.BOOLEAN:
+            return `TRY_CAST(${ref} AS BOOLEAN)`;
+        case DimensionType.DATE:
+            return `TRY_CAST(${ref} AS DATE)`;
+        case DimensionType.TIMESTAMP:
+            return `TRY_CAST(${ref} AS TIMESTAMP)`;
+        default:
+            return ref;
+    }
+};
+
+/** How a loaded column holds its values: as the values are, not the field. */
+export type LiveStoredType =
+    | DimensionType.NUMBER
+    | DimensionType.BOOLEAN
+    | DimensionType.STRING;
+
+const isPresent = (value: unknown) => value !== null && value !== undefined;
+
+/** Every field a table's rows hold, typed or not. */
+const getFieldIds = ({ rows, columns }: LiveRows): FieldId[] => [
+    ...new Set([
+        ...Object.keys(columns),
+        ...rows.flatMap((row) => Object.keys(row)),
+    ]),
+];
+
+/**
+ * How each column of `table` loads: numbers when every value is a number,
+ * booleans when every value is one, text otherwise, so SQL compares the
+ * values as the rows hold them.
+ */
+export const getLiveStoredTypes = (
+    table: LiveRows,
+): Record<FieldId, LiveStoredType> =>
+    Object.fromEntries(
+        getFieldIds(table).map((fieldId): [FieldId, LiveStoredType] => {
+            const values = table.rows
+                .map((row) => row[fieldId])
+                .filter(isPresent);
+            const all = (type: string) =>
+                values.length > 0 &&
+                values.every((value) => typeof value === type);
+            if (all('number')) return [fieldId, DimensionType.NUMBER];
+            if (all('boolean')) return [fieldId, DimensionType.BOOLEAN];
+            return [fieldId, DimensionType.STRING];
+        }),
+    );
+
+const toDuckDbType = (type: LiveStoredType) => {
     switch (type) {
         case DimensionType.NUMBER:
             return 'DOUBLE';
@@ -53,20 +109,7 @@ const toStoredType = (type: DimensionType | undefined) => {
     }
 };
 
-/** How the rows read a column: dates and times are typed for date functions. */
-const toReadColumn = (fieldId: FieldId, type: DimensionType | undefined) => {
-    const ref = toLiveSqlColumnRef(fieldId);
-    switch (type) {
-        case DimensionType.DATE:
-            return `TRY_CAST(${ref} AS DATE) AS ${ref}`;
-        case DimensionType.TIMESTAMP:
-            return `TRY_CAST(${ref} AS TIMESTAMP) AS ${ref}`;
-        default:
-            return ref;
-    }
-};
-
-const toResultType = (duckdbType: string): DimensionType => {
+export const toLiveResultType = (duckdbType: string): DimensionType => {
     if (duckdbType === 'BOOLEAN') return DimensionType.BOOLEAN;
     if (duckdbType === 'DATE') return DimensionType.DATE;
     if (duckdbType.startsWith('TIMESTAMP')) return DimensionType.TIMESTAMP;
@@ -92,32 +135,40 @@ const toRowValue = (value: unknown, type: DimensionType): unknown => {
     return value;
 };
 
-const appendRows = async (
+const loadTable = async (
     connection: DuckDBConnection,
-    { rows, columns }: LiveRows,
-    fieldIds: FieldId[],
+    name: string,
+    table: LiveRows,
 ) => {
-    const appender = await connection.createAppender(`${TABLE}_stored`);
+    const types = getLiveStoredTypes(table);
+    const fieldIds = Object.keys(types);
+    await connection.run(
+        `CREATE TABLE ${toLiveSqlColumnRef(name)} (${[
+            `${LIVE_ROW_ORDINAL} BIGINT`,
+            ...fieldIds.map(
+                (fieldId) =>
+                    `${toLiveSqlColumnRef(fieldId)} ${toDuckDbType(
+                        types[fieldId],
+                    )}`,
+            ),
+        ].join(', ')})`,
+    );
+    const appender = await connection.createAppender(name);
     try {
-        rows.forEach((row, index) => {
-            appender.appendDouble(index);
+        table.rows.forEach((row, index) => {
+            appender.appendBigInt(BigInt(index));
             fieldIds.forEach((fieldId) => {
                 const value = row[fieldId];
-                const type = columns[fieldId]?.type;
-                if (value === null || value === undefined) {
+                if (!isPresent(value)) {
                     appender.appendNull();
-                } else if (type === DimensionType.NUMBER) {
-                    const number = toNumber(value);
-                    if (number === null) appender.appendNull();
-                    else appender.appendDouble(number);
-                } else if (type === DimensionType.BOOLEAN) {
-                    appender.appendBoolean(
-                        value === true || value === 'true' || value === 1,
-                    );
+                } else if (types[fieldId] === DimensionType.NUMBER) {
+                    appender.appendDouble(value as number);
+                } else if (types[fieldId] === DimensionType.BOOLEAN) {
+                    appender.appendBoolean(value as boolean);
+                } else if (typeof value === 'object') {
+                    appender.appendVarchar(JSON.stringify(value));
                 } else {
-                    appender.appendVarchar(
-                        typeof value === 'string' ? value : String(value),
-                    );
+                    appender.appendVarchar(String(value));
                 }
             });
             appender.endRow();
@@ -149,117 +200,69 @@ const runWithTimeout = async (connection: DuckDBConnection, sql: string) => {
     }
 };
 
-const toErrorMessage = (error: unknown) =>
+/** The first line of a DuckDB error, as a refusal can quote it. */
+export const toLiveSqlErrorMessage = (error: unknown) =>
     (error instanceof Error ? error.message : String(error)).split('\n')[0];
 
+/** Rows DuckDB returned, with each column's type. */
+export type LiveSqlResult = {
+    rows: Record<string, unknown>[];
+    types: Record<string, DimensionType>;
+};
+
+/** A session over the loaded tables: queries run one at a time. */
+export type LiveSqlSession = {
+    run: (sql: string) => Promise<LiveSqlResult>;
+};
+
 /**
- * Adds `added` to every row: DuckDB runs each column's SQL over the row's
- * other columns, in an in-memory database that can read nothing else.
- * Rows keep their order and their own values; SQL DuckDB can't run
- * refuses, naming the field.
+ * Loads `tables` into an in-memory DuckDB that can read nothing else, each
+ * row numbered by `LIVE_ROW_ORDINAL` and each column typed by
+ * `getLiveStoredTypes`, and hands `use` a session that runs one statement
+ * at a time over them.
  */
-export const addLiveSqlColumns = async (
-    rows: LiveRows,
-    added: LiveSqlColumn[],
-): Promise<LiveRows> => {
-    if (added.length === 0) return rows;
-    const fieldIds = Object.keys(rows.columns);
+export const withLiveSql = async <T>(
+    tables: Record<string, LiveRows>,
+    use: (session: LiveSqlSession) => Promise<T>,
+): Promise<T> => {
     const instance = await DuckDBInstance.create(':memory:', INSTANCE_OPTIONS);
     try {
         const connection = await instance.connect();
         try {
             await connection.run('SET lock_configuration = true');
-            await connection.run(
-                `CREATE TABLE ${TABLE}_stored (${[
-                    `${ORDINAL} DOUBLE`,
-                    ...fieldIds.map(
-                        (fieldId) =>
-                            `${toLiveSqlColumnRef(fieldId)} ${toStoredType(
-                                rows.columns[fieldId]?.type,
-                            )}`,
-                    ),
-                ].join(', ')})`,
+            await Object.entries(tables).reduce(
+                (loaded, [name, table]) =>
+                    loaded.then(() => loadTable(connection, name, table)),
+                Promise.resolve(),
             );
-            await appendRows(connection, rows, fieldIds);
-            await connection.run(
-                `CREATE VIEW ${TABLE} AS SELECT ${[
-                    ORDINAL,
-                    ...fieldIds.map((fieldId) =>
-                        toReadColumn(fieldId, rows.columns[fieldId]?.type),
-                    ),
-                ].join(', ')} FROM ${TABLE}_stored`,
-            );
-            const toSelect = (columns: LiveSqlColumn[]) =>
-                `SELECT ${columns
-                    .map(
-                        ({ fieldId, sql }) =>
-                            `(${sql}) AS ${toLiveSqlColumnRef(fieldId)}`,
-                    )
-                    .join(', ')} FROM ${TABLE} ORDER BY ${ORDINAL}`;
-            const run = async (columns: LiveSqlColumn[]) => {
-                // One statement only: custom SQL is an expression
-                const statements = await connection.extractStatements(
-                    toSelect(columns),
-                );
-                if (statements.count !== 1) {
-                    throw new Error('it must be one expression');
-                }
-                return runWithTimeout(connection, toSelect(columns));
-            };
-            const result = await run(added).catch(async (error) => {
-                // Name the field whose SQL can't run
-                const failed = await added.reduce<
-                    Promise<{ column: LiveSqlColumn; error: unknown } | null>
-                >(async (found, column) => {
-                    const previous = await found;
-                    if (previous) return previous;
-                    return run([column]).then(
-                        () => null,
-                        (columnError: unknown) => ({
-                            column,
-                            error: columnError,
-                        }),
+            return await use({
+                run: async (sql) => {
+                    // One statement only: custom SQL is an expression
+                    const statements = await connection.extractStatements(sql);
+                    if (statements.count !== 1) {
+                        throw new Error('it must be one expression');
+                    }
+                    const result = await runWithTimeout(connection, sql);
+                    const columnTypes = result.columnTypes();
+                    const types = Object.fromEntries(
+                        result
+                            .columnNames()
+                            .map((name, index) => [
+                                name,
+                                toLiveResultType(columnTypes[index].toString()),
+                            ]),
                     );
-                }, Promise.resolve(null));
-                throw refuseLiveQuery(
-                    'live_source.refused.custom_sql',
-                    failed
-                        ? `${failed.column.label} can't be computed from this live source's rows: ${toErrorMessage(failed.error)}.`
-                        : `A custom field can't be computed from this live source's rows: ${toErrorMessage(error)}.`,
-                );
-            });
-            const types = Object.fromEntries(
-                result
-                    .columnNames()
-                    .map((name, index) => [
-                        name,
-                        toResultType(result.columnTypes()[index].toString()),
-                    ]),
-            );
-            const values = await result.getRowObjectsJS();
-            return {
-                rows: rows.rows.map((row, index) => ({
-                    ...row,
-                    ...Object.fromEntries(
-                        added.map(({ fieldId }) => [
-                            fieldId,
-                            toRowValue(
-                                values[index]?.[fieldId],
-                                types[fieldId],
-                            ),
-                        ]),
-                    ),
-                })),
-                columns: {
-                    ...rows.columns,
-                    ...(Object.fromEntries(
-                        added.map(({ fieldId }) => [
-                            fieldId,
-                            { reference: fieldId, type: types[fieldId] },
-                        ]),
-                    ) as ResultColumns),
+                    const rows = (await result.getRowObjectsJS()).map((row) =>
+                        Object.fromEntries(
+                            Object.entries(row).map(([name, value]) => [
+                                name,
+                                toRowValue(value, types[name]),
+                            ]),
+                        ),
+                    );
+                    return { rows, types };
                 },
-            };
+            });
         } finally {
             try {
                 connection.closeSync();

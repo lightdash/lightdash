@@ -34,7 +34,6 @@ import { PYLON_CUSTOM_OBJECT_FILTER_FIELDS } from './customObjects';
 import {
     type PylonFilter,
     type PylonFilterLeaf,
-    type PylonLocalFilter,
     type PylonRequest,
 } from './run';
 
@@ -256,58 +255,36 @@ const toPylonFilter = (
  */
 const FIRST_RESPONSE = 'first_response_minutes';
 
+/** Null checks Pylon's search accepts without applying, so they are also ours. */
+const LOCAL_NULL_COLUMNS = new Set(['account_id', 'assignee_email']);
+
 /**
- * Null checks Pylon's search accepts without applying, so they are also
- * applied here; by the ID Pylon stores.
+ * The rule as the local step applies it to the rows read, if it needs to:
+ * first response with its value as a number, or a null check.
  */
-const LOCAL_NULL_COLUMNS: Record<
-    string,
-    Extract<PylonLocalFilter, { operator: 'is_null' | 'is_not_null' }>['column']
-> = {
-    account_id: 'account_id',
-    assignee_email: 'assignee_id',
-};
-
-const toFirstResponseFilter = (rule: FilterRule): PylonLocalFilter => {
-    if (
-        rule.operator !== FilterOperator.GREATER_THAN &&
-        rule.operator !== FilterOperator.LESS_THAN
-    ) {
-        throw new ParameterError(
-            `"${rule.target.fieldId}" can't use "${rule.operator}" on Pylon.`,
-        );
-    }
-    return {
-        column: FIRST_RESPONSE,
-        operator:
-            rule.operator === FilterOperator.GREATER_THAN
-                ? 'greater_than'
-                : 'less_than',
-        value: toNumber(rule.values?.[0], 'First response'),
-    };
-};
-
-/** The filter a rule needs on the rows read, if any. */
 const toLocalFilter = (
     apiName: string,
     rule: FilterRule,
-): PylonLocalFilter | null => {
-    if (apiName === FIRST_RESPONSE) return toFirstResponseFilter(rule);
-    const nullColumn = LOCAL_NULL_COLUMNS[apiName];
-    if (
-        nullColumn &&
-        (rule.operator === FilterOperator.NULL ||
-            rule.operator === FilterOperator.NOT_NULL)
-    ) {
+): FilterRule | null => {
+    if (apiName === FIRST_RESPONSE) {
+        if (
+            rule.operator !== FilterOperator.GREATER_THAN &&
+            rule.operator !== FilterOperator.LESS_THAN
+        ) {
+            throw new ParameterError(
+                `"${rule.target.fieldId}" can't use "${rule.operator}" on Pylon.`,
+            );
+        }
         return {
-            column: nullColumn,
-            operator:
-                rule.operator === FilterOperator.NULL
-                    ? 'is_null'
-                    : 'is_not_null',
+            ...rule,
+            values: [toNumber(rule.values?.[0], 'First response')],
         };
     }
-    return null;
+    return LOCAL_NULL_COLUMNS.has(apiName) &&
+        (rule.operator === FilterOperator.NULL ||
+            rule.operator === FilterOperator.NOT_NULL)
+        ? rule
+        : null;
 };
 
 const NO_VALUE_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
@@ -501,7 +478,7 @@ export const compilePylonQuery = ({
     const rules = getFilteringRules(otherFilters);
     const isFirstResponse = (rule: FilterRule) =>
         apiName(rule.target.fieldId) === FIRST_RESPONSE;
-    // Only issue search needs filters applied on the rows read
+    // Only issue search needs filters applied on the rows read, by the local step
     const localFilters =
         kind === 'issues'
             ? rules.flatMap(
@@ -546,16 +523,32 @@ export const compilePylonQuery = ({
             ),
     ];
     const { localSorts, ...sort } = toSort(kind, metricQuery.sorts, apiName);
+    // The rows also carry the fields the local step filters on
+    const readFieldIds = [
+        ...new Set([
+            ...metricQuery.dimensions,
+            ...localFilters.map(({ target }) => target.fieldId),
+        ]),
+    ];
     const request: PylonRequest = {
         kind,
         ...(type !== undefined ? { type } : {}),
         filters,
-        columns: metricQuery.dimensions.map(apiName),
+        columns: readFieldIds.map(apiName),
         ...(Object.keys(customFieldTypes).length > 0
             ? { customFieldTypes }
             : {}),
-        ...(localFilters.length > 0 ? { localFilters } : {}),
         ...sort,
     };
-    return { query: JSON.stringify(request), localSorts };
+    return {
+        query: JSON.stringify(request),
+        localSorts,
+        localFilters,
+        fieldIdsByColumn: Object.fromEntries(
+            [...readFieldIds, ...metricQuery.metrics].map((fieldId) => [
+                apiName(fieldId),
+                fieldId,
+            ]),
+        ),
+    };
 };

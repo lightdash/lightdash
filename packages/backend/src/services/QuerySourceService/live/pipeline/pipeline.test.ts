@@ -15,8 +15,8 @@ import { googleAdsIntegration } from '../integrations/googleAds';
 import { GOOGLE_ADS_MAX_QUERY_ROWS } from '../integrations/googleAds/run';
 import { connectLiveSource } from '../liveSource.mock';
 import {
-    composeLiveFetches,
-    runLiveCompose,
+    runLiveLocalStep,
+    runLiveLocalStepOnFetches,
     toLiveFetchNode,
     toLiveFetchRows,
     type LivePipeline,
@@ -82,7 +82,7 @@ const handBuilt = (query: MetricQuery): LivePipeline => ({
             compiled: compile(query),
         }),
     ],
-    compose: { kind: 'pass_through', nodeId: 'composer', reads: 'vendor' },
+    local: { kind: 'pass_through', nodeId: 'local', reads: 'vendor' },
 });
 
 const source = connectLiveSource(
@@ -105,7 +105,7 @@ describe('live pipeline', () => {
         });
     });
 
-    it('returns the vendor rows unchanged through a pass-through composer step', async () => {
+    it('returns the vendor rows unchanged through a pass-through local step', async () => {
         const pipeline = handBuilt(metricQuery());
         const [fetch] = pipeline.fetches;
         const result = await source.run({
@@ -113,7 +113,7 @@ describe('live pipeline', () => {
             limit: fetch.query.limit!,
         });
 
-        const composed = runLiveCompose(pipeline, {
+        const ran = await runLiveLocalStep(pipeline, {
             vendor: toLiveFetchRows({
                 fetch,
                 result,
@@ -123,8 +123,8 @@ describe('live pipeline', () => {
             }),
         });
 
-        expect(composed.rows.length).toBeGreaterThan(0);
-        expect(composed).toEqual(
+        expect(ran.rows.length).toBeGreaterThan(0);
+        expect(ran).toEqual(
             toLiveResult({
                 compiled: fetch.compiled,
                 rows: result.rows,
@@ -133,18 +133,10 @@ describe('live pipeline', () => {
         );
     });
 
-    it('refuses a fetch cut short before the composer step reads it', () => {
+    it('refuses a fetch cut short before the local step reads it', () => {
         const [vendor] = handBuilt(metricQuery()).fetches;
-        // Rows sorted on our side need every row the API has
-        const fetch = {
-            ...vendor,
-            compiled: {
-                ...vendor.compiled,
-                localSorts: [
-                    { fieldId: field(ADS, 'campaign_name'), descending: false },
-                ],
-            },
-        };
+        // Rows the local step sorts or combines need every row the API has
+        const fetch = { ...vendor, needsEveryRow: true };
         expect(() =>
             toLiveFetchRows({
                 fetch,
@@ -161,9 +153,9 @@ describe('live pipeline', () => {
         ).toThrow(/more than/);
     });
 
-    it('refuses a composer step over a node it does not fetch', () => {
+    it('refuses a local step over a node it does not fetch', () => {
         const pipeline = handBuilt(metricQuery());
-        expect(() => runLiveCompose(pipeline, {})).toThrow(
+        expect(() => runLiveLocalStep(pipeline, {})).toThrow(
             UnexpectedServerError,
         );
     });
@@ -176,7 +168,7 @@ describe('live pipeline', () => {
             bytesRead: null,
         };
         const complete = { ...cutShort, hasMoreRows: false };
-        // The composer step reads "campaigns"; "performance" is cut off
+        // The local step reads "campaigns"; "performance" is cut off
         const twoFetches = (
             performanceNeedsEveryRow: boolean,
         ): LivePipeline => ({
@@ -196,14 +188,14 @@ describe('live pipeline', () => {
                     compiled: compile(metricQuery()),
                 }),
             ],
-            compose: {
+            local: {
                 kind: 'pass_through',
-                nodeId: 'composer',
+                nodeId: 'local',
                 reads: 'campaigns',
             },
         });
         const run = (pipeline: LivePipeline) =>
-            composeLiveFetches({
+            runLiveLocalStepOnFetches({
                 pipeline,
                 resultsByNodeId: { campaigns: complete, performance: cutShort },
                 fields,
@@ -211,7 +203,7 @@ describe('live pipeline', () => {
                 maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
             });
 
-        it('refuses a truncated fetch the composer step combines before it runs, naming the fetch', () => {
+        it('refuses a truncated fetch the local step combines before it runs, naming the fetch', () => {
             expect(() => run(twoFetches(true))).toThrow(
                 `This Google Ads query has more than ${GOOGLE_ADS_MAX_QUERY_ROWS.toLocaleString(
                     'en-US',
@@ -219,9 +211,9 @@ describe('live pipeline', () => {
             );
         });
 
-        it('returns rows unchanged when every fetch is complete', () => {
+        it('returns rows unchanged when every fetch is complete', async () => {
             const pipeline = twoFetches(true);
-            const result = composeLiveFetches({
+            const result = await runLiveLocalStepOnFetches({
                 pipeline,
                 resultsByNodeId: { campaigns: complete, performance: complete },
                 fields,
@@ -237,22 +229,24 @@ describe('live pipeline', () => {
             );
         });
 
-        it('keeps the first rows of a pass-through fetch the API cut short, as today', () => {
+        it('keeps the first rows of a pass-through fetch the API cut short, as today', async () => {
             const pipeline = handBuilt(metricQuery());
             expect(
-                composeLiveFetches({
-                    pipeline,
-                    resultsByNodeId: { vendor: cutShort },
-                    fields,
-                    label: 'Google Ads',
-                    maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
-                }).rows,
+                (
+                    await runLiveLocalStepOnFetches({
+                        pipeline,
+                        resultsByNodeId: { vendor: cutShort },
+                        fields,
+                        label: 'Google Ads',
+                        maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
+                    })
+                ).rows,
             ).toHaveLength(1);
         });
 
         it('refuses a fetch with no result', () => {
             expect(() =>
-                composeLiveFetches({
+                runLiveLocalStepOnFetches({
                     pipeline: handBuilt(metricQuery()),
                     resultsByNodeId: {},
                     fields,
