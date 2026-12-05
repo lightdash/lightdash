@@ -125,9 +125,7 @@ import {
     type LightdashProjectParameter,
     type MergeQuery,
     type MergeQueryMetricSource,
-    type PlainExploreNameOwners,
     type PossibleAbilities,
-    type PrefixedExploreNames,
     type Project,
     type ProjectDbtSource,
     type ProjectMemberProfile,
@@ -198,6 +196,10 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import {
+    planPlainExploreNameOwners,
+    planPrefixedExploreNames,
+} from '../../models/ProjectModel/plainExploreNameOwners';
 import {
     ProjectModel,
     type PreviewCredentialsPush,
@@ -439,11 +441,11 @@ const projectModel = {
     countCachedExploresForDbtSource: vi.fn(async () => 2),
     findApiSourceExploreNamesByIntegration: vi.fn(async () => []),
     hasExploreNameAllocations: vi.fn(async () => false),
-    getPlainExploreNameOwners: vi.fn(
-        async (): Promise<PlainExploreNameOwners> => new Map(),
+    getPlainExploreNameOwners: vi.fn<ProjectModel['getPlainExploreNameOwners']>(
+        async () => new Map(),
     ),
-    getPrefixedExploreNames: vi.fn(
-        async (): Promise<PrefixedExploreNames> => new Map(),
+    getPrefixedExploreNames: vi.fn<ProjectModel['getPrefixedExploreNames']>(
+        async () => new Map(),
     ),
     reconnectSharedSignIn: vi.fn<ProjectModel['reconnectSharedSignIn']>(
         async () => ({ kind: 'skipped' }),
@@ -20891,6 +20893,217 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     ),
                 };
             };
+
+            it.each([
+                {
+                    phase: 'a model already has a prefixed explore name',
+                    hasSavedPrefix: true,
+                    addSource: false,
+                    restorePrimary: false,
+                },
+                {
+                    phase: 'another source adds a copy of the prefixed model',
+                    hasSavedPrefix: true,
+                    addSource: true,
+                    restorePrimary: false,
+                },
+                {
+                    phase: 'the project source returns',
+                    hasSavedPrefix: true,
+                    addSource: true,
+                    restorePrimary: true,
+                },
+                {
+                    phase: 'the new model has no saved name yet',
+                    hasSavedPrefix: false,
+                    addSource: false,
+                    restorePrimary: false,
+                },
+            ])(
+                'preserves the meaning of a bare join to the project source when $phase',
+                async ({ hasSavedPrefix, addSource, restorePrimary }) => {
+                    const projectService = buildService(2);
+                    withIndividualCompile(projectService);
+                    (
+                        projectService as unknown as {
+                            projectDbtSourcesModel: unknown;
+                        }
+                    ).projectDbtSourcesModel = {
+                        syncPrimarySource: vi.fn(async () => undefined),
+                        getAllSourcesWithBindings: vi.fn(async () =>
+                            restorePrimary
+                                ? [
+                                      {
+                                          ...buildSource('dbt_project'),
+                                          projectDbtSourceUuid:
+                                              'primary-source-uuid',
+                                          precedence: 0,
+                                          isPrimary: true,
+                                          warehouseConnectionUuid: null,
+                                      },
+                                  ]
+                                : [],
+                        ),
+                    };
+                    const allocations = hasSavedPrefix
+                        ? [
+                              {
+                                  name: 'source-c__customers',
+                                  source_key: 'source-c-uuid',
+                                  model_name: 'customers',
+                                  is_reserved: false,
+                              },
+                          ]
+                        : [];
+                    projectModel.getPlainExploreNameOwners.mockImplementationOnce(
+                        async (_projectUuid, primarySourceUuid, sources) =>
+                            planPlainExploreNameOwners({
+                                primarySourceUuid,
+                                sources,
+                                allocations,
+                                cachedExplores: [
+                                    {
+                                        name: 'customers',
+                                        sourceUuid: null,
+                                        modelName: 'customers',
+                                        type: null,
+                                        isNameCollision: false,
+                                    },
+                                ],
+                            }),
+                    );
+                    projectModel.getPrefixedExploreNames.mockImplementationOnce(
+                        async (_projectUuid, primarySourceUuid, sources) =>
+                            planPrefixedExploreNames({
+                                primarySourceUuid,
+                                sources,
+                                allocations,
+                            }),
+                    );
+                    const joiningSource = buildSource('source-b');
+                    const otherSource = {
+                        ...buildSource('source-c'),
+                        precedence: 2,
+                    };
+                    const joiningManifest = primaryManifest();
+                    (
+                        joiningManifest.nodes[
+                            'model.pkg_a.orders'
+                        ] as DbtRawModelNode
+                    ).meta = {
+                        joins: [
+                            {
+                                join: 'customers',
+                                sql_on: '${orders.id} = ${customers.id}',
+                            },
+                        ],
+                    };
+                    vi.spyOn(
+                        projectService,
+                        'buildSourceAdapter',
+                    ).mockImplementation(async (config) => {
+                        if (config === joiningSource.dbtConnection)
+                            return buildAdapterWithManifest(joiningManifest);
+                        if (config === otherSource.dbtConnection)
+                            return buildAdapterWithManifest(sourceManifest());
+                        return buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_d.customers',
+                                    name: 'customers',
+                                    packageName: 'pkg_d',
+                                },
+                            ]),
+                        );
+                    });
+                    const { adapter } =
+                        await projectService.buildMergedManifestAdapter({
+                            ...baseArgs,
+                            primary: {
+                                ...primary,
+                                adapter: restorePrimary
+                                    ? buildAdapterWithManifest(
+                                          buildManifest([
+                                              {
+                                                  uniqueId:
+                                                      'model.primary.customers',
+                                                  name: 'customers',
+                                                  packageName: 'primary',
+                                              },
+                                          ]),
+                                      )
+                                    : noneAdapter().adapter,
+                                cachedWarehouse: {
+                                    warehouseCatalog: {},
+                                    warehouseTables: {},
+                                    onWarehouseCatalogChange: vi.fn(),
+                                },
+                                connection: {
+                                    ...primary.connection,
+                                    deriveClient: () => ({
+                                        ...warehouseClientMock,
+                                        getCatalog: vi.fn(async () => ({
+                                            analytics: {
+                                                public: {
+                                                    orders: {
+                                                        id: DimensionType.NUMBER,
+                                                    },
+                                                    customers: {
+                                                        id: DimensionType.NUMBER,
+                                                    },
+                                                },
+                                            },
+                                        })),
+                                    }),
+                                },
+                            },
+                            sources: [
+                                joiningSource,
+                                otherSource,
+                                ...(addSource
+                                    ? [
+                                          {
+                                              ...buildSource('source-d'),
+                                              precedence: 3,
+                                          },
+                                      ]
+                                    : []),
+                            ],
+                        });
+                    const explores = await (
+                        adapter as DbtBaseProjectAdapter
+                    ).compileAllExplores(undefined, false, true, true);
+                    const orders = explores.find(
+                        (explore) =>
+                            explore.dbtModelIdentity?.uniqueId ===
+                            'model.pkg_a.orders',
+                    );
+
+                    if (restorePrimary) {
+                        expect(orders).toMatchObject({
+                            tables: {
+                                customers: {
+                                    dbtSourceUuid: 'primary-source-uuid',
+                                    dbtModelUniqueId: 'model.primary.customers',
+                                },
+                            },
+                        });
+                    } else {
+                        expect(orders).toMatchObject({
+                            joinedTables: [],
+                            warnings: [
+                                expect.objectContaining({
+                                    message: hasSavedPrefix
+                                        ? expect.stringContaining(
+                                              'Join "customers" to table "customers" was skipped',
+                                          )
+                                        : 'Join "customers" to table "customers" was skipped because source "dbt_project" inventory is unavailable.',
+                                }),
+                            ],
+                        });
+                    }
+                },
+            );
 
             it('compiles its sources without the none adapter and carries the explores the CLI deployed', async () => {
                 const projectService = buildService(2);

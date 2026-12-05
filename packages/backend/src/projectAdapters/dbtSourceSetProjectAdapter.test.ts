@@ -241,6 +241,16 @@ describe('DbtSourceSetProjectAdapter', () => {
                 deferExploreNaming,
             );
 
+            if (deferExploreNaming) {
+                const ordersName = deferredName(jaffle, 'model.jaffle.orders');
+                const mergedOrders = compiled(merged, ordersName);
+                expect(mergedOrders.tables.country_codes.dbtSourceName).toBe(
+                    undefined,
+                );
+                const individualOrders = compiled(explores, ordersName);
+                delete individualOrders.tables.country_codes.dbtSourceName;
+            }
+
             const withoutErrorSource = (explore: Explore | ExploreError) => {
                 if (!isExploreError(explore)) return explore;
                 const { dbtSourceUuid, ...unstamped } =
@@ -283,6 +293,56 @@ describe('DbtSourceSetProjectAdapter', () => {
             ),
         ).toHaveLength(1);
     });
+
+    it.each(['cli', 'failed'])(
+        'keeps a same-source seed join when the %s source inventory is unavailable',
+        async (sourceName) => {
+            const shop: SourceManifest = {
+                name: 'shop',
+                precedence: 0,
+                dbtSourceUuid: 'shop-uuid',
+                manifest: manifest('shop_dbt', [
+                    model('shop_dbt', 'orders', {
+                        joins: [
+                            join(
+                                'country_codes',
+                                '${orders.id} = ${country_codes.id}',
+                            ),
+                        ],
+                    }),
+                    model('shop_dbt', 'country_codes', {
+                        resourceType: 'seed',
+                    }),
+                ]),
+            };
+            const { args } = adapterArgs([shop]);
+            const explores = await new DbtSourceSetProjectAdapter({
+                ...args,
+                sources: [shop],
+                nameSingleSource: true,
+                joinAvailability: {
+                    unavailableSources: [
+                        { sourceUuid: `${sourceName}-uuid`, sourceName },
+                    ],
+                },
+            }).compileAllExplores(undefined, false, true, true);
+            const orders = compiled(
+                explores,
+                deferredName(shop, 'model.shop_dbt.orders'),
+            );
+
+            expect(orders.joinedTables.map(({ table }) => table)).toEqual([
+                'country_codes',
+            ]);
+            expect(orders.tables.country_codes).toMatchObject({
+                dbtSourceName: 'shop',
+                dbtSourceUuid: 'shop-uuid',
+                dbtModelUniqueId: 'seed.shop_dbt.country_codes',
+            });
+            expect(orders.warnings ?? []).toEqual([]);
+            expect(explores).toHaveLength(1);
+        },
+    );
 
     it('reports an ambiguous cross-source join on the source that declares it', async () => {
         const { explores } = await compileIndividually(sources, true);
