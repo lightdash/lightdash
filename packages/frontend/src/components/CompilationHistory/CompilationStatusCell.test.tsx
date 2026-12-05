@@ -6,6 +6,7 @@ import {
 import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../testing/testUtils';
 import { CompilationStatusCell } from './CompilationStatusCell';
+import classes from './CompilationStatusCell.module.css';
 
 const cleanReport: CompilationHistoryReport = {
     totalExploresCount: 2,
@@ -277,5 +278,80 @@ describe('CompilationStatusCell', () => {
         expect(
             screen.getByText('refunds (Unknown column reason)'),
         ).toBeInTheDocument();
+    });
+
+    test('a word that cannot break wraps inside the details and the scrollbar keeps its own space', async () => {
+        const longBranch = `release/${'x'.repeat(90)}`;
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    skippedSources: [
+                        {
+                            ...financeSkipped,
+                            message: `Could not find remote branch ${longBranch}`,
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        hoverStatus();
+        const details = await screen.findByTestId('compilation-status-details');
+        expect(details).toHaveClass(classes.details);
+        expect(details.closest('[data-offset-scrollbars="y"]')).not.toBeNull();
+    });
+
+    test('a refresh whose only warnings are explore warnings shows a warning and counts the explores', async () => {
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    warningCount: 3,
+                    warningExploreCount: 2,
+                    exploresWithWarnings: [
+                        {
+                            name: 'customer_revenue',
+                            warnings: [
+                                {
+                                    type: InlineErrorType.FIELD_ERROR,
+                                    message:
+                                        'Metric "revenue" failed to compile',
+                                },
+                            ],
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        expect(screen.getByTestId('compilation-status')).toHaveAttribute(
+            'data-status',
+            'warning',
+        );
+        hoverStatus();
+        expect(
+            await screen.findByText('2 explores have warnings'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText('Compilation successful'),
+        ).not.toBeInTheDocument();
+    });
+
+    test('one explore with warnings is counted in the singular next to a skipped source', async () => {
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    skippedSources: [financeSkipped],
+                    warningCount: 1,
+                    warningExploreCount: 1,
+                }}
+            />,
+        );
+
+        hoverStatus();
+        expect(await screen.findByText('1 source skipped')).toBeInTheDocument();
+        expect(screen.getByText('1 explore has warnings')).toBeInTheDocument();
     });
 });

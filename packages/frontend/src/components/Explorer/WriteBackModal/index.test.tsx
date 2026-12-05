@@ -468,6 +468,29 @@ describe('custom field writeback modal for a source that owns the explore', () =
             ).toBeInTheDocument();
         });
 
+        it('names no single repository in the heading when the selected fields come from two sources', () => {
+            sourceState.sources = [pgOrders, crmCustomers];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: crmCustomers.projectDbtSourceUuid,
+                },
+            };
+            renderMany([metric, customersMetric]);
+            fireEvent.click(screen.getByText('Total amount'));
+            fireEvent.click(screen.getByText('Customer count'));
+
+            expect(
+                screen.getByText(
+                    'Create a pull request in the repository of one source for the following metrics',
+                ),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByText(/your project's git repository/),
+            ).not.toBeInTheDocument();
+            expect(screen.queryByText(/source "pg_orders"/)).toBeNull();
+            expect(screen.queryByText(/source "crm_customers"/)).toBeNull();
+        });
+
         it('names the repository of the selected fields', () => {
             sourceState.sources = [pgOrders, crmCustomers];
             sourceState.joinedTables = {

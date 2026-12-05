@@ -146,4 +146,26 @@ describe('CompilationHistoryTable', () => {
 
         expect(dataRow('CLI Deploy')).toHaveTextContent('to events');
     });
+
+    test('the columns fit the page at 1280 px wide with the settings sidebar open', () => {
+        const visibleTableWidth = 855;
+        renderTable([sourcesLog]);
+
+        expect(
+            screen.getAllByRole('columnheader').map((cell) => cell.textContent),
+        ).toEqual([
+            'Timestamp',
+            'Source',
+            'Triggered by user',
+            'Explores',
+            'Metrics',
+            'Status',
+        ]);
+        const minWidth = document
+            .querySelector('table')
+            ?.style.minWidth.match(/([\d.]+)rem/)?.[1];
+        expect(Number(minWidth) * 16).toBeLessThanOrEqual(
+            visibleTableWidth - 15,
+        );
+    });
 });

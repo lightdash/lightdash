@@ -198,4 +198,60 @@ describe('CompilationSourcesPanel', () => {
             screen.queryByTestId('compilation-explore-warnings'),
         ).not.toBeInTheDocument();
     });
+
+    test('keeps the scrollbar of a long reason off the text', () => {
+        renderPanel(sourcesReport);
+
+        const reason = within(sourceRow('crm')).getByTestId(
+            'compilation-source-reason',
+        );
+        expect(reason.closest('[data-offset-scrollbars="y"]')).not.toBeNull();
+    });
+
+    test('says Kept for a source that compiled and only kept explores for a join', () => {
+        renderPanel({
+            ...sourcesReport,
+            sources: [
+                ...(sourcesReport.sources ?? []),
+                {
+                    sourceUuid: 'finance-uuid',
+                    sourceName: 'finance',
+                    status: 'compiled',
+                    exploreCount: 0,
+                    keptExploreCount: 2,
+                },
+            ],
+        });
+
+        expect(cellTexts('finance').slice(0, 3)).toEqual([
+            'finance',
+            'Kept',
+            '2 kept',
+        ]);
+        expect(cellTexts('shop').slice(1, 3)).toEqual([
+            'Updated',
+            '2 updated · 1 kept',
+        ]);
+    });
+
+    test('says Updated with 0 updated for a source that compiled no explores and kept none', () => {
+        renderPanel({
+            ...sourcesReport,
+            sources: [
+                {
+                    sourceUuid: 'empty-uuid',
+                    sourceName: 'empty',
+                    status: 'compiled',
+                    exploreCount: 0,
+                    keptExploreCount: 0,
+                },
+            ],
+        });
+
+        expect(cellTexts('empty').slice(0, 3)).toEqual([
+            'empty',
+            'Updated',
+            '0 updated',
+        ]);
+    });
 });
