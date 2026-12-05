@@ -32,7 +32,7 @@ export type LiveFetchNode = {
     query: ApiSourceQuery & { nodeId: QueryNodeId; title: string };
     compiled: CompiledLiveQuery;
     /**
-     * The composer step combines this fetch's rows (regroups, joins), so a
+     * The local step combines this fetch's rows (regroups, joins), so a
      * fetch the API cut short refuses the query instead of totalling the
      * rows it read. A pass-through fetch keeps today's rule: only rows
      * sorted on our side need every row.
@@ -44,7 +44,7 @@ export type LiveFetchNode = {
  * A vendor fetch that runs after another: it reads the records whose
  * `key.to` field equals one of the `key.from` values in the rows of the
  * fetch it depends on, so it compiles only once those rows are read.
- * Composer joins its rows to them. It always reads every row it needs.
+ * The local step joins its rows to them. It always reads every row it needs.
  */
 export type LiveDependentFetchNode = {
     nodeId: QueryNodeId;
@@ -60,14 +60,14 @@ export type LiveDependentFetchNode = {
 };
 
 /**
- * The composer step over the fetches' rows: pass-through returns the one
+ * The local step over the fetches' rows: pass-through returns the one
  * fetch it reads as it is; regroup groups its rows by fewer or coarser
  * dimensions, combining each metric by its additivity, after joining the
  * rows of the fetches its joins read. DuckDB adds `derive` columns to the
  * rows before they regroup, and `compute` columns to the regrouped rows
  * before they are filtered, sorted and limited.
  */
-export type LiveComposeNode =
+export type LiveLocalStep =
     | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
     | ({
           kind: 'regroup';
@@ -81,13 +81,13 @@ export type LiveComposeNode =
       } & LiveRegroup);
 
 /**
- * A query on a live source explore as vendor fetches and one composer step.
+ * A query on a live source explore as vendor fetches and one local step.
  * Dependent fetches run after the fetches they depend on.
  */
 export type LivePipeline = {
     fetches: LiveFetchNode[];
     dependentFetches?: LiveDependentFetchNode[];
-    compose: LiveComposeNode;
+    local: LiveLocalStep;
 };
 
 /** Rows keyed by field id, as a live explore query returns them. */
@@ -124,7 +124,7 @@ export const toLiveFetchNode = ({
 });
 
 /**
- * The rows one fetch hands the composer step: every row the query needs, or
+ * The rows one fetch hands the local step: every row the query needs, or
  * a refusal, read back as the query's fields.
  */
 export const toLiveFetchRows = ({
@@ -159,21 +159,21 @@ export const toLiveFetchRows = ({
     });
 };
 
-/** The rows a composer step reads, with the rows its joins read joined on. */
-const getComposeRows = (
-    compose: LiveComposeNode,
+/** The rows a local step reads, with the rows its joins read joined on. */
+const getLocalStepRows = (
+    local: LiveLocalStep,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): LiveRows => {
-    const rows = rowsByNodeId[compose.reads];
+    const rows = rowsByNodeId[local.reads];
     if (!rows) {
         throw new UnexpectedServerError(
-            `Live pipeline fetch "${compose.reads}" returned no rows`,
+            `Live pipeline fetch "${local.reads}" returned no rows`,
         );
     }
-    if (compose.kind !== 'regroup') return rows;
+    if (local.kind !== 'regroup') return rows;
     return joinLiveRows(
         rows,
-        (compose.joins ?? []).map((join) => {
+        (local.joins ?? []).map((join) => {
             const joined = rowsByNodeId[join.reads];
             if (!joined) {
                 throw new UnexpectedServerError(
@@ -185,57 +185,57 @@ const getComposeRows = (
     );
 };
 
-const hasSqlColumns = (compose: LiveComposeNode) =>
-    compose.kind === 'regroup' &&
-    ((compose.derive ?? []).length > 0 || (compose.compute ?? []).length > 0);
+const hasSqlColumns = (local: LiveLocalStep) =>
+    local.kind === 'regroup' &&
+    ((local.derive ?? []).length > 0 || (local.compute ?? []).length > 0);
 
 /**
- * Runs the composer step over the rows of every fetch, by node id. For
+ * Runs the local step over the rows of every fetch, by node id. For
  * steps without SQL columns, which run with `runLivePipeline`.
  */
-export const runLiveCompose = (
-    { compose }: LivePipeline,
+export const runLiveLocalStep = (
+    { local }: LivePipeline,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): LiveRows => {
-    if (hasSqlColumns(compose)) {
+    if (hasSqlColumns(local)) {
         throw new UnexpectedServerError(
-            'Live composer step has SQL columns, which run with runLivePipeline',
+            'Live local step has SQL columns, which run with runLivePipeline',
         );
     }
-    const rows = getComposeRows(compose, rowsByNodeId);
-    switch (compose.kind) {
+    const rows = getLocalStepRows(local, rowsByNodeId);
+    switch (local.kind) {
         case 'pass_through':
             return rows;
         case 'regroup':
-            return finishLiveRows(groupLiveRows(rows, compose), compose);
+            return finishLiveRows(groupLiveRows(rows, local), local);
         default:
-            return assertUnreachable(compose, 'Unknown live composer step');
+            return assertUnreachable(local, 'Unknown live local step');
     }
 };
 
 /**
- * Runs the composer step, with its SQL columns: DuckDB adds the derived
+ * Runs the local step, with its SQL columns: DuckDB adds the derived
  * columns to the rows before they regroup, and the computed ones to the
  * regrouped rows before they are filtered, sorted and limited.
  */
-const runLiveComposeWithSql = async (
+const runLiveLocalStepWithSql = async (
     pipeline: LivePipeline,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): Promise<LiveRows> => {
-    const { compose } = pipeline;
-    if (compose.kind !== 'regroup' || !hasSqlColumns(compose)) {
-        return runLiveCompose(pipeline, rowsByNodeId);
+    const { local } = pipeline;
+    if (local.kind !== 'regroup' || !hasSqlColumns(local)) {
+        return runLiveLocalStep(pipeline, rowsByNodeId);
     }
     const derived = await addLiveSqlColumns(
-        getComposeRows(compose, rowsByNodeId),
-        compose.derive ?? [],
+        getLocalStepRows(local, rowsByNodeId),
+        local.derive ?? [],
     );
-    const grouped = groupLiveRows(derived, compose);
-    const computed = await addLiveSqlColumns(grouped, compose.compute ?? []);
-    return finishLiveRows({ ...computed, binIds: grouped.binIds }, compose);
+    const grouped = groupLiveRows(derived, local);
+    const computed = await addLiveSqlColumns(grouped, local.compute ?? []);
+    return finishLiveRows({ ...computed, binIds: grouped.binIds }, local);
 };
 
-/** A fetch the composer step combines must read every row it needs. */
+/** A fetch the local step combines must read every row it needs. */
 const assertReadsEveryRow = (fetch: LiveFetchNode) => {
     // Combining would total only the rows it reads: the fetch must refuse
     // when cut short, and hand over every row, unsorted and unsliced
@@ -251,7 +251,7 @@ const assertReadsEveryRow = (fetch: LiveFetchNode) => {
 };
 
 /**
- * Reads every fetch's result, complete or refused, before the composer step
+ * Reads every fetch's result, complete or refused, before the local step
  * sees any of them.
  */
 const readLiveFetches = ({
@@ -267,10 +267,10 @@ const readLiveFetches = ({
     label: string;
     maxRows: number;
 }): Record<QueryNodeId, LiveRows> => {
-    const { compose } = pipeline;
-    if (compose.kind === 'regroup') {
+    const { local } = pipeline;
+    if (local.kind === 'regroup') {
         const fetch = pipeline.fetches.find(
-            ({ query }) => query.nodeId === compose.reads,
+            ({ query }) => query.nodeId === local.reads,
         );
         if (fetch) assertReadsEveryRow(fetch);
     }
@@ -291,10 +291,10 @@ const readLiveFetches = ({
 };
 
 /**
- * Reads every fetch's result, complete or refused, then runs the composer
+ * Reads every fetch's result, complete or refused, then runs the local
  * step. For pipelines without dependent fetches or SQL columns.
  */
-export const composeLiveFetches = (args: {
+export const runLiveLocalStepOnFetches = (args: {
     pipeline: LivePipeline;
     resultsByNodeId: Record<QueryNodeId, LiveQueryResult>;
     fields: ItemsMap;
@@ -306,7 +306,7 @@ export const composeLiveFetches = (args: {
             'Live pipeline has dependent fetches, which run with runLivePipeline',
         );
     }
-    return runLiveCompose(args.pipeline, readLiveFetches(args));
+    return runLiveLocalStep(args.pipeline, readLiveFetches(args));
 };
 
 /** The `key.to` values a dependent fetch reads: the distinct keys in `rows`. */
@@ -370,7 +370,7 @@ const toDependentFetchNode = (
 /**
  * Runs a pipeline from its fetches' results: reads them, complete or
  * refused, runs each dependent fetch through `runFetch` with the keys of
- * the rows it depends on, refusing one cut short, then runs the composer
+ * the rows it depends on, refusing one cut short, then runs the local
  * step over all of them.
  */
 export const runLivePipeline = async ({
@@ -428,7 +428,7 @@ export const runLivePipeline = async ({
             },
         ),
     );
-    return runLiveComposeWithSql(pipeline, {
+    return runLiveLocalStepWithSql(pipeline, {
         ...rowsByNodeId,
         ...Object.fromEntries(dependentRows),
     });

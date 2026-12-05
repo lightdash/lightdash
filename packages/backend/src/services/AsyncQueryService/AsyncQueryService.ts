@@ -13395,11 +13395,11 @@ export class AsyncQueryService extends ProjectService {
             cacheKeySql: JSON.stringify({
                 connectionUuid: fetch.query.connectionUuid,
                 compiled,
-                // The composer step shapes the cached rows unless it passes
+                // The local step shapes the cached rows unless it passes
                 // them through, which keeps today's keys
-                ...(pipeline.compose.kind === 'pass_through'
+                ...(pipeline.local.kind === 'pass_through'
                     ? {}
-                    : { compose: pipeline.compose }),
+                    : { local: pipeline.local }),
                 // What each dependent fetch reads; its keys come from the rows
                 ...(pipeline.dependentFetches?.length
                     ? {

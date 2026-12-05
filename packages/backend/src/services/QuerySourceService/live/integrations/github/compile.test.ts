@@ -20,7 +20,7 @@ import {
     type LiveExploreDefinition,
 } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
-import { composeLiveFetches } from '../../pipeline/pipeline';
+import { runLiveLocalStepOnFetches } from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
 import { type LiveHttpResponse } from '../../types';
 import { compileGithubQuery } from './compile';
@@ -434,7 +434,7 @@ describe('GitHub Count', () => {
             query: fetch.query.payload.query,
             limit: fetch.query.limit!,
         });
-        return composeLiveFetches({
+        return runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
             fields: getItemMap(PULL_REQUESTS),
@@ -452,7 +452,7 @@ describe('GitHub Count', () => {
             ),
         });
 
-        expect(plan(countQuery).compose.kind).toBe('pass_through');
+        expect(plan(countQuery).local.kind).toBe('pass_through');
         const { rows } = await runQuery(countQuery, send);
 
         expect(send).toHaveBeenCalledTimes(1);
@@ -475,7 +475,7 @@ describe('GitHub Count', () => {
             sorts: [{ fieldId: pr('count'), descending: true }],
         });
 
-        expect(plan(splitQuery).compose).toMatchObject({
+        expect(plan(splitQuery).local).toMatchObject({
             kind: 'regroup',
             metrics: [
                 {

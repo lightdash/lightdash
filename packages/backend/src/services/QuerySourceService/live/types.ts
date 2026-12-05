@@ -244,7 +244,7 @@ export type LiveModels = {
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
     /**
      * The tables every source has, with their columns and rules. The
-     * planner and composer SQL read it; `explores` are built over it.
+     * planner and live query SQL read it; `explores` are built over it.
      */
     catalog: LiveCatalog;
     /**
@@ -316,7 +316,7 @@ export type LiveQuery<
      * On a Records source, a column the vendor counts records in, such as a
      * search's total: a metric reading it is COUNT over the `reads` column.
      * Queried alone, with no dimensions and every filter the vendor's, the
-     * vendor answers it in one call; otherwise the composer step counts the
+     * vendor answers it in one call; otherwise the local step counts the
      * records.
      */
     recordCount?: { column: string; reads: string };

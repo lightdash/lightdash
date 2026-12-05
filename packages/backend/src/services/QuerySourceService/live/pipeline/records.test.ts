@@ -17,7 +17,7 @@ import { stripeIntegration } from '../integrations/stripe';
 import { STRIPE_MAX_ROWS } from '../integrations/stripe/api';
 import { connectLiveSource } from '../liveSource.mock';
 import { type LiveHttpResponse } from '../types';
-import { composeLiveFetches } from './pipeline';
+import { runLiveLocalStepOnFetches } from './pipeline';
 import { getSingleLiveFetch, planLiveQuery } from './plan';
 
 const CONNECTION_UUID = '9b0c3f6e-0d0a-4c55-9a26-5e6d4b7c2a11';
@@ -142,7 +142,7 @@ const metricQuery = (overrides: Partial<MetricQuery> = {}): MetricQuery => ({
     ...overrides,
 });
 
-/** Charges whose integration bins custom dimensions in the composer step. */
+/** Charges whose integration bins custom dimensions in the local step. */
 const BINNING_CHARGES: Explore = {
     ...CHARGES,
     apiSource: CHARGES.apiSource && {
@@ -160,7 +160,7 @@ const BINNING_CHARGES: Explore = {
 const plan = (query: MetricQuery, explore: Explore = CHARGES) =>
     planLiveQuery({ explore, metricQuery: query, timezone: 'UTC', now: NOW });
 
-/** Plans the query, runs its fetch on Stripe and composes the rows. */
+/** Plans the query, runs its fetch on Stripe and runs the local step. */
 const runQuery = async (
     query: MetricQuery,
     response: LiveHttpResponse = CHARGE_LIST,
@@ -177,7 +177,7 @@ const runQuery = async (
     return {
         send,
         pipeline,
-        composed: composeLiveFetches({
+        result: runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
             fields: getItemMap(CHARGES),
@@ -187,7 +187,7 @@ const runQuery = async (
     };
 };
 
-describe('Records metrics in the composer step', () => {
+describe('Records metrics in the local step', () => {
     it('fetches records with no metrics: the grouped dimensions and the columns the metrics read, unsorted, up to the cap', () => {
         const pipeline = plan(metricQuery());
         const [fetch] = pipeline.fetches;
@@ -204,7 +204,7 @@ describe('Records metrics in the composer step', () => {
         );
         expect(fetch.compiled.localSorts).toEqual([]);
         expect(fetch.compiled.limit).toBe(STRIPE_MAX_ROWS);
-        expect(pipeline.compose).toMatchObject({
+        expect(pipeline.local).toMatchObject({
             kind: 'regroup',
             groupBy: [field('status')],
             sorts: [{ fieldId: field('charges'), descending: true }],
@@ -213,9 +213,9 @@ describe('Records metrics in the composer step', () => {
     });
 
     it('computes each metric by its SQL function from the records', async () => {
-        const { composed } = await runQuery(metricQuery());
+        const { result } = await runQuery(metricQuery());
 
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             {
                 [field('status')]: 'succeeded',
                 [field('charges')]: 3,
@@ -224,7 +224,7 @@ describe('Records metrics in the composer step', () => {
                 [field('average_amount')]: 85 / 3,
                 [field('smallest_amount')]: 10,
                 [field('first_charged')]:
-                    composed.rows[0][field('first_charged')],
+                    result.rows[0][field('first_charged')],
             },
             {
                 [field('status')]: 'failed',
@@ -234,27 +234,27 @@ describe('Records metrics in the composer step', () => {
                 [field('average_amount')]: 7,
                 [field('smallest_amount')]: 7,
                 [field('first_charged')]:
-                    composed.rows[1][field('first_charged')],
+                    result.rows[1][field('first_charged')],
             },
         ]);
         // The earliest record's date, not the first one read
         expect(
             new Date(
-                composed.rows[0][field('first_charged')] as string,
+                result.rows[0][field('first_charged')] as string,
             ).getTime(),
         ).toBe(1794000000 * 1000);
-        expect(composed.columns[field('charges')]).toEqual({
+        expect(result.columns[field('charges')]).toEqual({
             reference: field('charges'),
             type: DimensionType.NUMBER,
         });
-        expect(composed.columns[field('first_charged')]).toEqual({
+        expect(result.columns[field('first_charged')]).toEqual({
             reference: field('first_charged'),
             type: DimensionType.TIMESTAMP,
         });
     });
 
     it('answers one row over every record when the query groups by nothing', async () => {
-        const { composed } = await runQuery(
+        const { result } = await runQuery(
             metricQuery({
                 dimensions: [],
                 metrics: [field('charges'), field('total_amount')],
@@ -262,13 +262,13 @@ describe('Records metrics in the composer step', () => {
             }),
         );
 
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             { [field('charges')]: 4, [field('total_amount')]: 92 },
         ]);
     });
 
     it('answers a count of 0 when no record matches', async () => {
-        const { composed } = await runQuery(
+        const { result } = await runQuery(
             metricQuery({
                 dimensions: [],
                 metrics: [field('charges'), field('total_amount')],
@@ -280,7 +280,7 @@ describe('Records metrics in the composer step', () => {
             },
         );
 
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             { [field('charges')]: 0, [field('total_amount')]: null },
         ]);
     });
@@ -322,7 +322,7 @@ describe('Records metrics in the composer step', () => {
     });
 
     it('bins records before computing the metrics, where the integration bins locally', async () => {
-        const { composed } = await runQuery(
+        const { result } = await runQuery(
             metricQuery({
                 dimensions: [field('amount_bins')],
                 metrics: [field('charges')],
@@ -346,7 +346,7 @@ describe('Records metrics in the composer step', () => {
             BINNING_CHARGES,
         );
 
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             { [field('amount_bins')]: '<20', [field('charges')]: 2 },
             { [field('amount_bins')]: '≥20', [field('charges')]: 2 },
         ]);
@@ -365,7 +365,7 @@ describe('Records metrics in the composer step', () => {
     });
 
     it("filters the records on a field the vendor can't filter, before computing the metrics", async () => {
-        const { send, pipeline, composed } = await runQuery(
+        const { send, pipeline, result } = await runQuery(
             metricQuery({
                 metrics: [field('charges'), field('total_amount')],
                 filters: {
@@ -390,7 +390,7 @@ describe('Records metrics in the composer step', () => {
                 query: expect.objectContaining({ query: 'created>0' }),
             }),
         );
-        expect(pipeline.compose).toMatchObject({
+        expect(pipeline.local).toMatchObject({
             where: [
                 {
                     fieldId: field('amount'),
@@ -400,7 +400,7 @@ describe('Records metrics in the composer step', () => {
             ],
         });
         // Amounts over 20 are 50 and 25
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             {
                 [field('status')]: 'succeeded',
                 [field('charges')]: 2,
@@ -410,7 +410,7 @@ describe('Records metrics in the composer step', () => {
     });
 
     it('filters the computed metrics', async () => {
-        const { composed } = await runQuery(
+        const { result } = await runQuery(
             metricQuery({
                 metrics: [field('charges'), field('total_amount')],
                 filters: {
@@ -429,7 +429,7 @@ describe('Records metrics in the composer step', () => {
             }),
         );
 
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             {
                 [field('status')]: 'succeeded',
                 [field('charges')]: 3,
@@ -493,7 +493,7 @@ describe('Records metrics in the composer step', () => {
             }),
             STRIPE_CHARGES,
         );
-        expect(pipeline.compose.kind).toBe('pass_through');
+        expect(pipeline.local.kind).toBe('pass_through');
     });
 
     it('refuses a stored metric that reads a column no dimension reads', () => {

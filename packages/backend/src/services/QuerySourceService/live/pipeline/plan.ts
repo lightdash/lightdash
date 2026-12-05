@@ -46,11 +46,11 @@ import {
 import { toLiveSqlColumnRef, type LiveSqlColumn } from './sql';
 
 const VENDOR_NODE_ID = 'vendor';
-const COMPOSER_NODE_ID = 'composer';
+const LOCAL_STEP_ID = 'local';
 
 const unique = (fieldIds: FieldId[]) => [...new Set(fieldIds)];
 
-/** Metric types the composer step computes from records, by SQL function. */
+/** Metric types the local step computes from records, by SQL function. */
 const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
     [MetricType.COUNT]: 'count',
     [MetricType.COUNT_DISTINCT]: 'count_distinct',
@@ -61,7 +61,7 @@ const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
 };
 
 /**
- * A metric the composer step computes from records by its SQL function,
+ * A metric the local step computes from records by its SQL function,
  * reading the dimension of its table over the same column, which the fetch
  * selects.
  */
@@ -121,7 +121,7 @@ const toLiveRowFilter = (
 
 /**
  * Splits the dimension filters of a Records query: a top-level rule the
- * vendor can't apply to its field, and the composer step can, filters the
+ * vendor can't apply to its field, and the local step can, filters the
  * fetched records instead. Everything else goes to the vendor, which
  * applies it or refuses as before. Date fields and fields shown by label
  * stay with the vendor, which reads them its own way.
@@ -187,7 +187,7 @@ const isVendorRecordCount = (
 };
 
 /**
- * The query's metrics the composer step computes from records: on a
+ * The query's metrics the local step computes from records: on a
  * Records source, a metric typed as a SQL function over a column. Null when
  * there are none, so the vendor answers the query as before, or when the
  * vendor counts the records itself. Each reads the dimension over the same
@@ -233,7 +233,7 @@ const getLiveRowMetrics = (
 };
 
 /**
- * Metric filters of a Records query, which the composer step applies to
+ * Metric filters of a Records query, which the local step applies to
  * the metrics it computes: rules ANDed at the top level, with operators it
  * applies. Anything else refuses.
  */
@@ -260,7 +260,7 @@ const toHavingFilters = (
 /**
  * A Records query with metrics: the vendor sends records, every one the
  * query needs, with the dimensions it groups by and the columns its metrics
- * read; the composer step filters what the vendor couldn't, bins them,
+ * read; the local step filters what the vendor couldn't, bins them,
  * computes each metric by its SQL function, filters the metrics, then
  * sorts and limits.
  */
@@ -315,9 +315,9 @@ const planRowMetrics = ({
                 needsEveryRow: true,
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             groupBy: metricQuery.dimensions,
             bins,
@@ -332,7 +332,7 @@ const planRowMetrics = ({
 
 /**
  * Bins a Reports source can't group by: the vendor reports at the binned
- * dimension's grain, with every row, and the composer step bins and
+ * dimension's grain, with every row, and the local step bins and
  * regroups them. Metrics that can't be combined across the binned
  * dimension refuse; the vendor is never asked again at another grain.
  */
@@ -411,9 +411,9 @@ const planLocalBins = ({
                 needsEveryRow: true,
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             groupBy: metricQuery.dimensions,
             bins,
@@ -424,14 +424,14 @@ const planLocalBins = ({
     };
 };
 
-/** A join of the explore, as composer runs it from a dependent fetch. */
+/** A join of the explore, as the local step runs it from a dependent fetch. */
 type LivePlannedJoin = {
     table: string;
     nodeId: QueryNodeId;
     join: LiveJoin;
 };
 
-/** `${base.field} = ${joined.field}`: the one join condition composer runs. */
+/** `${base.field} = ${joined.field}`: the one join condition the local step runs. */
 const JOIN_ON =
     /^\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*=\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*$/;
 
@@ -466,7 +466,7 @@ const getTableLabel = (explore: Explore, table: string) =>
     explore.tables[table]?.label ?? table;
 
 /**
- * How composer runs a join of the explore: the base table's key equals the
+ * How the local step runs a join of the explore: the base table's key equals the
  * joined table's, which the joined table's fetch can filter by. Joins that
  * repeat base rows, chain through another joined table or compare anything
  * else refuse.
@@ -567,7 +567,7 @@ const getQueriedJoins = (
 
 /**
  * Splits the dimension filters of a joined query: rules on joined tables'
- * fields filter the joined rows in the composer step, after the join, as
+ * fields filter the joined rows in the local step, after the join, as
  * SQL's WHERE does; the rest go to the base fetch.
  */
 const splitJoinedFilters = (
@@ -624,7 +624,7 @@ const splitJoinedFilters = (
 /**
  * A Records query that reads joined tables: the base table's fetch runs
  * first, then each joined table's fetch, for the records whose key matches
- * the base records'. The composer step joins them, filters, bins, computes
+ * the base records'. The local step joins them, filters, bins, computes
  * each metric by its SQL function, filters the metrics, sorts and limits.
  * Every fetch reads every record it needs or refuses.
  */
@@ -688,7 +688,7 @@ const planRecordsJoins = ({
             return !!item && 'table' in item && item.table === table;
         });
     const { maxRows } = integration.query.limits;
-    // Every record of each table, unsorted: composer sorts and limits
+    // Every record of each table, unsorted: the local step sorts and limits
     const toFetchQuery = (
         table: string,
         keys: FieldId[],
@@ -737,9 +737,9 @@ const planRecordsJoins = ({
             timezone,
             now,
         })),
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             joins: joins.map(({ join }) => join),
             groupBy: metricQuery.dimensions,
@@ -762,7 +762,7 @@ const getLocalSql = (explore: Explore, fieldId: FieldId) => {
         : undefined;
 };
 
-/** Whether the query reads a field stored YAML composes from other fields. */
+/** Whether the query reads a field stored YAML computes from other fields. */
 const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
     [
         ...metricQuery.dimensions,
@@ -773,7 +773,7 @@ const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
     ].some((fieldId) => getLocalSql(explore, fieldId) !== undefined);
 
 /**
- * A query reading fields stored YAML composes from other fields. The
+ * A query reading fields stored YAML computes from other fields. The
  * vendor sends the fields they read: on a Records source every record, on
  * a Reports source rows at the grain of every dimension they read. DuckDB
  * computes each custom dimension, and each custom metric's input, on every
@@ -1015,7 +1015,7 @@ const planLocalFields = ({
         customDimensions: [],
         tableCalculations: [],
         additionalMetrics: [],
-        // Sorted and limited after the composer step, over every row
+        // Sorted and limited after the local step, over every row
         sorts: [],
         limit: integration.query.limits.maxRows,
     };
@@ -1036,9 +1036,9 @@ const planLocalFields = ({
                 needsEveryRow: true,
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             derive: [...derive.values()],
             groupBy: metricQuery.dimensions,
@@ -1055,11 +1055,11 @@ const planLocalFields = ({
 };
 
 /**
- * Splits a query on a live source explore into vendor fetches and a composer
+ * Splits a query on a live source explore into vendor fetches and a local
  * step. On a Records source, metrics typed as SQL functions are computed in
- * the composer step from the records one fetch reads. Otherwise the vendor
+ * the local step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
- * can't group by are regrouped in the composer step. Refusals come first,
+ * can't group by are regrouped in the local step. Refusals come first,
  * from the shared check (`getApiSourceQueryIssues`).
  */
 export const planLiveQuery = ({
@@ -1116,9 +1116,9 @@ export const planLiveQuery = ({
                 needsEveryRow: false,
             }),
         ],
-        compose: {
+        local: {
             kind: 'pass_through',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
         },
     };

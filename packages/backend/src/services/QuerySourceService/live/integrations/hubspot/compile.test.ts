@@ -19,7 +19,7 @@ import {
     type LiveExploreDefinition,
 } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
-import { composeLiveFetches } from '../../pipeline/pipeline';
+import { runLiveLocalStepOnFetches } from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
 import { type LiveHttpResponse } from '../../types';
 import { HUBSPOT_MAX_ROWS } from './api';
@@ -945,7 +945,7 @@ describe('HubSpot Count', () => {
             query: fetch.query.payload.query,
             limit: fetch.query.limit!,
         });
-        return composeLiveFetches({
+        return runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
             fields: getItemMap(DEALS),
@@ -966,7 +966,7 @@ describe('HubSpot Count', () => {
             ),
         });
 
-        expect(plan(countQuery).compose.kind).toBe('pass_through');
+        expect(plan(countQuery).local.kind).toBe('pass_through');
         const { rows } = await runQuery(countQuery, send);
 
         expect(send).toHaveBeenCalledTimes(1);
@@ -995,7 +995,7 @@ describe('HubSpot Count', () => {
         });
 
         expect(() => assertLiveQuery(DEALS, splitQuery)).not.toThrow();
-        expect(plan(splitQuery).compose).toMatchObject({
+        expect(plan(splitQuery).local).toMatchObject({
             kind: 'regroup',
             metrics: [
                 {
@@ -1058,6 +1058,6 @@ describe('HubSpot Count', () => {
             },
         });
 
-        expect(plan(filteredCount).compose.kind).toBe('regroup');
+        expect(plan(filteredCount).local.kind).toBe('regroup');
     });
 });

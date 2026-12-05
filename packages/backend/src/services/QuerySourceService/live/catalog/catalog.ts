@@ -16,7 +16,7 @@ import { type LiveIntegrationKind } from '../spec/types';
 /**
  * An integration's catalog: the tables a live source offers, close to the
  * vendor's objects, with their columns and the rules for querying them. The
- * integration owns it; users never edit it. The planner and composer SQL
+ * integration owns it; users never edit it. The planner and live query SQL
  * read it, and the semantic layer's default models sit over it: see
  * `buildLiveExploreDefinition`.
  */
@@ -75,7 +75,7 @@ export const ratio = (
 export type LiveCatalogColumn = {
     /**
      * The column key: the vendor's key with only mechanical normalization
-     * (`toLiveColumnKey`). Models and composer SQL reference it, so never
+     * (`toLiveColumnKey`). Models and live query SQL reference it, so never
      * rename it.
      */
     key: string;

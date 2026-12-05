@@ -18,7 +18,7 @@ import { toLiveBin, toNumber } from './bins';
 import { filterLiveRows, type LiveRowFilter } from './filter';
 import type { LiveRows } from './pipeline';
 
-/** A metric the composer step computes from records, by its SQL function. */
+/** A metric the local step computes from records, by its SQL function. */
 export type LiveRowAggregate =
     | 'count'
     | 'count_distinct'
@@ -27,7 +27,7 @@ export type LiveRowAggregate =
     | 'max'
     | 'average';
 
-/** How the composer step combines one metric's values when rows regroup. */
+/** How the local step combines one metric's values when rows regroup. */
 export type LiveRegroupMetric =
     | { fieldId: FieldId; combine: 'sum' }
     /**

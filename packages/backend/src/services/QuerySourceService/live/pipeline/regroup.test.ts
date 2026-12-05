@@ -11,7 +11,7 @@ import {
 import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
 import {
-    composeLiveFetches,
+    runLiveLocalStepOnFetches,
     toLiveFetchNode,
     type LivePipeline,
 } from './pipeline';
@@ -269,7 +269,7 @@ describe('regroupLiveRows', () => {
     });
 });
 
-describe('a regroup composer step', () => {
+describe('a regroup local step', () => {
     const metricQuery: MetricQuery = {
         exploreName: ADS.name,
         dimensions: [ads('date'), ads('campaign_name')],
@@ -295,9 +295,9 @@ describe('a regroup composer step', () => {
                 needsEveryRow,
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: 'composer',
+            nodeId: 'local',
             reads: 'vendor',
             groupBy: [ads('campaign_name')],
             bins: [],
@@ -319,7 +319,7 @@ describe('a regroup composer step', () => {
         ),
     );
     const run = (needsEveryRow: boolean, hasMoreRows: boolean) =>
-        composeLiveFetches({
+        runLiveLocalStepOnFetches({
             pipeline: pipeline(needsEveryRow),
             resultsByNodeId: {
                 vendor: {
@@ -349,7 +349,7 @@ describe('a regroup composer step', () => {
         const sorted = pipeline(true);
         const [fetch] = sorted.fetches;
         expect(() =>
-            composeLiveFetches({
+            runLiveLocalStepOnFetches({
                 pipeline: {
                     ...sorted,
                     fetches: [

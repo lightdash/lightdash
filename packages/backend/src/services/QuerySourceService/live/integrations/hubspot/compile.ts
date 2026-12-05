@@ -437,7 +437,7 @@ export const compileHubspotQuery = ({
     }
 
     if (metricQuery.metrics.length > 0) {
-        // Count reaches the vendor only alone: split, the composer step
+        // Count reaches the vendor only alone: split, the local step
         // counts the records
         if (metricQuery.dimensions.length > 0) {
             throw new ParameterError(HUBSPOT_COUNT_REASON);
