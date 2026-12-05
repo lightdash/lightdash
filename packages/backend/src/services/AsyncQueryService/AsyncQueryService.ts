@@ -421,6 +421,10 @@ import type {
     MeteredLiveSource,
 } from '../QuerySourceService/live/calls';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
+import {
+    getMetricQueryReads,
+    governLiveQuery,
+} from '../QuerySourceService/live/governance';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
 import {
     runLivePipeline,
@@ -11736,7 +11740,7 @@ export class AsyncQueryService extends ProjectService {
                 parameters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-                metricQuery: compileLiveSql({
+                metricQuery: await compileLiveSql({
                     sql,
                     // Compiled against what this user can see, so a refusal names no hidden field
                     explore: (
@@ -13313,7 +13317,7 @@ export class AsyncQueryService extends ProjectService {
         projectUuid: string,
         sql: string,
     ): Promise<string | null> {
-        const [tableName, ...others] = getLiveSqlTables(sql);
+        const [tableName, ...others] = await getLiveSqlTables(sql);
         if (tableName === undefined) return null;
         const explore = await this.projectModel
             .getExploreFromCache(projectUuid, tableName)
@@ -13472,6 +13476,9 @@ export class AsyncQueryService extends ProjectService {
         await this.trackFirstQuery(account);
 
         const metricQuery = queryComposer.getMetricQuery();
+        // Permissions, once for every way a live query is written: SQL
+        // passed the same step on its parse tree
+        governLiveQuery({ explore, reads: getMetricQueryReads(metricQuery) });
         const fields = queryComposer.getFields();
         const source = await getLiveSource(
             account,
