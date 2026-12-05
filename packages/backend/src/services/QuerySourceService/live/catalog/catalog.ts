@@ -39,6 +39,13 @@ export type LiveCatalogTable = {
     label?: string;
     /** The vendor's description of the object. */
     description?: string;
+    /**
+     * For a table read from a file in a storage system: the file, the
+     * folder it sits in, the sheet inside it and the file's version at the
+     * last Refresh. A Refresh compares neither the version nor the folder:
+     * editing a file isn't a model change.
+     */
+    file?: LiveCatalogFile;
     columns: LiveCatalogColumn[];
     maxDimensions: number | null;
     maxMetrics: number | null;
@@ -51,6 +58,14 @@ export type LiveCatalogTable = {
         /** Only selected columns clash; filtering on them is fine. */
         selectedOnly?: true;
     }[];
+};
+
+/** The file and sheet a storage table reads; see `LiveCatalogTable.file`. */
+export type LiveCatalogFile = {
+    id: string;
+    parentId: string | null;
+    sheetId: string;
+    version: string;
 };
 
 /**
