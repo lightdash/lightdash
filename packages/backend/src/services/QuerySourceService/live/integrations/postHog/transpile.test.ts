@@ -108,11 +108,11 @@ describe('LQL to HogQL', async () => {
             ],
             [
                 "posthog_events_pathname LIKE '/docs%'",
-                `("posthog_events_pathname" LIKE '/docs%')`,
+                `(like("posthog_events_pathname", '/docs%'))`,
             ],
             [
                 "posthog_events_pathname NOT ILIKE '/DOCS%'",
-                `("posthog_events_pathname" NOT ILIKE '/DOCS%')`,
+                `(notILike("posthog_events_pathname", '/DOCS%'))`,
             ],
             [
                 "lower(posthog_events_os) = 'mac'",
@@ -128,7 +128,7 @@ describe('LQL to HogQL', async () => {
             ],
             [
                 "posthog_events_os || '!' = 'Mac!'",
-                `(concat("posthog_events_os", '!') = 'Mac!')`,
+                `((concat("posthog_events_os", '!')) = 'Mac!')`,
             ],
             [
                 "CASE WHEN posthog_events_os = 'Mac' THEN 1 ELSE 0 END = 1",
@@ -136,11 +136,7 @@ describe('LQL to HogQL', async () => {
             ],
             [
                 'length(posthog_events_pathname) / 2 > 1',
-                `((lengthUTF8("posthog_events_pathname") / nullIf(2, 0)) > 1)`,
-            ],
-            [
-                'length(posthog_events_pathname) % 2 = 0',
-                `((lengthUTF8("posthog_events_pathname") % nullIf(2, 0)) = 0)`,
+                `(((lengthUTF8("posthog_events_pathname")) / (2)) > 1)`,
             ],
             [
                 "e.posthog_events_os = 'it''s'",
@@ -197,6 +193,18 @@ describe('LQL to HogQL', async () => {
             [
                 'a cast to an integer, which ClickHouse truncates',
                 'SELECT CAST(posthog_events_os AS INTEGER) AS x FROM live.posthog_events',
+            ],
+            [
+                'a sum without GROUP BY, which ClickHouse gives 0 over no rows',
+                'SELECT sum(length(posthog_events_pathname)) AS x FROM live.posthog_events',
+            ],
+            [
+                'a LIKE pattern with a backslash, which escapes in ClickHouse only',
+                "SELECT posthog_events_os FROM live.posthog_events WHERE posthog_events_pathname LIKE '%\\_%'",
+            ],
+            [
+                'modulo, which throws by zero in ClickHouse',
+                'SELECT posthog_events_os FROM live.posthog_events WHERE length(posthog_events_pathname) % 2 = 0',
             ],
             [
                 'NULL in an IN list',

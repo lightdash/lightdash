@@ -4,13 +4,16 @@ import {
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import { LIVE_SQL_SCHEMA } from '../../lql/compile';
+import { type LqlDialect } from '../../lql/translate';
 import {
     getLqlColumnRefs,
     getLqlConstantValue,
     type LqlConstant,
+    type LqlFunction,
 } from '../../lql/tree';
 import { getApiName, getLiveExplore } from '../../sdk';
 import { type LiveTranspileArgs } from '../../types';
+import { HOGQL_DIALECT } from './lql';
 
 /**
  * LQL straight to HogQL, for SQL a metric query can't hold: window
@@ -18,9 +21,11 @@ import { type LiveTranspileArgs } from '../../types';
  * subquery of the dimensions it reads, which holds the table's row filter
  * and default date range, so nothing it writes can read past them.
  *
- * Only what HogQL runs the way DuckDB means it translates: anything else
- * (an unknown node, a function whose NULLs, rounding or defaults differ)
- * returns undefined and the planner tries its next strategy.
+ * Only what HogQL runs the way DuckDB means it translates: operators and
+ * functions as `HOGQL_DIALECT` writes them, so stored YAML fields and
+ * queries share one semantics grid. Anything else (an unknown node, a
+ * function whose NULLs, rounding or defaults differ) returns undefined and
+ * the planner tries its next strategy.
  */
 
 /** A part of the query HogQL can't run as LQL means it. */
@@ -65,38 +70,34 @@ const COMPARISONS: Record<string, string> = {
     COMPARE_GREATERTHANOREQUALTO: '>=',
 };
 
-const ARITHMETIC = new Set(['+', '-', '*']);
-
-const LIKES: Record<string, string> = {
-    '~~': 'LIKE',
-    '!~~': 'NOT LIKE',
-    '~~*': 'ILIKE',
-    '!~~*': 'NOT ILIKE',
+/** DuckDB's other names for a function the dialect writes. */
+const ALIASES: Record<string, string> = {
+    lcase: 'lower',
+    ucase: 'upper',
+    ceiling: 'ceil',
+    mean: 'avg',
 };
 
 /**
- * Functions HogQL runs as DuckDB does. Case and length are by character in
- * both (the UTF8 forms). Left out on purpose: round (ties differ), casts
- * to integers (DuckDB rounds, ClickHouse truncates), lag and lead
- * (ClickHouse defaults to 0 or '' rather than NULL).
+ * Functions beyond the dialect that HogQL runs as DuckDB does: floor and
+ * ceil keep their argument's type in both. Left out on purpose: round
+ * (ties differ), casts to integers (DuckDB rounds, ClickHouse truncates),
+ * lag and lead (ClickHouse defaults to 0 or '' rather than NULL).
  */
-const SCALARS: Record<string, string> = {
-    lower: 'lowerUTF8',
-    lcase: 'lowerUTF8',
-    upper: 'upperUTF8',
-    ucase: 'upperUTF8',
-    length: 'lengthUTF8',
-    abs: 'abs',
-    floor: 'floor',
-    ceil: 'ceil',
-    ceiling: 'ceil',
+const SCALARS: LqlDialect['functions'] = {
+    floor: (args) => (args.length === 1 ? `floor(${args[0]})` : undefined),
+    ceil: (args) => (args.length === 1 ? `ceil(${args[0]})` : undefined),
 };
 
+/**
+ * Aggregates over a set that never is empty: a window frame, which holds
+ * its own row, or a GROUP BY group. Over no rows ClickHouse sums to 0 and
+ * averages to nan where DuckDB gives NULL, so a query aggregating without
+ * GROUP BY doesn't translate.
+ */
 const AGGREGATES: Record<string, string> = {
-    count: 'count',
     sum: 'sum',
     avg: 'avg',
-    mean: 'avg',
     min: 'min',
     max: 'max',
 };
@@ -118,6 +119,8 @@ type Scope = {
     aliases: Set<string>;
     /** Dimensions the query reads, by field id. */
     read: Set<string>;
+    /** The query has a GROUP BY, so no group it aggregates is empty. */
+    grouped: boolean;
 };
 
 const toConstant = (node: Json, scope: Scope): string => {
@@ -197,8 +200,9 @@ const toWindow = (node: Json, scope: Scope, toExpression: Translate) => {
         ) {
             return 'count()';
         }
-        const aggregate = AGGREGATES[name] ?? fail();
-        if (children.length !== 1) fail();
+        const aggregate =
+            name === 'count' ? 'count' : AGGREGATES[ALIASES[name] ?? name];
+        if (!aggregate || children.length !== 1) fail();
         return `${aggregate}(${toExpression(children[0], scope)})`;
     })();
     const partitions = asList(node.partitions).map((partition) =>
@@ -234,34 +238,22 @@ const toFunction = (node: Json, scope: Scope, toExpression: Translate) => {
     expectEmpty(node, ['filter', 'export_state', 'schema', 'catalog']);
     const orderBys = asObject(node.order_bys);
     if (asList(orderBys.orders).length > 0) fail();
-    const name = String(node.function_name).toLowerCase();
-    const children = asList(node.children);
-    const args = () => children.map((child) => toExpression(child, scope));
-    if (node.is_operator === true) {
-        const [left, right] = args();
-        if (children.length === 1 && name === '-') return `(-${left})`;
-        if (children.length !== 2) return fail();
-        if (ARITHMETIC.has(name)) return `(${left} ${name} ${right})`;
-        // DuckDB divides by zero to NULL, ClickHouse to infinity
-        if (name === '/') return `(${left} / nullIf(${right}, 0))`;
-        if (name === '%') return `(${left} % nullIf(${right}, 0))`;
-        if (name === '||') return `concat(${left}, ${right})`;
-        const like = LIKES[name];
-        return like ? `(${left} ${like} ${right})` : fail();
-    }
-    if (node.distinct === true) {
-        // COUNT(DISTINCT x) is the one distinct aggregate both count alike
-        return name === 'count' && children.length === 1
-            ? `count(DISTINCT ${args()[0]})`
+    const lowered = String(node.function_name).toLowerCase();
+    const name = ALIASES[lowered] ?? lowered;
+    const args = asList(node.children).map((child) =>
+        toExpression(child, scope),
+    );
+    const aggregate = AGGREGATES[name];
+    if (aggregate && node.distinct !== true) {
+        return scope.grouped && args.length === 1
+            ? `${aggregate}(${args[0]})`
             : fail();
     }
-    if (name === 'count_star' && children.length === 0) return 'count()';
-    const aggregate = AGGREGATES[name];
-    if (aggregate) {
-        return children.length === 1 ? `${aggregate}(${args()[0]})` : fail();
-    }
-    const scalar = SCALARS[name] ?? fail();
-    return children.length === 1 ? `${scalar}(${args()[0]})` : fail();
+    // COUNT(DISTINCT x) is the one distinct aggregate both count alike
+    const key = node.distinct === true ? `${name} distinct` : name;
+    const write = HOGQL_DIALECT.functions[key] ?? SCALARS[key];
+    const written = write?.(args, node as unknown as LqlFunction) ?? fail();
+    return node.is_operator === true ? `(${written})` : written;
 };
 
 /** A constant of a type, written as HogQL reads that type. */
@@ -489,6 +481,7 @@ export const transpilePostHogSql = (
             ),
             aliases: new Set(),
             read: new Set(),
+            grouped: groups.length > 0,
         };
         const selectList = asList(select.select_list).map(asObject);
         // DuckDB reads a name as the table's column before the SELECT's
