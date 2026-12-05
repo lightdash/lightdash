@@ -1,4 +1,6 @@
 import {
+    assertUnreachable,
+    ContentReviewRequestType,
     getContentReviewRequestPath,
     type ContentReviewRequest,
 } from '@lightdash/common';
@@ -16,6 +18,20 @@ import classes from './PendingReviewBadge.module.css';
 
 type Props = {
     request: ContentReviewRequest;
+};
+
+const getOutcome = (requestType: ContentReviewRequestType): string => {
+    switch (requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return 'It moves to the shared space once a reviewer approves.';
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return 'It is verified where it is once a reviewer approves.';
+        default:
+            return assertUnreachable(
+                requestType,
+                'Unknown review request type',
+            );
+    }
 };
 
 const PendingReviewBadge: FC<Props> = ({ request }) => {
@@ -61,8 +77,8 @@ const PendingReviewBadge: FC<Props> = ({ request }) => {
                                 {isRequester
                                     ? 'You'
                                     : getUserFullName(request.requestedBy)}{' '}
-                                asked {requestedAgo}. It moves to the shared
-                                space once a reviewer approves.
+                                asked {requestedAgo}.{' '}
+                                {getOutcome(request.requestType)}
                             </Text>
                         </Stack>
                     </Group>

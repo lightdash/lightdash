@@ -1,12 +1,12 @@
 import {
     ContentReviewContentType,
-    DEFAULT_USER_SPACES_PARENT_NAME,
+    ContentReviewRequestType,
     ResourceViewItemType,
     type SpaceSummary,
 } from '@lightdash/common';
 import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconArrowRight, IconSend } from '@tabler/icons-react';
+import { IconArrowRight, IconCircleCheck, IconSend } from '@tabler/icons-react';
 import { useMemo, useState, type FC } from 'react';
 import { SpaceIcon } from '../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../components/common/MantineIcon';
@@ -23,7 +23,7 @@ import {
     getContentTypeColor,
     getContentTypeIcon,
     getContentTypeNoun,
-    getSpaceTreeUuids,
+    getPersonalSpaceTreeUuids,
 } from '../utils';
 import classes from './RequestReviewModal.module.css';
 import SimilarContentPanel from './SimilarContentPanel';
@@ -33,6 +33,8 @@ type Props = {
     contentType: ContentReviewContentType;
     contentUuid: string;
     contentName: string;
+    // Promotions pick a target space first; in-place requests only need a note
+    requestType: ContentReviewRequestType;
     opened: boolean;
     onClose: () => void;
 };
@@ -50,14 +52,9 @@ const getTargetSpaces = <T extends TargetSpaceOption>(
     spaces: T[],
     personalSpaceUuid: string | undefined,
 ): T[] => {
-    const personalRoots = spaces
-        .filter((space) => space.name === DEFAULT_USER_SPACES_PARENT_NAME)
-        .map((space) => space.uuid);
-    const personalSpaceUuids = getSpaceTreeUuids(
+    const personalSpaceUuids = getPersonalSpaceTreeUuids(
         spaces,
-        personalSpaceUuid
-            ? [personalSpaceUuid, ...personalRoots]
-            : personalRoots,
+        personalSpaceUuid,
     );
     return spaces.filter((space) => !personalSpaceUuids.has(space.uuid));
 };
@@ -67,15 +64,18 @@ const RequestReviewModal: FC<Props> = ({
     contentType,
     contentUuid,
     contentName,
+    requestType,
     opened,
     onClose,
 }) => {
-    const [step, setStep] = useState<Step>('space');
+    const isPromote = requestType === ContentReviewRequestType.PROMOTE;
+    const firstStep: Step = isPromote ? 'space' : 'note';
+    const [step, setStep] = useState<Step>(firstStep);
     const { data: personalSpace } = usePersonalSpace(projectUuid, {
-        enabled: opened,
+        enabled: opened && isPromote,
     });
     const { data: spaces = [], isInitialLoading: isLoadingSpaces } =
-        useSpaceSummaries(projectUuid, true, { enabled: opened });
+        useSpaceSummaries(projectUuid, true, { enabled: opened && isPromote });
     const targetSpaces = useMemo(
         () => getTargetSpaces(spaces, personalSpace?.uuid),
         [personalSpace?.uuid, spaces],
@@ -95,20 +95,22 @@ const RequestReviewModal: FC<Props> = ({
     const targetSpace = targetSpaces.find(
         (space) => space.uuid === form.values.targetSpaceUuid,
     );
+    const hasTarget = !isPromote || form.values.targetSpaceUuid !== null;
 
     const handleClose = () => {
         form.reset();
-        setStep('space');
+        setStep(firstStep);
         onClose();
     };
 
     const handleSubmit = form.onSubmit(async (values) => {
-        if (values.targetSpaceUuid === null) return;
+        const targetSpaceUuid = isPromote ? values.targetSpaceUuid : null;
+        if (isPromote && targetSpaceUuid === null) return;
         const note = values.note.trim();
         await createRequest({
             contentType,
             contentUuid,
-            targetSpaceUuid: values.targetSpaceUuid,
+            ...(targetSpaceUuid === null ? {} : { targetSpaceUuid }),
             note: note.length > 0 ? note : null,
             similarContent,
         });
@@ -117,31 +119,32 @@ const RequestReviewModal: FC<Props> = ({
 
     const typeLabel = getContentTypeNoun(contentType);
     const isSpaceStep = step === 'space';
+    const subtitle = isPromote
+        ? isSpaceStep
+            ? 'Step 1 of 2. Where it belongs'
+            : 'Step 2 of 2. Why it belongs there'
+        : 'Why it should be verified';
 
     return (
         <MantineModal
             title="Request review"
-            subtitle={
-                isSpaceStep
-                    ? 'Step 1 of 2. Where it belongs'
-                    : 'Step 2 of 2. Why it belongs there'
-            }
+            subtitle={subtitle}
             opened={opened}
             onClose={handleClose}
             icon={IconSend}
             size="lg"
             leftActions={
-                isSpaceStep ? null : (
+                isPromote && !isSpaceStep ? (
                     <Button variant="subtle" onClick={() => setStep('space')}>
                         Back
                     </Button>
-                )
+                ) : null
             }
             actions={
                 isSpaceStep ? (
                     <Button
                         type="button"
-                        disabled={form.values.targetSpaceUuid === null}
+                        disabled={!hasTarget}
                         onClick={(event) => {
                             event.preventDefault();
                             setStep('note');
@@ -154,7 +157,7 @@ const RequestReviewModal: FC<Props> = ({
                         type="submit"
                         form="request-review-form"
                         loading={isSubmitting}
-                        disabled={form.values.targetSpaceUuid === null}
+                        disabled={!hasTarget}
                     >
                         Request review
                     </Button>
@@ -187,6 +190,13 @@ const RequestReviewModal: FC<Props> = ({
                     </Stack>
                 ) : (
                     <Stack gap="md">
+                        {!isPromote && (
+                            <Text fz="sm" c="dimmed">
+                                The people who can edit this {typeLabel}&apos;s
+                                space will review it and verify it where it is
+                                when they approve. Nothing moves.
+                            </Text>
+                        )}
                         <Group
                             gap="sm"
                             wrap="nowrap"
@@ -202,9 +212,16 @@ const RequestReviewModal: FC<Props> = ({
                             </Text>
                             <MantineIcon icon={IconArrowRight} color="dimmed" />
                             <Group gap={4} wrap="nowrap" flex="0 0 auto">
-                                <MantineIcon icon={SpaceIcon} color="dimmed" />
+                                <MantineIcon
+                                    icon={
+                                        isPromote ? SpaceIcon : IconCircleCheck
+                                    }
+                                    color="dimmed"
+                                />
                                 <Text fz="sm" fw={500}>
-                                    {targetSpace?.name ?? 'Shared space'}
+                                    {isPromote
+                                        ? (targetSpace?.name ?? 'Shared space')
+                                        : 'Verified in place'}
                                 </Text>
                             </Group>
                         </Group>

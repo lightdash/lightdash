@@ -1,14 +1,17 @@
 import {
     type ApiError,
     type ApproveContentReviewRequestBody,
+    assertUnreachable,
     type ContentReviewContentType,
     type ContentReviewRequest,
     type ContentReviewRequestDetail,
     type ContentReviewRequestListItem,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     ContentReviewRequestView,
     type ContentReviewSettings,
     type CreateContentReviewRequestBody,
+    getContentReviewSpaceName,
     type KnexPaginatedData,
     type RejectContentReviewRequestBody,
     type UpdateContentReviewSettings,
@@ -79,10 +82,11 @@ export const useCreateContentReviewRequest = (projectUuid: string) => {
         mutationKey: ['content-review-request-create'],
         onSuccess: async (detail) => {
             await invalidate(projectUuid);
+            const reviewSpaceName = getContentReviewSpaceName(detail);
             showToastSuccess({
                 title: 'Review requested',
-                subtitle: detail.targetSpaceName
-                    ? `Reviewers for ${detail.targetSpaceName} have been notified`
+                subtitle: reviewSpaceName
+                    ? `Reviewers for ${reviewSpaceName} have been notified`
                     : undefined,
             });
         },
@@ -159,6 +163,26 @@ export const useContentReviewRequest = (
     });
 };
 
+const getApprovedSubtitle = (
+    detail: ContentReviewRequestDetail,
+): string | undefined => {
+    switch (detail.requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return detail.targetSpaceName
+                ? `Moved to ${detail.targetSpaceName}`
+                : undefined;
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return detail.sourceSpaceName
+                ? `Verified in ${detail.sourceSpaceName}`
+                : undefined;
+        default:
+            return assertUnreachable(
+                detail.requestType,
+                'Unknown review request type',
+            );
+    }
+};
+
 export const useApproveContentReviewRequest = (projectUuid: string) => {
     const lightdashApi = useLightdashApi();
     const { showToastSuccess, showToastApiError } = useToaster();
@@ -180,17 +204,23 @@ export const useApproveContentReviewRequest = (projectUuid: string) => {
             mutationKey: ['content-review-request-approve'],
             onSuccess: async (detail) => {
                 await invalidate(projectUuid);
-                // The content moved, so space and content lists are stale
+                // The content moved or got verified, so space and content
+                // lists and the open chart, dashboard or Document are stale
                 await queryClient.invalidateQueries(['spaces']);
                 await queryClient.invalidateQueries(['content']);
+                await queryClient.invalidateQueries(['saved_query']);
+                await queryClient.invalidateQueries(['saved_dashboard_query']);
+                await queryClient.invalidateQueries(['dashboards']);
+                await queryClient.invalidateQueries(['document']);
                 await queryClient.invalidateQueries(['verified-content']);
+                await queryClient.invalidateQueries([
+                    'verified-content-homepage',
+                ]);
                 showToastSuccess({
                     title: detail.verifiedOnApprove
                         ? 'Request approved and content verified'
                         : 'Request approved',
-                    subtitle: detail.targetSpaceName
-                        ? `Moved to ${detail.targetSpaceName}`
-                        : undefined,
+                    subtitle: getApprovedSubtitle(detail),
                 });
             },
             onError: ({ error }) => {

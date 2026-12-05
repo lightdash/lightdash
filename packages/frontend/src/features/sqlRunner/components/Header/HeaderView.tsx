@@ -116,12 +116,6 @@ export const HeaderView: FC = () => {
     const [isSyncModalOpen, syncModalHandlers] = useDisclosure();
     const [isRequestReviewModalOpen, requestReviewModalHandlers] =
         useDisclosure(false);
-    const contentReview = useContentReviewEligibility({
-        projectUuid,
-        contentType: ContentReviewContentType.SQL_CHART,
-        contentUuid: savedSqlChart?.savedSqlUuid,
-        spaceUuid: savedSqlChart?.space.uuid ?? null,
-    });
 
     // Open sync modal when navigating from schedulers settings page
     const hasProcessedUrlParams = useRef(false);
@@ -166,6 +160,13 @@ export const HeaderView: FC = () => {
                 : [],
         }),
     );
+    const contentReview = useContentReviewEligibility({
+        projectUuid,
+        contentType: ContentReviewContentType.SQL_CHART,
+        contentUuid: savedSqlChart?.savedSqlUuid,
+        spaceUuid: savedSqlChart?.space.uuid ?? null,
+        canEdit: canManageChart === true,
+    });
 
     const canPromoteChart = user.data?.ability?.can(
         'promote',
@@ -439,12 +440,13 @@ export const HeaderView: FC = () => {
                 onClose={onCloseDeleteModal}
                 onSuccess={() => navigate(`/projects/${projectUuid}/home`)}
             />
-            {isRequestReviewModalOpen && (
+            {isRequestReviewModalOpen && contentReview.requestType !== null && (
                 <RequestReviewModal
                     projectUuid={projectUuid}
                     contentType={ContentReviewContentType.SQL_CHART}
                     contentUuid={savedSqlChart.savedSqlUuid}
                     contentName={savedSqlChart.name}
+                    requestType={contentReview.requestType}
                     opened={isRequestReviewModalOpen}
                     onClose={requestReviewModalHandlers.close}
                 />

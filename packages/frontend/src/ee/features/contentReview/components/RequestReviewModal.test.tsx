@@ -1,4 +1,7 @@
-import { ContentReviewContentType } from '@lightdash/common';
+import {
+    ContentReviewContentType,
+    ContentReviewRequestType,
+} from '@lightdash/common';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../../../testing/testUtils';
@@ -74,13 +77,16 @@ vi.mock('../../../../components/common/SpaceSelector/SpaceSelector', () => ({
     ),
 }));
 
-const renderModal = () =>
+const renderModal = (
+    requestType: ContentReviewRequestType = ContentReviewRequestType.PROMOTE,
+) =>
     renderWithProviders(
         <RequestReviewModal
             projectUuid="project"
             contentType={ContentReviewContentType.CHART}
             contentUuid="chart"
             contentName="Weekly revenue"
+            requestType={requestType}
             opened
             onClose={vi.fn()}
         />,
@@ -127,6 +133,38 @@ describe('RequestReviewModal', () => {
                 contentUuid: 'chart',
                 targetSpaceUuid: 'finance',
                 note: 'For the weekly review',
+                similarContent: [],
+            }),
+        );
+    });
+
+    it('verifies shared-space content in place with a single note step', async () => {
+        renderModal(ContentReviewRequestType.VERIFY_IN_PLACE);
+
+        expect(
+            screen.queryByRole('button', { name: 'Continue' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Finance' }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('Verified in place')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Request review' }),
+        ).toBeEnabled();
+
+        await userEvent.type(
+            screen.getByLabelText('Note for reviewers'),
+            'Numbers checked against finance',
+        );
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Request review' }),
+        );
+
+        await waitFor(() =>
+            expect(createRequest).toHaveBeenCalledWith({
+                contentType: ContentReviewContentType.CHART,
+                contentUuid: 'chart',
+                note: 'Numbers checked against finance',
                 similarContent: [],
             }),
         );

@@ -271,6 +271,11 @@ const ExistingResourceViewActionMenu: FC<
     const directAccessAvailability = useDirectAccessAvailability();
     const [isFavoriteSpaceModalOpen, setIsFavoriteSpaceModalOpen] =
         useState(false);
+    // Table and list rows render the menu uncontrolled, so its open state
+    // lives here; hovering the trigger starts the review lookup early
+    const [isUncontrolledOpen, setIsUncontrolledOpen] = useState(false);
+    const [isTriggerHovered, setIsTriggerHovered] = useState(false);
+    const isMenuOpen = isOpen ?? isUncontrolledOpen;
     const { mutate: duplicateApp } = useDuplicateApp();
     const organizationUuid = user.data?.organizationUuid;
     const { data: spaces = [] } = useSpaceSummaries(projectUuid, true, {});
@@ -367,16 +372,6 @@ const ExistingResourceViewActionMenu: FC<
     const isSqlChart =
         item.type === ResourceViewItemType.CHART &&
         item.data.source === ChartSourceType.SQL;
-    const contentReview = useContentReviewEligibility({
-        projectUuid,
-        contentType: isResourceViewItemDashboard(item)
-            ? ContentReviewContentType.DASHBOARD
-            : isSqlChart
-              ? ContentReviewContentType.SQL_CHART
-              : ContentReviewContentType.CHART,
-        contentUuid: isChartOrDashboard ? item.data.uuid : undefined,
-        spaceUuid: isChartOrDashboard ? item.data.spaceUuid : null,
-    });
 
     // Personal (space-less) data apps can't be pinned — the backend rejects it.
     const isPersonalDataApp =
@@ -418,6 +413,20 @@ const ExistingResourceViewActionMenu: FC<
         isSqlChart,
     });
     const userCanDelete = getResourceUserCanDelete(item, accessContext);
+    // Only looked up once the menu is about to open, so a page of rows stays
+    // cheap
+    const contentReview = useContentReviewEligibility({
+        projectUuid,
+        contentType: isResourceViewItemDashboard(item)
+            ? ContentReviewContentType.DASHBOARD
+            : isSqlChart
+              ? ContentReviewContentType.SQL_CHART
+              : ContentReviewContentType.CHART,
+        contentUuid: isChartOrDashboard ? item.data.uuid : undefined,
+        spaceUuid: isChartOrDashboard ? item.data.spaceUuid : null,
+        canEdit: userCanManage,
+        enabled: isMenuOpen || isTriggerHovered,
+    });
 
     // Duplicating a data app forks it into the user's own personal app, so the
     // backend only asks for view access plus `create:DataApp` — not manage
@@ -478,10 +487,14 @@ const ExistingResourceViewActionMenu: FC<
                 offset={-4}
                 closeOnItemClick
                 closeOnClickOutside
+                onChange={setIsUncontrolledOpen}
                 onClose={onClose}
             >
                 <Menu.Target>
-                    <Box onClick={isOpen ? onClose : onOpen}>
+                    <Box
+                        onClick={isOpen ? onClose : onOpen}
+                        onMouseEnter={() => setIsTriggerHovered(true)}
+                    >
                         <ActionIcon
                             disabled={disabled}
                             aria-label="Menu"
@@ -514,7 +527,11 @@ const ExistingResourceViewActionMenu: FC<
                         userCanPromoteChart={userCanPromoteChart}
                         userCanManageVerification={userCanManageVerification}
                         canManagePinnedItems={canManagePinnedItems}
-                        canRequestReview={contentReview.canRequest}
+                        reviewRequestType={
+                            contentReview.canRequest
+                                ? contentReview.requestType
+                                : null
+                        }
                         hideVerification={hideVerification}
                         allowDelete={allowDelete}
                         userCanDelete={userCanDelete}

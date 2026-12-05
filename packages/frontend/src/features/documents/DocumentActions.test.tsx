@@ -1,6 +1,7 @@
 import {
     type Document,
     ContentReviewContentType,
+    ContentReviewRequestType,
     DirectAccessResourceType,
     PromotionAction,
     type PromotionChanges,
@@ -34,7 +35,7 @@ const mocks = vi.hoisted(() => ({
     promotionDiff: undefined as PromotionChanges | undefined,
     requestDiff: vi.fn(),
     promote: vi.fn(),
-    canRequestReview: false,
+    reviewRequestType: null as ContentReviewRequestType | null,
     reviewModal: vi.fn(),
     verify: vi.fn(),
     unverify: vi.fn(),
@@ -212,14 +213,14 @@ describe('Document actions', () => {
         mocks.promotionDiff = undefined;
         mocks.requestDiff.mockReset();
         mocks.promote.mockReset();
-        mocks.canRequestReview = false;
+        mocks.reviewRequestType = null;
         mocks.reviewModal.mockReset();
     });
     const renderActions = () =>
         render(
             <MantineProvider>
                 <DocumentActions
-                    canRequestReview={mocks.canRequestReview}
+                    reviewRequestType={mocks.reviewRequestType}
                     document={{
                         ...document,
                         pinnedListUuid: mocks.isPinned ? 'pins' : null,
@@ -333,7 +334,7 @@ describe('Document actions', () => {
                 <MantineProvider>
                     <DocumentActions
                         document={personal}
-                        canRequestReview={false}
+                        reviewRequestType={null}
                     />
                 </MantineProvider>,
             );
@@ -450,7 +451,7 @@ describe('Document actions', () => {
     });
 
     it('requests review of a personal Document', async () => {
-        mocks.canRequestReview = true;
+        mocks.reviewRequestType = ContentReviewRequestType.PROMOTE;
         renderActions();
         fireEvent.click(
             screen.getByRole('button', { name: 'Document actions' }),
@@ -467,6 +468,7 @@ describe('Document actions', () => {
                 contentType: ContentReviewContentType.DOCUMENT,
                 contentUuid: 'document',
                 contentName: 'Weekly report',
+                requestType: ContentReviewRequestType.PROMOTE,
             }),
         );
     });
@@ -556,7 +558,7 @@ describe('Document actions', () => {
         view.rerender(
             <MantineProvider>
                 <DocumentActions
-                    canRequestReview={mocks.canRequestReview}
+                    reviewRequestType={mocks.reviewRequestType}
                     document={{
                         ...document,
                         pinnedListUuid: mocks.isPinned ? 'pins' : null,
@@ -642,7 +644,7 @@ describe('Document actions', () => {
         };
         view.rerender(
             <MantineProvider>
-                <DocumentActions document={document} canRequestReview={false} />
+                <DocumentActions document={document} reviewRequestType={null} />
             </MantineProvider>,
         );
         fireEvent.click(await screen.findByRole('button', { name: 'Promote' }));

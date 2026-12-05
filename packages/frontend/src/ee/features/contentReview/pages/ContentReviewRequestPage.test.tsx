@@ -1,6 +1,7 @@
 import {
     ContentReviewContentType,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     type ContentReviewRequestDetail,
 } from '@lightdash/common';
 import { screen, waitFor } from '@testing-library/react';
@@ -33,6 +34,7 @@ const request: ContentReviewRequestDetail = {
     projectUuid: 'project',
     contentType: ContentReviewContentType.DASHBOARD,
     contentUuid: 'dashboard',
+    requestType: ContentReviewRequestType.PROMOTE,
     sourceSpaceUuid: 'personal',
     targetSpaceUuid: 'finance',
     requestedBy: { userUuid: 'requester', firstName: 'Ada', lastName: 'L' },
@@ -147,6 +149,76 @@ describe('ContentReviewRequestDetailView', () => {
         expect(screen.getByText('Bob K')).toBeInTheDocument();
         expect(screen.getByText('rejected this request')).toBeInTheDocument();
         expect(screen.getByText('Not yet')).toBeInTheDocument();
+    });
+
+    describe('verify in place', () => {
+        const inPlace: Partial<ContentReviewRequestDetail> = {
+            requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            sourceSpaceUuid: 'finance',
+            targetSpaceUuid: null,
+            sourceSpaceName: 'Finance',
+            targetSpaceName: null,
+            moveSet: [],
+        };
+
+        it('approves and verifies without offering a move', async () => {
+            renderView(inPlace);
+
+            expect(screen.getByText('Verify in place')).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    'Dashboard in Finance, waiting to be verified',
+                ),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByLabelText('Verify on approve'),
+            ).not.toBeInTheDocument();
+            expect(screen.queryByText(/Also moves/)).not.toBeInTheDocument();
+
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Approve and verify' }),
+            );
+
+            await waitFor(() =>
+                expect(approve).toHaveBeenCalledWith({
+                    requestUuid: 'request-uuid',
+                    body: { verify: true, note: null },
+                }),
+            );
+        });
+
+        it('cannot approve without the verification permission', () => {
+            renderView({ ...inPlace, canVerify: false });
+
+            expect(
+                screen.getByRole('button', { name: 'Approve and verify' }),
+            ).toBeDisabled();
+            expect(
+                screen.getByRole('button', { name: 'Reject' }),
+            ).toBeEnabled();
+        });
+
+        it('tells the requester the content was verified where it is', () => {
+            renderView({
+                ...inPlace,
+                status: ContentReviewRequestStatus.APPROVED,
+                reviewedBy: {
+                    userUuid: 'admin',
+                    firstName: 'Bob',
+                    lastName: 'K',
+                },
+                reviewedAt: new Date('2026-09-01T12:00:00Z'),
+                verifiedOnApprove: true,
+                canReview: false,
+            });
+
+            expect(
+                screen.getByText('approved and verified it'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText('Dashboard in Finance, verified in place'),
+            ).toBeInTheDocument();
+        });
     });
 
     it('lets a reviewer approve a Document without verifying it', async () => {

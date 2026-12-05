@@ -16,6 +16,7 @@ import {
     ChartType,
     ContentReviewContentType,
     ContentReviewNotificationEvent,
+    ContentReviewRequestType,
     ContentType,
     DbtProjectType,
     ExternalSourceScope,
@@ -4244,6 +4245,8 @@ export type ContentReviewRequestEvent = BaseTrack & {
         contentType: ContentReviewContentType;
         contentId: string;
         targetSpaceId: string | null;
+        sourceSpaceType: 'personal' | 'shared';
+        requestType: ContentReviewRequestType;
         routedTo?: 'space_editors' | 'group';
         reviewerCount?: number;
         movedItemCount?: number;

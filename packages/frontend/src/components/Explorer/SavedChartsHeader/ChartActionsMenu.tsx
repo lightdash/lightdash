@@ -215,12 +215,6 @@ const ChartActionsMenu: FC<Props> = ({
     const directAccessAvailability = useDirectAccessAvailability();
     const [isRequestReviewModalOpen, requestReviewModalHandlers] =
         useDisclosure(false);
-    const contentReview = useContentReviewEligibility({
-        projectUuid,
-        contentType: ContentReviewContentType.CHART,
-        contentUuid: savedChart?.uuid,
-        spaceUuid: savedChart?.spaceUuid,
-    });
     const canManageChartAccess = useCanManageDirectAccess({
         projectUuid,
         spaceUuid: savedChart?.spaceUuid ?? null,
@@ -255,6 +249,13 @@ const ChartActionsMenu: FC<Props> = ({
         canManageContentVerification,
         canPinChart: userCanPinChart,
     } = useChartPermissions(savedChart);
+    const contentReview = useContentReviewEligibility({
+        projectUuid,
+        contentType: ContentReviewContentType.CHART,
+        contentUuid: savedChart?.uuid,
+        spaceUuid: savedChart?.spaceUuid,
+        canEdit: userCanManageChart === true,
+    });
 
     const canAuthorChart = authoringEnabled && userCanManageChart;
     const canManageStandaloneChart = canAuthorChart && !chartBelongsToDashboard;
@@ -730,16 +731,19 @@ const ChartActionsMenu: FC<Props> = ({
                     }}
                 />
             )}
-            {isRequestReviewModalOpen && projectUuid && (
-                <RequestReviewModal
-                    projectUuid={projectUuid}
-                    contentType={ContentReviewContentType.CHART}
-                    contentUuid={savedChart.uuid}
-                    contentName={savedChart.name}
-                    opened={isRequestReviewModalOpen}
-                    onClose={requestReviewModalHandlers.close}
-                />
-            )}
+            {isRequestReviewModalOpen &&
+                projectUuid &&
+                contentReview.requestType !== null && (
+                    <RequestReviewModal
+                        projectUuid={projectUuid}
+                        contentType={ContentReviewContentType.CHART}
+                        contentUuid={savedChart.uuid}
+                        contentName={savedChart.name}
+                        requestType={contentReview.requestType}
+                        opened={isRequestReviewModalOpen}
+                        onClose={requestReviewModalHandlers.close}
+                    />
+                )}
             {isTransferToSpaceModalOpen && projectUuid && (
                 <TransferItemsModal
                     projectUuid={projectUuid}

@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import {
     canMutateVerifiedContent,
     ContentReviewContentType,
+    type ContentReviewRequestType,
     DirectAccessResourceType,
     ContentType,
     getDocumentUrl,
@@ -58,10 +59,11 @@ import { useExportDocumentPdf } from './useExportDocumentPdf';
 
 const DocumentActions = ({
     document,
-    canRequestReview,
+    reviewRequestType,
 }: {
     document: Document;
-    canRequestReview: boolean;
+    // Null when the viewer cannot request a review of this Document
+    reviewRequestType: ContentReviewRequestType | null;
 }) => {
     const { user } = useApp();
     const pinMutation = useDocumentPinningMutation();
@@ -248,7 +250,7 @@ const DocumentActions = ({
                                 : 'Verify'}
                         </Menu.Item>
                     )}
-                    {canRequestReview && (
+                    {reviewRequestType !== null && (
                         <Menu.Item
                             leftSection={<MantineIcon icon={IconSend} />}
                             onClick={() => setRequestReviewOpen(true)}
@@ -339,12 +341,13 @@ const DocumentActions = ({
                     }
                 />
             )}
-            {isRequestReviewOpen && (
+            {isRequestReviewOpen && reviewRequestType !== null && (
                 <RequestReviewModal
                     projectUuid={document.projectUuid}
                     contentType={ContentReviewContentType.DOCUMENT}
                     contentUuid={document.documentUuid}
                     contentName={document.name}
+                    requestType={reviewRequestType}
                     opened
                     onClose={() => setRequestReviewOpen(false)}
                 />
