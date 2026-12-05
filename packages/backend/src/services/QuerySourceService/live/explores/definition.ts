@@ -126,31 +126,36 @@ export type LiveExploreDefinition = {
 };
 
 /**
- * A vendor whose query language runs Lightdash SQL (`native` custom fields)
- * computes stored YAML's composed fields itself: their SQL, reading other
- * fields as `${name}`, compiles into the vendor query like any field's, and
- * filters on them take the operators of their type.
+ * A vendor whose query language runs SQL (`native` custom fields) computes
+ * stored YAML's composed fields itself where their LQL translates into its
+ * dialect with the same meaning: `vendorSql` holds each field SQL's
+ * translation, `${name}` references kept, or null when it has none. A
+ * field without one stays with the local step. Filters on pushed fields
+ * take the operators of their type.
  */
 const toVendorComposedFields = (
     definition: LiveExploreDefinition,
     { pushdown, filters }: LiveCapabilities,
+    vendorSql: Record<string, string | null>,
 ): LiveExploreDefinition => {
     const isNative =
         pushdown.customDimensions === 'native' ||
         pushdown.customMetrics === 'native';
-    const hasComposed = [...definition.dimensions, ...definition.metrics].some(
-        ({ local }) => local,
-    );
-    if (!isNative || !hasComposed) return definition;
+    const hasTranslated = [
+        ...definition.dimensions,
+        ...definition.metrics,
+    ].some(({ local }) => local && typeof vendorSql[local.sql] === 'string');
+    if (!isNative || !hasTranslated) return definition;
     const toVendorField = <F extends ApiSourceFieldDefinition>(
         field: F,
         operators: FilterOperator[] | undefined,
     ): F => {
-        if (!field.local) return field;
+        const sql = field.local ? vendorSql[field.local.sql] : undefined;
+        if (typeof sql !== 'string') return field;
         return {
             ...field,
             local: undefined,
-            sql: field.local.sql,
+            sql,
             filterOperators:
                 field.filterOperators.length > 0
                     ? field.filterOperators
@@ -190,6 +195,7 @@ const buildExplore = ({
     warehouseSqlBuilder,
     aiHint,
     tags = [],
+    caseSensitive,
 }: {
     definition: LiveExploreDefinition;
     exploreName: string;
@@ -205,6 +211,8 @@ const buildExplore = ({
     aiHint?: string[];
     /** The source's tags, which AI agents limited to tags match on. */
     tags?: string[];
+    /** False when the vendor's string filters ignore case. */
+    caseSensitive?: false;
 }): Explore => {
     const quote = warehouseSqlBuilder.getFieldQuoteChar();
     const base = {
@@ -308,6 +316,7 @@ const buildExplore = ({
     });
     return {
         ...explore,
+        ...(caseSensitive === false ? { caseSensitive } : {}),
         type: ExploreType.API_SOURCE,
         apiSource: {
             connectionUuid,
@@ -368,16 +377,21 @@ const buildExplore = ({
 
 /**
  * Builds a live source explore whose field ids are `<exploreName>_<field name>`.
- * When a composed field won't compile into the vendor's SQL (a reference
- * the compiler can't resolve), every composed field stays with the local
- * step, so one field never breaks the whole explore.
+ * When a translated composed field won't compile into the vendor's SQL (a
+ * reference the compiler can't resolve), every composed field stays with
+ * the local step, so one field never breaks the whole explore.
  */
-export const buildLiveExplore = (
-    args: Parameters<typeof buildExplore>[0],
-): Explore => {
+export const buildLiveExplore = ({
+    vendorSql = {},
+    ...args
+}: Parameters<typeof buildExplore>[0] & {
+    /** Composed fields' SQL in the vendor's dialect; see `toVendorComposedFields`. */
+    vendorSql?: Record<string, string | null>;
+}): Explore => {
     const definition = toVendorComposedFields(
         args.definition,
         args.capabilities,
+        vendorSql,
     );
     if (definition === args.definition) return buildExplore(args);
     try {

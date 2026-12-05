@@ -126,6 +126,7 @@ import {
     getLiveExploreNames,
     getLiveSourceDefinitionHashes,
     getLostLiveFieldIds,
+    translateLiveComposedSql,
 } from '../../../services/QuerySourceService/live/explores/build';
 import {
     checkLiveSourceModelYaml,
@@ -2505,7 +2506,7 @@ export class ExternalConnectionService extends BaseService {
                     fields: kept.fields,
                     explores: kept.explores,
                 };
-                const built = buildLiveExplores({
+                const buildArgs = {
                     connectionUuid: externalConnectionUuid,
                     sourceName,
                     name: connection.name,
@@ -2522,7 +2523,14 @@ export class ExternalConnectionService extends BaseService {
                     ],
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
-                });
+                };
+                // Composed fields run in the vendor's dialect where their LQL translates
+                const local = buildLiveExplores(buildArgs);
+                const vendorSql = await translateLiveComposedSql(local);
+                const built =
+                    Object.keys(vendorSql).length > 0
+                        ? buildLiveExplores({ ...buildArgs, vendorSql })
+                        : local;
                 // An explore the scan added can't take a name something else in the project has
                 const added = getLiveSourceModels(apiSource.connector, state)
                     .filter(({ isDeclared }) => !isDeclared)

@@ -7,7 +7,7 @@ import {
     type MetricQuery,
 } from '@lightdash/common';
 import { vi } from 'vitest';
-import { buildLiveExplores } from '../explores/build';
+import { buildLiveExplores, translateLiveComposedSql } from '../explores/build';
 import { assertLiveQuery } from '../explores/definition';
 import {
     getLiveFieldEditKey,
@@ -499,35 +499,43 @@ describe('custom fields from stored YAML on a SQL source', async () => {
     const sourceName = getDefaultExplorePrefix(connector, source.name);
     const state = { scan: null, fields: {}, explores: {}, aiHint: null };
     const [file] = renderLiveSourceModels({ connector, sourceName, state });
-    const [EVENTS] = buildLiveExplores({
-        connectionUuid: CONNECTION_UUID,
-        sourceName,
-        name: source.name,
-        apiSource: source.apiSource,
-        state,
-        storedModels: {
-            [file.model]: {
-                lastEdit: null,
-                yaml: addFields(file.yaml, {
-                    dimensions: [
-                        '  - name: section',
-                        '    type: string',
-                        "    sql: splitByChar('/', ${TABLE}.properties_pathname)[2]",
-                        '',
-                    ].join('\n'),
-                    metrics: [
-                        '  people:',
-                        '    type: count_distinct',
-                        '    sql: ${TABLE}.person_id',
-                        '  events_per_user:',
-                        '    type: number',
-                        '    sql: ${event_count} / NULLIF(${unique_users}, 0)',
-                        '',
-                    ].join('\n'),
-                }),
-            },
-        },
-    });
+    /** Builds the explores as a refresh does: LQL translated to HogQL first. */
+    const build = async (yaml: string) => {
+        const args = {
+            connectionUuid: CONNECTION_UUID,
+            sourceName,
+            name: source.name,
+            apiSource: source.apiSource,
+            state,
+            storedModels: { [file.model]: { lastEdit: null, yaml } },
+        };
+        return buildLiveExplores({
+            ...args,
+            vendorSql: await translateLiveComposedSql(buildLiveExplores(args)),
+        });
+    };
+    const [EVENTS] = await build(
+        addFields(file.yaml, {
+            dimensions: [
+                '  - name: section',
+                '    type: string',
+                "    sql: split_part(${TABLE}.properties_pathname, '/', 2)",
+                '  - name: browser_family',
+                '    type: string',
+                "    sql: regexp_extract(${TABLE}.properties_browser, '^[A-Za-z]+')",
+                '',
+            ].join('\n'),
+            metrics: [
+                '  people:',
+                '    type: count_distinct',
+                '    sql: ${TABLE}.person_id',
+                '  events_per_user:',
+                '    type: number',
+                '    sql: ${event_count} / NULLIF(${unique_users}, 0)',
+                '',
+            ].join('\n'),
+        }),
+    );
     const field = (name: string) => `${EVENTS.name}_${name}`;
 
     it('compiles them into the vendor query, with no local step', () => {
@@ -573,16 +581,16 @@ describe('custom fields from stored YAML on a SQL source', async () => {
         ]);
         const hogql = String(compiled.query);
         expect(hogql).toContain(
-            `splitByChar('/', ("posthog_events".properties.$pathname))[2] AS "posthog_events_section"`,
+            `splitByString('/', ("posthog_events".properties.$pathname))[2] AS "posthog_events_section"`,
         );
         expect(hogql).toContain(
             'COUNT(DISTINCT (toString("posthog_events".person_id))) AS "posthog_events_people"',
         );
         expect(hogql).toContain(
-            '(COUNT("posthog_events".uuid)) / NULLIF((COUNT(DISTINCT "posthog_events".person_id)), 0) AS "posthog_events_events_per_user"',
+            '((COUNT("posthog_events".uuid))) / (nullIf((COUNT(DISTINCT "posthog_events".person_id)), 0)) AS "posthog_events_events_per_user"',
         );
         expect(hogql).toContain(
-            `(splitByChar('/', ("posthog_events".properties.$pathname))[2]) IN ('docs')`,
+            `(splitByString('/', ("posthog_events".properties.$pathname))[2]) IN ('docs')`,
         );
         expect(hogql).toContain('("posthog_events_events_per_user") > (2)');
         expect(hogql).toContain('ORDER BY c2 DESC');
@@ -599,28 +607,26 @@ describe('custom fields from stored YAML on a SQL source', async () => {
         );
     });
 
-    it("leaves a field the vendor SQL can't compile to the local step, keeping the explore", () => {
-        const [explore] = buildLiveExplores({
-            connectionUuid: CONNECTION_UUID,
-            sourceName,
-            name: source.name,
-            apiSource: source.apiSource,
-            state,
-            storedModels: {
-                [file.model]: {
-                    lastEdit: null,
-                    // A dimension can't read a metric; the save check refuses it
-                    yaml: addFields(file.yaml, {
-                        dimensions: [
-                            '  - name: events_plus_one',
-                            '    type: number',
-                            '    sql: ${event_count} + 1',
-                            '',
-                        ].join('\n'),
-                    }),
-                },
-            },
+    it('leaves a field with no HogQL translation to the local step, and pushes the rest', () => {
+        const rule = (name: string) => EVENTS.apiSource?.fields[field(name)];
+        expect(rule('browser_family')?.local).toEqual({
+            sql: "regexp_extract(${browser}, '^[A-Za-z]+')",
         });
+        expect(rule('section')?.local).toBeUndefined();
+    });
+
+    it("leaves a field the vendor SQL can't compile to the local step, keeping the explore", async () => {
+        const [explore] = await build(
+            // A dimension can't read a metric; the save check refuses it
+            addFields(file.yaml, {
+                dimensions: [
+                    '  - name: events_plus_one',
+                    '    type: number',
+                    '    sql: ${event_count} + 1',
+                    '',
+                ].join('\n'),
+            }),
+        );
 
         expect(
             explore.apiSource?.fields[`${explore.name}_events_plus_one`]?.local,

@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the semantics grid > posthog > lists the rows it differs from DuckDB on 1`] = `
+[
+  "weekStart",
+]
+`;
+
+exports[`the semantics grid > salesforce > lists the rows it differs from DuckDB on 1`] = `
+[
+  "stringEquality",
+  "divisionByZero",
+  "integerDivision",
+  "weekStart",
+  "nullOrder",
+]
+`;

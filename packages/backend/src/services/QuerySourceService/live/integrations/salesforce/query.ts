@@ -98,4 +98,15 @@ export const salesforceQuery: LiveQuery<
         ],
         note: "The org's daily API allowance is shared with its other apps.",
     },
+    // SOQL's: `=` and LIKE ignore case, so Salesforce explores declare
+    // case-insensitive filters; NULLs sort first, so the compile writes
+    // NULLS LAST; there is no division and no week grain
+    semantics: {
+        stringEquality: 'case_insensitive',
+        divisionByZero: null,
+        integerDivision: null,
+        countDistinct: 'exact',
+        weekStart: null,
+        nullOrder: { ascending: 'first', descending: 'first' },
+    },
 };
