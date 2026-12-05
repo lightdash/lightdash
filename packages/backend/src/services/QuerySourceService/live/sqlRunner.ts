@@ -82,18 +82,17 @@ const toTableCount = (
         explore.tables[explore.baseTable]?.metrics ?? {},
     ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
     if (!rowCount || !count) return metricQuery;
-    // pgwire can't sort or filter by COUNT(*), so only the selection names it
+    // HAVING can't name COUNT(*) on a live table (only an alias, which refuses), so selection and sorts do
     const from = getItemId(rowCount);
     const to = getItemId(count);
+    const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
     return {
         ...metricQuery,
-        metrics: [
-            ...new Set(
-                metricQuery.metrics.map((fieldId) =>
-                    fieldId === from ? to : fieldId,
-                ),
-            ),
-        ],
+        metrics: [...new Set(metricQuery.metrics.map(rename))],
+        sorts: metricQuery.sorts.map((sort) => ({
+            ...sort,
+            fieldId: rename(sort.fieldId),
+        })),
         additionalMetrics: metricQuery.additionalMetrics?.filter(
             (metric) => metric !== rowCount,
         ),
@@ -154,6 +153,16 @@ export const compileLiveSql = ({
     if (renamed) {
         throw refuseSql(
             `Can't run this SQL on ${label}: "${renamed.name}" renames ${renamed.source}. Live tables return each column under its column key, so select it without AS.`,
+        );
+    }
+    const duplicate = compiled.columns.find(
+        ({ source }, index) =>
+            compiled.columns.findIndex((column) => column.source === source) !==
+            index,
+    );
+    if (duplicate) {
+        throw refuseSql(
+            `Can't run this SQL on ${label}: it selects ${duplicate.source} twice. Select each column once.`,
         );
     }
     const metricQuery = toTableCount(explore, compiled.metricQuery);

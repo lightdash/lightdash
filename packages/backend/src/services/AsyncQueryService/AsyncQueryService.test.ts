@@ -14994,6 +14994,24 @@ describe('AsyncQueryService', () => {
                 );
                 expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
             });
+
+            it('refuses a saved SQL chart or dashboard SQL tile that reads a live table', async () => {
+                const { service } = setup(events);
+                const assertNoLive = (sql: string) =>
+                    (service as AnyType).assertSqlChartReadsNoLiveSource(
+                        projectUuid,
+                        sql,
+                    );
+
+                await expect(
+                    assertNoLive(`SELECT * FROM live.${events.name}`),
+                ).rejects.toThrow(
+                    "Saved SQL charts can't read live tables yet. Run the SQL in the SQL runner to see its results.",
+                );
+                await expect(
+                    assertNoLive('SELECT * FROM posthog.events'),
+                ).resolves.toBeUndefined();
+            });
         });
 
         it.each([undefined, 'analytics'])(

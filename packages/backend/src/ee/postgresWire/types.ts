@@ -16,6 +16,8 @@ export type PgWireTimeInterval = {
 export type PgWireField = {
     /** Lightdash field id, exposed to clients as the column name (e.g. `orders_status`) */
     fieldId: string;
+    /** Other names the SQL may use for the field, after its field id */
+    aliases?: string[];
     /** explore table the field belongs to (base or joined), for ${table.name} metric refs */
     table: string;
     /** field name within its table */

@@ -204,6 +204,11 @@ describe('SQL on SQL-kind live tables', async () => {
             `Can't run this SQL on Salesforce: "row_number" isn't a column of Opportunities. Window functions and expressions over columns aren't supported on live tables.`,
         ],
         [
+            'a column selected twice',
+            'SELECT salesforce_opportunities_stage_name, salesforce_opportunities_stage_name FROM live.salesforce_opportunities',
+            "Can't run this SQL on Salesforce: it selects salesforce_opportunities_stage_name twice. Select each column once.",
+        ],
+        [
             'a renamed column',
             'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities',
             `Can't run this SQL on Salesforce: "stage" renames salesforce_opportunities_stage_name. Live tables return each column under its column key, so select it without AS.`,
@@ -236,14 +241,19 @@ describe('SQL on SQL-kind live tables', async () => {
         const { metricQuery, compiled } = toVendorQuery(
             `SELECT salesforce_opportunities_stage_name, COUNT(*)
              FROM live.salesforce_opportunities
-             GROUP BY salesforce_opportunities_stage_name`,
+             GROUP BY salesforce_opportunities_stage_name
+             ORDER BY 2 DESC`,
             OPPORTUNITIES,
         );
 
         expect(metricQuery).toMatchObject({
             metrics: ['salesforce_opportunities_count'],
             additionalMetrics: [],
+            sorts: [
+                { fieldId: 'salesforce_opportunities_count', descending: true },
+            ],
         });
+
         expect(
             toSoql(
                 salesforceRequestSchema.parse(
@@ -253,7 +263,7 @@ describe('SQL on SQL-kind live tables', async () => {
                 2000,
             ).soql,
         ).toBe(
-            'SELECT StageName c0, COUNT(Id) c1 FROM Opportunity GROUP BY StageName LIMIT 2000',
+            'SELECT StageName c0, COUNT(Id) c1 FROM Opportunity GROUP BY StageName ORDER BY COUNT(Id) DESC NULLS LAST LIMIT 2000',
         );
     });
 });
