@@ -506,6 +506,40 @@ export class LiveSourceService extends BaseService {
         return connection;
     }
 
+    /** Tracks a live source's lifecycle under its own event names. */
+    trackLiveSourceLifecycle(
+        account: RegisteredAccount,
+        action: 'created' | 'updated' | 'deleted' | 'secret_rotated',
+        connection: Pick<
+            ExternalConnection,
+            | 'organizationUuid'
+            | 'projectUuid'
+            | 'externalConnectionUuid'
+            | 'apiSource'
+            | 'type'
+        >,
+    ): void {
+        const properties = {
+            organizationId: connection.organizationUuid,
+            projectId: connection.projectUuid,
+            externalConnectionUuid: connection.externalConnectionUuid,
+            integration: connection.apiSource?.connector ?? null,
+        };
+        this.analytics.track(
+            action === 'created'
+                ? {
+                      event: 'live_source.created',
+                      userId: account.user.id,
+                      properties: { ...properties, authType: connection.type },
+                  }
+                : {
+                      event: `live_source.${action}`,
+                      userId: account.user.id,
+                      properties,
+                  },
+        );
+    }
+
     /** Whether a Refresh has stored the source's fields. */
     async hasSavedRefresh(connectionUuid: string): Promise<boolean> {
         return hasLiveRefresh(
@@ -682,17 +716,7 @@ export class LiveSourceService extends BaseService {
             ),
             explorePrefix,
         );
-        this.analytics.track({
-            event: 'external_connection.created',
-            userId: account.user.id,
-            properties: {
-                organizationId: organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connection.externalConnectionUuid,
-                ...connectionKindProperties(connection),
-                authType: connection.type,
-            },
-        });
+        this.trackLiveSourceLifecycle(account, 'created', connection);
         return connection;
     }
 
@@ -3643,16 +3667,7 @@ export class LiveSourceService extends BaseService {
             await this.purgeAfterCredentialChange(
                 existing.externalConnectionUuid,
             );
-            this.analytics.track({
-                event: 'external_connection.updated',
-                userId: account.user.id,
-                properties: {
-                    organizationId: organizationUuid,
-                    projectId: projectUuid,
-                    externalConnectionUuid: existing.externalConnectionUuid,
-                    ...connectionKindProperties(updated),
-                },
-            });
+            this.trackLiveSourceLifecycle(account, 'updated', updated);
             if (targetLabel) {
                 await this.liveSourceModel.saveLiveSourceTargetLabel(
                     existing.externalConnectionUuid,
@@ -3681,17 +3696,7 @@ export class LiveSourceService extends BaseService {
             ),
             explorePrefix,
         );
-        this.analytics.track({
-            event: 'external_connection.created',
-            userId: account.user.id,
-            properties: {
-                organizationId: organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connection.externalConnectionUuid,
-                ...connectionKindProperties(connection),
-                authType: connection.type,
-            },
-        });
+        this.trackLiveSourceLifecycle(account, 'created', connection);
         if (targetLabel) {
             await this.liveSourceModel.saveLiveSourceTargetLabel(
                 connection.externalConnectionUuid,
