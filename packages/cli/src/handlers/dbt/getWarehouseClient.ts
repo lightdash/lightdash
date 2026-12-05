@@ -5,6 +5,7 @@ import {
     CreateWarehouseCredentials,
     DatabricksAuthenticationType,
     DuckdbConnectionType,
+    FabricAuthenticationType,
     getErrorMessage,
     isSupportedDbtAdapterType,
     isWeekDay,
@@ -228,6 +229,18 @@ function getMockCredentials(
                 s3StagingDir: '',
                 accessKeyId: '',
                 secretAccessKey: '',
+            };
+        case SupportedDbtAdapter.FABRIC:
+            return {
+                type: WarehouseTypes.FABRIC,
+                host: '',
+                port: 1433,
+                database: '',
+                schema: '',
+                authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+                tenantId: '',
+                clientId: '',
+                clientSecret: '',
             };
         default:
             return assertUnreachable(

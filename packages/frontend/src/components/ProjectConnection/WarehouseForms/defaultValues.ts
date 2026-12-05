@@ -5,6 +5,7 @@ import {
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
+    FabricAuthenticationType,
     RedshiftAuthenticationType,
     WarehouseTypes,
 } from '@lightdash/common';
@@ -16,6 +17,7 @@ import type {
     CreateDuckdbCredentials,
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbMotherduckCredentials,
+    CreateFabricCredentials,
     CreatePostgresCredentials,
     CreateRedshiftCredentials,
     CreateSnowflakeCredentials,
@@ -229,6 +231,21 @@ export const DuckdbDucklakeDefaultValues: CreateDuckdbDucklakeCredentials = {
 const DuckdbDefaultValues: CreateDuckdbCredentials =
     DuckdbMotherduckDefaultValues;
 
+export const FabricDefaultValues: CreateFabricCredentials = {
+    type: WarehouseTypes.FABRIC,
+    host: '',
+    port: 1433,
+    database: '',
+    schema: '',
+    authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+    tenantId: '',
+    clientId: '',
+    clientSecret: '',
+    requireUserCredentials: false,
+    startOfWeek: undefined,
+    timeoutSeconds: 300,
+};
+
 export const warehouseDefaultValues = {
     [WarehouseTypes.BIGQUERY]: BigQueryDefaultValues,
     [WarehouseTypes.POSTGRES]: PostgresDefaultValues,
@@ -239,6 +256,7 @@ export const warehouseDefaultValues = {
     [WarehouseTypes.CLICKHOUSE]: ClickhouseDefaultValues,
     [WarehouseTypes.ATHENA]: AthenaDefaultValues,
     [WarehouseTypes.DUCKDB]: DuckdbDefaultValues,
+    [WarehouseTypes.FABRIC]: FabricDefaultValues,
 };
 
 // Onboarding prefills the conventional schema so a first connection needs fewer fields
@@ -256,4 +274,5 @@ export const onboardingWarehouseDefaultValues: typeof warehouseDefaultValues = {
         schema: 'default',
     },
     [WarehouseTypes.ATHENA]: { ...AthenaDefaultValues, schema: 'default' },
+    [WarehouseTypes.FABRIC]: { ...FabricDefaultValues, schema: 'dbo' },
 };

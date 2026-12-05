@@ -7,6 +7,7 @@ import { BigquerySqlBuilder } from './warehouseClients/BigqueryWarehouseClient';
 import { ClickhouseSqlBuilder } from './warehouseClients/ClickhouseWarehouseClient';
 import { DatabricksSqlBuilder } from './warehouseClients/DatabricksWarehouseClient';
 import { DuckdbSqlBuilder } from './warehouseClients/DuckdbWarehouseClient';
+import { FabricSqlBuilder } from './warehouseClients/FabricWarehouseClient';
 import { PostgresSqlBuilder } from './warehouseClients/PostgresWarehouseClient';
 import { RedshiftSqlBuilder } from './warehouseClients/RedshiftWarehouseClient';
 import { SnowflakeSqlBuilder } from './warehouseClients/SnowflakeWarehouseClient';
@@ -46,6 +47,8 @@ export const warehouseSqlBuilderFromType = (
             return new AthenaSqlBuilder(...args);
         case SupportedDbtAdapter.SPARK:
             return new DatabricksSqlBuilder(...args);
+        case SupportedDbtAdapter.FABRIC:
+            return new FabricSqlBuilder(...args);
         default:
             const never: never = adapterType;
             throw new Error(`Unsupported adapter type: ${adapterType}`);

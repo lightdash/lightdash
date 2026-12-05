@@ -9,6 +9,7 @@ import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
 import MantineIcon from '../../common/MantineIcon';
 import { ProjectCreationCard } from '../../common/Settings/SettingsCard';
+import { useIsWarehouseTypeOffered } from '../useIsWarehouseTypeOffered';
 import OnboardingButton from './common/OnboardingButton';
 import { OnboardingConnectTitle } from './common/OnboardingTitle';
 import OnboardingWrapper from './common/OnboardingWrapper';
@@ -28,6 +29,7 @@ const SelectWarehouse: FC<SelectWarehouseProps> = ({
     const { user } = useApp();
     const { data: organization } = useOrganization();
     const { track } = useTracking();
+    const { isWarehouseTypeOffered } = useIsWarehouseTypeOffered();
 
     const canCreateProject = user.data?.ability?.can(
         'create',
@@ -68,7 +70,11 @@ const SelectWarehouse: FC<SelectWarehouseProps> = ({
                     <Text c="dimmed">Select your warehouse:</Text>
 
                     <SimpleGrid cols={2} spacing="sm">
-                        {WarehouseTypeLabels.map((item) => (
+                        {WarehouseTypeLabels.filter(
+                            (item) =>
+                                item.key === OtherWarehouse.Other ||
+                                isWarehouseTypeOffered(item.key),
+                        ).map((item) => (
                             <OnboardingButton
                                 key={item.key}
                                 leftIcon={getWarehouseIcon(item.key)}

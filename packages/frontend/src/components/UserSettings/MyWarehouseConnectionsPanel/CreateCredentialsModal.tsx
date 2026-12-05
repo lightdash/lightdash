@@ -15,6 +15,7 @@ import MantineModal, {
     type MantineModalProps,
 } from '../../common/MantineModal';
 import { getWarehouseLabel } from '../../ProjectConnection/ProjectConnectFlow/utils';
+import { useIsWarehouseTypeOffered } from '../../ProjectConnection/useIsWarehouseTypeOffered';
 import {
     getDefaultDatabricksAuthenticationType,
     getDefaultSnowflakeAuthenticationType,
@@ -91,6 +92,11 @@ const getDefaultCredentials = (
             type: WarehouseTypes.DUCKDB,
             token: '',
         },
+        [WarehouseTypes.FABRIC]: {
+            type: WarehouseTypes.FABRIC,
+            clientId: '',
+            clientSecret: '',
+        },
     };
 
     return defaultCredentials[warehouseType];
@@ -117,6 +123,7 @@ export const CreateCredentialsModal: FC<Props> = ({
         });
     const isDatabricksSsoEnabled = useIsDatabricksSsoEnabled(projectUuid);
     const isSnowflakeSsoEnabled = useIsSnowflakeSsoEnabled();
+    const { isWarehouseTypeOffered } = useIsWarehouseTypeOffered();
     const ssoEnabled = {
         databricks: isDatabricksSsoEnabled,
         snowflake: isSnowflakeSsoEnabled,
@@ -194,10 +201,12 @@ export const CreateCredentialsModal: FC<Props> = ({
                             label="Warehouse"
                             size="xs"
                             disabled={isSaving}
-                            data={warehouseTypes.map((type) => ({
-                                value: type,
-                                label: getWarehouseLabel(type) || type,
-                            }))}
+                            data={warehouseTypes
+                                .filter(isWarehouseTypeOffered)
+                                .map((type) => ({
+                                    value: type,
+                                    label: getWarehouseLabel(type) || type,
+                                }))}
                             value={form.values.credentials.type}
                             onChange={(value) => {
                                 const type = warehouseTypes.find(

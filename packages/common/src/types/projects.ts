@@ -48,6 +48,7 @@ export enum WarehouseTypes {
     CLICKHOUSE = 'clickhouse',
     ATHENA = 'athena',
     DUCKDB = 'duckdb',
+    FABRIC = 'fabric',
 }
 
 /**
@@ -153,6 +154,7 @@ export const sensitiveCredentialsFieldNames = [
     'accessKeyId',
     'secretAccessKey',
     'sessionToken',
+    'clientSecret',
 ] as const;
 export type SensitiveCredentialsFieldNames =
     (typeof sensitiveCredentialsFieldNames)[number];
@@ -318,6 +320,32 @@ export type CreateAthenaCredentials = {
 
 export type AthenaCredentials = Omit<
     CreateAthenaCredentials,
+    SensitiveCredentialsFieldNames
+>;
+
+export enum FabricAuthenticationType {
+    SERVICE_PRINCIPAL = 'service_principal',
+}
+
+export type CreateFabricCredentials = {
+    type: WarehouseTypes.FABRIC;
+    // SQL connection string host, e.g. xxxx.datawarehouse.fabric.microsoft.com
+    host: string;
+    port: number;
+    database: string;
+    schema: string;
+    authenticationType: FabricAuthenticationType;
+    tenantId: string;
+    clientId: string;
+    clientSecret: string;
+    requireUserCredentials?: boolean;
+    startOfWeek?: WeekDay | null;
+    dataTimezone?: string;
+    timeoutSeconds?: number;
+};
+
+export type FabricCredentials = Omit<
+    CreateFabricCredentials,
     SensitiveCredentialsFieldNames
 >;
 
@@ -696,7 +724,8 @@ export type CreateWarehouseCredentials =
     | CreateTrinoCredentials
     | CreateClickhouseCredentials
     | CreateAthenaCredentials
-    | CreateDuckdbCredentials;
+    | CreateDuckdbCredentials
+    | CreateFabricCredentials;
 // Secrets the settings form never loads back may be omitted; the saved
 // values are merged in, as on save.
 type WithOptionalSecrets<T> = Omit<T, SensitiveCredentialsFieldNames> &
@@ -713,7 +742,8 @@ export type CreateWarehouseCredentialsWithOptionalSecrets =
     | WithOptionalSecrets<CreateDuckdbMotherduckCredentials>
     | WithOptionalSecrets<CreateDuckdbDucklakeCredentials>
     | WithOptionalSecrets<CreateDuckdbEmbeddedCredentials>
-    | WithOptionalSecrets<DuckdbAnalyticsCredentials>;
+    | WithOptionalSecrets<DuckdbAnalyticsCredentials>
+    | WithOptionalSecrets<CreateFabricCredentials>;
 
 const isSensitiveCredentialsFieldName = (
     key: string,
@@ -782,6 +812,11 @@ export const fillOmittedSecrets = (
                         'Unknown DuckDB connection type',
                     );
             }
+        case WarehouseTypes.FABRIC:
+            return {
+                ...credentials,
+                clientSecret: credentials.clientSecret ?? '',
+            };
         default:
             return assertUnreachable(credentials, 'Unknown warehouse type');
     }
@@ -796,7 +831,8 @@ export type WarehouseCredentials =
     | TrinoCredentials
     | ClickhouseCredentials
     | AthenaCredentials
-    | DuckdbCredentials;
+    | DuckdbCredentials
+    | FabricCredentials;
 
 // Snowflake's dbt translator wraps timestamps with CONVERT_TIMEZONE('UTC', col)
 // unless `disableTimestampConversion` opts out of that wrap.

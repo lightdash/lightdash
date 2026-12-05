@@ -388,7 +388,7 @@ export const resolveMergeSorts = (
  * the compose engine, so a sorted merge under a limit would keep different
  * rows from the same query run on the warehouse unless the placement is
  * stated. Postgres, Redshift, Snowflake, Trino and Athena treat null as the
- * largest value; BigQuery, Databricks and Spark as the smallest; DuckDB and
+ * largest value; BigQuery, Databricks, Spark and Fabric as the smallest; DuckDB and
  * ClickHouse put nulls last whichever way the sort runs.
  */
 export const getWarehouseDefaultNullsFirst = (
@@ -405,6 +405,7 @@ export const getWarehouseDefaultNullsFirst = (
         case SupportedDbtAdapter.BIGQUERY:
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
+        case SupportedDbtAdapter.FABRIC:
             return !descending;
         case SupportedDbtAdapter.DUCKDB:
         case SupportedDbtAdapter.CLICKHOUSE:

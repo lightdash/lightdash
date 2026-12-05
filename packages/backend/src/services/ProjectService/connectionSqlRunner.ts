@@ -46,6 +46,7 @@ const getCredentialsDatabase = (
         case WarehouseTypes.DATABRICKS:
             return credentials.catalog || 'DEFAULT';
         case WarehouseTypes.ATHENA:
+        case WarehouseTypes.FABRIC:
             return credentials.database;
         case WarehouseTypes.DUCKDB:
             if (credentials.connectionType === DuckdbConnectionType.ANALYTICS) {
@@ -86,6 +87,7 @@ export const getDefaultListedDatabase = (
         case WarehouseTypes.DATABRICKS:
         case WarehouseTypes.TRINO:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return { name: database, database, schema: null, isDefault: true };
         default:
             return assertUnreachable(credentials, 'Unknown warehouse type');

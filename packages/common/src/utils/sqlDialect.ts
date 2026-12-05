@@ -26,6 +26,8 @@ const getSqlFormatterDialect = (
             return 'redshift';
         case WarehouseTypes.DUCKDB:
             return 'duckdb';
+        case WarehouseTypes.FABRIC:
+            return 'transactsql';
         case undefined:
             return 'sql';
         default:

@@ -142,6 +142,9 @@ const convertTimezone = (
         case SupportedDbtAdapter.CLICKHOUSE:
             // DateTime: stored in server timezone, returns in server timezone
             return timestampSql;
+        case SupportedDbtAdapter.FABRIC:
+            // datetime2 has no zone and Fabric has no session timezone
+            return timestampSql;
         default:
             return assertUnreachable(
                 adapterType,

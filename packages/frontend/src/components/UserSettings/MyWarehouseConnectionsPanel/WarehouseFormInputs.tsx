@@ -720,6 +720,26 @@ export const WarehouseFormInputs: FC<{
                     {...form.getInputProps('credentials.token')}
                 />
             );
+        case WarehouseTypes.FABRIC:
+            return (
+                <>
+                    <TextInput
+                        required
+                        size="xs"
+                        label="Client ID"
+                        description="The application ID of your service principal."
+                        disabled={disabled}
+                        {...form.getInputProps('credentials.clientId')}
+                    />
+                    <PasswordInput
+                        required
+                        size="xs"
+                        label="Client secret"
+                        disabled={disabled}
+                        {...form.getInputProps('credentials.clientSecret')}
+                    />
+                </>
+            );
         default:
             return null;
     }

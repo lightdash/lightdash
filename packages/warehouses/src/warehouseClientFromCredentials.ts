@@ -22,6 +22,7 @@ import {
     DuckdbWarehouseClient,
     type DuckdbWarehouseClientOptions,
 } from './warehouseClients/DuckdbWarehouseClient';
+import { FabricWarehouseClient } from './warehouseClients/FabricWarehouseClient';
 import { PostgresWarehouseClient } from './warehouseClients/PostgresWarehouseClient';
 import { RedshiftWarehouseClient } from './warehouseClients/RedshiftWarehouseClient';
 import { SnowflakeWarehouseClient } from './warehouseClients/SnowflakeWarehouseClient';
@@ -58,6 +59,8 @@ export const warehouseClientFromCredentials = (
             return new AthenaWarehouseClient(credentials, options);
         case WarehouseTypes.DUCKDB:
             return new DuckdbWarehouseClient(credentials, options);
+        case WarehouseTypes.FABRIC:
+            return new FabricWarehouseClient(credentials, options);
         default:
             return assertUnreachable(
                 credentials,

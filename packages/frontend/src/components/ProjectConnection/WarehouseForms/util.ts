@@ -20,6 +20,7 @@ const SCHEMA_FIELDS: Record<WarehouseTypes, string> = {
     [WarehouseTypes.CLICKHOUSE]: 'warehouse.schema',
     [WarehouseTypes.ATHENA]: 'warehouse.schema',
     [WarehouseTypes.DUCKDB]: 'warehouse.schema',
+    [WarehouseTypes.FABRIC]: 'warehouse.schema',
 };
 
 export const getSchemaField = (warehouseType: WarehouseTypes) =>

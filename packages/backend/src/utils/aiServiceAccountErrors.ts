@@ -416,6 +416,7 @@ export const isAiServiceAccountPermissionError = (
         case WarehouseTypes.DATABRICKS:
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
         case null:
             return false;
         default:

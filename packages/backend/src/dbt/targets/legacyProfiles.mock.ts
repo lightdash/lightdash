@@ -45,6 +45,8 @@ export const legacyProfiles: Record<string, string> = {
         "lightdash_profile:\n  target: prod\n  outputs:\n    prod:\n      type: databricks\n      catalog: catalog\n      schema: analytics\n      host: workspace.example.test\n      token: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_TOKEN'') }}'\n      http_path: /sql/endpoint\n",
     'ClickHouse password':
         "lightdash_profile:\n  target: prod\n  outputs:\n    prod:\n      type: clickhouse\n      host: clickhouse.example.test\n      port: 8443\n      user: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_USER'') }}'\n      password: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_PASSWORD'') }}'\n      schema: analytics\n      secure: true\n",
+    'Fabric service principal':
+        "lightdash_profile:\n  target: prod\n  outputs:\n    prod:\n      type: fabric\n      driver: ODBC Driver 18 for SQL Server\n      server: workspace.datawarehouse.fabric.microsoft.com\n      port: 1433\n      database: warehouse\n      schema: analytics\n      authentication: ServicePrincipal\n      tenant_id: tenant-id\n      client_id: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_CLIENTID'') }}'\n      client_secret: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_CLIENTSECRET'') }}'\n      threads: 1\n",
     'MotherDuck token':
         "lightdash_profile:\n  target: prod\n  outputs:\n    prod:\n      type: duckdb\n      path: md:warehouse\n      schema: analytics\n      threads: 4\n      extensions:\n        - motherduck\n      settings:\n        motherduck_token: '{{ env_var(''LIGHTDASH_DBT_PROFILE_VAR_TOKEN'') }}'\n",
     'Athena access_key':

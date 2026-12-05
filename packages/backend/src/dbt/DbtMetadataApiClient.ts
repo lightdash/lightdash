@@ -30,6 +30,7 @@ const quoteChars: Record<SupportedDbtAdapter, string> = {
     trino: `"`,
     clickhouse: `"`,
     athena: `"`,
+    fabric: `"`,
     spark: '`',
 };
 

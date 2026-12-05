@@ -17,6 +17,8 @@
     CAST({{ column }} AS DOUBLE)
   {% elif target.type == 'clickhouse' %}
     CAST({{ column }} AS Nullable(Float64))
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS FLOAT)
   {% else %}
     {{ column }}::numeric
   {% endif %}
@@ -24,7 +26,7 @@
 
 {# Cast to date #}
 {% macro cast_date(column) %}
-  {% if target.type in ['trino', 'athena', 'bigquery'] %}
+  {% if target.type in ['trino', 'athena', 'bigquery', 'fabric'] %}
     CAST({{ column }} AS DATE)
   {% else %}
     {{ column }}::date
@@ -35,6 +37,8 @@
 {% macro cast_timestamp(column) %}
   {% if target.type in ['trino', 'athena', 'bigquery'] %}
     CAST({{ column }} AS TIMESTAMP)
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS DATETIME2(6))
   {% else %}
     {{ column }}::timestamp
   {% endif %}
@@ -48,6 +52,8 @@
     CAST({{ column }} AS INT64)
   {% elif target.type == 'clickhouse' %}
     CAST({{ column }} AS Nullable(Int32))
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS INT)
   {% else %}
     {{ column }}::integer
   {% endif %}
@@ -59,6 +65,8 @@
     CAST({{ column }} AS BOOLEAN)
   {% elif target.type == 'bigquery' %}
     CAST({{ column }} AS BOOL)
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS BIT)
   {% else %}
     {{ column }}::boolean
   {% endif %}
@@ -70,6 +78,9 @@
     CAST({{ column }} AS STRING)
   {% elif target.type == 'clickhouse' %}
     toString({{ column }})
+  {% elif target.type == 'fabric' %}
+    {# T-SQL truncates a length-less VARCHAR cast to 30 characters. #}
+    CAST({{ column }} AS VARCHAR(8000))
   {% else %}
     CAST({{ column }} AS VARCHAR)
   {% endif %}
@@ -79,6 +90,8 @@
 {% macro cast_time(column) %}
   {% if target.type in ['trino', 'athena', 'bigquery', 'databricks', 'spark', 'clickhouse'] %}
     {{ cast_string(column) }}
+  {% elif target.type == 'fabric' %}
+    CAST({{ column }} AS TIME(6))
   {% else %}
     {{ column }}::time
   {% endif %}
@@ -90,6 +103,9 @@
     CAST({{ column }} AS JSON)
   {% elif target.type == 'bigquery' %}
     SAFE.PARSE_JSON(CAST({{ column }} AS STRING))
+  {% elif target.type == 'fabric' %}
+    {# Fabric Warehouse has no JSON type; JSON stays text. #}
+    {{ cast_string(column) }}
   {% else %}
     {{ column }}::json
   {% endif %}
@@ -112,6 +128,8 @@
     DATEDIFF('day', ({{ date2 }})::date, ({{ date1 }})::date)
   {% elif target.type == 'clickhouse' %}
     dateDiff('day', toDate({{ date2 }}), toDate({{ date1 }}))
+  {% elif target.type == 'fabric' %}
+    DATEDIFF(day, CAST({{ fabric_current_date(date2) }} AS DATE), CAST({{ fabric_current_date(date1) }} AS DATE))
   {% else %}
     (({{ date1 }})::date - ({{ date2 }})::date)
   {% endif %}
@@ -129,6 +147,8 @@
     DATEDIFF('day', ({{ ts2 }})::timestamp, ({{ ts1 }})::timestamp)
   {% elif target.type == 'clickhouse' %}
     dateDiff('day', toDateTime({{ ts2 }}), toDateTime({{ ts1 }}))
+  {% elif target.type == 'fabric' %}
+    DATEDIFF(day, CAST({{ ts2 }} AS DATETIME2(6)), CAST({{ ts1 }} AS DATETIME2(6)))
   {% else %}
     EXTRACT(day FROM {{ ts1 }}::timestamp - {{ ts2 }}::timestamp)
   {% endif %}
@@ -146,6 +166,8 @@
     DATEDIFF('second', {{ start_ts }}, {{ end_ts }}) / 3600.0
   {% elif target.type == 'clickhouse' %}
     dateDiff('second', {{ start_ts }}, {{ end_ts }}) / 3600.0
+  {% elif target.type == 'fabric' %}
+    DATEDIFF(second, {{ start_ts }}, {{ end_ts }}) / 3600.0
   {% else %}
     extract(epoch from ({{ end_ts }} - {{ start_ts }}))/3600
   {% endif %}

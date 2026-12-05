@@ -34,6 +34,7 @@ const dialects = {
     [WarehouseTypes.ATHENA]: '"',
     [WarehouseTypes.CLICKHOUSE]: '"',
     [WarehouseTypes.DUCKDB]: '"',
+    [WarehouseTypes.FABRIC]: '"',
 } satisfies Record<WarehouseTypes, string>;
 
 const pairs = Object.values(WarehouseTypes).map((extraType) => ({

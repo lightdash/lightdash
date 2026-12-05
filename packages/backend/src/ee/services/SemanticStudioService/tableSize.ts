@@ -73,6 +73,7 @@ export const getRowCountSql = (
         case WarehouseTypes.DATABRICKS:
         case WarehouseTypes.TRINO:
         case WarehouseTypes.ATHENA:
+        case WarehouseTypes.FABRIC:
             return null;
         default:
             return assertUnreachable(warehouseType, 'Unknown warehouse type');

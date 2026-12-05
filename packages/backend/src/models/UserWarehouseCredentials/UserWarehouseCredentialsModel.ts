@@ -210,6 +210,12 @@ export class UserWarehouseCredentialsModel {
                         accessKeyId: credentialsWithSecrets.accessKeyId,
                     };
                     break;
+                case WarehouseTypes.FABRIC:
+                    credentials = {
+                        type: credentialsWithSecrets.type,
+                        clientId: credentialsWithSecrets.clientId,
+                    };
+                    break;
                 default:
                     return assertUnreachable(
                         credentialsWithSecrets,

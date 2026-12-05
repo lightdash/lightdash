@@ -5,127 +5,251 @@ metadata:
 
 # Add a Warehouse Adapter
 
-Step-by-step checklist for adding a new warehouse connection to Lightdash. Follow the Athena adapter as the canonical example (PRs #19751/#19752). The MotherDuck/DuckDB adapter is the most recent implementation.
+Playbook for adding a warehouse connection. It covers the initial PR and the
+follow-up work that earlier adapters needed after they merged.
 
-## Layer 1: Common Types (`packages/common/`)
+Reference adapters, newest first:
 
-- [ ] Add entry to `WarehouseTypes` enum in `src/types/projects.ts`
-- [ ] Define `CreateXxxCredentials` type with `type: WarehouseTypes.XXX` discriminant
-  - Sensitive fields (tokens, passwords, keys) should be optional (`token?: string`) — not required with empty-string sentinel
-- [ ] Define `XxxCredentials = Omit<CreateXxxCredentials, SensitiveCredentialsFieldNames>`
-- [ ] Add sensitive fields to `sensitiveCredentialsFieldNames` array if not already present (tokens, passwords, keys)
-- [ ] Add `CreateXxxCredentials` to `CreateWarehouseCredentials` union
-- [ ] Add `XxxCredentials` to `WarehouseCredentials` union
-- [ ] Update `UserWarehouseCredentials` union in `src/types/userWarehouseCredentials.ts`
-- [ ] Update `UserWarehouseCredentialsWithSecrets` union
-- [ ] Add case to `getFieldQuoteChar()` in `src/utils/warehouse.ts`
-- [ ] Verify `getAggregatedField()` in `src/utils/warehouse.ts` handles the new adapter (may fall into existing case)
-- [ ] Check `src/utils/timeFrames.ts` adapter config map has the new adapter
-- [ ] Check `src/compiler/translator.ts` `convertTimezone()` has the new adapter
-- [ ] Run: `pnpm -F common typecheck && pnpm -F common lint`
+| Adapter | Initial PR | Why read it |
+|---------|-----------|-------------|
+| Microsoft Fabric | branch `claude/warehouse-integration-playbook-sq8and` | First non-`LIMIT` dialect (Transact-SQL). Read for the dialect seam. |
+| DuckDB / MotherDuck | #21558 | Most recent merged adapter. Embedded driver, several connection types. |
+| Athena | #19751, #19752 | Cloud warehouse with several auth modes. |
 
-## Layer 2: Backend (`packages/backend/`)
+## How to work
 
-### Database Migration
-- [ ] Create migration: `pnpm -F backend create-migration add_xxx_warehouse_type`
-- [ ] `up`: Insert `{ warehouse_type: 'xxx' }` into `warehouse_types`
-- [ ] `down`: Delete xxx credentials and type
+1. Add the enum values in `packages/common` first (`WarehouseTypes`,
+   `SupportedDbtAdapter`). Almost every touchpoint is an exhaustive `switch`
+   or `Record` over one of them.
+2. Run `pnpm -F common typecheck`, then build common and typecheck each
+   package. Fix the errors the compiler lists. This finds most touchpoints.
+3. The compiler does not find the rest. Work through "What the compiler
+   misses" before you call the adapter done.
+4. Ship behind a feature flag until a live instance passes the checks in
+   "Validate on a live instance".
 
-### Entity & Profile
-- [ ] Add `'xxx'` to `warehouseTypes` array in `src/database/entities/warehouseCredentials.ts`
-- [ ] Add case to `credentialsTarget()` in `src/dbt/profiles.ts` (before `default`)
-  - Pass secrets via `envVarReference()`/`envVar()` pattern (not raw env var names or inline values)
-  - Follow ClickHouse pattern: `password: envVarReference('password')` in target, `[envVar('password')]: credentials.password` in environment
-- [ ] Verify `quoteChars` in `src/dbt/DbtMetadataApiClient.ts` has the adapter
+Build order matters, because packages import each other's build output:
 
-### Service Updates (exhaustive switch statements)
-- [ ] `src/services/ProjectService/ProjectService.ts` - `clearSecretsFromCredentials()`
-  - Blank sensitive fields (`token: undefined`) instead of destructuring + unsafe `as` cast
-  - Follow the same pattern as other warehouses (`{ ...credentials, password: '' }`)
-- [ ] `src/services/ProjectService/ProjectService.ts` - warehouse client creation switch
-- [ ] `src/services/ProjectService/ProjectService.ts` - user credentials creation switch
-- [ ] `src/services/ProjectService/ProjectService.ts` - `getDatabaseFromWarehouseCredentials()`
-- [ ] `src/models/UserWarehouseCredentials/UserWarehouseCredentialsModel.ts`
-- [ ] Run: `pnpm -F backend typecheck && pnpm -F backend lint`
+```bash
+pnpm -F common build && pnpm -F @lightdash/warehouses build
+NODE_OPTIONS="--max-old-space-size=8192" pnpm -F backend typecheck
+```
 
-## Layer 3: Warehouse Client (`packages/warehouses/`)
+## Decide before you write code
 
-- [ ] Create `src/warehouseClients/XxxWarehouseClient.ts`
-  - Extend `WarehouseBaseClient<CreateXxxCredentials>`
-  - Implement `XxxSqlBuilder extends WarehouseBaseSqlBuilder`
-  - Implement: `streamQuery()`, `getCatalog()`, `getAllTables()`, `getFields()` (inherited `test()`, `runQuery()`, `executeAsyncQuery()` work via base class — don't add no-op overrides)
-  - Pass credentials directly to client library (like ClickHouse/Databricks), never via `process.env`
-  - Use constructor `overrides` param for alternate construction (e.g. pre-aggregate) instead of `AnyType` casts on readonly fields
-- [ ] Add case in `src/warehouseClientFromCredentials.ts` factory
-- [ ] Add case in `src/ssh/sshTunnel.ts` (typically a no-op `break` for cloud warehouses)
-- [ ] Export from `src/index.ts`
-- [ ] Write tests in `src/warehouseClients/XxxWarehouseClient.test.ts`
-- [ ] Run: `pnpm -F @lightdash/warehouses typecheck && pnpm -F @lightdash/warehouses test`
+- **Type name.** Use the dbt adapter's `type` value (`fabric`, `duckdb`). The
+  CLI and backend match dbt profiles on it.
+- **Driver.** Prefer a pure-JavaScript driver. A native driver needs Docker
+  and Nix changes and breaks installs on some platforms.
+- **Auth modes in scope.** Ship one. List the others as follow-ups. Athena
+  and DuckDB each added auth modes in later PRs (#20204, #24839, #22595).
+- **SQL dialect distance.** Check the list in "SQL dialect". If the
+  warehouse lacks `LIMIT`, `GROUP BY 1` or `NULLS FIRST/LAST`, plan for
+  query-builder work, not only adapter plumbing.
+- **Personal credentials and AI service account.** Decide whether users can
+  bring their own credentials, and whether the AI agent identity is
+  supported or marked-only.
 
-## Layer 4: Frontend (`packages/frontend/`)
+## Layer 1: Common (`packages/common`)
 
-### Warehouse Form
-- [ ] Create `src/components/ProjectConnection/WarehouseForms/XxxForm.tsx`
-  - Follow `AthenaForm.tsx` pattern with Mantine v8 components
-  - Export `XxxSchemaInput` for `DbtSettingsForm`
-- [ ] Add SVG logo to `src/components/ProjectConnection/ProjectConnectFlow/Assets/`
+Types, in `src/types/projects.ts`:
 
-### Registration
-- [ ] Add defaults to `WarehouseForms/defaultValues.ts` (`XxxDefaultValues` + add to `warehouseDefaultValues`)
-- [ ] Add validators to `WarehouseForms/validators.ts`
-- [ ] Register in `WarehouseSettingsForm.tsx` (labels + forms maps)
-- [ ] Register in `DbtSettingsForm.tsx` (schema input switch)
-- [ ] Register in `ProjectConnectFlow/utils.tsx` (WarehouseTypeLabels array)
-- [ ] Register in `UserSettings/MyWarehouseConnectionsPanel/CreateCredentialsModal.tsx` (defaultCredentials)
-- [ ] Register in `UserSettings/MyWarehouseConnectionsPanel/EditCredentialsModal.tsx` (getCredentialsWithPlaceholders)
-- [ ] Register in `UserSettings/MyWarehouseConnectionsPanel/WarehouseFormInputs.tsx`
-- [ ] Run: `pnpm -F frontend typecheck && pnpm -F frontend lint`
+- [ ] `WarehouseTypes` entry
+- [ ] `CreateXxxCredentials` with a `type` discriminant
+- [ ] `XxxCredentials = Omit<CreateXxxCredentials, SensitiveCredentialsFieldNames>`
+- [ ] New secret field names in `sensitiveCredentialsFieldNames`
+- [ ] The three unions: `CreateWarehouseCredentials`, the
+      optional-secrets variant, and `WarehouseCredentials`
+- [ ] `fillOmittedSecrets` case
+- [ ] `startOfWeek`, `dataTimezone`, `timeoutSeconds` and
+      `requireUserCredentials` on the credentials type if the warehouse
+      supports them. DuckDB missed `dataTimezone` (#21587).
+- [ ] Explicit named exports in `src/index.ts`. This file does not use
+      `export *` for `projects.ts`.
 
-## Layer 5: CLI (`packages/cli/`)
+Other common files:
 
-- [ ] Create `src/dbt/targets/xxx.ts`
-  - Define `XxxTarget` type matching dbt profile structure
-  - Define `xxxSchema: JSONSchemaType<XxxTarget>` for ajv validation
-  - Export `convertXxxSchema()` function
-- [ ] Add `case 'xxx':` in `src/dbt/profile.ts` `warehouseCredentialsFromDbtTarget()`
-- [ ] Add mock credentials in `src/handlers/dbt/getWarehouseClient.ts` `getMockCredentials()`
+- [ ] `src/types/dbt.ts`: `SupportedDbtAdapter` entry, `normaliseModelDatabase`
+- [ ] `src/types/userWarehouseCredentials.ts` and
+      `src/types/personalWarehouseCredentials.ts`
+- [ ] `src/types/agentIdentity.ts`, `sharedSignIn.ts`,
+      `warehouseConnections.ts`, `dataTimezonePreview.ts`, `mergeQuery.ts`
+- [ ] `src/utils/warehouse.ts`: quote character, connection defaults,
+      any-value aggregate
+- [ ] `src/utils/warehouseLocation.ts`, `virtualView.ts`
+- [ ] `src/utils/sqlDialect.ts`: `sql-formatter` language (#21756)
+- [ ] `src/utils/timeFrames.ts`: truncation, extraction, start of week,
+      time zone conversion
+- [ ] `src/compiler/translator.ts`: `convertTimezone`
+- [ ] `src/compiler/filtersCompiler.ts`: date and timestamp literals,
+      boolean filters, period-to-date filters
+- [ ] Tests for time frames and filters in the new dialect
 
-## Layer 6: Docker (`Dockerfile`)
+## Layer 2: Warehouse client (`packages/warehouses`)
 
-- [ ] Add the dbt adapter pip package (`dbt-xxx`) to dbt venvs **1.8+** in the `Dockerfile`
-  - The adapter package name is typically `dbt-xxx` (e.g., `dbt-duckdb`, `dbt-athena`)
-  - Use unversioned `"dbt-xxx"` if the adapter has its own version scheme, or `"dbt-xxx~=X.Y.0"` if it tracks dbt-core versions
-  - Check [PyPI](https://pypi.org) for the package name and version compatibility
-  - Only add to dbt versions that support the adapter (1.8+, not older 1.4-1.7)
-  - Reference: `dbt-athena` was added from 1.9+, `dbt-duckdb` from 1.8+
+- [ ] `src/warehouseClients/XxxWarehouseClient.ts`
+  - `XxxSqlBuilder extends WarehouseBaseSqlBuilder`
+  - `XxxWarehouseClient extends WarehouseBaseClient<CreateXxxCredentials>`
+  - Implement `streamQuery`, `getCatalog`, `getAllTables`, `getFields`.
+    The base class provides `test`, `runQuery` and `executeAsyncQuery`.
+  - Pass credentials to the driver directly. Never use `process.env`.
+- [ ] Register in `src/warehouseClientFromCredentials.ts`,
+      `src/warehouseSqlBuilderFromType.ts`, `src/ssh/sshTunnel.ts` and
+      `src/index.ts`
+- [ ] Unit tests with the driver mocked
 
-## Layer 7: Demo Project Compatibility (`examples/full-jaffle-shop-demo/`)
+Client checks that earlier adapters fixed after merge:
 
-- [ ] Update `dbt/data/seeds.yml` column types for the new adapter (DuckDB doesn't support `jsonb`, `TIME`, etc.)
-- [ ] Update SQL macros in `dbt/macros/` that have warehouse-specific branches (e.g. `quarter_end_date.sql`, `casts.sql`)
-- [ ] Add a profile target in `profiles/profiles.yml` for testing
-- [ ] Test: `dbt seed --target xxx && dbt run --target xxx`
+- [ ] **Type mapping** covers every warehouse type, including nullable and
+      parameterised forms. Athena missed `FLOAT` (#23749).
+- [ ] **`numericKind`** is set on numeric fields (#28750).
+- [ ] **Timestamp domain** is reported for naive and aware timestamp types.
+- [ ] **Catalog scope.** `getCatalog` and `getAllTables` read the databases
+      and schemas the project uses, not one hardcoded schema (#30492).
+- [ ] **Errors** map to `WarehouseConnectionError` and `WarehouseQueryError`
+      with a line number where the driver gives one (#22739).
+- [ ] **Backpressure and cancel.** Streaming pauses the driver while the
+      consumer is busy and cancels the query if the consumer fails.
+- [ ] **Query tags** reach the warehouse.
+- [ ] **String escaping** follows the warehouse's rules. Test quotes,
+      backslashes and comment markers (#24919 to #24937).
+- [ ] **Start of week** reaches the SQL builder (#21565).
 
-## Post-Implementation
+## Layer 3: SQL dialect
 
-- [ ] `pnpm generate-api` (regenerates routes.ts and swagger.json)
-- [ ] `pnpm generate:chart-as-code-schema`
-- [ ] `pnpm check:chart-as-code-schema`
-- [ ] Run full typecheck: `pnpm -F common typecheck && pnpm -F backend typecheck && pnpm -F frontend typecheck`
+The query builders assume a Postgres-like dialect. Check each item against
+the warehouse docs. If any fail, route the clause through
+`packages/common/src/utils/warehouseDialect.ts` instead of branching inline.
 
-## Reference Files
+| Clause | Assumed | Helper |
+|--------|---------|--------|
+| Row limit | `LIMIT n OFFSET m` | `getLimitSql` |
+| Grouping | `GROUP BY 1,2` | `getGroupBySql` |
+| Null order | `NULLS FIRST` / `NULLS LAST` | `getOrderBySql` |
+| Boolean literal | `true` / `false` | `renderBooleanFilterSql` |
+| No-op predicate | `true` | `toDialectNoOp` in `filtersCompiler.ts` |
 
-| Layer | Key File | Purpose |
-|-------|----------|---------|
-| Common | `packages/common/src/types/projects.ts` | Types, sensitive fields, unions |
-| Backend | `packages/backend/src/dbt/profiles.ts` | dbt profile generation |
-| Backend | `packages/backend/src/database/entities/warehouseCredentials.ts` | DB entity |
-| Warehouse | `packages/warehouses/src/warehouseClientFromCredentials.ts` | Factory |
-| Frontend | `packages/frontend/src/components/ProjectConnection/WarehouseSettingsForm.tsx` | Form registration |
-| CLI | `packages/cli/src/dbt/profile.ts` | CLI target conversion |
-| Docker | `Dockerfile` | dbt adapter pip packages per version |
+Also check: `ORDER BY` inside a CTE or subquery, percentile and median
+syntax, interval arithmetic, array functions, null-safe equality, string
+concatenation, and default collation case sensitivity.
 
-## Canonical Examples
+Files that write these clauses directly:
 
-- **Athena**: PRs #19751/#19752 (first adapter added with this pattern)
-- **MotherDuck/DuckDB**: Branch `02-23-feat_add_duckdb_warehouse_client_with_s3_support`
+- `packages/backend/src/utils/QueryBuilder/MetricQueryBuilder.ts`
+- `packages/backend/src/utils/QueryBuilder/PivotQueryBuilder.ts`
+- `packages/backend/src/utils/QueryBuilder/MergeQueryBuilder.ts`
+- `packages/backend/src/utils/QueryBuilder/SqlQueryBuilder.ts`
+- `packages/backend/src/utils/QueryBuilder/utils.ts` (`applyLimitToSqlQuery`)
+- `packages/backend/src/ee/services/ai/utils/getPivotedResults.ts`
+- Pre-aggregate and funnel services
+
+The snapshot suites under
+`packages/backend/src/utils/QueryBuilder/metricQueryBuilderSnapshots/` run
+once per `SupportedDbtAdapter`. A new adapter writes new snapshots on the
+first run. Read them. They show the SQL the adapter produces.
+
+Formula dialect (`packages/formula`) is separate. Athena added it later
+(#22392). Add it in the first PR, or hide formulas for the adapter.
+
+## Layer 4: Backend (`packages/backend`)
+
+- [ ] Migration that inserts the type into `warehouse_types`:
+      `pnpm -F backend create-migration add_xxx_warehouse_type`
+- [ ] `src/database/entities/warehouseCredentials.ts`
+- [ ] `src/dbt/targets/xxx.ts`, registered in `src/dbt/targets/index.ts`.
+      Pass secrets with `envVarReference()` and `envVar()`.
+- [ ] `src/dbt/DbtMetadataApiClient.ts` quote characters
+- [ ] `ProjectService`, `UserWarehouseCredentialsModel` and
+      `WarehouseClientFactory` switches
+- [ ] AI service account and agent marker switches under
+      `src/services/AiAccessService`, `AiServiceAccountService` and
+      `WarehouseClientFactory`
+- [ ] Mocks: `src/dbt/targets/targets.mock.ts`, `legacyProfiles.mock.ts`
+- [ ] Do not commit `src/generated/*`. CI regenerates it.
+
+## Layer 5: Frontend (`packages/frontend`)
+
+- [ ] `components/ProjectConnection/WarehouseForms/XxxForm.tsx`, exporting
+      `XxxSchemaInput`
+- [ ] Logo in `ProjectConnectFlow/Assets/`. Use the vendor's official asset.
+- [ ] `WarehouseForms/defaultValues.ts` and `validators.ts`
+- [ ] `WarehouseSettingsForm.tsx`, `DbtSettingsForm.tsx`,
+      `ProjectConnectFlow/utils.tsx`
+- [ ] `UserSettings/MyWarehouseConnectionsPanel/`: `CreateCredentialsModal`,
+      `EditCredentialsModal`, `WarehouseFormInputs`
+- [ ] Hide settings the warehouse does not support. Data time zone showed
+      for BigQuery and Athena until #21741.
+- [ ] Gate the warehouse in the picker behind the feature flag.
+
+## Layer 6: CLI (`packages/cli`)
+
+- [ ] `src/dbt/targets/xxx.ts` with an ajv schema and a converter
+- [ ] `src/dbt/profile.ts` case
+- [ ] `src/handlers/dbt/getWarehouseClient.ts` mock credentials
+- [ ] Tests for every profile shape the dbt adapter accepts. DuckDB missed
+      a token in the path query string (#22778).
+
+## Layer 7: Docker, Nix, demo project
+
+- [ ] `Dockerfile`: add `dbt-xxx` to the dbt venvs that support it. Add the
+      system packages its driver needs.
+- [ ] `flake.nix` if the adapter needs system libraries
+- [ ] `examples/full-jaffle-shop-demo`: seed column types, warehouse
+      branches in `dbt/macros/`, and a profile target (#20634)
+- [ ] `dbt seed --target xxx && dbt run --target xxx` on a live instance
+
+## What the compiler misses
+
+- String arrays of warehouse names: `warehouseTypes` in the entity file,
+  frontend label lists, docs.
+- Regexes over quote and comment characters in
+  `QueryBuilder/utils.ts`.
+- Test mocks cast with `as unknown as WarehouseSqlBuilder`. A new
+  interface method does not fail them. Prefer pure functions keyed by
+  adapter type over new interface methods.
+- Raw SQL strings in the query builders (see Layer 3).
+- Generated artefacts: `pnpm generate-api`,
+  `pnpm generate:chart-as-code-schema`, `pnpm check:chart-as-code-schema`.
+
+## Validate on a live instance
+
+Unit tests check the SQL text. Only a live warehouse checks that it runs.
+
+- [ ] Connection test passes and fails with a readable message
+- [ ] `dbt seed` and `dbt run` on the demo project
+- [ ] `lightdash deploy` with the CLI target
+- [ ] Explore: dimensions and metrics, each time grain, custom start of
+      week, sorts with nulls, row limit, totals
+- [ ] Filters: string, number, boolean, date, timestamp, period to date
+- [ ] Table calculations, custom dimensions, bins, pivots
+- [ ] SQL runner: limit, user `ORDER BY`, CTEs, a failing query
+- [ ] Dashboards with a date zoom and a project time zone other than UTC
+- [ ] Catalog and table list with more than one schema
+- [ ] `packages/api-tests` pivot suite with the adapter added (#24688)
+
+## Follow-ups to plan for
+
+Each of these was a separate PR on an earlier adapter. Plan them now or
+write an issue for each.
+
+| Area | Earlier fix |
+|------|-------------|
+| Start of week not applied | #21565 |
+| Data time zone missing or shown in the wrong place | #21587, #21741 |
+| SQL formatter dialect | #21756 |
+| More auth modes | #20204, #20315, #22595, #24839 |
+| More connection types | #23446 |
+| CLI profile variants | #22778 |
+| Type mapping gaps | #23749 |
+| Classified errors | #22739 |
+| Catalog scope | #30492 |
+| Formula dialect | #22392 |
+| SQL escaping and hardening | #24919, #24924, #24925, #24937 |
+| Demo project compatibility | #20634 |
+
+## Rollout
+
+1. Merge behind a feature flag. Hide the warehouse in the picker.
+2. Turn the flag on for an internal organization. Run the live checks.
+3. Write the docs page and the changelog entry.
+4. Turn the flag on for everyone, then remove it.

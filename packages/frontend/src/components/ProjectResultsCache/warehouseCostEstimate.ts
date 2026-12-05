@@ -87,6 +87,8 @@ export const getWarehouseCostRate = (
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.POSTGRES:
         case WarehouseTypes.TRINO:
+        // Fabric bills by reserved capacity, not per query.
+        case WarehouseTypes.FABRIC:
             return null;
         default:
             return assertUnreachable(credentials, 'Unknown warehouse type');

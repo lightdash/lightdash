@@ -152,6 +152,13 @@ export const warehouseValueValidators: Record<
         schema: hasNoWhiteSpaces('Schema'),
         token: hasNoWhiteSpaces('Service token'),
     },
+    [WarehouseTypes.FABRIC]: {
+        schema: hasNoWhiteSpaces('Schema'),
+        host: hasNoWhiteSpaces('Host'),
+        database: hasNoWhiteSpaces('Database'),
+        tenantId: hasNoWhiteSpaces('Tenant ID'),
+        clientId: hasNoWhiteSpaces('Client ID'),
+    },
 } as const;
 
 type CreateValidator = (
@@ -332,5 +339,13 @@ export const createWarehouseValueValidators: Record<
         database: requiredWhen('Database', isMotherduck, hasNoWhiteSpaces),
         schema: required('Schema', hasNoWhiteSpaces),
         token: hasNoWhiteSpaces('Service token'),
+    },
+    [WarehouseTypes.FABRIC]: {
+        schema: required('Schema', hasNoWhiteSpaces),
+        host: required('Host', hasNoWhiteSpaces),
+        database: required('Database', hasNoWhiteSpaces),
+        tenantId: required('Tenant ID', hasNoWhiteSpaces),
+        clientId: required('Client ID', hasNoWhiteSpaces),
+        clientSecret: required('Client secret'),
     },
 } as const;

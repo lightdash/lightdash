@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    NotSupportedError,
     SupportedDbtAdapter,
     WarehouseTypes,
 } from '@lightdash/common';
@@ -39,6 +40,10 @@ export const mapAdapterToFormulaDialect = (
             return 'athena';
         case SupportedDbtAdapter.TRINO:
             return 'trino';
+        case SupportedDbtAdapter.FABRIC:
+            throw new NotSupportedError(
+                'Formulas are not supported for Microsoft Fabric',
+            );
         default:
             return assertUnreachable(adapter, `Unknown adapter: ${adapter}`);
     }

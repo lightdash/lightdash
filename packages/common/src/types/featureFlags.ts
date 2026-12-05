@@ -290,6 +290,12 @@ export enum FeatureFlags {
      * (Composer and merges) start as soon as those finish and read local copies.
      */
     FastDuckdbReferences = 'fast-duckdb-references',
+    /**
+     * Offer Microsoft Fabric when creating a warehouse connection. Existing
+     * Fabric projects work regardless. Off by default; organization scope;
+     * no handler. Temporary: remove once the SQL dialect support is complete.
+     */
+    MicrosoftFabricWarehouse = 'microsoft-fabric-warehouse',
 }
 
 export type FeatureFlag = {

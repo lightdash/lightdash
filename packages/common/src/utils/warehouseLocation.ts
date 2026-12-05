@@ -48,6 +48,7 @@ export const getWarehouseLocationLabels = (
         case WarehouseTypes.SNOWFLAKE:
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return { database: 'Database', schema: 'Schema' };
         default:
             return assertUnreachable(
@@ -76,6 +77,7 @@ export const getWarehouseLocation = (
             };
         case WarehouseTypes.SNOWFLAKE:
         case WarehouseTypes.ATHENA:
+        case WarehouseTypes.FABRIC:
             return {
                 database: credentials.database,
                 schema: credentials.schema,
@@ -156,6 +158,7 @@ export const applyWarehouseLocation = (
             };
         case WarehouseTypes.SNOWFLAKE:
         case WarehouseTypes.ATHENA:
+        case WarehouseTypes.FABRIC:
             return {
                 ...credentials,
                 database: database ?? credentials.database,

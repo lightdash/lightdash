@@ -27,9 +27,12 @@ import {
     getDimensions,
     getFieldsFromMetricQuery,
     getFilterRulesFromGroup,
+    getGroupBySql,
     getItemId,
     getItemMap,
+    getLimitSql,
     getMetricsMapFromTables,
+    getOrderBySql,
     getParsedReference,
     getPopComparisonConfigKey,
     getSqlForTruncatedDate,
@@ -1653,10 +1656,7 @@ export class MetricQueryBuilder {
         }
 
         const selectsArray = Object.values(selects);
-        const groupBySQL =
-            selectsArray.length > 0
-                ? `GROUP BY ${selectsArray.map((val, i) => i + 1).join(',')}`
-                : undefined;
+        const groupBySQL = getGroupBySql(adapterType, selectsArray);
 
         // Filters
         const filtersSQL = this.getDimensionsFilterSQL();
@@ -2430,6 +2430,14 @@ export class MetricQueryBuilder {
         return sort.nullsFirst ? ' NULLS FIRST' : ' NULLS LAST';
     }
 
+    private getFieldOrderSQL(quotedField: string, sort: SortField) {
+        return getOrderBySql(
+            this.args.warehouseSqlBuilder.getAdapterType(),
+            quotedField,
+            { descending: sort.descending, nullsFirst: sort.nullsFirst },
+        );
+    }
+
     /**
      * Gets the default sort field when no sorts are specified.
      * Priority order:
@@ -2506,11 +2514,10 @@ export class MetricQueryBuilder {
 
         const fieldOrders = effectiveSorts.reduce<string[]>((acc, sort) => {
             // Default sort
-            let fieldSort: string = `${fieldQuoteChar}${
-                sort.fieldId
-            }${fieldQuoteChar}${
-                sort.descending ? ' DESC' : ''
-            }${MetricQueryBuilder.getNullsFirstLast(sort)}`;
+            let fieldSort: string = this.getFieldOrderSQL(
+                `${fieldQuoteChar}${sort.fieldId}${fieldQuoteChar}`,
+                sort,
+            );
 
             const sortedDimension = this.exploreDimensions[sort.fieldId];
 
@@ -2525,11 +2532,10 @@ export class MetricQueryBuilder {
                 // Custom dimensions will have a separate `select` for ordering,
                 // that returns the min value (int) of the bin, rather than a string,
                 // so we can use it for sorting
-                fieldSort = `${fieldQuoteChar}${
-                    sort.fieldId
-                }_order${fieldQuoteChar}${
-                    sort.descending ? ' DESC' : ''
-                }${MetricQueryBuilder.getNullsFirstLast(sort)}`;
+                fieldSort = this.getFieldOrderSQL(
+                    `${fieldQuoteChar}${sort.fieldId}_order${fieldQuoteChar}`,
+                    sort,
+                );
             } else if (
                 sortedDimension &&
                 sortedDimension.timeInterval === TimeFrames.MONTH_NAME
@@ -2605,9 +2611,15 @@ export class MetricQueryBuilder {
             .join(', ');
     }
 
-    private getLimitSQL() {
+    private getLimitSQL(hasOrderBy: boolean) {
         const { limit } = this.args.compiledMetricQuery;
-        return limit !== undefined ? `LIMIT ${limit}` : undefined;
+        return limit !== undefined
+            ? getLimitSql(
+                  this.args.warehouseSqlBuilder.getAdapterType(),
+                  limit,
+                  { hasOrderBy },
+              )
+            : undefined;
     }
 
     private getBaseTableFromSQL() {
@@ -6175,9 +6187,9 @@ export class MetricQueryBuilder {
             dimensionsSQL.ctes.push(restriction.cte);
             dimensionsSQL.joins.push(restriction.join);
         }
-        const sqlLimit = this.getLimitSQL();
         const { sqlOrderBy, requiresQueryInCTE: initialRequiresQueryInCTE } =
             this.getSortSQL();
+        const sqlLimit = this.getLimitSQL(sqlOrderBy !== undefined);
         let requiresQueryInCTE = initialRequiresQueryInCTE;
         const ctes = [...dimensionsSQL.ctes];
         let finalSelectParts: Array<string | undefined> = [

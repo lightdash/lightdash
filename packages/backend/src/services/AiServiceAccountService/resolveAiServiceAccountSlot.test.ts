@@ -154,6 +154,7 @@ describe.each([
                     accessUrl: 'https://evil.example.com',
                 };
             case WarehouseTypes.DUCKDB:
+            case WarehouseTypes.FABRIC:
                 throw new Error('Unsupported warehouse');
             default:
                 return assertUnreachable(credentials, 'Unknown warehouse');

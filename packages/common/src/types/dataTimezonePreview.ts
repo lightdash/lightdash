@@ -80,6 +80,9 @@ const sessionUtcStringSql: Record<
         `format_datetime(CAST(TIMESTAMP '${w}' AS timestamp with time zone) AT TIME ZONE 'UTC', 'yyyy-MM-dd HH:mm:ss')`,
     [SupportedDbtAdapter.CLICKHOUSE]: (w) =>
         `toString(toTimeZone(toDateTime('${w}'), 'UTC'))`,
+    // Fabric has no session timezone, so a bare literal is already UTC
+    [SupportedDbtAdapter.FABRIC]: (w) =>
+        `CONVERT(varchar(19), CAST('${w}' AS datetime2(0)), 120)`,
     // BigQuery has no session timezone; the client sets the job's `time_zone`
     // connection property instead, which TIMESTAMP() reads the bare literal in.
     [SupportedDbtAdapter.BIGQUERY]: (w) =>

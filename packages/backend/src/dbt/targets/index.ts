@@ -12,6 +12,7 @@ import { bigqueryTarget } from './bigquery';
 import { clickhouseTarget } from './clickhouse';
 import { databricksTarget } from './databricks';
 import { duckdbTarget } from './duckdb';
+import { fabricTarget } from './fabric';
 import { postgresTarget } from './postgres';
 import { redshiftTarget } from './redshift';
 import { snowflakeTarget } from './snowflake';
@@ -40,6 +41,8 @@ export const toDbtTarget = (
             return duckdbTarget(credentials, policy);
         case WarehouseTypes.ATHENA:
             return athenaTarget(credentials, policy);
+        case WarehouseTypes.FABRIC:
+            return fabricTarget(credentials, policy);
         default:
             const { type } = credentials;
             return assertUnreachable(

@@ -96,6 +96,7 @@ export const buildAiServiceAccountCredentials = (
         case WarehouseTypes.CLICKHOUSE:
             return clickhouseResolver.buildCredentials(connection, secrets);
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             throw new ParameterError(
                 'This warehouse does not support a shared agent account.',
             );

@@ -199,6 +199,7 @@ export const AGENT_IDENTITY_SOURCES: Record<
         service_account: ['marked_person', 'ai_service_account'],
     },
     [WarehouseTypes.DUCKDB]: markedOnly,
+    [WarehouseTypes.FABRIC]: markedOnly,
 };
 
 export const getAgentIdentityWarehouseTypes = (): WarehouseTypes[] =>
@@ -267,7 +268,8 @@ export type WarehouseServiceAuthMethod =
     | 'access_key'
     | 'iam_role'
     | 'web_identity'
-    | 'token';
+    | 'token'
+    | 'service_principal';
 
 const serviceAuthMethods: Record<
     WarehouseTypes,
@@ -282,6 +284,7 @@ const serviceAuthMethods: Record<
     [WarehouseTypes.CLICKHOUSE]: ['password'],
     [WarehouseTypes.ATHENA]: ['access_key', 'iam_role', 'web_identity'],
     [WarehouseTypes.DUCKDB]: ['token'],
+    [WarehouseTypes.FABRIC]: ['service_principal'],
 };
 
 export const getWarehouseServiceAuthMethods = (

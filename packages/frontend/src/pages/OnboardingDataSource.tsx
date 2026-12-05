@@ -23,6 +23,7 @@ import {
     OTHER_ROUTE_PARAM,
 } from '../components/ProjectConnection/ProjectConnectFlow/utils';
 import { ProjectFormProvider } from '../components/ProjectConnection/ProjectFormProvider';
+import { useIsWarehouseTypeOffered } from '../components/ProjectConnection/useIsWarehouseTypeOffered';
 import { useOrganization } from '../hooks/organization/useOrganization';
 import { useOnboardingPageGuard } from '../hooks/useOnboardingPageGuard';
 import { useProjects } from '../hooks/useProjects';
@@ -128,13 +129,14 @@ const WarehouseConnect: FC<{ selectedWarehouse: WarehouseTypes }> = ({
     );
 };
 
-const SUPPORTED_WAREHOUSES = Object.values(WarehouseTypes)
-    .map((type) => getWarehouseLabel(type))
-    .filter((label): label is string => !!label)
-    .join(', ');
-
 const OtherWarehouseConnect: FC = () => {
     const goBack = useBackToChooser();
+    const { isWarehouseTypeOffered } = useIsWarehouseTypeOffered();
+    const supportedWarehouses = Object.values(WarehouseTypes)
+        .filter(isWarehouseTypeOffered)
+        .map((type) => getWarehouseLabel(type))
+        .filter((label): label is string => !!label)
+        .join(', ');
 
     return (
         <Box className={classes.connectColumn}>
@@ -142,7 +144,7 @@ const OtherWarehouseConnect: FC = () => {
                 <Stack gap="xs">
                     <Title order={2}>That warehouse isn't supported yet</Title>
                     <Text c="dimmed" size="sm">
-                        Supported warehouses: {SUPPORTED_WAREHOUSES}.
+                        Supported warehouses: {supportedWarehouses}.
                     </Text>
                     <Text c="dimmed" size="sm">
                         Tell us which warehouse you use on{' '}
@@ -171,8 +173,16 @@ const OnboardingDataSourceContent: FC = () => {
     const { warehouse } = useParams<{ warehouse?: string }>();
     const selectedWarehouse =
         warehouse && isWarehouseType(warehouse) ? warehouse : undefined;
+    const { isWarehouseTypeOffered, isLoading: isLoadingOffered } =
+        useIsWarehouseTypeOffered();
 
     if (warehouse && !selectedWarehouse && warehouse !== OTHER_ROUTE_PARAM) {
+        return <Navigate to="/onboarding/data-source" replace />;
+    }
+
+    if (selectedWarehouse && !isWarehouseTypeOffered(selectedWarehouse)) {
+        // Wait for the flag so a direct link isn't bounced while it resolves
+        if (isLoadingOffered) return null;
         return <Navigate to="/onboarding/data-source" replace />;
     }
 

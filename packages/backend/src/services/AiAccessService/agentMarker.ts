@@ -148,6 +148,7 @@ rowFilters := [{"expression": "NOT pii"}] if {
 }`,
             };
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return {
                 level: AiAgentMarkerLevel.NONE,
                 signals: [],

@@ -28,12 +28,14 @@ import {
     getIntrinsicUserAttributeRegex,
     getItemId,
     getJoinedTables,
+    getLimitSql,
     getSqlForTruncatedDate,
     getUserAttributeRegex,
     IntrinsicUserAttributes,
     isCompiledCustomSqlDimension,
     isInflationProofMetric,
     isSqlTableCalculation,
+    isTransactSqlAdapter,
     JoinRelationship,
     lightdashVariablePattern,
     markBracesAsData,
@@ -548,6 +550,7 @@ const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
             return `${E_QUOTED}|${DOLLAR_QUOTED}|${ANSI_QUOTED}`;
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
+        case SupportedDbtAdapter.FABRIC:
             return ANSI_QUOTED;
         case SupportedDbtAdapter.BIGQUERY:
             return `${TRIPLE_QUOTED}|${BACKSLASH_BACKTICK_QUOTED}|${BACKSLASH_QUOTED}`;
@@ -578,6 +581,7 @@ const getCommentPattern = (adapterType: SupportedDbtAdapter): string => {
         case SupportedDbtAdapter.REDSHIFT:
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
+        case SupportedDbtAdapter.FABRIC:
             return `${DASH_COMMENT}|${NESTED_BLOCK_COMMENT}`;
         case SupportedDbtAdapter.CLICKHOUSE:
             return `${DASH_COMMENT}|${SLASH_COMMENT}|#[ !].*$|${NESTED_BLOCK_COMMENT}`;
@@ -708,6 +712,57 @@ export const removeCommentsAndOuterLimitOffset = (
     return restoreStringsFromPlaceholders(sqlWithoutLimit, placeholders);
 };
 
+const TRANSACT_SQL_FETCH =
+    /\boffset\s+(\d+)\s+rows?\s+fetch\s+(?:next|first)\s+(\d+)\s+rows?\s+only\s*$/i;
+
+// Drops everything nested in parentheses: subqueries, CTE bodies, OVER (...)
+const getOuterSql = (sqlWithoutStrings: string): string => {
+    let depth = 0;
+    let outer = '';
+    for (const char of sqlWithoutStrings) {
+        if (char === '(') depth += 1;
+        else if (char === ')') depth = Math.max(0, depth - 1);
+        else if (depth === 0) outer += char;
+    }
+    return outer;
+};
+
+// Transact-SQL limits with OFFSET/FETCH, which must follow an ORDER BY
+const applyTransactSqlLimit = (
+    sqlQuery: string,
+    limit: number,
+    adapterType: SupportedDbtAdapter,
+): string => {
+    const sql = removeComments(sqlQuery, adapterType)
+        .trim()
+        .replace(/;+$/g, '')
+        .trim();
+    const { sqlWithoutStrings, placeholders } = replaceStringsWithPlaceholders(
+        sql,
+        adapterType,
+    );
+    const existingFetch = sqlWithoutStrings.match(TRANSACT_SQL_FETCH);
+    if (existingFetch) {
+        const fetch = Math.min(Number(existingFetch[2]), limit);
+        return restoreStringsFromPlaceholders(
+            sqlWithoutStrings.replace(
+                TRANSACT_SQL_FETCH,
+                `OFFSET ${existingFetch[1]} ROWS FETCH NEXT ${fetch} ROWS ONLY`,
+            ),
+            placeholders,
+        );
+    }
+    const outerSql = getOuterSql(sqlWithoutStrings);
+    // TOP cannot be combined with OFFSET/FETCH, so a TOP query keeps its own limit
+    if (/\bselect\s+(?:distinct\s+|all\s+)?top\b/i.test(outerSql)) {
+        return sql;
+    }
+    const separator = sql.includes('--') ? '\n' : ' ';
+    return `${sql}${separator}${getLimitSql(adapterType, limit, {
+        hasOrderBy: /\border\s+by\b/i.test(outerSql),
+    })}`;
+};
+
 // Apply a limit (and optional offset) to a SQL query
 export const applyLimitToSqlQuery = ({
     sqlQuery,
@@ -727,6 +782,9 @@ export const applyLimitToSqlQuery = ({
     }
     if (limit === null) {
         return removeCommentsAndOuterLimitOffset(sqlQuery, adapterType);
+    }
+    if (isTransactSqlAdapter(adapterType)) {
+        return applyTransactSqlLimit(sqlQuery, limit, adapterType);
     }
     // get any existing outer limit and offset from the SQL query
     const existingLimitOffset = extractOuterLimitOffsetFromSQL(

@@ -12,6 +12,7 @@ import { convertBigquerySchema } from './targets/Bigquery';
 import { convertClickhouseSchema } from './targets/clickhouse';
 import { convertDatabricksSchema } from './targets/databricks';
 import { convertDuckdbSchema } from './targets/duckdb';
+import { convertFabricSchema } from './targets/fabric';
 import { convertPostgresSchema } from './targets/postgres';
 import { convertRedshiftSchema } from './targets/redshift';
 import { convertSnowflakeSchema } from './targets/snowflake';
@@ -78,6 +79,8 @@ export const warehouseCredentialsFromDbtTarget = async (
             return convertAthenaSchema(target);
         case 'duckdb':
             return convertDuckdbSchema(target);
+        case 'fabric':
+            return convertFabricSchema(target);
         case 'spark':
             return convertSparkSchema();
         default:

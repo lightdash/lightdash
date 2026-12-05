@@ -207,6 +207,12 @@ const trinoToProjectTz = (sql: string, tz: string) =>
 const trinoToProjectTzFromInstant = (instantSql: string, tz: string) =>
     `CAST(with_timezone(${instantSql}, 'UTC') AT TIME ZONE '${tz}' AS timestamp)`;
 
+const fabricUnsupportedTimezone = (_sql: string, tz: string): string => {
+    throw new ParseError(
+        `Microsoft Fabric projects only support the UTC timezone, but "${tz}" was requested`,
+    );
+};
+
 export const dateTruncTimezoneConversions: Record<
     SupportedDbtAdapter,
     DateTruncTimezoneConversion
@@ -342,6 +348,19 @@ export const dateTruncTimezoneConversions: Record<
         castAwareToInstant: null,
         freezeInstantOutput: null,
     },
+    // datetime2 carries no zone and AT TIME ZONE only takes Windows zone
+    // names, so a non-UTC project or data timezone cannot be compiled yet.
+    [SupportedDbtAdapter.FABRIC]: {
+        toProjectTz: fabricUnsupportedTimezone,
+        toProjectTzFromInstant: fabricUnsupportedTimezone,
+        toUTC: fabricUnsupportedTimezone,
+        castAsDate: (sql) => `CAST(${sql} AS DATE)`,
+        castToInstant: identityCastToInstant,
+        castNaiveToInstant: null,
+        castNaiveAggregateToInstant: null,
+        castAwareToInstant: null,
+        freezeInstantOutput: null,
+    },
     // Merge the DST fall-back: ClickHouse DateTime always carries a zone and
     // toTimeZone only relabels (instant domain), so the two folded instants
     // would stay distinct. Render project-TZ wall-clock to a string and
@@ -428,6 +447,10 @@ export const dateExtractsTimezoneConversions: Record<
         toExtractInputTz: (sql, tz) =>
             `CAST(${sql} AT TIME ZONE '${tz}' AS timestamp)`,
         toExtractInputTzFromInstant: trinoToProjectTzFromInstant,
+    },
+    [SupportedDbtAdapter.FABRIC]: {
+        toExtractInputTz: fabricUnsupportedTimezone,
+        toExtractInputTzFromInstant: fabricUnsupportedTimezone,
     },
     [SupportedDbtAdapter.CLICKHOUSE]: {
         toExtractInputTz: (sql, tz) => `toTimeZone(${sql}, '${tz}')`,
@@ -1046,6 +1069,93 @@ const clickhouseConfig: WarehouseConfig = {
     },
 };
 
+// 0 = Monday ... 6 = Sunday, independent of the session's DATEFIRST
+const fabricIsoDayIndex = (sql: string) =>
+    `DATEDIFF(day, DATETRUNC(iso_week, ${sql}), ${sql})`;
+
+const fabricDateParts: Record<TimeFrames, string | null> = {
+    ...nullTimeFrameMap,
+    [TimeFrames.DAY_OF_MONTH_NUM]: 'day',
+    [TimeFrames.DAY_OF_YEAR_NUM]: 'dayofyear',
+    [TimeFrames.WEEK_NUM]: 'iso_week',
+    [TimeFrames.MONTH_NUM]: 'month',
+    [TimeFrames.QUARTER_NUM]: 'quarter',
+    [TimeFrames.YEAR_NUM]: 'year',
+    [TimeFrames.HOUR_OF_DAY_NUM]: 'hour',
+    [TimeFrames.MINUTE_OF_HOUR_NUM]: 'minute',
+};
+
+const fabricConfig: WarehouseConfig = {
+    getSqlForTruncatedDateAsDateInTimezone: null,
+    getSqlForTruncatedDate: (timeFrame, originalSql, _, startOfWeek) => {
+        // DATETRUNC rejects sub-day parts on DATE inputs
+        const sql = isSubDayTimeFrame(timeFrame)
+            ? `CAST(${originalSql} AS datetime2(6))`
+            : originalSql;
+        if (timeFrame === TimeFrames.WEEK) {
+            // iso_week always starts on Monday; plain week follows DATEFIRST
+            if (isWeekDay(startOfWeek) && startOfWeek !== WeekDay.MONDAY) {
+                return `DATEADD(day, ${startOfWeek}, DATETRUNC(iso_week, DATEADD(day, -${startOfWeek}, ${sql})))`;
+            }
+            return `DATETRUNC(iso_week, ${sql})`;
+        }
+        return `DATETRUNC(${timeFrame.toLowerCase()}, ${sql})`;
+    },
+    getSqlForDatePart: (
+        timeFrame: TimeFrames,
+        originalSql: string,
+        _,
+        startOfWeek,
+    ) => {
+        if (timeFrame === TimeFrames.DAY_OF_WEEK_INDEX) {
+            const isoIndex = fabricIsoDayIndex(originalSql);
+            // Without a start of week, match Postgres DOW: 0 = Sunday
+            return isWeekDay(startOfWeek)
+                ? `((${isoIndex} - ${startOfWeek} + 7) % 7) + 1`
+                : `(${isoIndex} + 1) % 7`;
+        }
+        const datePart = fabricDateParts[timeFrame];
+        if (!datePart) {
+            throw new ParseError(`Cannot recognise date part for ${timeFrame}`);
+        }
+        if (timeFrame === TimeFrames.WEEK_NUM && isWeekDay(startOfWeek)) {
+            return `DATEPART(${datePart}, DATEADD(day, -${startOfWeek}, ${originalSql}))`;
+        }
+        return `DATEPART(${datePart}, ${originalSql})`;
+    },
+    getSqlForDatePartName: (
+        timeFrame: TimeFrames,
+        originalSql: string,
+        _type,
+        timezone,
+        sourceTimezone,
+        timestampDomain,
+    ) => {
+        const sql = timezone
+            ? getExtractInputTzSql(
+                  SupportedDbtAdapter.FABRIC,
+                  originalSql,
+                  timezone,
+                  sourceTimezone,
+                  timestampDomain,
+              )
+            : originalSql;
+        const timeFrameExpressions: Record<TimeFrames, string | null> = {
+            ...nullTimeFrameMap,
+            [TimeFrames.DAY_OF_WEEK_NAME]: `DATENAME(weekday, ${sql})`,
+            [TimeFrames.MONTH_NAME]: `DATENAME(month, ${sql})`,
+            [TimeFrames.QUARTER_NAME]: `CONCAT('Q', DATEPART(quarter, ${sql}))`,
+        };
+        const formatExpression = timeFrameExpressions[timeFrame];
+        if (!formatExpression) {
+            throw new ParseError(
+                `Cannot recognise format expression for ${timeFrame}`,
+            );
+        }
+        return formatExpression;
+    },
+};
+
 const warehouseConfigs: Record<SupportedDbtAdapter, WarehouseConfig> = {
     [SupportedDbtAdapter.BIGQUERY]: bigqueryConfig,
     [SupportedDbtAdapter.SNOWFLAKE]: snowflakeConfig,
@@ -1057,6 +1167,7 @@ const warehouseConfigs: Record<SupportedDbtAdapter, WarehouseConfig> = {
     [SupportedDbtAdapter.TRINO]: trinoConfig,
     [SupportedDbtAdapter.ATHENA]: trinoConfig, // Athena uses Trino SQL dialect
     [SupportedDbtAdapter.CLICKHOUSE]: clickhouseConfig,
+    [SupportedDbtAdapter.FABRIC]: fabricConfig,
 };
 
 /**

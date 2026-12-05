@@ -372,6 +372,7 @@ export class AiServiceAccountCredentialsModel {
                         return athenaPayloadSchema.parse(value);
                     case WarehouseTypes.BIGQUERY:
                     case WarehouseTypes.DUCKDB:
+                    case WarehouseTypes.FABRIC:
                         return null;
                     default:
                         return assertUnreachable(

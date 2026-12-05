@@ -6,12 +6,14 @@ import { Select, Stack } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
 import { EgressIpNotice } from './EgressIpNotice';
 import { useFormContext } from './formContext';
+import { useIsWarehouseTypeOffered } from './useIsWarehouseTypeOffered';
 import AthenaForm from './WarehouseForms/AthenaForm';
 import BigQueryForm from './WarehouseForms/BigQueryForm';
 import ClickhouseForm from './WarehouseForms/ClickhouseForm';
 import DatabricksForm from './WarehouseForms/DatabricksForm';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import DuckdbForm from './WarehouseForms/DuckdbForm';
+import FabricForm from './WarehouseForms/FabricForm';
 import PostgresForm from './WarehouseForms/PostgresForm';
 import RedshiftForm from './WarehouseForms/RedshiftForm';
 import { SnowflakeCliSsoModeProvider } from './WarehouseForms/SnowflakeCliSsoModeProvider';
@@ -28,6 +30,7 @@ const WarehouseTypeLabels = {
     [WarehouseTypes.CLICKHOUSE]: 'ClickHouse',
     [WarehouseTypes.ATHENA]: 'Athena',
     [WarehouseTypes.DUCKDB]: 'DuckDB',
+    [WarehouseTypes.FABRIC]: 'Microsoft Fabric',
 };
 
 const WarehouseTypeForms = {
@@ -40,6 +43,7 @@ const WarehouseTypeForms = {
     [WarehouseTypes.CLICKHOUSE]: ClickhouseForm,
     [WarehouseTypes.ATHENA]: AthenaForm,
     [WarehouseTypes.DUCKDB]: DuckdbForm,
+    [WarehouseTypes.FABRIC]: FabricForm,
 };
 
 interface WarehouseSettingsFormProps {
@@ -56,6 +60,7 @@ const WarehouseSettingsForm: FC<WarehouseSettingsFormProps> = ({
     children,
 }) => {
     const form = useFormContext();
+    const { isWarehouseTypeOffered } = useIsWarehouseTypeOffered();
 
     const warehouseType: WarehouseTypes =
         form.values?.warehouse?.type ?? WarehouseTypes.BIGQUERY;
@@ -75,6 +80,14 @@ const WarehouseSettingsForm: FC<WarehouseSettingsFormProps> = ({
                                 ([value]) =>
                                     !allowMixedWarehouseTypes ||
                                     MIXED_TYPE_EXTRA_CONNECTION_WAREHOUSE_TYPES.includes(
+                                        value as WarehouseTypes,
+                                    ),
+                            )
+                            // The current type stays listed so a saved connection keeps its value
+                            .filter(
+                                ([value]) =>
+                                    value === warehouseType ||
+                                    isWarehouseTypeOffered(
                                         value as WarehouseTypes,
                                     ),
                             )

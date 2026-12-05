@@ -18,6 +18,7 @@ const MULTI_CONNECTION_SUPPORT: Record<WarehouseTypes, boolean> = {
     [WarehouseTypes.CLICKHOUSE]: false,
     [WarehouseTypes.ATHENA]: true,
     [WarehouseTypes.DUCKDB]: false,
+    [WarehouseTypes.FABRIC]: false,
 };
 
 const USER_CONNECTABLE_DUCKDB_TYPES: Record<DuckdbConnectionType, boolean> = {

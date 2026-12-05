@@ -27,6 +27,7 @@ import LogoIcon from '../../../svgs/logo-icon.svg?react';
 import { EventName } from '../../../types/Events';
 import { isPlaygroundProvisioningSource } from '../../../utils/playgroundProject';
 import { useOnboardingNavigate } from '../../common/viewTransition';
+import { useIsWarehouseTypeOffered } from '../useIsWarehouseTypeOffered';
 import classes from './DataSourceChooser.module.css';
 import { InviteTeammateModal } from './InviteTeammateModal';
 import { LiveSourcesStartCard } from './LiveSourcesTeaser';
@@ -38,7 +39,7 @@ import {
     getWarehouseRoute,
 } from './utils';
 
-const WAREHOUSES: SelectedWarehouse[] = [
+const WAREHOUSES: WarehouseTypes[] = [
     WarehouseTypes.BIGQUERY,
     WarehouseTypes.SNOWFLAKE,
     WarehouseTypes.DATABRICKS,
@@ -48,6 +49,7 @@ const WAREHOUSES: SelectedWarehouse[] = [
     WarehouseTypes.ATHENA,
     WarehouseTypes.TRINO,
     WarehouseTypes.DUCKDB,
+    WarehouseTypes.FABRIC,
 ];
 
 const POPULAR = new Set<SelectedWarehouse>(WAREHOUSES.slice(0, 4));
@@ -63,6 +65,7 @@ export const DataSourceChooser: FC = () => {
     const [hasFailed, setHasFailed] = useState(false);
     const [isInviteOpen, setIsInviteOpen] = useState(false);
     const createProject = useCreateProjectWithoutCompileMutation();
+    const { isWarehouseTypeOffered } = useIsWarehouseTypeOffered();
     const { data: projects, isInitialLoading: isLoadingProjects } =
         useProjects();
     const isBusy = isOpeningSample || createProject.isLoading;
@@ -171,7 +174,7 @@ export const DataSourceChooser: FC = () => {
     return (
         <Stack gap="xl">
             <SimpleGrid cols={2} spacing="sm">
-                {WAREHOUSES.map((key) => (
+                {WAREHOUSES.filter(isWarehouseTypeOffered).map((key) => (
                     <UnstyledButton
                         key={key}
                         className={classes.tile}

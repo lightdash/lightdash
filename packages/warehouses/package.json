@@ -42,6 +42,7 @@
     "pg-protocol": "1.10.3",
     "snowflake-sdk": "3.3.0",
     "ssh2": "1.14.0",
+    "tedious": "20.4.3",
     "trino-client": "0.2.9"
   },
   "devDependencies": {
