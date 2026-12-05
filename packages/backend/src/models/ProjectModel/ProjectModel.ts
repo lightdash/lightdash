@@ -4149,7 +4149,8 @@ export class ProjectModel {
                 .first(),
             database(ProjectDbtSourcesTableName)
                 .select('project_dbt_source_uuid')
-                .where('project_uuid', projectUuid),
+                .where('project_uuid', projectUuid)
+                .where('is_primary', false),
             database(DbtSourceRefCatalogsTableName)
                 .select<CachedSourceCatalog[]>(
                     {
@@ -4602,6 +4603,7 @@ export class ProjectModel {
             const extraSources = await trx(ProjectDbtSourcesTableName)
                 .select('name', 'project_dbt_source_uuid')
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence', 'asc')
                 .orderBy('name', 'asc');
             const sourceNames = new Map([

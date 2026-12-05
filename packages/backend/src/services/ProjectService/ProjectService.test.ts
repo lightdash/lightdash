@@ -191,6 +191,7 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import { respondWithMatchingRows } from '../../models/ProjectDbtSourcesModel.mock';
 import {
     ProjectModel,
     type PreviewCredentialsPush,
@@ -18608,6 +18609,61 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             'project-uuid',
         );
         expect(projectModel.upsertMergedManifest).not.toHaveBeenCalled();
+    });
+
+    it("refreshes from the primary adapter alone when the project's own dbt source has a stored row", async () => {
+        const { projectService } = buildServiceWithMocks([]);
+        const database = knex({ client: MockClient, dialect: 'pg' });
+        const tracker = getTracker();
+        tracker.reset();
+        const ownSourceRow = {
+            project_dbt_source_uuid: 'primary-source-uuid',
+            project_uuid: 'project-uuid',
+            name: 'dbt_project',
+            is_primary: true,
+            precedence: 0,
+            dbt_connection_type: DbtProjectType.NONE,
+            dbt_connection: Buffer.from('primary-source-ciphertext'),
+            warehouse_database: null,
+            warehouse_schema: null,
+            created_at: new Date('2026-08-16T00:00:00.000Z'),
+            updated_at: new Date('2026-08-16T00:00:00.000Z'),
+        };
+        tracker.on
+            .select('project_dbt_sources')
+            .response(respondWithMatchingRows([ownSourceRow]));
+        projectService.projectDbtSourcesModel = new ProjectDbtSourcesModel({
+            database,
+            encryptionUtil: {
+                decrypt: () => JSON.stringify({ type: DbtProjectType.NONE }),
+            } as unknown as ConstructorParameters<
+                typeof ProjectDbtSourcesModel
+            >[0]['encryptionUtil'],
+        });
+        const ownManifest = buildManifest([
+            {
+                uniqueId: 'model.jaffle.orders',
+                name: 'orders',
+                packageName: 'jaffle',
+            },
+        ]);
+        const primaryWithManifest = buildAdapterWithManifest(ownManifest);
+        const buildSourceAdapter = vi
+            .spyOn(projectService, 'buildSourceAdapter')
+            .mockResolvedValue(buildAdapterWithManifest(ownManifest));
+
+        try {
+            const result = await projectService.resolveCompileAdapter({
+                ...baseArgs,
+                primary: { ...primary, adapter: primaryWithManifest },
+            });
+
+            expect(result.adapter).toBe(primaryWithManifest);
+            expect(buildSourceAdapter).not.toHaveBeenCalled();
+            expect(projectModel.upsertMergedManifest).not.toHaveBeenCalled();
+        } finally {
+            tracker.reset();
+        }
     });
 
     it('BC-6: zero additional sources returns the primary adapter when stale manifest deletion fails', async () => {
