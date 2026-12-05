@@ -45,28 +45,28 @@ import { ConnectionFormSkeleton } from '../components/ProjectConnection/Connecti
 import { OnboardingDoneStep } from '../ee/features/onboardingDone/OnboardingDoneStep';
 import { useInstallStarterChartTypes } from '../features/chartTypes/hooks/useInstallStarterChartTypes';
 import { useCreateExternalConnection } from '../features/externalConnections/hooks/useCreateExternalConnection';
-import { useEnabledLiveIntegrations } from '../features/externalConnections/hooks/useEnabledLiveIntegrations';
 import { useExternalConnections } from '../features/externalConnections/hooks/useExternalConnections';
-import { useLiveSourceFields } from '../features/externalConnections/hooks/useLiveSourceFields';
-import { useLiveSourcesAvailability } from '../features/externalConnections/hooks/useLiveSourcesAvailability';
 import {
     getGoogleSignInUrl,
     getGoogleSource,
     type GoogleConnector,
-} from '../features/externalConnections/liveSources/googleConnection';
-import { GoogleSourcePickerModal } from '../features/externalConnections/liveSources/GoogleSourcePickerModal';
+} from '../features/liveSources/googleConnection';
+import { GoogleSourcePickerModal } from '../features/liveSources/GoogleSourcePickerModal';
+import { useEnabledLiveIntegrations } from '../features/liveSources/hooks/useEnabledLiveIntegrations';
+import { useLiveSourceFields } from '../features/liveSources/hooks/useLiveSourceFields';
+import { useLiveSourcesAvailability } from '../features/liveSources/hooks/useLiveSourcesAvailability';
 import {
     getApiSourceTarget,
     getLiveSource,
-} from '../features/externalConnections/liveSources/liveSourceCatalog';
-import { LiveSourceIcon } from '../features/externalConnections/liveSources/LiveSourceIcon';
+} from '../features/liveSources/liveSourceCatalog';
+import { LiveSourceIcon } from '../features/liveSources/LiveSourceIcon';
 import {
     getPostHogSignInUrl,
     toPostHogCreatePayload,
     usePostHogConnectionForm,
-} from '../features/externalConnections/liveSources/postHogConnection';
-import { PostHogConnectionStep } from '../features/externalConnections/liveSources/PostHogConnectionStep';
-import { useLiveSourceSignInResult } from '../features/externalConnections/liveSources/useLiveSourceSignInResult';
+} from '../features/liveSources/postHogConnection';
+import { PostHogConnectionStep } from '../features/liveSources/PostHogConnectionStep';
+import { useLiveSourceSignInResult } from '../features/liveSources/useLiveSourceSignInResult';
 import { useGetSlack } from '../hooks/slack/useSlack';
 import { useExplores } from '../hooks/useExplores';
 import { useOnboardingPageGuard } from '../hooks/useOnboardingPageGuard';

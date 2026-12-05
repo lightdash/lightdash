@@ -40,7 +40,7 @@ vi.mock('../../../../../hooks/useExplore', () => ({
     useExploreQueries: vi.fn(() => []),
 }));
 vi.mock(
-    '../../../../../features/externalConnections/liveSources/apiSourceExplore',
+    '../../../../../features/liveSources/apiSourceExplore',
     async (importOriginal) => ({
         ...(await importOriginal<object>()),
         useLiveSourceExplore: vi.fn(() => null),

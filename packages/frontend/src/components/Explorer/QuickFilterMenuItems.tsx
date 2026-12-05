@@ -11,7 +11,7 @@ import { useCallback, type FC } from 'react';
 import {
     getLiveSourceSupportedOperators,
     useApiSourceExplore,
-} from '../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../features/liveSources/apiSourceExplore';
 import { useFilters } from '../../hooks/useFilters';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';

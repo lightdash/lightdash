@@ -40,7 +40,7 @@ import {
 import {
     isFilterableOnLiveSource,
     useApiSourceExplore,
-} from '../../../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../../../features/liveSources/apiSourceExplore';
 import useToaster from '../../../../../hooks/toaster/useToaster';
 import { useFilteredFields } from '../../../../../hooks/useFilters';
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';

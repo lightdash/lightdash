@@ -16,9 +16,9 @@ import { type FC, type ReactNode } from 'react';
 import {
     describeLiveSources,
     shortLiveSourceLabel,
-} from '../../features/externalConnections/liveSources/enabledLiveSources';
-import { getLiveSource } from '../../features/externalConnections/liveSources/liveSourceCatalog';
-import { LiveSourceIcon } from '../../features/externalConnections/liveSources/LiveSourceIcon';
+} from '../../features/liveSources/enabledLiveSources';
+import { getLiveSource } from '../../features/liveSources/liveSourceCatalog';
+import { LiveSourceIcon } from '../../features/liveSources/LiveSourceIcon';
 import SlackSvg from '../../svgs/slack.svg?react';
 import { WarehouseTypeLabels } from '../ProjectConnection/ProjectConnectFlow/utils';
 import { AI_NAME } from './aiName';

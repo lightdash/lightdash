@@ -33,7 +33,7 @@ import {
 import {
     NOT_ON_LIVE_SOURCES,
     useIsRefusedOnLiveSource,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import { Can } from '../../../providers/Ability';

@@ -28,8 +28,8 @@ import MantineIcon from '../../../../../components/common/MantineIcon';
 import {
     describeLiveSources,
     shortLiveSourceLabel,
-} from '../../../../../features/externalConnections/liveSources/enabledLiveSources';
-import { getLiveSource } from '../../../../../features/externalConnections/liveSources/liveSourceCatalog';
+} from '../../../../../features/liveSources/enabledLiveSources';
+import { getLiveSource } from '../../../../../features/liveSources/liveSourceCatalog';
 import useTracking from '../../../../../providers/Tracking/useTracking';
 import { EventName } from '../../../../../types/Events';
 import { HomepageTour } from '../../onboarding';

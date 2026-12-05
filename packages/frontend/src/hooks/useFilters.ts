@@ -19,7 +19,7 @@ import {
 import {
     getLiveSourceSupportedOperators,
     useApiSourceExplore,
-} from '../features/externalConnections/liveSources/apiSourceExplore';
+} from '../features/liveSources/apiSourceExplore';
 import { ExplorerSection } from '../providers/Explorer/types';
 import { getPageScroller } from '../utils/pageScroller';
 

@@ -22,7 +22,7 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
-import { LiveResultNotices } from '../../../features/externalConnections/liveSources/LiveResultNotices';
+import { LiveResultNotices } from '../../../features/liveSources/LiveResultNotices';
 import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { resolveMergeColumnOrder } from '../../../features/mergeQuery/utils/resolveMergeColumnOrder';
 import { useColumnTotalsEnabledByDefault } from '../../../hooks/useAsyncCalculateTotal';

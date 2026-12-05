@@ -6,9 +6,9 @@ import { useChartTypesEnabled } from '../../../../../features/chartTypes/hooks/u
 import { useDataAppVisualizations } from '../../../../../features/chartTypes/hooks/useDataAppVisualizations';
 import { useRegistryChartTypes } from '../../../../../features/chartTypes/hooks/useRegistryChartTypes';
 import { useExternalConnections } from '../../../../../features/externalConnections/hooks/useExternalConnections';
-import { useLiveSourcesAvailability } from '../../../../../features/externalConnections/hooks/useLiveSourcesAvailability';
-import { useEnabledLiveSources } from '../../../../../features/externalConnections/liveSources/enabledLiveSources';
 import { useExternalSources } from '../../../../../features/externalSources/hooks/useExternalSources';
+import { useEnabledLiveSources } from '../../../../../features/liveSources/enabledLiveSources';
+import { useLiveSourcesAvailability } from '../../../../../features/liveSources/hooks/useLiveSourcesAvailability';
 import { getSemanticStudioUrl } from '../../../../../features/semanticStudio/urls';
 import { useOrganizationBrand } from '../../../../../hooks/organization/useOrganizationBrand';
 import { useInfiniteContent } from '../../../../../hooks/useContent';

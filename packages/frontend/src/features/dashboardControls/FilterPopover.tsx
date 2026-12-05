@@ -39,7 +39,7 @@ import { getDashboardFilterRuleLabel } from '../dashboardFilters/FilterRequireme
 import {
     getLiveSourceOperatorOptions,
     useLiveSourceApiSource,
-} from '../externalConnections/liveSources/apiSourceExplore';
+} from '../liveSources/apiSourceExplore';
 import { useControlContractClasses } from './controlContractClasses';
 import {
     RenamableName,

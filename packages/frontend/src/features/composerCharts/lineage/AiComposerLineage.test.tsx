@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { useCompiledSqlFromMetricQuery } from '../../../hooks/useCompiledSql';
 import mockIntersectingObserver from '../../../testing/intersectingObserver';
 import { renderWithProviders } from '../../../testing/testUtils';
-import { useLiveSourceExplore } from '../../externalConnections/liveSources/apiSourceExplore';
+import { useLiveSourceExplore } from '../../liveSources/apiSourceExplore';
 import { compileMergeQuery } from '../../mergeQuery/hooks/useMergeQuery';
 import { AiComposerLineage, type LineageLayout } from './AiComposerLineage';
 import { type PipelineThreadActions } from './notebook/PipelineNotebook';
@@ -24,13 +24,10 @@ const compiledSql = vi.mocked(useCompiledSqlFromMetricQuery);
 vi.mock('../../../hooks/useExplore', () => ({
     useExploreByProjectUuid: vi.fn(() => ({ data: undefined })),
 }));
-vi.mock(
-    '../../externalConnections/liveSources/apiSourceExplore',
-    async (importOriginal) => ({
-        ...(await importOriginal<object>()),
-        useLiveSourceExplore: vi.fn(() => null),
-    }),
-);
+vi.mock('../../liveSources/apiSourceExplore', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    useLiveSourceExplore: vi.fn(() => null),
+}));
 const liveSourceExplore = vi.mocked(useLiveSourceExplore);
 vi.mock('../../mergeQuery/hooks/useMergeQuery', () => ({
     compileMergeQuery: vi.fn(async () => ({

@@ -33,19 +33,16 @@ const integrations = vi.hoisted(() => ({
     isError: false,
     refetch: vi.fn(),
 }));
-vi.mock(
-    '../features/externalConnections/hooks/useEnabledLiveIntegrations',
-    () => ({
-        useEnabledLiveIntegrations: () => ({
-            data: integrations.enabled,
-            isInitialLoading:
-                integrations.enabled === undefined && !integrations.isError,
-            isError: integrations.isError,
-            isFetching: false,
-            refetch: integrations.refetch,
-        }),
+vi.mock('../features/liveSources/hooks/useEnabledLiveIntegrations', () => ({
+    useEnabledLiveIntegrations: () => ({
+        data: integrations.enabled,
+        isInitialLoading:
+            integrations.enabled === undefined && !integrations.isError,
+        isError: integrations.isError,
+        isFetching: false,
+        refetch: integrations.refetch,
     }),
-);
+}));
 vi.mock('../features/externalConnections/hooks/useExternalConnections', () => ({
     useExternalConnections: vi.fn(),
 }));
