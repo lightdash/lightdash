@@ -14174,6 +14174,7 @@ describe('ProjectService', () => {
                             keptExplores: [
                                 {
                                     name: 'revenue',
+                                    sourceName: 'Core',
                                     joins: [
                                         {
                                             alias: 'invoices',
@@ -20220,7 +20221,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 });
                 expect(resolved.connectionWarnings).toEqual([
                     expect.stringContaining(
-                        'Source "source-b" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh, and its project config from that refresh is still in use.',
+                        'Source "source-b" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh, and its project config from that refresh is still in use. The refresh excludes project context entries from this source.',
                     ),
                 ]);
             });

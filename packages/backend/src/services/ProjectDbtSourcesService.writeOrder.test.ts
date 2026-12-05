@@ -252,6 +252,10 @@ const createProject = ({
     const service = new ProjectDbtSourcesService({
         lightdashConfig: {} as LightdashConfig,
         analytics: { track: vi.fn() } as never,
+        getSchedulerClient: () => ({
+            generateValidation: vi.fn(async () => 'validation-job'),
+            indexCatalog: vi.fn(async () => 'catalog-job'),
+        }),
         projectModel: projectModel as never,
         projectDbtSourcesModel: projectDbtSourcesModel as never,
         githubAppInstallationsModel: {

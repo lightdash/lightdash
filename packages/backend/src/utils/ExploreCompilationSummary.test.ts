@@ -392,6 +392,7 @@ describe('ExploreCompilationSummary', () => {
                 keptExplores: [
                     {
                         name: 'revenue',
+                        sourceName: 'Core',
                         joins: [{ alias: 'invoices', sourceName: 'Finance' }],
                     },
                 ],

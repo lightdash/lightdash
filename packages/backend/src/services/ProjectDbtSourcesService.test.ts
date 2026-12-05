@@ -127,6 +127,11 @@ const featureFlagService = {
     })),
 };
 const analytics = { track: vi.fn() };
+const schedulerClient = {
+    generateValidation: vi.fn(async () => 'validation-job'),
+    indexCatalog: vi.fn(async () => 'catalog-job'),
+};
+const getSchedulerClient = vi.fn(() => schedulerClient);
 
 const getService = (lightdashConfig: Partial<LightdashConfig> = {}) =>
     new ProjectDbtSourcesService({
@@ -136,6 +141,7 @@ const getService = (lightdashConfig: Partial<LightdashConfig> = {}) =>
         projectDbtSourcesModel: projectDbtSourcesModel as never,
         githubAppInstallationsModel: githubAppInstallationsModel as never,
         featureFlagService,
+        getSchedulerClient,
     });
 
 describe('ProjectDbtSourcesService', () => {
@@ -1505,6 +1511,9 @@ describe('ProjectDbtSourcesService', () => {
                 sourceUuid,
                 sourceWriteTransaction,
             );
+            expect(getSchedulerClient).not.toHaveBeenCalled();
+            expect(schedulerClient.generateValidation).not.toHaveBeenCalled();
+            expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
         });
 
         it("refuses the project's own source with today's message when individual compile is off", async () => {
@@ -1558,6 +1567,83 @@ describe('ProjectDbtSourcesService', () => {
         });
 
         describe('deleteProjectDbtSource', () => {
+            it('schedules validation and catalog indexing after the source removal commits', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const { promise: removalFinished, resolve: finishRemoval } =
+                    Promise.withResolvers<void>();
+                const { promise: commit, resolve: finishCommit } =
+                    Promise.withResolvers<void>();
+                projectModel.runInDbtSourceWriteLock.mockImplementationOnce(
+                    async (_projectUuid, writes) => {
+                        await writes(sourceWriteTransaction);
+                        finishRemoval();
+                        await commit;
+                    },
+                );
+
+                const deletion = getService().deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+                await Promise.race([removalFinished, deletion]);
+
+                expect(getSchedulerClient).not.toHaveBeenCalled();
+                expect(
+                    schedulerClient.generateValidation,
+                ).not.toHaveBeenCalled();
+                expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
+                finishCommit();
+                await deletion;
+
+                const job = {
+                    projectUuid,
+                    organizationUuid: 'org-uuid',
+                    userUuid: adminAccount.user.id,
+                };
+                expect(
+                    schedulerClient.generateValidation,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    ...job,
+                    context: 'lightdash_app',
+                });
+                expect(
+                    schedulerClient.indexCatalog,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({
+                        ...job,
+                        refreshMetadataBeforeIndex: true,
+                    }),
+                );
+            });
+
+            it('does not schedule jobs when the source removal rolls back', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                projectModel.runInDbtSourceWriteLock.mockImplementationOnce(
+                    async (_projectUuid, writes) => {
+                        await writes(sourceWriteTransaction);
+                        throw new Error('Source removal commit failed');
+                    },
+                );
+
+                await expect(
+                    getService().deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                    ),
+                ).rejects.toThrow('Source removal commit failed');
+                expect(getSchedulerClient).not.toHaveBeenCalled();
+                expect(
+                    schedulerClient.generateValidation,
+                ).not.toHaveBeenCalled();
+                expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
+            });
+
             it("removes the project's own source and keeps the others", async () => {
                 projectDbtSourcesModel.getSources.mockResolvedValue([
                     additionalSource,

@@ -297,6 +297,10 @@ const createProject = ({
     const service = new ProjectDbtSourcesService({
         lightdashConfig: lightdashConfigMock,
         analytics: { track: vi.fn() } as never,
+        getSchedulerClient: () => ({
+            generateValidation: vi.fn(async () => 'validation-job'),
+            indexCatalog: vi.fn(async () => 'catalog-job'),
+        }),
         projectModel,
         projectDbtSourcesModel: new ProjectDbtSourcesModel({
             database,

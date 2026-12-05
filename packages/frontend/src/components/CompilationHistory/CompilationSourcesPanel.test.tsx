@@ -127,37 +127,56 @@ describe('CompilationSourcesPanel', () => {
         ).toBeInTheDocument();
     });
 
-    test('lists the kept explores under the table when several sources keep explores for a join', () => {
-        renderPanel({
-            ...sourcesReport,
-            sources: [
-                ...(sourcesReport.sources ?? []),
+    test.each([true, false])(
+        'lists the kept explores under the table when several sources keep explores for a join (owner stored: %s)',
+        (withOwner) => {
+            const keptExplores = [
                 {
-                    sourceUuid: 'billing-uuid',
-                    sourceName: 'billing',
-                    status: 'compiled',
-                    exploreCount: 1,
-                    keptExploreCount: 1,
+                    name: 'orders',
+                    ...(withOwner ? { sourceName: 'shop' } : {}),
+                    joins: [{ alias: 'a', sourceName: 'crm' }],
                 },
-            ],
-            keptExplores: [
-                { name: 'orders', joins: [{ alias: 'a', sourceName: 'crm' }] },
                 {
                     name: 'invoices',
+                    ...(withOwner ? { sourceName: 'billing' } : {}),
                     joins: [{ alias: 'b', sourceName: 'crm' }],
                 },
-            ],
-            keptJoiningExploresCount: 2,
-        });
+            ];
+            renderPanel({
+                ...sourcesReport,
+                sources: [
+                    ...(sourcesReport.sources ?? []),
+                    {
+                        sourceUuid: 'billing-uuid',
+                        sourceName: 'billing',
+                        status: 'compiled',
+                        exploreCount: 1,
+                        keptExploreCount: 1,
+                    },
+                ],
+                keptExplores,
+                keptJoiningExploresCount: 2,
+            });
 
-        expect(cellTexts('shop')[3]).toBe('1 kept: it joins a skipped source');
-        expect(cellTexts('billing')[3]).toBe(
-            '1 kept: it joins a skipped source',
-        );
-        const keptList = screen.getByTestId('compilation-kept-explores');
-        expect(keptList).toHaveTextContent('orders is kept: it joins crm');
-        expect(keptList).toHaveTextContent('invoices is kept: it joins crm');
-    });
+            expect(cellTexts('shop')[3]).toBe(
+                '1 kept: it joins a skipped source',
+            );
+            expect(cellTexts('billing')[3]).toBe(
+                '1 kept: it joins a skipped source',
+            );
+            const keptList = screen.getByTestId('compilation-kept-explores');
+            expect(keptList).toHaveTextContent(
+                withOwner
+                    ? 'orders (shop) is kept: it joins crm'
+                    : 'orders is kept: it joins crm',
+            );
+            expect(keptList).toHaveTextContent(
+                withOwner
+                    ? 'invoices (billing) is kept: it joins crm'
+                    : 'invoices is kept: it joins crm',
+            );
+        },
+    );
 
     test('shows the explores with warnings, the first few with their messages', () => {
         const warning = (name: string) => ({
