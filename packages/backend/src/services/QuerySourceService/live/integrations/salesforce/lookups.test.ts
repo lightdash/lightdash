@@ -1,10 +1,12 @@
 import {
     FilterOperator,
     getDefaultExplorePrefix,
+    getItemMap,
     getSalesforceDescribePath,
     type Explore,
     type MetricQuery,
 } from '@lightdash/common';
+import { vi } from 'vitest';
 import { buildLiveExplores } from '../../explores/build';
 import { assertLiveQuery } from '../../explores/definition';
 import {
@@ -15,8 +17,10 @@ import { answerBy, LIVE_SOURCES } from '../../explores/liveSources.fixtures';
 import { getLiveSourceModels } from '../../explores/source';
 import { renderLiveSourceModels } from '../../explores/yaml';
 import { connectLiveSource } from '../../liveSource.mock';
+import { runLivePipeline } from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
 import { getLiveIntegration } from '../../registry';
+import { SALESFORCE_MAX_RECORD_ROWS } from './api';
 import { salesforceRequestSchema, toSoql } from './soql';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
@@ -69,9 +73,15 @@ describe('Salesforce joins along lookups', async () => {
     const ACCOUNTS = `${sourceName}_accounts`;
     const field = (table: string, name: string) => `${table}_${name}`;
 
-    /** Opportunities joined to accounts by the YAML join given. */
-    const joined = (join: string): Explore => {
+    /**
+     * Opportunities joined to accounts by the YAML join given, with any
+     * `dimensions` and `metrics` YAML added to opportunities.
+     */
+    const joined = (join: string, dimensions = '', metrics = ''): Explore => {
         const opportunities = yamlOf('opportunities');
+        const yaml = opportunities.yaml
+            .replace(/\ndimensions:\n/, `\ndimensions:\n${dimensions}`)
+            .replace(/\nmetrics:\n/, `\nmetrics:\n${metrics}`);
         const explore = buildLiveExplores({
             connectionUuid: '5d1b7c4e-2a0f-4b8e-9f3d-6c2e1a7b9d40',
             sourceName,
@@ -81,7 +91,7 @@ describe('Salesforce joins along lookups', async () => {
             storedModels: {
                 [opportunities.model]: {
                     lastEdit: null,
-                    yaml: `${opportunities.yaml}joins:\n  - join: ${ACCOUNTS}\n${join}`,
+                    yaml: `${yaml}joins:\n  - join: ${ACCOUNTS}\n${join}`,
                 },
             },
         }).find(({ name }) => name === OPPORTUNITIES);
@@ -210,5 +220,269 @@ describe('Salesforce joins along lookups', async () => {
         expect(() => toSoqlText(explore, query(explore, overrides))).toThrow(
             message,
         );
+    });
+    describe("with a field SOQL can't express", () => {
+        const STAGE_BAND = [
+            '  - name: stage_band',
+            '    type: string',
+            "    sql: CASE WHEN ${TABLE}.stage_name LIKE 'Closed%' THEN 'closed' ELSE 'open' END",
+            '',
+        ].join('\n');
+        const deal = (
+            stage: string,
+            industry: string | null,
+            amount: number,
+        ) => ({
+            attributes: { type: 'Opportunity' },
+            Id: `006${stage}${amount}`,
+            StageName: stage,
+            Amount: amount,
+            Account:
+                industry === null
+                    ? null
+                    : { attributes: { type: 'Account' }, Industry: industry },
+        });
+        /** Plans the query and runs its one fetch against SOQL answering `body`. */
+        const runOn = async (
+            explore: Explore,
+            metricQuery: MetricQuery,
+            body: unknown,
+        ) => {
+            assertLiveQuery(explore, metricQuery);
+            const pipeline = planLiveQuery({
+                explore,
+                metricQuery,
+                timezone: 'UTC',
+                now: NOW,
+            });
+            const fetch = getSingleLiveFetch(pipeline);
+            const send = vi
+                .fn()
+                .mockResolvedValue({ status: 200, headers: {}, body });
+            const result = await runLivePipeline({
+                pipeline,
+                resultsByNodeId: {
+                    [fetch.query.nodeId]: await connectLiveSource(
+                        getLiveIntegration(connector),
+                        source.apiSource,
+                        send,
+                    ).run({
+                        query: fetch.query.payload.query,
+                        limit: fetch.query.limit!,
+                    }),
+                },
+                runFetch: () => {
+                    throw new Error('No dependent fetch');
+                },
+                fields: getItemMap(explore),
+                label: 'Salesforce',
+                maxRows: SALESFORCE_MAX_RECORD_ROWS,
+            });
+            return { pipeline, soql: send.mock.calls[0][0].query.q, result };
+        };
+
+        it('lists records with the joined fields through the lookup, and computes it in the local step', async () => {
+            const explore = joined(
+                `${BY_ACCOUNT}    type: inner\n`,
+                STAGE_BAND,
+            );
+            const { pipeline, soql, result } = await runOn(
+                explore,
+                query(explore, {
+                    dimensions: [
+                        field(ACCOUNTS, 'industry'),
+                        field(OPPORTUNITIES, 'stage_band'),
+                    ],
+                    metrics: [
+                        field(OPPORTUNITIES, 'count'),
+                        field(OPPORTUNITIES, 'sum_amount'),
+                    ],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'industry',
+                                    target: {
+                                        fieldId: field(ACCOUNTS, 'industry'),
+                                    },
+                                    operator: FilterOperator.NOT_EQUALS,
+                                    values: ['Retail'],
+                                },
+                            ],
+                        },
+                    },
+                    sorts: [
+                        {
+                            fieldId: field(OPPORTUNITIES, 'sum_amount'),
+                            descending: true,
+                        },
+                    ],
+                }),
+                {
+                    totalSize: 4,
+                    done: true,
+                    records: [
+                        deal('Closed Won', 'Tech', 500),
+                        deal('Closed Lost', 'Tech', 100),
+                        deal('Prospecting', 'Tech', 50),
+                        deal('Prospecting', 'Energy', 20),
+                    ],
+                },
+            );
+
+            expect(pipeline.local.kind).toBe('regroup');
+            expect(soql).toBe(
+                "SELECT Account.Industry, StageName, Id, Amount FROM Opportunity WHERE (Account.Industry != 'Retail' AND AccountId != null) LIMIT 10000",
+            );
+            expect(result.rows).toEqual([
+                {
+                    [field(ACCOUNTS, 'industry')]: 'Tech',
+                    [field(OPPORTUNITIES, 'stage_band')]: 'closed',
+                    [field(OPPORTUNITIES, 'count')]: 2,
+                    [field(OPPORTUNITIES, 'sum_amount')]: 600,
+                },
+                {
+                    [field(ACCOUNTS, 'industry')]: 'Tech',
+                    [field(OPPORTUNITIES, 'stage_band')]: 'open',
+                    [field(OPPORTUNITIES, 'count')]: 1,
+                    [field(OPPORTUNITIES, 'sum_amount')]: 50,
+                },
+                {
+                    [field(ACCOUNTS, 'industry')]: 'Energy',
+                    [field(OPPORTUNITIES, 'stage_band')]: 'open',
+                    [field(OPPORTUNITIES, 'count')]: 1,
+                    [field(OPPORTUNITIES, 'sum_amount')]: 20,
+                },
+            ]);
+        });
+
+        it('keeps a left join, reading a missing lookup as null', async () => {
+            const explore = joined(BY_ACCOUNT, STAGE_BAND);
+            const { soql, result } = await runOn(
+                explore,
+                query(explore, {
+                    dimensions: [
+                        field(ACCOUNTS, 'industry'),
+                        field(OPPORTUNITIES, 'stage_band'),
+                    ],
+                    metrics: [field(OPPORTUNITIES, 'count')],
+                    sorts: [
+                        {
+                            fieldId: field(OPPORTUNITIES, 'count'),
+                            descending: true,
+                        },
+                    ],
+                }),
+                {
+                    totalSize: 3,
+                    done: true,
+                    records: [
+                        deal('Prospecting', null, 10),
+                        deal('Qualification', null, 20),
+                        deal('Closed Won', 'Tech', 30),
+                    ],
+                },
+            );
+
+            expect(soql).toBe(
+                'SELECT Account.Industry, StageName, Id FROM Opportunity LIMIT 10000',
+            );
+            expect(result.rows).toEqual([
+                {
+                    [field(ACCOUNTS, 'industry')]: null,
+                    [field(OPPORTUNITIES, 'stage_band')]: 'open',
+                    [field(OPPORTUNITIES, 'count')]: 2,
+                },
+                {
+                    [field(ACCOUNTS, 'industry')]: 'Tech',
+                    [field(OPPORTUNITIES, 'stage_band')]: 'closed',
+                    [field(OPPORTUNITIES, 'count')]: 1,
+                },
+            ]);
+        });
+
+        it('computes a ratio by a joined field from the totals SOQL returns', async () => {
+            const explore = joined(
+                BY_ACCOUNT,
+                '',
+                [
+                    '  deal_size:',
+                    '    type: number',
+                    '    sql: ${sum_amount} / NULLIF(${count}, 0)',
+                    '',
+                ].join('\n'),
+            );
+            const { pipeline, soql, result } = await runOn(
+                explore,
+                query(explore, {
+                    dimensions: [field(ACCOUNTS, 'industry')],
+                    metrics: [field(OPPORTUNITIES, 'deal_size')],
+                }),
+                {
+                    totalSize: 1,
+                    done: true,
+                    records: [{ c0: 'Tech', c1: 900, c2: 3 }],
+                },
+            );
+
+            expect(pipeline.local.kind).toBe('regroup');
+            expect(soql).toBe(
+                'SELECT Account.Industry c0, SUM(Amount) c1, COUNT(Id) c2 FROM Opportunity GROUP BY Account.Industry LIMIT 2000',
+            );
+            expect(result.rows).toEqual([
+                {
+                    [field(ACCOUNTS, 'industry')]: 'Tech',
+                    [field(OPPORTUNITIES, 'deal_size')]: 300,
+                },
+            ]);
+        });
+
+        it('refuses past the record cap, naming the fields to narrow by', async () => {
+            const explore = joined(BY_ACCOUNT, STAGE_BAND);
+            await expect(
+                runOn(
+                    explore,
+                    query(explore, {
+                        dimensions: [
+                            field(ACCOUNTS, 'industry'),
+                            field(OPPORTUNITIES, 'stage_band'),
+                        ],
+                        metrics: [field(OPPORTUNITIES, 'count')],
+                    }),
+                    {
+                        totalSize: SALESFORCE_MAX_RECORD_ROWS + 1,
+                        done: true,
+                        records: Array.from(
+                            { length: SALESFORCE_MAX_RECORD_ROWS + 1 },
+                            (_, index) => deal('Prospecting', 'Tech', index),
+                        ),
+                    },
+                ),
+            ).rejects.toThrow(/Filter by .+ to narrow it\.$/);
+        });
+
+        it("still refuses a join SOQL can't follow", () => {
+            const explore = joined(
+                `${BY_ACCOUNT}    relationship: one-to-many\n`,
+                STAGE_BAND,
+            );
+            expect(() =>
+                planLiveQuery({
+                    explore,
+                    metricQuery: query(explore, {
+                        dimensions: [
+                            field(ACCOUNTS, 'industry'),
+                            field(OPPORTUNITIES, 'stage_band'),
+                        ],
+                        metrics: [field(OPPORTUNITIES, 'count')],
+                    }),
+                    timezone: 'UTC',
+                    now: NOW,
+                }),
+            ).toThrow(
+                "Accounts can't be joined on Salesforce: SOQL reads the one record a lookup points to, not records pointing at Opportunities.",
+            );
+        });
     });
 });

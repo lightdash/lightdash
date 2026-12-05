@@ -1755,10 +1755,10 @@ const withFetchFilters = (
  * the local step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
  * can't group by are regrouped in the local step. A vendor that totals
- * records itself (`totalsRecords`) answers in one fetch what it can say whole;
- * the rest computes in the local step from its totals, or from the records
- * it lists. Refusals come first, from the shared check
- * (`getApiSourceQueryIssues`).
+ * records itself (`totalsRecords`) answers in one fetch what it can say whole,
+ * joined tables included; the rest computes in the local step from its
+ * totals, or from the records it lists, joined fields among them. Refusals
+ * come first, from the shared check (`getApiSourceQueryIssues`).
  */
 const planQuery = ({
     explore,
@@ -1779,19 +1779,18 @@ const planQuery = ({
             totalsRecords.expresses(explore, fieldId)
                 ? undefined
                 : getLocalSql(explore, fieldId);
-        // The vendor answers what it can say whole, joins included: the
-        // local step doesn't join here, so its compile refuses the rest
-        if (
-            joins.length > 0 ||
-            !readsLocalFields(explore, metricQuery, localSqlOf)
-        ) {
+        // The vendor answers what it can say whole
+        if (!readsLocalFields(explore, metricQuery, localSqlOf)) {
             return planPassThrough({ explore, metricQuery, timezone, now });
         }
+        // Its one request follows the joins too, reading joined fields
+        // through lookups as its own, so the local step joins nothing; its
+        // compile refuses a join it can't follow
         return readsRecords(explore, metricQuery, localSqlOf)
             ? planLocalFields({
                   explore,
                   metricQuery,
-                  joins,
+                  joins: [],
                   timezone,
                   now,
                   listsRecords: true,
@@ -1799,7 +1798,7 @@ const planQuery = ({
             : planLocalFields({
                   explore,
                   metricQuery,
-                  joins,
+                  joins: [],
                   timezone,
                   now,
                   localSqlOf,
