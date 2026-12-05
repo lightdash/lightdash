@@ -431,7 +431,8 @@ export const compileLiveMetricQuery = ({
     };
 };
 
-const compareValues = (left: unknown, right: unknown): number => {
+/** Orders two values: numbers numerically, others as text, missing ones last. */
+export const compareValues = (left: unknown, right: unknown): number => {
     if (left === right) {
         return 0;
     }

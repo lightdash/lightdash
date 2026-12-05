@@ -830,7 +830,8 @@ export const salesforceCatalog = defineLiveCatalog<
     ApiConnectorType.SALESFORCE,
     z.infer<typeof salesforceMetadataSchema>
 >({
-    kind: 'records',
+    // SOQL groups and totals records itself, so whole queries run there
+    kind: 'sql',
     tables: SALESFORCE_TABLES,
     scan: scanSalesforceDescribe,
     metadata: salesforceMetadataSchema,
