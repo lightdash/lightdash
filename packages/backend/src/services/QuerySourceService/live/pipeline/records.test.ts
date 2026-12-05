@@ -177,7 +177,7 @@ const runQuery = async (
     return {
         send,
         pipeline,
-        result: runLiveLocalStepOnFetches({
+        result: await runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
             fields: getItemMap(CHARGES),
