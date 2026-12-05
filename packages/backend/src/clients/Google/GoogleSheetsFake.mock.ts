@@ -318,7 +318,7 @@ export class GoogleSheetsFake {
         hidden?: boolean;
         gridProperties?: { rowCount?: number; columnCount?: number };
     }): FakeSheet {
-        if (this.sheets.some((s) => s.title === properties.title)) {
+        if (this.findSheetByTitle(properties.title)) {
             throw googleApiError(
                 400,
                 `Invalid requests[0].addSheet: A sheet with the name "${properties.title}" already exists. Please enter another name.`,
@@ -340,6 +340,12 @@ export class GoogleSheetsFake {
         this.nextSheetId += 1;
         this.sheets.push(sheet);
         return sheet;
+    }
+
+    private findSheetByTitle(title: string): FakeSheet | undefined {
+        return this.sheets.find(
+            (s) => s.title.toLowerCase() === title.toLowerCase(),
+        );
     }
 
     private sheetById(sheetId: number | undefined): FakeSheet {
@@ -375,7 +381,7 @@ export class GoogleSheetsFake {
         const sheet =
             titlePart === undefined
                 ? this.sheets.find((s) => !s.hidden)
-                : this.sheets.find((s) => s.title === titlePart);
+                : this.findSheetByTitle(titlePart);
         if (!sheet) {
             throw googleApiError(400, `Unable to parse range: ${range}`);
         }
