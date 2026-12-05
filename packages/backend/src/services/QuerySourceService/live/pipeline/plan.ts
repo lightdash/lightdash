@@ -1232,37 +1232,19 @@ const planLocalRows = ({
     now: Date;
 }): LivePipeline => {
     const apiSource = getLiveExplore(explore);
-    const toFetch = (dimensions: FieldId[]) =>
-        compileLiveMetricQuery({
-            explore,
-            metricQuery: {
-                ...metricQuery,
-                dimensions,
-                // Sorted and limited by the local step, over every row
-                sorts: [],
-                limit: getLiveIntegration(apiSource.integration).query.limits
-                    .maxRows,
-            },
-            timezone,
-            now,
-            readsEveryRow: true,
-        });
-    const { localFilters } = toFetch(metricQuery.dimensions);
-    const where = localFilters.map((rule) => {
-        const filter = toLiveRowFilter(explore, rule);
-        if (!filter) {
-            throw new UnexpectedServerError(
-                `Live explore "${explore.name}" filters "${rule.target.fieldId}" on our side with "${rule.operator}", which the local step can't apply`,
-            );
-        }
-        return filter;
+    const compiled = compileLiveMetricQuery({
+        explore,
+        metricQuery: {
+            ...metricQuery,
+            // Sorted and limited by the local step, over every row
+            sorts: [],
+            limit: getLiveIntegration(apiSource.integration).query.limits
+                .maxRows,
+        },
+        timezone,
+        now,
+        readsEveryRow: true,
     });
-    const compiled = toFetch(
-        unique([
-            ...metricQuery.dimensions,
-            ...where.map(({ fieldId }) => fieldId),
-        ]),
-    );
     return {
         fetches: [
             toLiveFetchNode({
@@ -1289,11 +1271,41 @@ const planLocalRows = ({
                 fieldId,
                 combine: 'only',
             })),
-            ...(where.length > 0 ? { where } : {}),
             sorts: metricQuery.sorts,
             limit: metricQuery.limit,
         },
     };
+};
+
+/**
+ * Adds the filters the fetch a regroup reads couldn't apply, such as
+ * Pylon's first response, to the rows the local step reads, whatever
+ * planned it. The fetch reads the fields they filter on.
+ */
+const withFetchFilters = (
+    explore: Explore,
+    pipeline: LivePipeline,
+): LivePipeline => {
+    const { local } = pipeline;
+    if (local.kind !== 'regroup') return pipeline;
+    const fetch = pipeline.fetches.find(
+        ({ query }) => query.nodeId === local.reads,
+    );
+    const filters = (fetch?.compiled.localFilters ?? []).map((rule) => {
+        const filter = toLiveRowFilter(explore, rule);
+        if (!filter) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" filters "${rule.target.fieldId}" on our side with "${rule.operator}", which the local step can't apply`,
+            );
+        }
+        return filter;
+    });
+    return filters.length > 0
+        ? {
+              ...pipeline,
+              local: { ...local, where: [...(local.where ?? []), ...filters] },
+          }
+        : pipeline;
 };
 
 /**
@@ -1304,7 +1316,7 @@ const planLocalRows = ({
  * can't group by are regrouped in the local step. Refusals come first,
  * from the shared check (`getApiSourceQueryIssues`).
  */
-export const planLiveQuery = ({
+const planQuery = ({
     explore,
     metricQuery,
     timezone,
@@ -1363,6 +1375,14 @@ export const planLiveQuery = ({
         },
     };
 };
+
+/** `planQuery`, with the filters its fetch couldn't apply run by the local step. */
+export const planLiveQuery = (args: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => withFetchFilters(args.explore, planQuery(args));
 
 /** The one fetch of a plan the async query path runs as a single api call. */
 export const getSingleLiveFetch = ({

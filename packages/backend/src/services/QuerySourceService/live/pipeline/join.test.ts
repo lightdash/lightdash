@@ -512,6 +512,65 @@ describe('Records joins in the local step', () => {
     });
 });
 
+describe('filters Pylon applies only on our side', () => {
+    const withFirstResponse = (number: number, minutes: number | null) => ({
+        ...issue(number, 'acc-1', 1),
+        first_response_time: minutes === null ? null : '2026-11-01T10:00:00Z',
+        first_response_seconds: (minutes ?? 0) * 60,
+    });
+
+    it('counts only the issues a first response filter keeps, when the local step computes the count', async () => {
+        const { pipeline, result } = await runQuery(
+            {
+                exploreName: ISSUES.name,
+                dimensions: [],
+                metrics: [field(ISSUES, 'issues')],
+                filters: {
+                    dimensions: {
+                        id: 'filters',
+                        and: [
+                            {
+                                id: 'first-response',
+                                target: {
+                                    fieldId: field(
+                                        ISSUES,
+                                        'first_response_minutes',
+                                    ),
+                                },
+                                operator: FilterOperator.GREATER_THAN,
+                                values: [60],
+                            },
+                        ],
+                    },
+                },
+                sorts: [],
+                limit: 100,
+                tableCalculations: [],
+            },
+            [
+                page([
+                    withFirstResponse(1, 30),
+                    withFirstResponse(2, 90),
+                    withFirstResponse(3, null),
+                    withFirstResponse(4, 120),
+                ]),
+            ],
+            ISSUES,
+        );
+
+        expect(pipeline.local).toMatchObject({
+            kind: 'regroup',
+            where: [
+                {
+                    fieldId: field(ISSUES, 'first_response_minutes'),
+                    operator: FilterOperator.GREATER_THAN,
+                },
+            ],
+        });
+        expect(result.rows).toEqual([{ [field(ISSUES, 'issues')]: 2 }]);
+    });
+});
+
 describe('joins declared in live source YAML', () => {
     const sourceName = 'pylon';
     const state = { scan: null, fields: {}, explores: {}, aiHint: null };
