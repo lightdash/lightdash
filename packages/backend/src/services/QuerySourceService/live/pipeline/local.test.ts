@@ -16,6 +16,10 @@ import {
 import { answerBy, LIVE_SOURCES } from '../explores/liveSources.fixtures';
 import { getLiveSourceModels } from '../explores/source';
 import { renderLiveSourceModels } from '../explores/yaml';
+import {
+    salesforceRequestSchema,
+    toSoql,
+} from '../integrations/salesforce/soql';
 import { stripeIntegration } from '../integrations/stripe';
 import { STRIPE_MAX_ROWS } from '../integrations/stripe/api';
 import { connectLiveSource } from '../liveSource.mock';
@@ -698,15 +702,12 @@ describe('custom fields from stored YAML on a source with no local step', async 
             'COUNT_DISTINCT(AccountId)': field('accounts'),
             'COUNT(Id)': field('deals'),
         });
-        expect(() =>
-            getLiveIntegration(connector).query.request instanceof Function
-                ? undefined
-                : (
-                      getLiveIntegration(connector).query.request as {
-                          parse: (value: unknown) => unknown;
-                      }
-                  ).parse(request),
-        ).not.toThrow();
+        expect(
+            toSoql(salesforceRequestSchema.parse(request), 'Opportunity', 2000)
+                .soql,
+        ).toBe(
+            'SELECT StageName c0, COUNT_DISTINCT(AccountId) c1, COUNT(Id) c2 FROM Opportunity GROUP BY StageName ORDER BY COUNT_DISTINCT(AccountId) DESC NULLS LAST LIMIT 2000',
+        );
     });
 
     it.each([
