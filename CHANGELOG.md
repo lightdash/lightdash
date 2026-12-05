@@ -1,3 +1,10 @@
+## [3.535.1](https://github.com/lightdash/lightdash/compare/3.535.0...3.535.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** show Google Ads error codes and log Google failures ([#34044](https://github.com/lightdash/lightdash/issues/34044)) ([9f602c4](https://github.com/lightdash/lightdash/commit/9f602c429756f7593af2d2668178b00c54f1b9f4))
+
 # [3.535.0](https://github.com/lightdash/lightdash/compare/3.534.0...3.535.0) (2026-12-05)
 
 
