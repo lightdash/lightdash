@@ -19,6 +19,7 @@ import {
     runLiveLocalStepOnFetches,
     toLiveFetchNode,
     toLiveFetchRows,
+    toNarrowedRowLimitError,
     type LivePipeline,
 } from './pipeline';
 
@@ -151,6 +152,43 @@ describe('live pipeline', () => {
                 maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
             }),
         ).toThrow(/more than/);
+    });
+
+    it('names the fields to narrow by once, however often a refusal is narrowed', () => {
+        const [vendor] = handBuilt(metricQuery()).fetches;
+        const fetch = {
+            ...vendor,
+            needsEveryRow: true,
+            narrowBy: ['Date', 'Campaign'],
+        };
+        const refuse = () => {
+            try {
+                toLiveFetchRows({
+                    fetch,
+                    result: {
+                        columns: [],
+                        rows: [],
+                        hasMoreRows: true,
+                        bytesRead: null,
+                    },
+                    fields,
+                    label: 'Google Ads',
+                    maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
+                });
+            } catch (error) {
+                return error;
+            }
+            throw new Error('Expected a refusal');
+        };
+        // The query runner narrows whatever the fetch's rows threw again
+        const refusal = toNarrowedRowLimitError(fetch, refuse());
+
+        expect(refusal).toBeInstanceOf(Error);
+        const { message } = refusal as Error;
+        expect(
+            message.match(/Filter by Date or Campaign to narrow it\./g),
+        ).toHaveLength(1);
+        expect(message).toMatch(/to narrow it\.$/);
     });
 
     it('refuses a local step over a node it does not fetch', () => {

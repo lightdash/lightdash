@@ -140,9 +140,13 @@ export const toOrList = (items: string[]) =>
         ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`
         : (items[0] ?? '');
 
+/** Refusals that already name the fields to narrow by. */
+const narrowedRefusals = new WeakSet<ParameterError>();
+
 /**
  * A refusal for too many rows, naming the fields that would narrow the
- * fetch; any other error as it is.
+ * fetch, once: a refusal already narrowed passes through, as does any
+ * other error.
  */
 export const toNarrowedRowLimitError = (
     fetch: Pick<LiveFetchNode, 'narrowBy'>,
@@ -151,14 +155,17 @@ export const toNarrowedRowLimitError = (
     if (
         !(error instanceof ParameterError) ||
         error.data?.liveSourceErrorCode !== 'live_source.refused.row_limit' ||
+        narrowedRefusals.has(error) ||
         !fetch.narrowBy?.length
     ) {
         return error;
     }
-    return refuseLiveQuery(
+    const narrowed = refuseLiveQuery(
         'live_source.refused.row_limit',
         `${error.message} Filter by ${toOrList(fetch.narrowBy)} to narrow it.`,
     );
+    narrowedRefusals.add(narrowed);
+    return narrowed;
 };
 
 /**

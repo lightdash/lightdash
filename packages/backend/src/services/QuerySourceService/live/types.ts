@@ -5,6 +5,7 @@ import type {
     DimensionType,
     Explore,
     ExternalConnectionAuthType,
+    FieldId,
     LiveSourceTestFact,
     MetricQuery,
     TimeFrames,
@@ -301,6 +302,11 @@ export type LiveQuery<
     run: (args: LiveRunArgs<C, Request>) => Promise<LiveRunResult>;
     /** Turns a response outside 2xx into an error that says what to change. */
     toError: (response: LiveHttpResponse, settings: ApiSourceOf<C>) => Error;
+    /**
+     * The vendor's error codes in a failed response, for server logs. Codes
+     * only: messages can echo filter values.
+     */
+    readErrorCodes?: (body: unknown) => string[];
     capabilities: LiveCapabilities;
     limits: LiveLimits;
     /** A source's own limits, when its settings set them; omitted, every source gets `limits`. */
@@ -321,11 +327,18 @@ export type LiveQuery<
      */
     recordCount?: { column: string; reads: string };
     /**
-     * The vendor runs the whole live query or refuses it, with nothing left
-     * for the local step: fields stored YAML composes compile into the
-     * request, or the query refuses naming what the vendor can't run.
+     * Set when the vendor's own language groups and totals records, such as
+     * SOQL. A query whose every field it computes runs as one request.
+     * Otherwise the local step computes the rest: metrics of metrics from
+     * the totals the vendor returns, any other field from the records it
+     * lists (`listsRecords`), one row each, refused past `limits.maxRows`.
      */
-    wholeQuery?: true;
+    totalsRecords?: {
+        /** Whether the vendor's request computes a field stored YAML composes. */
+        expresses: (explore: Explore, fieldId: FieldId) => boolean;
+        /** The record field a total reads, by API name: Amount for SUM(Amount). */
+        reads: (apiName: string) => string | undefined;
+    };
 };
 
 /**
@@ -361,6 +374,12 @@ export type LiveCompileArgs = {
      * instead of read up to the cap and refused then.
      */
     readsEveryRow?: boolean;
+    /**
+     * Set only on a vendor that totals records itself (`totalsRecords`):
+     * list the records instead, one row each, each metric's column the
+     * record field it totals, for the local step to total.
+     */
+    listsRecords?: boolean;
 };
 
 export type LiveRunArgs<C extends ApiConnectorType, Request> = {
