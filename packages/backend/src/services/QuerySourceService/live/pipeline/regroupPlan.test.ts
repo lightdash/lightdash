@@ -10,16 +10,18 @@ import {
 } from '@lightdash/common';
 import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
+import { runLiveRegroup } from './localSql';
 import {
-    composeLiveFetches,
+    runLiveLocalStepOnFetches,
     toLiveFetchNode,
     type LivePipeline,
+    type LiveRows,
 } from './pipeline';
 import {
     getLiveRegroupParts,
-    regroupLiveRows,
     toLiveRegroupMetrics,
-} from './regroup';
+    type LiveRegroup,
+} from './regroupPlan';
 
 const [ADS] = buildLiveExplores({
     connectionUuid: 'c1',
@@ -33,6 +35,12 @@ const [ADS] = buildLiveExplores({
 });
 
 const ads = (name: string) => `${ADS.name}_${name}`;
+
+const regroupLiveRows = (rows: LiveRows, regroup: LiveRegroup) =>
+    runLiveRegroup(
+        { kind: 'regroup', nodeId: 'local', reads: 'vendor', ...regroup },
+        { vendor: rows },
+    );
 
 const column = (reference: string, type: DimensionType) => ({
     reference,
@@ -201,16 +209,16 @@ describe('toLiveRegroupMetrics', () => {
     });
 });
 
-describe('regroupLiveRows', () => {
+describe('runLiveRegroup', () => {
     const metrics = toLiveRegroupMetrics({
         explore: ADS,
         metricIds: [ads('clicks'), ads('ctr')],
         across: 'Date',
     });
 
-    it('sums additive metrics and recomputes ratios per group, dropping parts the query did not ask for', () => {
+    it('sums additive metrics and recomputes ratios per group, dropping parts the query did not ask for', async () => {
         expect(
-            regroupLiveRows(dailyRows, {
+            await regroupLiveRows(dailyRows, {
                 groupBy: [ads('campaign_name')],
                 bins: [],
                 metrics,
@@ -240,8 +248,8 @@ describe('regroupLiveRows', () => {
         });
     });
 
-    it('sorts and limits the regrouped rows', () => {
-        const { rows } = regroupLiveRows(dailyRows, {
+    it('sorts and limits the regrouped rows', async () => {
+        const { rows } = await regroupLiveRows(dailyRows, {
             groupBy: [ads('campaign_name')],
             bins: [],
             metrics,
@@ -257,8 +265,8 @@ describe('regroupLiveRows', () => {
         ]);
     });
 
-    it('collapses every row into one when grouped by nothing', () => {
-        const { rows } = regroupLiveRows(dailyRows, {
+    it('collapses every row into one when grouped by nothing', async () => {
+        const { rows } = await regroupLiveRows(dailyRows, {
             groupBy: [],
             bins: [],
             metrics,
@@ -269,7 +277,7 @@ describe('regroupLiveRows', () => {
     });
 });
 
-describe('a regroup composer step', () => {
+describe('a regroup local step', () => {
     const metricQuery: MetricQuery = {
         exploreName: ADS.name,
         dimensions: [ads('date'), ads('campaign_name')],
@@ -295,9 +303,9 @@ describe('a regroup composer step', () => {
                 needsEveryRow,
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: 'composer',
+            nodeId: 'local',
             reads: 'vendor',
             groupBy: [ads('campaign_name')],
             bins: [],
@@ -319,7 +327,7 @@ describe('a regroup composer step', () => {
         ),
     );
     const run = (needsEveryRow: boolean, hasMoreRows: boolean) =>
-        composeLiveFetches({
+        runLiveLocalStepOnFetches({
             pipeline: pipeline(needsEveryRow),
             resultsByNodeId: {
                 vendor: {
@@ -334,8 +342,8 @@ describe('a regroup composer step', () => {
             maxRows: 500,
         });
 
-    it('regroups the complete fetch it reads', () => {
-        expect(run(true, false).rows).toEqual([
+    it('regroups the complete fetch it reads', async () => {
+        expect((await run(true, false)).rows).toEqual([
             { [ads('campaign_name')]: 'Brand', [ads('ctr')]: 0.2 },
             { [ads('campaign_name')]: 'Search', [ads('ctr')]: null },
         ]);
@@ -349,7 +357,7 @@ describe('a regroup composer step', () => {
         const sorted = pipeline(true);
         const [fetch] = sorted.fetches;
         expect(() =>
-            composeLiveFetches({
+            runLiveLocalStepOnFetches({
                 pipeline: {
                     ...sorted,
                     fetches: [

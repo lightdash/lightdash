@@ -26,7 +26,7 @@ import {
     type MetricQuery,
     type QueryNodeId,
 } from '@lightdash/common';
-import { compileLiveMetricQuery } from '../explores/build';
+import { compileLiveMetricQuery, toResultColumnType } from '../explores/build';
 import { assertLiveQuery, getLiveExplore } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { getLiveIntegration } from '../registry';
@@ -35,6 +35,7 @@ import type { LiveJoin } from './join';
 import {
     toLiveFetchNode,
     type LiveFetchNode,
+    type LiveLocalStep,
     type LivePipeline,
 } from './pipeline';
 import {
@@ -42,11 +43,15 @@ import {
     toLiveRegroupMetrics,
     type LiveRegroupMetric,
     type LiveRowAggregate,
-} from './regroup';
-import { toLiveSqlColumnRef, type LiveSqlColumn } from './sql';
+} from './regroupPlan';
+import {
+    toLiveSqlColumnRef,
+    toLiveSqlTypedRef,
+    type LiveSqlColumn,
+} from './sql';
 
 const VENDOR_NODE_ID = 'vendor';
-const COMPOSER_NODE_ID = 'composer';
+const LOCAL_STEP_ID = 'local';
 
 const unique = (fieldIds: FieldId[]) => [...new Set(fieldIds)];
 
@@ -86,7 +91,7 @@ const getNarrowingFields = (
     ].slice(0, 3);
 };
 
-/** Metric types the composer step computes from records, by SQL function. */
+/** Metric types the local step computes from records, by SQL function. */
 const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
     [MetricType.COUNT]: 'count',
     [MetricType.COUNT_DISTINCT]: 'count_distinct',
@@ -97,7 +102,7 @@ const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
 };
 
 /**
- * A metric the composer step computes from records by its SQL function,
+ * A metric the local step computes from records by its SQL function,
  * reading the dimension of its table over the same column, which the fetch
  * selects.
  */
@@ -157,7 +162,7 @@ const toLiveRowFilter = (
 
 /**
  * Splits the dimension filters of a Records query: a top-level rule the
- * vendor can't apply to its field, and the composer step can, filters the
+ * vendor can't apply to its field, and the local step can, filters the
  * fetched records instead. Everything else goes to the vendor, which
  * applies it or refuses as before. Date fields and fields shown by label
  * stay with the vendor, which reads them its own way.
@@ -223,7 +228,7 @@ const isVendorRecordCount = (
 };
 
 /**
- * The query's metrics the composer step computes from records: on a
+ * The query's metrics the local step computes from records: on a
  * Records source, a metric typed as a SQL function over a column. Null when
  * there are none, so the vendor answers the query as before, or when the
  * vendor counts the records itself. Each reads the dimension over the same
@@ -269,7 +274,7 @@ const getLiveRowMetrics = (
 };
 
 /**
- * Metric filters of a Records query, which the composer step applies to
+ * Metric filters of a Records query, which the local step applies to
  * the metrics it computes: rules ANDed at the top level, with operators it
  * applies. Anything else refuses.
  */
@@ -296,7 +301,7 @@ const toHavingFilters = (
 /**
  * A Records query with metrics: the vendor sends records, every one the
  * query needs, with the dimensions it groups by and the columns its metrics
- * read; the composer step filters what the vendor couldn't, bins them,
+ * read; the local step filters what the vendor couldn't, bins them,
  * computes each metric by its SQL function, filters the metrics, then
  * sorts and limits.
  */
@@ -357,9 +362,9 @@ const planRowMetrics = ({
                 ),
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             groupBy: metricQuery.dimensions,
             bins,
@@ -374,7 +379,7 @@ const planRowMetrics = ({
 
 /**
  * Bins a Reports source can't group by: the vendor reports at the binned
- * dimension's grain, with every row, and the composer step bins and
+ * dimension's grain, with every row, and the local step bins and
  * regroups them. Metrics that can't be combined across the binned
  * dimension refuse; the vendor is never asked again at another grain.
  */
@@ -459,9 +464,9 @@ const planLocalBins = ({
                 ),
             }),
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             groupBy: metricQuery.dimensions,
             bins,
@@ -472,14 +477,14 @@ const planLocalBins = ({
     };
 };
 
-/** A join of the explore, as composer runs it from a dependent fetch. */
+/** A join of the explore, as the local step runs it from a dependent fetch. */
 type LivePlannedJoin = {
     table: string;
     nodeId: QueryNodeId;
     join: LiveJoin;
 };
 
-/** `${base.field} = ${joined.field}`: the one join condition composer runs. */
+/** `${base.field} = ${joined.field}`: the one join condition the local step runs. */
 const JOIN_ON =
     /^\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*=\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*$/;
 
@@ -514,7 +519,7 @@ const getTableLabel = (explore: Explore, table: string) =>
     explore.tables[table]?.label ?? table;
 
 /**
- * How composer runs a join of the explore: the base table's key equals the
+ * How the local step runs a join of the explore: the base table's key equals the
  * joined table's, which the joined table's fetch can filter by. Joins that
  * repeat base rows, chain through another joined table or compare anything
  * else refuse.
@@ -579,6 +584,24 @@ const toLivePlannedJoin = (
     };
 };
 
+/** The joins a query reads, which only Records sources run. */
+const toLivePlannedJoins = (
+    explore: Explore,
+    joins: CompiledExploreJoin[],
+): LivePlannedJoin[] => {
+    const { integration } = getLiveExplore(explore);
+    if (
+        joins.length > 0 &&
+        getLiveIntegration(integration).model.catalog.kind !== 'records'
+    ) {
+        throw refuseLiveQuery(
+            'live_source.refused.join',
+            "Joined tables can't be queried on this live source. Remove the joined table's fields.",
+        );
+    }
+    return joins.map((join) => toLivePlannedJoin(explore, join));
+};
+
 /** Field ids a filter group's rules read, however they nest. */
 const getFilterFieldIds = (group: FilterGroup | undefined): FieldId[] =>
     group ? flattenFilterGroup(group).map(({ target }) => target.fieldId) : [];
@@ -615,7 +638,7 @@ const getQueriedJoins = (
 
 /**
  * Splits the dimension filters of a joined query: rules on joined tables'
- * fields filter the joined rows in the composer step, after the join, as
+ * fields filter the joined rows in the local step, after the join, as
  * SQL's WHERE does; the rest go to the base fetch.
  */
 const splitJoinedFilters = (
@@ -670,73 +693,38 @@ const splitJoinedFilters = (
 };
 
 /**
- * A Records query that reads joined tables: the base table's fetch runs
- * first, then each joined table's fetch, for the records whose key matches
- * the base records'. The composer step joins them, filters, bins, computes
- * each metric by its SQL function, filters the metrics, sorts and limits.
- * Every fetch reads every record it needs or refuses.
+ * The fetches of a Records query that reads joined tables: the base
+ * table's, with the `vendor` filters, then each joined table's, for the
+ * records whose key matches the base records'. Each reads the `needed`
+ * fields of its table and every record, unsorted: the local step joins,
+ * sorts and limits.
  */
-const planRecordsJoins = ({
+const toRecordsJoinFetches = ({
     explore,
     metricQuery,
-    joins: queried,
+    joins,
+    needed,
+    vendor,
     timezone,
     now,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
-    joins: CompiledExploreJoin[];
+    joins: LivePlannedJoin[];
+    needed: FieldId[];
+    vendor: FilterGroup | undefined;
     timezone: string;
     now: Date;
-}): LivePipeline => {
+}): Pick<LivePipeline, 'fetches' | 'dependentFetches'> => {
     const apiSource = getLiveExplore(explore);
     const integration = getLiveIntegration(apiSource.integration);
-    if (integration.model.catalog.kind !== 'records') {
-        throw refuseLiveQuery(
-            'live_source.refused.join',
-            "Joined tables can't be queried on this live source. Remove the joined table's fields.",
-        );
-    }
-    const joins = queried.map((join) => toLivePlannedJoin(explore, join));
     const itemsMap = getItemMap(explore);
-    const metrics = metricQuery.metrics.map((fieldId) => {
-        const metric = itemsMap[fieldId];
-        if (!metric || !isMetric(metric)) {
-            throw new UnexpectedServerError(
-                `Live explore "${explore.name}" has no metric "${fieldId}"`,
-            );
-        }
-        const aggregate = ROW_AGGREGATES[metric.type];
-        if (!aggregate) {
-            throw refuseLiveQuery(
-                'live_source.refused.join',
-                `${metric.label} can't be queried with joined tables. Remove it or the joined table's fields.`,
-            );
-        }
-        return toLiveRowMetric(explore, metric, aggregate);
-    });
-    const having = toHavingFilters(explore, metricQuery.filters.metrics);
-    const { base: baseFilters, joined: joinedWhere } = splitJoinedFilters(
-        explore,
-        metricQuery.filters.dimensions,
-    );
-    const { vendor, where } = splitDimensionFilters(explore, baseFilters);
-    const bins = getApiSourceLocalBins(apiSource, metricQuery);
-    const binIds = new Set(bins.map(({ id }) => id));
-    const needed = unique([
-        ...metricQuery.dimensions.filter((fieldId) => !binIds.has(fieldId)),
-        ...bins.map(({ dimensionId }) => dimensionId),
-        ...getLiveRegroupParts(metrics),
-        ...where.map(({ fieldId }) => fieldId),
-        ...joinedWhere.map(({ fieldId }) => fieldId),
-    ]);
     const neededOf = (table: string) =>
         needed.filter((fieldId) => {
             const item = itemsMap[fieldId];
             return !!item && 'table' in item && item.table === table;
         });
     const { maxRows } = integration.query.limits;
-    // Every record of each table, unsorted: composer sorts and limits
     const toFetchQuery = (
         table: string,
         keys: FieldId[],
@@ -796,9 +784,76 @@ const planRecordsJoins = ({
                 metricQuery.dimensions,
             ),
         })),
-        compose: {
+    };
+};
+
+/**
+ * A Records query that reads joined tables: the base table's fetch runs
+ * first, then each joined table's fetch, for the records whose key matches
+ * the base records'. The local step joins them, filters, bins, computes
+ * each metric by its SQL function, filters the metrics, sorts and limits.
+ * Every fetch reads every record it needs or refuses.
+ */
+const planRecordsJoins = ({
+    explore,
+    metricQuery,
+    joins: queried,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    joins: CompiledExploreJoin[];
+    timezone: string;
+    now: Date;
+}): LivePipeline => {
+    const apiSource = getLiveExplore(explore);
+    const joins = toLivePlannedJoins(explore, queried);
+    const itemsMap = getItemMap(explore);
+    const metrics = metricQuery.metrics.map((fieldId) => {
+        const metric = itemsMap[fieldId];
+        if (!metric || !isMetric(metric)) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" has no metric "${fieldId}"`,
+            );
+        }
+        const aggregate = ROW_AGGREGATES[metric.type];
+        if (!aggregate) {
+            throw refuseLiveQuery(
+                'live_source.refused.join',
+                `${metric.label} can't be queried with joined tables. Remove it or the joined table's fields.`,
+            );
+        }
+        return toLiveRowMetric(explore, metric, aggregate);
+    });
+    const having = toHavingFilters(explore, metricQuery.filters.metrics);
+    const { base: baseFilters, joined: joinedWhere } = splitJoinedFilters(
+        explore,
+        metricQuery.filters.dimensions,
+    );
+    const { vendor, where } = splitDimensionFilters(explore, baseFilters);
+    const bins = getApiSourceLocalBins(apiSource, metricQuery);
+    const binIds = new Set(bins.map(({ id }) => id));
+    const needed = unique([
+        ...metricQuery.dimensions.filter((fieldId) => !binIds.has(fieldId)),
+        ...bins.map(({ dimensionId }) => dimensionId),
+        ...getLiveRegroupParts(metrics),
+        ...where.map(({ fieldId }) => fieldId),
+        ...joinedWhere.map(({ fieldId }) => fieldId),
+    ]);
+    return {
+        ...toRecordsJoinFetches({
+            explore,
+            metricQuery,
+            joins,
+            needed,
+            vendor,
+            timezone,
+            now,
+        }),
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             joins: joins.map(({ join }) => join),
             groupBy: metricQuery.dimensions,
@@ -821,7 +876,7 @@ const getLocalSql = (explore: Explore, fieldId: FieldId) => {
         : undefined;
 };
 
-/** Whether the query reads a field stored YAML composes from other fields. */
+/** Whether the query reads a field stored YAML computes from other fields. */
 const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
     [
         ...metricQuery.dimensions,
@@ -832,7 +887,7 @@ const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
     ].some((fieldId) => getLocalSql(explore, fieldId) !== undefined);
 
 /**
- * A query reading fields stored YAML composes from other fields. The
+ * A query reading fields stored YAML computes from other fields. The
  * vendor sends the fields they read: on a Records source every record, on
  * a Reports source rows at the grain of every dimension they read. DuckDB
  * computes each custom dimension, and each custom metric's input, on every
@@ -844,18 +899,20 @@ const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
 const planLocalFields = ({
     explore,
     metricQuery,
+    joins: queried,
     timezone,
     now,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
+    joins: CompiledExploreJoin[];
     timezone: string;
     now: Date;
 }): LivePipeline => {
     const apiSource = getLiveExplore(explore);
     const integration = getLiveIntegration(apiSource.integration);
+    const joins = toLivePlannedJoins(explore, queried);
     const isRecords = integration.model.catalog.kind === 'records';
-    const table = explore.tables[explore.baseTable];
     const itemsMap = getItemMap(explore);
     const labelOf = (fieldId: FieldId) =>
         itemsMap[fieldId]
@@ -878,20 +935,36 @@ const planLocalFields = ({
     // Vendor metrics the query or a metric of metrics reads, regrouped
     const vendorMetrics = new Set<FieldId>();
 
+    /** A field of the table `owner` belongs to, by name, as custom SQL reads it. */
     const fieldNamed = (
+        owner: FieldId,
         name: string,
-    ): CompiledDimension | CompiledMetric | undefined =>
-        (table && Object.hasOwn(table.dimensions, name)
-            ? table.dimensions[name]
-            : undefined) ??
-        (table && Object.hasOwn(table.metrics, name)
-            ? table.metrics[name]
-            : undefined);
+    ): CompiledDimension | CompiledMetric | undefined => {
+        const item = itemsMap[owner];
+        const table =
+            explore.tables[
+                item && 'table' in item ? item.table : explore.baseTable
+            ];
+        return (
+            (table && Object.hasOwn(table.dimensions, name)
+                ? table.dimensions[name]
+                : undefined) ??
+            (table && Object.hasOwn(table.metrics, name)
+                ? table.metrics[name]
+                : undefined)
+        );
+    };
+    /** A vendor field as custom SQL reads it: typed as the field is. */
+    const toTypedRef = (field: CompiledDimension | CompiledMetric) =>
+        toLiveSqlTypedRef(
+            getItemId(field),
+            toResultColumnType(field, itemsMap),
+        );
 
     /** SQL over each fetched row, for custom dimensions and metric inputs. */
     const toRowSql = (owner: FieldId, sql: string, seen: FieldId[]): string =>
         sql.replace(FIELD_REF, (_whole, name: string) => {
-            const field = fieldNamed(name);
+            const field = fieldNamed(owner, name);
             if (!field)
                 throw refuse(
                     owner,
@@ -905,7 +978,7 @@ const planLocalFields = ({
             if (!isMetric(field)) {
                 if (localSql === undefined) {
                     vendorDimensions.add(fieldId);
-                    return toLiveSqlColumnRef(fieldId);
+                    return toTypedRef(field);
                 }
                 return `(${toRowSql(owner, localSql, [...seen, fieldId])})`;
             }
@@ -916,7 +989,7 @@ const planLocalFields = ({
                 );
             }
             rowMetrics.add(fieldId);
-            return toLiveSqlColumnRef(fieldId);
+            return toTypedRef(field);
         });
 
     const deriveDimension = (fieldId: FieldId, seen: FieldId[] = []) => {
@@ -970,7 +1043,7 @@ const planLocalFields = ({
             path: FieldId[],
         ): string =>
             text.replace(FIELD_REF, (_whole, name: string) => {
-                const field = fieldNamed(name);
+                const field = fieldNamed(owner, name);
                 if (!field) {
                     throw refuse(
                         owner,
@@ -985,7 +1058,9 @@ const planLocalFields = ({
                             `it reads ${field.label}, which the query doesn't group by`,
                         );
                     }
-                    return toLiveSqlColumnRef(refId);
+                    return getLocalSql(explore, refId) === undefined
+                        ? toTypedRef(field)
+                        : toLiveSqlColumnRef(refId);
                 }
                 if (path.includes(refId)) {
                     throw refuse(
@@ -998,7 +1073,7 @@ const planLocalFields = ({
                     return `(${groupSql(owner, refSql, [...path, refId])})`;
                 }
                 useMetric(refId, path);
-                return toLiveSqlColumnRef(refId);
+                return toTypedRef(field);
             });
         compute.set(fieldId, {
             fieldId,
@@ -1051,9 +1126,49 @@ const planLocalFields = ({
     const allMetrics = [...vendorRegroup, ...regroupMetrics.values()];
 
     const having = toHavingFilters(explore, metricQuery.filters.metrics);
+    // Rules on joined tables' fields filter the rows once they are joined
+    const { base: baseFilters, joined: joinedWhere } =
+        joins.length > 0
+            ? splitJoinedFilters(explore, metricQuery.filters.dimensions)
+            : { base: metricQuery.filters.dimensions, joined: [] };
     const { vendor, where } = isRecords
-        ? splitDimensionFilters(explore, metricQuery.filters.dimensions)
-        : { vendor: metricQuery.filters.dimensions, where: [] };
+        ? splitDimensionFilters(explore, baseFilters)
+        : { vendor: baseFilters, where: [] };
+    const allWhere = [...where, ...joinedWhere];
+    const local: LiveLocalStep = {
+        kind: 'regroup',
+        nodeId: LOCAL_STEP_ID,
+        reads: VENDOR_NODE_ID,
+        ...(joins.length > 0 ? { joins: joins.map(({ join }) => join) } : {}),
+        derive: [...derive.values()],
+        groupBy: metricQuery.dimensions,
+        bins,
+        metrics: allMetrics,
+        ...(allWhere.length > 0 ? { where: allWhere } : {}),
+        compute: [...compute.values()],
+        ...(having.length > 0 ? { having } : {}),
+        sorts: metricQuery.sorts,
+        limit: metricQuery.limit,
+        output: [...metricQuery.dimensions, ...metricQuery.metrics],
+    };
+    if (joins.length > 0) {
+        return {
+            ...toRecordsJoinFetches({
+                explore,
+                metricQuery,
+                joins,
+                needed: unique([
+                    ...fetchedDimensions,
+                    ...getLiveRegroupParts(vendorRegroup),
+                    ...allWhere.map(({ fieldId }) => fieldId),
+                ]),
+                vendor,
+                timezone,
+                now,
+            }),
+            local,
+        };
+    }
     const fetchQuery: MetricQuery = {
         ...metricQuery,
         dimensions: unique([
@@ -1074,7 +1189,7 @@ const planLocalFields = ({
         customDimensions: [],
         tableCalculations: [],
         additionalMetrics: [],
-        // Sorted and limited after the composer step, over every row
+        // Sorted and limited after the local step, over every row
         sorts: [],
         limit: integration.query.limits.maxRows,
     };
@@ -1095,33 +1210,113 @@ const planLocalFields = ({
                 needsEveryRow: true,
             }),
         ],
-        compose: {
+        local,
+    };
+};
+
+/**
+ * A query the vendor answers but can't sort, or can't be trusted to
+ * filter: it sends every row the query reads, with the fields those
+ * filters read, and the local step filters, sorts and limits them. Each
+ * row stays a row.
+ */
+const planLocalRows = ({
+    explore,
+    metricQuery,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => {
+    const apiSource = getLiveExplore(explore);
+    const compiled = compileLiveMetricQuery({
+        explore,
+        metricQuery: {
+            ...metricQuery,
+            // Sorted and limited by the local step, over every row
+            sorts: [],
+            limit: getLiveIntegration(apiSource.integration).query.limits
+                .maxRows,
+        },
+        timezone,
+        now,
+        readsEveryRow: true,
+    });
+    return {
+        fetches: [
+            toLiveFetchNode({
+                nodeId: VENDOR_NODE_ID,
+                title: explore.label,
+                connectionUuid: apiSource.connectionUuid,
+                compiled,
+                needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    explore.baseTable,
+                    metricQuery.dimensions,
+                ),
+            }),
+        ],
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
-            derive: [...derive.values()],
+            keepsRows: true,
             groupBy: metricQuery.dimensions,
-            bins,
-            metrics: allMetrics,
-            ...(where.length > 0 ? { where } : {}),
-            compute: [...compute.values()],
-            ...(having.length > 0 ? { having } : {}),
+            bins: [],
+            metrics: metricQuery.metrics.map((fieldId) => ({
+                fieldId,
+                combine: 'only',
+            })),
             sorts: metricQuery.sorts,
             limit: metricQuery.limit,
-            output: [...metricQuery.dimensions, ...metricQuery.metrics],
         },
     };
 };
 
 /**
- * Splits a query on a live source explore into vendor fetches and a composer
+ * Adds the filters the fetch a regroup reads couldn't apply, such as
+ * Pylon's first response, to the rows the local step reads, whatever
+ * planned it. The fetch reads the fields they filter on.
+ */
+const withFetchFilters = (
+    explore: Explore,
+    pipeline: LivePipeline,
+): LivePipeline => {
+    const { local } = pipeline;
+    if (local.kind !== 'regroup') return pipeline;
+    const fetch = pipeline.fetches.find(
+        ({ query }) => query.nodeId === local.reads,
+    );
+    const filters = (fetch?.compiled.localFilters ?? []).map((rule) => {
+        const filter = toLiveRowFilter(explore, rule);
+        if (!filter) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" filters "${rule.target.fieldId}" on our side with "${rule.operator}", which the local step can't apply`,
+            );
+        }
+        return filter;
+    });
+    return filters.length > 0
+        ? {
+              ...pipeline,
+              local: { ...local, where: [...(local.where ?? []), ...filters] },
+          }
+        : pipeline;
+};
+
+/**
+ * Splits a query on a live source explore into vendor fetches and a local
  * step. On a Records source, metrics typed as SQL functions are computed in
- * the composer step from the records one fetch reads. Otherwise the vendor
+ * the local step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
- * can't group by are regrouped in the composer step. Refusals come first,
+ * can't group by are regrouped in the local step. Refusals come first,
  * from the shared check (`getApiSourceQueryIssues`).
  */
-export const planLiveQuery = ({
+const planQuery = ({
     explore,
     metricQuery,
     timezone,
@@ -1134,13 +1329,7 @@ export const planLiveQuery = ({
 }): LivePipeline => {
     const joins = getQueriedJoins(explore, metricQuery);
     if (readsLocalFields(explore, metricQuery)) {
-        if (joins.length > 0) {
-            throw refuseLiveQuery(
-                'live_source.refused.join',
-                "Custom fields can't be queried with joined tables yet. Remove the custom fields or the joined table's fields.",
-            );
-        }
-        return planLocalFields({ explore, metricQuery, timezone, now });
+        return planLocalFields({ explore, metricQuery, joins, timezone, now });
     }
     if (joins.length > 0) {
         return planRecordsJoins({ explore, metricQuery, joins, timezone, now });
@@ -1159,29 +1348,41 @@ export const planLiveQuery = ({
     if (bins.length > 0) {
         return planLocalBins({ explore, metricQuery, bins, timezone, now });
     }
+    const compiled = compileLiveMetricQuery({
+        explore,
+        metricQuery,
+        timezone,
+        now,
+    });
+    if (compiled.localSorts.length > 0 || compiled.localFilters.length > 0) {
+        return planLocalRows({ explore, metricQuery, timezone, now });
+    }
     return {
         fetches: [
             toLiveFetchNode({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: getLiveExplore(explore).connectionUuid,
-                compiled: compileLiveMetricQuery({
-                    explore,
-                    metricQuery,
-                    timezone,
-                    now,
-                }),
+                compiled,
                 // The pass-through step returns the fetch as the vendor sent it
                 needsEveryRow: false,
             }),
         ],
-        compose: {
+        local: {
             kind: 'pass_through',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
         },
     };
 };
+
+/** `planQuery`, with the filters its fetch couldn't apply run by the local step. */
+export const planLiveQuery = (args: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => withFetchFilters(args.explore, planQuery(args));
 
 /** The one fetch of a plan the async query path runs as a single api call. */
 export const getSingleLiveFetch = ({

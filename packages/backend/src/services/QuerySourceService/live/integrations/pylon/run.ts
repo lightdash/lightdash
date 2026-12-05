@@ -207,25 +207,6 @@ const groupSchema = z
     })
     .strict();
 
-/** A filter applied here on the rows read, where Pylon's search can't be trusted. */
-const localFilterSchema = z.union([
-    z
-        .object({
-            column: z.literal('first_response_minutes'),
-            operator: z.enum(['greater_than', 'less_than']),
-            value: z.number(),
-        })
-        .strict(),
-    z
-        .object({
-            column: z.enum(['account_id', 'assignee_id']),
-            operator: z.enum(['is_null', 'is_not_null']),
-        })
-        .strict(),
-]);
-
-export type PylonLocalFilter = z.infer<typeof localFilterSchema>;
-
 export type PylonFilterLeaf = z.infer<typeof leafSchema>;
 export type PylonFilter = PylonFilterLeaf | z.infer<typeof groupSchema>;
 
@@ -248,7 +229,6 @@ export const pylonRequestSchema = z
             .record(z.string(), z.enum(['number', 'boolean', 'date']))
             .optional(),
         /** ANDed; applied to the rows read, which are then read up to the cap. */
-        localFilters: z.array(localFilterSchema).optional(),
         sort: z
             .object({
                 field: z.string(),
@@ -281,13 +261,6 @@ export const pylonRequestSchema = z
                 });
             }
         });
-        if (request.localFilters?.length && request.kind !== 'issues') {
-            context.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ['localFilters'],
-                message: 'Only issues take local filters',
-            });
-        }
         if (
             request.sort &&
             !allowed(SORT_FIELDS[request.kind], request.sort.field)
@@ -947,30 +920,6 @@ const toColumns = (
     });
 
 /** Whether an issue passes a local filter; a missing number never matches, as in SQL. */
-const matchesLocalFilter = (issue: PylonIssue, filter: PylonLocalFilter) => {
-    switch (filter.column) {
-        case 'first_response_minutes': {
-            const value = readIssueColumn(issue, filter.column, {
-                accounts: new Map(),
-                users: new Map(),
-            });
-            if (typeof value !== 'number') return false;
-            return filter.operator === 'greater_than'
-                ? value > filter.value
-                : value < filter.value;
-        }
-        case 'account_id':
-        case 'assignee_id': {
-            const ref =
-                filter.column === 'account_id' ? issue.account : issue.assignee;
-            const isNull = !ref?.id;
-            return filter.operator === 'is_null' ? isNull : !isNull;
-        }
-        default:
-            return assertUnreachable(filter, 'Unknown Pylon local filter');
-    }
-};
-
 /** Runs one Pylon request: one search, paged by cursor. */
 export const runPylonQuery = async ({
     request,
@@ -981,7 +930,7 @@ export const runPylonQuery = async ({
     PylonRequest
 >): Promise<LiveRunResult> => {
     assertMaxRows(limit, PYLON_MAX_QUERY_ROWS);
-    const { kind, type, columns, sort, localFilters = [] } = request;
+    const { kind, type, columns, sort } = request;
     // Custom object search reads 100 records a page, so fewer in all
     const isCustomObject = kind === 'custom_objects';
     const pageSize = isCustomObject
@@ -996,41 +945,27 @@ export const runPylonQuery = async ({
     if (!filters) {
         return { columns: resultColumns, rows: [], hasMoreRows: false };
     }
-    // Rows filtered here are read up to the cap, so the limit counts kept rows
-    const rowsToRead = localFilters.length > 0 ? maxRows : limit;
-    const { rows: readRecords, hasMoreRows: hasMoreRead } =
-        await readRowsWithinCap({
-            label: LABEL,
-            requestedRows: rowsToRead,
-            maxRows,
-            pageSize: Math.min(pageSize, rowsToRead + 1),
-            maxPages: PYLON_MAX_PAGES,
-            maxReadMs: PYLON_MAX_READ_MS,
-            fetchPage: async ({ limit: pageLimit, cursor }) => {
-                const page = await searchPage({
-                    runtime,
-                    kind,
-                    type,
-                    filters,
-                    sort,
-                    limit: pageLimit,
-                    cursor,
-                });
-                return { rows: page.records, nextCursor: page.nextCursor };
-            },
-        });
-    // Matches past the rows read would be missed, so the filter needs them all
-    if (localFilters.length > 0 && hasMoreRead) {
-        throw tooManyRowsError({ label: LABEL, maxRows });
-    }
-    const keptRecords = (readRecords as PylonRecord[]).filter((record) =>
-        localFilters.every((filter) =>
-            matchesLocalFilter(record as PylonIssue, filter),
-        ),
-    );
-    const typedRecords = keptRecords.slice(0, limit);
-    const hasMoreRows =
-        localFilters.length > 0 ? keptRecords.length > limit : hasMoreRead;
+    const { rows: readRecords, hasMoreRows } = await readRowsWithinCap({
+        label: LABEL,
+        requestedRows: limit,
+        maxRows,
+        pageSize: Math.min(pageSize, limit + 1),
+        maxPages: PYLON_MAX_PAGES,
+        maxReadMs: PYLON_MAX_READ_MS,
+        fetchPage: async ({ limit: pageLimit, cursor }) => {
+            const page = await searchPage({
+                runtime,
+                kind,
+                type,
+                filters,
+                sort,
+                limit: pageLimit,
+                cursor,
+            });
+            return { rows: page.records, nextCursor: page.nextCursor };
+        },
+    });
+    const typedRecords = readRecords as PylonRecord[];
     const names = await readNames(runtime, kind, typedRecords, columns);
     return {
         columns: resultColumns,

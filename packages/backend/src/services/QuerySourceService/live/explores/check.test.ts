@@ -162,7 +162,7 @@ describe('live source model YAML save check', () => {
         );
     });
 
-    it('saves custom dimensions and metrics the composer step computes', async () => {
+    it('saves custom dimensions and metrics the local step computes', async () => {
         const { check } = await firstFile('Google Analytics');
         expect(() =>
             check((model) => ({

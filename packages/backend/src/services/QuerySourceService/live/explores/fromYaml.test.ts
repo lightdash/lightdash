@@ -153,7 +153,7 @@ describe('live source explores built from stored YAML', () => {
         });
     });
 
-    it('composes a field that reads no catalog column from the fields it reads', async () => {
+    it('computes a field locally that reads no catalog column from the fields it reads', async () => {
         const source = findSource('Google Analytics');
         const { sourceName, state } = await refreshed(source);
         const stored = storeGenerated(source, sourceName, state);
@@ -177,7 +177,7 @@ describe('live source explores built from stored YAML', () => {
         });
     });
 
-    it('composes a second field over a column another field reads, through that field', async () => {
+    it('computes a second field locally over a column another field reads, through that field', async () => {
         const source = findSource('Google Analytics');
         const { sourceName, state } = await refreshed(source);
         const stored = storeGenerated(source, sourceName, state);
