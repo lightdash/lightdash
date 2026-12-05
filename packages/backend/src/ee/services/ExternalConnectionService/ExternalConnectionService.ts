@@ -154,8 +154,8 @@ import {
     hasLiveRefresh,
     pinBuiltLiveItems,
     pinLiveDefaults,
+    type LiveSourceExplore,
     type LiveSourceFieldState,
-    type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
 import {
     parseLiveSourceStoredModel,
@@ -3082,7 +3082,9 @@ export class ExternalConnectionService extends BaseService {
             ),
         ]);
         const models = getLiveSourceModels(apiSource.connector, state);
-        const toModel = (exploreName: string | undefined): LiveSourceModel => {
+        const toModel = (
+            exploreName: string | undefined,
+        ): LiveSourceExplore => {
             const found =
                 exploreName === undefined
                     ? models[0]
@@ -3098,7 +3100,7 @@ export class ExternalConnectionService extends BaseService {
             }
             return found;
         };
-        const toKeys = (model: LiveSourceModel, names: string[]): string[] =>
+        const toKeys = (model: LiveSourceExplore, names: string[]): string[] =>
             names.map((name) => getLiveFieldEditKey(model.editModel, name));
         const knownNames = new Set(
             models.flatMap((model) =>
