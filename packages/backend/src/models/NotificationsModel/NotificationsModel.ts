@@ -1,18 +1,16 @@
 import {
     ApiNotificationResourceType,
     ApiNotificationUpdateParams,
-    Comment,
-    DashboardDAO,
-    DashboardTile,
-    LightdashUser,
     NotificationAiCreditAllowance,
     NotificationAiReview,
     NotificationCategory,
-    NotificationChannelId,
     NotificationContentReview,
     NotificationDashboardComment,
     NotificationInApp,
     type NotificationEventKey,
+    type NotificationReason,
+    type NotificationSubjectRef,
+    type SwitchableChannelId,
     type UUID,
 } from '@lightdash/common';
 import { Knex } from 'knex';
@@ -37,26 +35,23 @@ export type CreateInAppNotification = DbInAppNotificationMetadata & {
         | { notificationId: string; eventKey?: never }
     );
 
-export type NotificationMessageKey = {
+export type RecordNotification = {
     organizationUuid: UUID;
     userUuid: UUID;
     category: NotificationCategory;
     type: string;
     eventKey: NotificationEventKey;
-    channel: NotificationChannelId;
+    reason: NotificationReason;
+    subject: NotificationSubjectRef;
+    title: string;
+    message: string;
+    path: string;
 };
 
-const getMessageNotificationUuid = ({
-    organizationUuid,
-    userUuid,
-    category,
-    type,
-    eventKey,
-}: NotificationMessageKey): string =>
-    uuidV5(
-        JSON.stringify([userUuid, category, type, eventKey]),
-        organizationUuid,
-    );
+export type NotificationMessageKey = {
+    notificationUuid: UUID;
+    channel: SwitchableChannelId;
+};
 
 export class NotificationsModel {
     private readonly database: Knex;
@@ -206,14 +201,46 @@ export class NotificationsModel {
         notificationId,
         ...metadata
     }: CreateInAppNotification): Promise<void> {
+        await this.insertInAppNotification(
+            notificationId ??
+                uuidV5(
+                    JSON.stringify([userUuid, eventKey]),
+                    metadata.organizationUuid,
+                ),
+            userUuid,
+            metadata,
+        );
+    }
+
+    /** Recording a notification again keeps the first one and its read state. */
+    async recordNotification({
+        userUuid,
+        category,
+        type,
+        eventKey,
+        reason,
+        subject,
+        ...metadata
+    }: RecordNotification): Promise<UUID> {
+        const notificationUuid = uuidV5(
+            JSON.stringify([userUuid, category, type, eventKey]),
+            metadata.organizationUuid,
+        );
+        await this.insertInAppNotification(notificationUuid, userUuid, {
+            ...metadata,
+            event: { reason, subject },
+        });
+        return notificationUuid;
+    }
+
+    private async insertInAppNotification(
+        notificationUuid: UUID,
+        userUuid: UUID,
+        metadata: DbInAppNotificationMetadata,
+    ): Promise<void> {
         await this.database(NotificationsTableName)
             .insert({
-                notification_id:
-                    notificationId ??
-                    uuidV5(
-                        JSON.stringify([userUuid, eventKey]),
-                        metadata.organizationUuid,
-                    ),
+                notification_id: notificationUuid,
                 user_uuid: userUuid,
                 resource_uuid: null,
                 resource_type: DbNotificationResourceType.InApp,
@@ -240,7 +267,7 @@ export class NotificationsModel {
             .whereRaw("metadata->>'organizationUuid' = ?", [organizationUuid])
             .orderBy('created_at', 'desc');
         return rows.map((row) => {
-            const { title, message, path, severity } =
+            const { title, message, path, severity, event } =
                 row.metadata as DbInAppNotificationMetadata;
             return {
                 notificationId: row.notification_id,
@@ -250,19 +277,27 @@ export class NotificationsModel {
                 resourceUuid: undefined,
                 url: path ?? undefined,
                 message,
-                metadata: { title, severity },
+                metadata: { title, severity, subject: event?.subject ?? null },
             };
         });
     }
 
     /** Returns false when an earlier run already claimed the message. */
-    async claimMessage(message: NotificationMessageKey): Promise<boolean> {
+    async claimMessage({
+        notificationUuid,
+        channel,
+        organizationUuid,
+        userUuid,
+    }: NotificationMessageKey & {
+        organizationUuid: UUID;
+        userUuid: UUID;
+    }): Promise<boolean> {
         const claimed = await this.database(NotificationMessagesTableName)
             .insert({
-                notification_uuid: getMessageNotificationUuid(message),
-                channel: message.channel,
-                organization_uuid: message.organizationUuid,
-                user_uuid: message.userUuid,
+                notification_uuid: notificationUuid,
+                channel,
+                organization_uuid: organizationUuid,
+                user_uuid: userUuid,
                 status: 'sending',
                 status_reason: null,
             })
@@ -273,14 +308,11 @@ export class NotificationsModel {
     }
 
     async recordMessageOutcome(
-        message: NotificationMessageKey,
+        { notificationUuid, channel }: NotificationMessageKey,
         outcome: NotificationMessageOutcome,
     ): Promise<void> {
         await this.database(NotificationMessagesTableName)
-            .where({
-                notification_uuid: getMessageNotificationUuid(message),
-                channel: message.channel,
-            })
+            .where({ notification_uuid: notificationUuid, channel })
             .update({
                 status: outcome.status,
                 status_reason:
@@ -296,71 +328,6 @@ export class NotificationsModel {
         return this.database(NotificationsTableName)
             .where({ notification_id: notificationUuid, user_uuid: userUuid })
             .update({ viewed: updateData.viewed });
-    }
-
-    private static generateDashboardCommentNotificationMessage({
-        commentAuthor,
-        dashboardName,
-        dashboardTileTitle,
-        tagged,
-    }: {
-        commentAuthor: LightdashUser;
-        dashboardName: string;
-        dashboardTileTitle: string | undefined;
-        tagged: boolean;
-    }) {
-        return `${commentAuthor.firstName} ${commentAuthor.lastName} ${
-            tagged ? 'tagged you' : 'commented'
-        } in dashboard "${dashboardName}" ${
-            dashboardTileTitle ? `in tile "${dashboardTileTitle}"` : ''
-        }`;
-    }
-
-    async createDashboardCommentNotification({
-        userUuid,
-        commentAuthor,
-        comment,
-        usersToNotify,
-        dashboard,
-        dashboardTile,
-    }: {
-        userUuid: string;
-        commentAuthor: LightdashUser;
-        comment: Comment;
-        usersToNotify: { userUuid: string; tagged: boolean }[];
-        dashboard: DashboardDAO;
-        dashboardTile: DashboardTile;
-    }) {
-        await Promise.all(
-            usersToNotify.map(async (mentionUserUuid) => {
-                if (mentionUserUuid.userUuid !== userUuid) {
-                    await this.database(NotificationsTableName).insert({
-                        user_uuid: mentionUserUuid.userUuid,
-                        resource_uuid: comment.commentId,
-                        resource_type:
-                            DbNotificationResourceType.DashboardComments,
-                        message:
-                            NotificationsModel.generateDashboardCommentNotificationMessage(
-                                {
-                                    commentAuthor,
-                                    dashboardName: dashboard.name,
-                                    dashboardTileTitle:
-                                        dashboardTile.properties.title ?? '',
-                                    tagged: mentionUserUuid.tagged,
-                                },
-                            ),
-                        url: `/dashboards/${dashboard.uuid}`,
-                        metadata: JSON.stringify({
-                            dashboard_uuid: dashboard.uuid,
-                            dashboard_name: dashboard.name,
-                            dashboard_tile_uuid: dashboardTile.uuid,
-                            dashboard_tile_name:
-                                dashboardTile.properties.title ?? '',
-                        }),
-                    });
-                }
-            }),
-        );
     }
 
     async createAiReviewNotifications({

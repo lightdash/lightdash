@@ -42,6 +42,7 @@ const recipient = {
 } as SessionUser;
 
 const item: NotificationContent = {
+    action: 'Ada mentioned you',
     title: 'Ada Lovelace mentioned you in "Weekly revenue"',
     body: 'Is this right?',
     subject: {

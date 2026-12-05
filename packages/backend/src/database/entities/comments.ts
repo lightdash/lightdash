@@ -8,6 +8,8 @@ export type DbDashboardTileComments = {
     text: string;
     reply_to: string | null;
     dashboard_tile_uuid: string;
+    /** Dashboards can share tile uuids. Null when it is not known which one was commented on. */
+    dashboard_uuid: string | null;
     user_uuid: string;
     resolved: boolean;
     saved_chart_uuid: string | null;
@@ -19,6 +21,7 @@ type DbDashboardTileCommentsInsert = Pick<
     DbDashboardTileComments,
     | 'text'
     | 'dashboard_tile_uuid'
+    | 'dashboard_uuid'
     | 'reply_to'
     | 'user_uuid'
     | 'saved_chart_uuid'

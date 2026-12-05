@@ -1,10 +1,6 @@
-import { NotificationResourceType } from '@lightdash/common';
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
-import {
-    useGetNotifications,
-    useUpdateNotification,
-} from '../../notifications/hooks/useNotifications';
+import { useUnreadCommentNotifications } from './useUnreadCommentNotifications';
 
 /**
  * Dashboard-wide view of the comment state the tiles otherwise expose one at
@@ -27,33 +23,16 @@ export const useDashboardCommentsSummary = () => {
         [dashboardComments],
     );
 
-    const { data: notifications } = useGetNotifications(
-        NotificationResourceType.DashboardComments,
-        canViewDashboardComments,
-    );
-    const unreadNotifications = useMemo(
-        () =>
-            (notifications ?? []).filter(
-                (n) => !n.viewed && n.metadata?.dashboardUuid === dashboardUuid,
-            ),
-        [notifications, dashboardUuid],
-    );
-
-    const { mutate: updateNotification } = useUpdateNotification();
-    const markAllAsViewed = useCallback(() => {
-        unreadNotifications.forEach((n) => {
-            updateNotification({
-                notificationId: n.notificationId,
-                resourceType: NotificationResourceType.DashboardComments,
-                toUpdate: { viewed: true },
-            });
-        });
-    }, [unreadNotifications, updateNotification]);
+    const { unreadCount, markAllAsViewed } = useUnreadCommentNotifications({
+        dashboardUuid,
+        dashboardTileUuid: null,
+        enabled: canViewDashboardComments,
+    });
 
     return {
         canViewDashboardComments,
         openThreadCount,
-        unreadCount: unreadNotifications.length,
+        unreadCount,
         markAllAsViewed,
     };
 };

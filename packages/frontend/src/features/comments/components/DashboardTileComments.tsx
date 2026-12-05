@@ -1,4 +1,3 @@
-import { NotificationResourceType } from '@lightdash/common';
 import {
     ActionIcon,
     Box,
@@ -21,17 +20,16 @@ import {
     IconChevronUp,
     IconMessage,
 } from '@tabler/icons-react';
-import { useCallback, useMemo, useRef, useState, type FC } from 'react';
+import { useCallback, useRef, useState, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import useApp from '../../../providers/App/useApp';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
-import { useGetNotifications } from '../../notifications';
-import { useUpdateNotification } from '../../notifications/hooks/useNotifications';
 import { useCreateComment, useGetResolvedComments } from '../hooks/useComments';
 import { useScrollToDashboardCommentViaSearchParam } from '../hooks/useScrollToDashboardCommentViaSearchParam';
+import { useUnreadCommentNotifications } from '../hooks/useUnreadCommentNotifications';
 import { CommentForm } from './CommentForm';
 import { DashboardCommentAndReplies } from './DashboardCommentAndReplies';
 import classes from './DashboardTileComments.module.css';
@@ -125,31 +123,14 @@ export const DashboardTileComments: FC<
         ],
     );
 
-    const { data: notifications } = useGetNotifications(
-        NotificationResourceType.DashboardComments,
-        true,
-    );
-    const { mutate: updateNotification } = useUpdateNotification();
-
-    // TODO: This is a temporary solution. We should probably have a separate endpoint for unread comments
-    const unreadNotificationsForTile = useMemo(
-        () =>
-            notifications?.filter(
-                (n) =>
-                    !n.viewed &&
-                    n.metadata?.dashboardTileUuid === dashboardTileUuid &&
-                    n.metadata?.dashboardUuid === dashboardUuid,
-            ),
-        [notifications, dashboardTileUuid, dashboardUuid],
-    );
+    const { unreadCount, markAllAsViewed } = useUnreadCommentNotifications({
+        dashboardUuid,
+        dashboardTileUuid,
+        enabled: true,
+    });
 
     const showIndicator = comments && comments.length > 0;
-    const indicatorColor = useMemo(() => {
-        if (unreadNotificationsForTile && unreadNotificationsForTile.length > 0)
-            return 'red';
-
-        return 'gray';
-    }, [unreadNotificationsForTile]);
+    const indicatorColor = unreadCount > 0 ? 'red' : 'gray';
 
     const handleTargetClick = useCallback(() => {
         if (openedComments) {
@@ -169,25 +150,9 @@ export const DashboardTileComments: FC<
                 dashboardTileUuid,
             },
         });
-        unreadNotificationsForTile?.forEach((n) => {
-            // Don't await, we don't want to block the UI
-            updateNotification({
-                notificationId: n.notificationId,
-                resourceType: NotificationResourceType.DashboardComments,
-                toUpdate: {
-                    viewed: true,
-                },
-            });
-        });
+        markAllAsViewed();
         onOpen?.();
-    }, [
-        dashboardTileUuid,
-        dashboardUuid,
-        onOpen,
-        track,
-        unreadNotificationsForTile,
-        updateNotification,
-    ]);
+    }, [dashboardTileUuid, dashboardUuid, markAllAsViewed, onOpen, track]);
 
     if (!projectUuid || !dashboardUuid) {
         return null;

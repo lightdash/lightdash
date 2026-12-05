@@ -1,5 +1,6 @@
 import { Ability } from '@casl/ability';
 import {
+    ApiNotificationResourceType,
     DashboardTileTypes,
     ForbiddenError,
     InvalidUser,
@@ -17,6 +18,7 @@ import {
     type HandleNotificationEventPayload,
     type LightdashUser,
     type NotificationEvent,
+    type NotificationPreference,
     type PossibleAbilities,
     type SessionAccount,
     type SessionUser,
@@ -25,15 +27,19 @@ import knex, { type Knex } from 'knex';
 import { fromSession } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
 import { NotificationPreferencesTableName } from '../../database/entities/notificationPreferences';
-import { NotificationMessagesTableName } from '../../database/entities/notifications';
+import {
+    NotificationMessagesTableName,
+    NotificationsTableName,
+} from '../../database/entities/notifications';
 import { UserTableName } from '../../database/entities/users';
 import { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { createCommentNotificationLoader } from '../CommentService/createCommentNotificationLoader';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { InAppChannel } from './channels/InAppChannel';
 import type {
-    NotificationChannel,
     NotificationContent,
+    SwitchableChannel,
 } from './channels/NotificationChannel';
 import { NotificationsService } from './NotificationsService';
 import { createDashboardTileLoader } from './subjects/createDashboardTileLoader';
@@ -68,14 +74,14 @@ const accountOf = (userUuid: string): SessionAccount =>
         'session-cookie',
     );
 
-const commentEmails = (enabled: boolean) => ({
+const commentEmails = (enabled: boolean): NotificationPreference => ({
     category: NotificationCategory.COMMENTS,
     channel: NotificationChannelId.EMAIL,
     enabled,
 });
 
-const commentMentioning = (
-    ...userUuids: string[]
+const commentNotifying = (
+    recipients: NotificationEvent<NotificationCategory.COMMENTS>['recipients'],
 ): NotificationEvent<NotificationCategory.COMMENTS> => ({
     category: NotificationCategory.COMMENTS,
     type: 'created',
@@ -89,10 +95,13 @@ const commentMentioning = (
         dashboardTileUuid: 'tile',
     },
     source: { commentUuid: 'comment' },
-    recipients: Object.fromEntries(
-        userUuids.map((userUuid) => [userUuid, 'mention']),
-    ),
+    recipients,
 });
+
+const commentMentioning = (...userUuids: string[]) =>
+    commentNotifying(
+        Object.fromEntries(userUuids.map((userUuid) => [userUuid, 'mention'])),
+    );
 
 const createDashboard = (tabUuid: string | undefined) =>
     ({
@@ -131,7 +140,7 @@ const spacePermissionService = {
     }),
 };
 
-class RecordingChannel implements NotificationChannel {
+class RecordingChannel implements SwitchableChannel {
     available = true;
 
     failsFor: string | null = null;
@@ -178,6 +187,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
     transaction = await database.transaction();
+    await transaction(NotificationsTableName).delete();
     channel = new RecordingChannel();
     queuedJobs = [];
     queueIsDown = false;
@@ -255,7 +265,14 @@ beforeEach(async () => {
                     }),
             },
         },
-        channels: { [NotificationChannelId.EMAIL]: channel },
+        channels: {
+            [NotificationChannelId.IN_APP]: new InAppChannel({
+                notificationsModel: new NotificationsModel({
+                    database: transaction,
+                }),
+            }),
+            [NotificationChannelId.EMAIL]: channel,
+        },
     });
 });
 
@@ -444,10 +461,31 @@ describe('comment notifications', () => {
             ).map((row) => [row.user_uuid, row.status]),
         );
 
-    it('sends nothing while the organization preference is off', async () => {
+    const bellOf = (userUuid: string) =>
+        service.getNotifications(
+            { userUuid, organizationUuid: ORGANIZATION },
+            ApiNotificationResourceType.InApp,
+        );
+
+    it('are only in the bell while the organization preference is off', async () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
+        expect(await bellOf(EDITOR)).toEqual([
+            expect.objectContaining({
+                viewed: false,
+                message: 'Weekly revenue',
+                url: '/projects/project/dashboards/dashboard/view/tabs/tab?tileUuid=tile',
+                metadata: {
+                    title: 'Ada Lovelace mentioned you in Orders',
+                    subject: {
+                        kind: 'dashboardTile',
+                        dashboardUuid: 'dashboard',
+                        dashboardTileUuid: 'tile',
+                    },
+                },
+            }),
+        ]);
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({});
     });
@@ -461,8 +499,61 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR, VIEWER));
         await runQueuedJobs();
 
+        expect(await bellOf(EDITOR)).toHaveLength(1);
         expect(sentTo()).toEqual([VIEWER]);
         expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
+    });
+
+    it('are only in the bell for participants, even with emails on', async () => {
+        await turnOnCommentEmails();
+        await service.raise(
+            commentNotifying({ [EDITOR]: 'participant', [VIEWER]: 'mention' }),
+        );
+        await runQueuedJobs();
+
+        expect(await bellOf(EDITOR)).toEqual([
+            expect.objectContaining({
+                metadata: expect.objectContaining({
+                    title: 'Ada Lovelace commented in Orders',
+                }),
+            }),
+        ]);
+        expect(sentTo()).toEqual([VIEWER]);
+        expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
+    });
+
+    it('appear once and stay read when the event is raised again', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+        const [{ notificationId }] = await bellOf(EDITOR);
+        await service.updateNotification(EDITOR, notificationId, {
+            viewed: true,
+        });
+
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+
+        expect(await bellOf(EDITOR)).toEqual([
+            expect.objectContaining({ notificationId, viewed: true }),
+        ]);
+        expect(sentTo()).toEqual([EDITOR]);
+    });
+
+    it('are what their messages point at', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+
+        const [{ notificationId }] = await bellOf(EDITOR);
+        expect(
+            await transaction(NotificationMessagesTableName).where(
+                'organization_uuid',
+                ORGANIZATION,
+            ),
+        ).toEqual([
+            expect.objectContaining({ notification_uuid: notificationId }),
+        ]);
     });
 
     it('sends one message to each mentioned user', async () => {
@@ -472,6 +563,7 @@ describe('comment notifications', () => {
 
         expect(sentTo()).toEqual([EDITOR, VIEWER].sort());
         expect(channel.sent[0].content).toEqual({
+            action: 'Ada Lovelace mentioned you',
             title: 'Ada Lovelace mentioned you in "Weekly revenue"',
             body: 'Is this right?',
             subject: {
@@ -520,20 +612,23 @@ describe('comment notifications', () => {
         await turnOnCommentEmails();
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
-        const { eventKey, category } = commentMentioning(EDITOR);
-        const claimDeleted = () =>
-            new NotificationsModel({ database: transaction }).claimMessage({
-                organizationUuid: ORGANIZATION,
-                userUuid: EDITOR,
-                category,
-                type: 'deleted',
-                eventKey,
-                channel: NotificationChannelId.EMAIL,
-            });
+        const { eventKey, category, subject } = commentMentioning(EDITOR);
+        await new NotificationsModel({
+            database: transaction,
+        }).recordNotification({
+            organizationUuid: ORGANIZATION,
+            userUuid: EDITOR,
+            category,
+            type: 'deleted',
+            eventKey,
+            reason: 'mention',
+            subject,
+            title: 'Ada Lovelace deleted a comment',
+            message: 'Weekly revenue',
+            path: '/',
+        });
 
-        expect(sentTo()).toEqual([EDITOR]);
-        expect(await claimDeleted()).toBe(true);
-        expect(await claimDeleted()).toBe(false);
+        expect(await bellOf(EDITOR)).toHaveLength(2);
     });
 
     it('does not notify authors who mention themselves', async () => {
@@ -542,7 +637,7 @@ describe('comment notifications', () => {
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([EDITOR]);
-        expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+        expect(await bellOf(AUTHOR)).toEqual([]);
     });
 
     it.each<[string, () => void]>([
@@ -576,18 +671,37 @@ describe('comment notifications', () => {
                 dashboard = { ...dashboard, tiles: [] };
             },
         ],
-        [
-            'the channel is not available',
-            () => {
-                channel.available = false;
-            },
-        ],
-    ])('skips the message when %s before the job runs', async (_, change) => {
+    ])('notify nobody when %s before the job runs', async (_, change) => {
         await turnOnCommentEmails();
         await service.raise(commentMentioning(EDITOR));
         change();
         await runQueuedJobs();
 
+        expect(sentTo()).toEqual([]);
+        expect(await bellOf(EDITOR)).toEqual([]);
+    });
+
+    it.each(['mention', 'participant'] as const)(
+        'reach nobody who cannot view the dashboard, when the reason is %s',
+        async (reason) => {
+            withoutAccess.set(EDITOR, 'Space');
+            await service.raise(
+                commentNotifying({ [EDITOR]: reason, [VIEWER]: reason }),
+            );
+            await runQueuedJobs();
+
+            expect(await bellOf(EDITOR)).toEqual([]);
+            expect(await bellOf(VIEWER)).toHaveLength(1);
+        },
+    );
+
+    it('skip the email when the channel is not available', async () => {
+        await turnOnCommentEmails();
+        channel.available = false;
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+
+        expect(await bellOf(EDITOR)).toHaveLength(1);
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({ [EDITOR]: 'skipped' });
     });

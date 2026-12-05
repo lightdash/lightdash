@@ -267,6 +267,8 @@ export type HandleNotificationEventPayload = TraceTaskBase & {
 };
 
 export const SCHEDULER_TASKS = {
+    NOTIFY_RECIPIENTS: 'notifyRecipients',
+    // Queued by the previous release; remove one release after NOTIFY_RECIPIENTS
     HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
     NOTIFY_SCHEDULER_PAUSE_IN_APP: 'notifySchedulerPauseInApp',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
@@ -333,6 +335,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT]: SyncAnalyticsContentPayload;
     [SCHEDULER_TASKS.CHECK_SEMANTIC_LAYER_DRAFT_IMPACT]: TraceTaskBase;
     [SCHEDULER_TASKS.COMPILE_SEMANTIC_STUDIO_BRANCH]: CompileSemanticStudioBranchPayload;
+    [SCHEDULER_TASKS.NOTIFY_RECIPIENTS]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY]: ScheduledDeliveryPayload;
     // Legacy individual notification tasks (deprecated)
