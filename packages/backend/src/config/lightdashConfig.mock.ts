@@ -406,6 +406,11 @@ export const lightdashConfigMock: LightdashConfig = {
             oauthClientId: undefined,
             oauthClientSecret: undefined,
         },
+        storage: {
+            maxFileSizeBytes: 100 * 1024 * 1024,
+            maxRows: 1_000_000,
+            maxOrganizationBytes: 5 * 1024 * 1024 * 1024,
+        },
     },
     headlessBrowser: {
         internalLightdashHost: 'https://test.lightdash.cloud',

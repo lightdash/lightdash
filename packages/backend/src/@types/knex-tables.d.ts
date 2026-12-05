@@ -782,6 +782,10 @@ import {
     LiveSourceRefreshesTableName,
 } from '../ee/database/entities/liveSourceRefreshes';
 import {
+    LiveSourceStorageCopiesTable,
+    LiveSourceStorageCopiesTableName,
+} from '../ee/database/entities/liveSourceStorageCopies';
+import {
     ManagedAgentActionsTable,
     ManagedAgentActionsTableName,
     ManagedAgentProtectionsTable,
@@ -1038,6 +1042,7 @@ declare module 'knex/types/tables' {
         [SemanticStudioWorkspacesTableName]: SemanticStudioWorkspacesTable;
         [LiveSourceModelChangesTableName]: LiveSourceModelChangesTable;
         [LiveSourceRefreshesTableName]: LiveSourceRefreshesTable;
+        [LiveSourceStorageCopiesTableName]: LiveSourceStorageCopiesTable;
         [SemanticStudioBranchCompilesTableName]: SemanticStudioBranchCompilesTable;
         [ProjectModelDraftImpactsTableName]: ProjectModelDraftImpactsTable;
         [AiAgentTableName]: AiAgentTable;
