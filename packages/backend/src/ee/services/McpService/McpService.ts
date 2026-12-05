@@ -38,6 +38,7 @@ import {
     FeatureFlags,
     findContentToolDefinition,
     ForbiddenError,
+    fromLiveResultNoticesMetadata,
     generateDataAppToolDefinition,
     generateHashesToolDefinition,
     getAgentPermissionRefusalDetails,
@@ -2672,7 +2673,7 @@ export class McpService extends BaseService {
         );
         // What a live source left out or chose, such as the dates it read
         const noticesNote = getLiveResultNoticesNote(
-            result.metadata?.liveResultNotices,
+            fromLiveResultNoticesMetadata(result.metadata),
         ).trim();
         const withNotes = (text: string) =>
             noticesNote ? `${text}\n\n${noticesNote}` : text;

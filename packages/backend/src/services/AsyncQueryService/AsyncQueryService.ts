@@ -141,6 +141,7 @@ import {
     SqlChart,
     SupportedDbtAdapter,
     TimeFrames,
+    toLiveResultNoticesMetadata,
     TrialExpiredError,
     UnexpectedServerError,
     unmarkBraces,
@@ -3171,9 +3172,7 @@ export class AsyncQueryService extends ProjectService {
                               queryHistory.preAggregateFallbackReason,
                       }
                     : null,
-                ...(queryHistory.liveResultNotices
-                    ? { liveResultNotices: queryHistory.liveResultNotices }
-                    : {}),
+                ...toLiveResultNoticesMetadata(queryHistory.liveResultNotices),
             },
             status,
             pivotDetails:

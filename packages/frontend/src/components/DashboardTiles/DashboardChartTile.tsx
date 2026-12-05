@@ -35,6 +35,7 @@ import {
     type SavedChart,
     type Series,
     type Explore,
+    fromLiveResultNoticesMetadata,
 } from '@lightdash/common';
 import {
     Box,
@@ -1369,7 +1370,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                 <DateZoomNotAppliedOnTile />
                             ) : null}
                             <LiveResultNoticesOnTile
-                                notices={metadata?.liveResultNotices}
+                                notices={fromLiveResultNoticesMetadata(
+                                    metadata,
+                                )}
                             />
                         </>
                     }
