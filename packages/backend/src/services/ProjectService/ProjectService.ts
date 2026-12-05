@@ -10241,7 +10241,7 @@ export class ProjectService
             isPivoted: !!pivotConfiguration,
         });
         // The vendor's request as the planner sends it: bins become the
-        // dimensions they bin, which the composer step regroups
+        // dimensions they bin, which the local step regroups
         const {
             compiled: { query },
         } = getSingleLiveFetch(

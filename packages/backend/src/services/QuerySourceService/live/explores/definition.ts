@@ -397,6 +397,11 @@ export type LiveCompiledRequest = {
      * and sorted here; see `getLiveRequestLimit`.
      */
     localSorts?: SortField[];
+    /**
+     * Filter rules the API can't be trusted to apply. The local step applies
+     * them to every row read, so the fetch reads up to `limits.maxRows`.
+     */
+    localFilters?: FilterRule[];
     /** The field each response column answers; defaults to the fields' API names. */
     fieldIdsByColumn?: Record<string, FieldId>;
 };
@@ -410,8 +415,10 @@ export type CompiledLiveQuery = {
     limit: number;
     /** The field each column of the API's rows answers. */
     fieldIdsByColumn: Record<string, FieldId>;
-    /** Sorts the API can't apply; they run on the returned rows. */
+    /** Sorts the API can't apply; the local step runs them. */
     localSorts: SortField[];
+    /** Filter rules the API can't apply; the local step runs them. */
+    localFilters: FilterRule[];
     /**
      * Columns holding compact periods (GA4's YYYYWW ISO weeks, YYYYMM or
      * YYYY), turned into the period's first day so they read as dates.
@@ -420,16 +427,16 @@ export type CompiledLiveQuery = {
 };
 
 /**
- * Rows a query reads: all it may when its rows are sorted here, else its
- * limit up to the cap. A limit past the cap returns the first rows, flagged
- * as cut off; a local sort needs every row, so it is refused instead (see
- * `assertLiveResultComplete`).
+ * Rows a query reads: all it may when the local step sorts or filters its
+ * rows, else its limit up to the cap. A limit past the cap returns the
+ * first rows, flagged as cut off; the local step needs every row, so it
+ * refuses instead.
  */
 export const getLiveRequestLimit = (
     limit: number,
-    localSorts: SortField[],
+    localRules: unknown[],
     maxRows: number,
-) => (localSorts.length > 0 ? maxRows : Math.min(limit, maxRows));
+) => (localRules.length > 0 ? maxRows : Math.min(limit, maxRows));
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
