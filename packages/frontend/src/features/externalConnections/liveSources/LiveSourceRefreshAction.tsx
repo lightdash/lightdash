@@ -1,16 +1,19 @@
 /**
  * A live source's main action, in its page header: fetch the fields the
- * integration offers now, with when that last happened beside it.
+ * integration offers now, with when that last happened beside it, and
+ * open what the Refresh changed from its toast.
  */
+import { type LiveSourceCatalogChangeImpact } from '@lightdash/common';
 import { Button, Group, Text, Tooltip } from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
 import dayjs from 'dayjs';
-import { type FC } from 'react';
+import { useState, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import {
     useLiveSourceFields,
     useRefreshLiveSourceFields,
 } from '../hooks/useLiveSourceFields';
+import { LiveSourceRefreshResultsModal } from './LiveSourceRefreshResultsModal';
 
 export const LiveSourceRefreshAction: FC<{
     projectUuid: string;
@@ -18,7 +21,12 @@ export const LiveSourceRefreshAction: FC<{
 }> = ({ projectUuid, connectionUuid }) => {
     const params = { projectUuid, connectionUuid };
     const { data: fields } = useLiveSourceFields(params);
-    const refresh = useRefreshLiveSourceFields(params);
+    const [shownChanges, setShownChanges] = useState<
+        LiveSourceCatalogChangeImpact[] | null
+    >(null);
+    const refresh = useRefreshLiveSourceFields(params, ({ changes }) =>
+        setShownChanges(changes),
+    );
     const scannedAt = fields?.scannedAt;
     return (
         <Group gap="sm" wrap="nowrap">
@@ -26,14 +34,14 @@ export const LiveSourceRefreshAction: FC<{
                 label={
                     scannedAt
                         ? dayjs(scannedAt).format('D MMM YYYY, HH:mm')
-                        : 'Fields have not been fetched yet'
+                        : 'The catalog has not been fetched yet'
                 }
                 withinPortal
             >
                 <Text fz="xs" c="dimmed" flex="none">
                     {scannedAt
-                        ? `Fields refreshed ${dayjs(scannedAt).fromNow()}`
-                        : 'Fields never refreshed'}
+                        ? `Catalog refreshed ${dayjs(scannedAt).fromNow()}`
+                        : 'Catalog never refreshed'}
                 </Text>
             </Tooltip>
             <Button
@@ -44,6 +52,13 @@ export const LiveSourceRefreshAction: FC<{
             >
                 Refresh
             </Button>
+            {shownChanges ? (
+                <LiveSourceRefreshResultsModal
+                    projectUuid={projectUuid}
+                    changes={shownChanges}
+                    onClose={() => setShownChanges(null)}
+                />
+            ) : null}
         </Group>
     );
 };

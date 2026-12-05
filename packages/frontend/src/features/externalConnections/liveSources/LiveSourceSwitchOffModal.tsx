@@ -7,7 +7,7 @@ import { useLiveSourceContentUsage } from '../hooks/useLiveSourceFields';
 /** How many charts and dashboards the dialog names before "and N more". */
 const SHOWN = 10;
 
-const ContentList: FC<{
+export const ContentList: FC<{
     title: string;
     items: { uuid: string; name: string }[];
     /** Items in spaces the editor can't open, counted but not named. */
