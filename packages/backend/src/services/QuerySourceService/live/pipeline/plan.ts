@@ -1113,13 +1113,48 @@ const planLocalFields = ({
     };
 };
 
+/** One vendor fetch answering the whole query, returned as the vendor sent it. */
+const planPassThrough = ({
+    explore,
+    metricQuery,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => ({
+    fetches: [
+        toLiveFetchNode({
+            nodeId: VENDOR_NODE_ID,
+            title: explore.label,
+            connectionUuid: getLiveExplore(explore).connectionUuid,
+            compiled: compileLiveMetricQuery({
+                explore,
+                metricQuery,
+                timezone,
+                now,
+            }),
+            needsEveryRow: false,
+        }),
+    ],
+    compose: {
+        kind: 'pass_through',
+        nodeId: COMPOSER_NODE_ID,
+        reads: VENDOR_NODE_ID,
+    },
+});
+
 /**
  * Splits a query on a live source explore into vendor fetches and a composer
  * step. On a Records source, metrics typed as SQL functions are computed in
  * the composer step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
- * can't group by are regrouped in the composer step. Refusals come first,
- * from the shared check (`getApiSourceQueryIssues`).
+ * can't group by are regrouped in the composer step. An integration that
+ * runs the whole query (`wholeQuery`) always gets one fetch, passed
+ * through; its compile refuses what the vendor can't run. Refusals come
+ * first, from the shared check (`getApiSourceQueryIssues`).
  */
 export const planLiveQuery = ({
     explore,
@@ -1133,6 +1168,21 @@ export const planLiveQuery = ({
     now: Date;
 }): LivePipeline => {
     const joins = getQueriedJoins(explore, metricQuery);
+    const integration = getLiveIntegration(getLiveExplore(explore).integration);
+    if (integration.query.wholeQuery) {
+        // Nothing runs in the local step: the vendor answers all of it
+        if (joins.length > 0) {
+            throw refuseLiveQuery(
+                'live_source.refused.join',
+                `${integration.label} can't join ${joins
+                    .map(({ table }) => explore.tables[table]?.label ?? table)
+                    .join(
+                        ' and ',
+                    )} to ${explore.label} in one query. Query them separately.`,
+            );
+        }
+        return planPassThrough({ explore, metricQuery, timezone, now });
+    }
     if (readsLocalFields(explore, metricQuery)) {
         if (joins.length > 0) {
             throw refuseLiveQuery(
@@ -1159,28 +1209,7 @@ export const planLiveQuery = ({
     if (bins.length > 0) {
         return planLocalBins({ explore, metricQuery, bins, timezone, now });
     }
-    return {
-        fetches: [
-            toLiveFetchNode({
-                nodeId: VENDOR_NODE_ID,
-                title: explore.label,
-                connectionUuid: getLiveExplore(explore).connectionUuid,
-                compiled: compileLiveMetricQuery({
-                    explore,
-                    metricQuery,
-                    timezone,
-                    now,
-                }),
-                // The pass-through step returns the fetch as the vendor sent it
-                needsEveryRow: false,
-            }),
-        ],
-        compose: {
-            kind: 'pass_through',
-            nodeId: COMPOSER_NODE_ID,
-            reads: VENDOR_NODE_ID,
-        },
-    };
+    return planPassThrough({ explore, metricQuery, timezone, now });
 };
 
 /** The one fetch of a plan the async query path runs as a single api call. */

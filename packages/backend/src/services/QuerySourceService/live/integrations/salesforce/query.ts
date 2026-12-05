@@ -33,6 +33,8 @@ export const salesforceQuery: LiveQuery<
         }),
     run: runSalesforceQuery,
     toError: toSalesforceError,
+    // SOQL answers the whole query or it refuses: no local step
+    wholeQuery: true,
     // SOQL takes any AND/OR tree in WHERE and HAVING. Dates group by UTC
     // calendar periods.
     capabilities: {

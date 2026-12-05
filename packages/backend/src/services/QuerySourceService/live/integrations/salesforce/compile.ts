@@ -1,10 +1,14 @@
 import {
     DimensionType,
     FilterOperator,
+    getItemId,
+    getItemLabelWithoutTableName,
     getItemMap,
     isAndFilterGroup,
     isDimension,
     isFilterGroup,
+    isMetric,
+    MetricType,
     ParameterError,
     UnitOfTime,
     type Explore,
@@ -19,6 +23,7 @@ import {
     getLiveDefinitionName,
     getLiveExplore,
     getLiveExploreApiName,
+    refuseLiveQuery,
     toAbsoluteDateRange,
     toFieldCombinationIssue,
     toLiveQueryError,
@@ -240,6 +245,81 @@ const toRuleFilter = ({
     }
 };
 
+/** The SOQL total of each metric type over one field. */
+const SOQL_AGGREGATES: Partial<Record<MetricType, string>> = {
+    [MetricType.COUNT]: 'COUNT',
+    [MetricType.COUNT_DISTINCT]: 'COUNT_DISTINCT',
+    [MetricType.SUM]: 'SUM',
+    [MetricType.AVERAGE]: 'AVG',
+    [MetricType.MIN]: 'MIN',
+    [MetricType.MAX]: 'MAX',
+};
+
+const FIELD_REF = /^\$\{\s*([A-Za-z0-9_]+)\s*\}$/;
+
+/**
+ * A field's SOQL expression. A field stored YAML composes from other fields
+ * runs in SOQL when SOQL can say it: a dimension naming another dimension,
+ * a total (SUM, COUNT, COUNT_DISTINCT, AVG, MIN, MAX) of one field, or a
+ * metric naming another metric. Anything else refuses, naming the field:
+ * Salesforce has no local step to compute it.
+ */
+const toSoqlExpression = (
+    explore: Explore,
+    fieldId: string,
+    seen: string[] = [],
+): string => {
+    const apiSource = getLiveExplore(explore);
+    const sql = Object.hasOwn(apiSource.fields, fieldId)
+        ? apiSource.fields[fieldId].local?.sql
+        : undefined;
+    if (sql === undefined) return getApiName(apiSource, fieldId);
+    const itemsMap = getItemMap(explore);
+    const item = itemsMap[fieldId];
+    const label = item ? getItemLabelWithoutTableName(item) : fieldId;
+    const refuse = (reason: string) =>
+        refuseLiveQuery(
+            'live_source.refused.custom_sql',
+            `${label} can't run on Salesforce: ${reason}. SOQL runs a field, a date grain, or a total of one field.`,
+        );
+    const name = FIELD_REF.exec(sql.trim())?.[1];
+    if (name === undefined) {
+        throw refuse(`SOQL can't compute ${sql.trim()}`);
+    }
+    const table = explore.tables[explore.baseTable];
+    const readDimension = table?.dimensions[name];
+    const read = readDimension ?? table?.metrics[name];
+    if (!read) throw refuse(`it reads "${name}", which it doesn't have`);
+    const readsMetric = readDimension === undefined;
+    const readId = getItemId(read);
+    if (readId === fieldId || seen.includes(readId)) {
+        throw refuse(`it reads itself through ${read.label}`);
+    }
+    const inner = toSoqlExpression(explore, readId, [...seen, fieldId]);
+    if (!item || isDimension(item)) {
+        if (readsMetric) {
+            throw refuse(`it reads ${read.label}, which is a metric`);
+        }
+        return inner;
+    }
+    const aggregate = isMetric(item) ? SOQL_AGGREGATES[item.type] : undefined;
+    if (aggregate) {
+        const expression = parseSalesforceExpression(inner);
+        if (readsMetric || expression?.kind !== 'field') {
+            throw refuse(
+                `SOQL can't take ${aggregate} of ${read.label}, which isn't a field`,
+            );
+        }
+        return `${aggregate}(${expression.field})`;
+    }
+    if (!readsMetric) {
+        throw refuse(
+            `it is type ${item.type}, so it reads a metric, not ${read.label}`,
+        );
+    }
+    return inner;
+};
+
 const isActive = (rule: FilterRule) =>
     !rule.disabled &&
     (rule.operator === FilterOperator.NULL ||
@@ -287,9 +367,8 @@ export const compileSalesforceQuery = ({
     metricQuery: MetricQuery;
     today: string;
 }): LiveCompiledRequest => {
-    const apiSource = getLiveExplore(explore);
     const itemsMap = getItemMap(explore);
-    const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
+    const apiName = (fieldId: string) => toSoqlExpression(explore, fieldId);
     const dimensionOf = (fieldId: string) => {
         const item = itemsMap[fieldId];
         return item && isDimension(item) ? item : undefined;
@@ -383,5 +462,24 @@ export const compileSalesforceQuery = ({
             descending,
         })),
     };
-    return { query: JSON.stringify(request), localSorts: [] };
+    // A column per selected field, which SOQL names by its expression
+    const fieldIdsByColumn: Record<string, string> = {};
+    [...metricQuery.dimensions, ...metricQuery.metrics].forEach((fieldId) => {
+        const column = apiName(fieldId);
+        const other = fieldIdsByColumn[column];
+        if (other !== undefined) {
+            const labelOf = (id: string) =>
+                itemsMap[id] ? getItemLabelWithoutTableName(itemsMap[id]) : id;
+            throw refuseLiveQuery(
+                'live_source.refused.field_combination',
+                `${labelOf(other)} and ${labelOf(fieldId)} both read ${column} on Salesforce. Query one of them.`,
+            );
+        }
+        fieldIdsByColumn[column] = fieldId;
+    });
+    return {
+        query: JSON.stringify(request),
+        localSorts: [],
+        fieldIdsByColumn,
+    };
 };
