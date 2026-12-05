@@ -1,3 +1,4 @@
+import { Ability } from '@casl/ability';
 import {
     AgentActorSurface,
     AgentCapability,
@@ -17,12 +18,13 @@ import {
     type ComposerChart,
     type ComposerChartPipelineNode,
     type PivotConfiguration,
+    type PossibleAbilities,
     type RegisteredAccount,
     type SourceQuery,
 } from '@lightdash/common';
 import type { Mock } from 'vitest';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
-import { fromOauth } from '../../auth/account/account';
+import { fromOauth, fromSession } from '../../auth/account/account';
 import {
     buildAccount,
     defaultSessionUser,
@@ -633,6 +635,97 @@ describe('QuerySourceService', () => {
                     context: QueryExecutionContext.MULTI_SOURCE_QUERY,
                 }),
             ).rejects.toThrow('warehouse exploded');
+        });
+    });
+
+    describe('native queries on live sources', () => {
+        const nativeQuery: SourceQuery = {
+            sourceType: QuerySourceType.API,
+            connectionUuid: '33333333-3333-4333-8333-333333333333',
+            payload: { kind: 'query', query: 'SELECT Id FROM Account' },
+        };
+        const projectAdmin = fromSession(
+            {
+                ...defaultSessionUser,
+                ability: new Ability<PossibleAbilities>([
+                    { subject: 'Explore', action: ['manage'] },
+                    { subject: 'Project', action: ['manage'] },
+                ]),
+            },
+            'session-cookie',
+        );
+        const execute = (
+            queries: SourceQuery[],
+            caller: RegisteredAccount = account,
+        ) => {
+            const fakes = createRegistryWithFakes();
+            const apiSource = createFakeSource(QuerySourceType.API);
+            fakes.registry.register(apiSource);
+            const { service } = createService(fakes.registry);
+            return {
+                fakes,
+                apiSource,
+                result: service.executeSourceQueries({
+                    ...executionContext,
+                    account: caller,
+                    projectUuid,
+                    queries,
+                    context: QueryExecutionContext.MULTI_SOURCE_QUERY,
+                }),
+            };
+        };
+
+        it('refuses a native query from a non-admin before submitting any node', async () => {
+            const { result, fakes, apiSource } = execute([
+                {
+                    sourceType: QuerySourceType.SEMANTIC_LAYER,
+                    exploreName: 'orders',
+                    dimensions: [],
+                    metrics: [],
+                },
+                nativeQuery,
+            ]);
+
+            await expect(result).rejects.toThrow(ForbiddenError);
+            await expect(result).rejects.toThrow(
+                'Native queries on live sources bypass Lightdash permissions',
+            );
+            expect(apiSource.submitQuery).not.toHaveBeenCalled();
+            expect(
+                fakes.semanticLayerSource.submitQuery,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('runs a native query for a project admin', async () => {
+            const { result, apiSource } = execute([nativeQuery], projectAdmin);
+
+            await expect(result).resolves.toEqual({
+                queries: [
+                    expect.objectContaining({
+                        sourceType: QuerySourceType.API,
+                    }),
+                ],
+            });
+            expect(apiSource.submitQuery).toHaveBeenCalledOnce();
+        });
+
+        it('leaves metric and SQL queries to non-admins', async () => {
+            const { result } = execute([
+                {
+                    sourceType: QuerySourceType.SEMANTIC_LAYER,
+                    exploreName: 'live_accounts',
+                    dimensions: [],
+                    metrics: [],
+                },
+                {
+                    sourceType: QuerySourceType.SQL,
+                    sql: 'SELECT * FROM live.accounts',
+                },
+            ]);
+
+            await expect(result).resolves.toEqual({
+                queries: [expect.anything(), expect.anything()],
+            });
         });
     });
 
