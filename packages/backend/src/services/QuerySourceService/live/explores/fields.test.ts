@@ -1,5 +1,5 @@
 import { ApiConnectorType, DimensionType } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
+import { SENTRY_ISSUES_EXPLORE } from '../integrations/sentry/models';
 import { getLiveBaseLayer } from './build';
 import { type LiveExploreDefinition } from './definition';
 import {
@@ -53,9 +53,9 @@ describe('field edits of several explores', () => {
 
 describe('fields in use', () => {
     const definition: LiveExploreDefinition = {
-        ...HYDRA_USERS_EXPLORE,
+        ...SENTRY_ISSUES_EXPLORE,
         dimensions: [
-            ...HYDRA_USERS_EXPLORE.dimensions,
+            ...SENTRY_ISSUES_EXPLORE.dimensions,
             {
                 name: 'internal_id',
                 apiName: 'internal_id',
@@ -74,9 +74,10 @@ describe('fields in use', () => {
         ],
     };
     const declaredNames = new Set(
-        [...HYDRA_USERS_EXPLORE.dimensions, ...HYDRA_USERS_EXPLORE.metrics].map(
-            ({ name }) => name,
-        ),
+        [
+            ...SENTRY_ISSUES_EXPLORE.dimensions,
+            ...SENTRY_ISSUES_EXPLORE.metrics,
+        ].map(({ name }) => name),
     );
     const inUse = (edits: LiveSourceFieldEdits) =>
         Object.fromEntries(

@@ -11,7 +11,6 @@ import { ga4Integration } from './integrations/ga4';
 import { githubIntegration } from './integrations/github';
 import { googleAdsIntegration } from './integrations/googleAds';
 import { hubspotIntegration } from './integrations/hubspot';
-import { hydraIntegration } from './integrations/hydra';
 import { linkedInAdsIntegration } from './integrations/linkedInAds';
 import { metaAdsIntegration } from './integrations/metaAds';
 import { mixpanelIntegration } from './integrations/mixpanel';
@@ -49,7 +48,6 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.SENTRY]: sentryIntegration,
     [ApiConnectorType.AIRTABLE]: airtableIntegration,
     [ApiConnectorType.STATSIG]: statsigIntegration,
-    [ApiConnectorType.HYDRA]: hydraIntegration,
 };
 
 /** Whether the connector is one this server has an integration for. */

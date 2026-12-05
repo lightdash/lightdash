@@ -3,14 +3,18 @@ import {
     AlreadyExistsError,
     ApiConnectorType,
     ForbiddenError,
+    getHubspotSearchPath,
     getLiveSourceFeatureFlag,
+    HUBSPOT_ORIGIN,
+    HUBSPOT_OWNERS_PATH,
+    HUBSPOT_PATH_PREFIXES,
+    HUBSPOT_SCHEMAS_PATH,
     NotFoundError,
     ParameterError,
     QueryExecutionContext,
     TimeoutError,
     type CreateExternalConnection,
     type ExternalConnection,
-    type HydraObject,
     type LiveSourceAccessRule,
     type PossibleAbilities,
     type UpdateExternalConnection,
@@ -27,6 +31,11 @@ import {
     type LiveSourceStoredModel,
     type LiveSourceStoredModels,
 } from '../../../services/QuerySourceService/live/explores/stored';
+import { hubspotIntegration } from '../../../services/QuerySourceService/live/integrations/hubspot';
+import {
+    HUBSPOT_CUSTOM_OBJECT_SCHEMAS,
+    hubspotSearchPage,
+} from '../../../services/QuerySourceService/live/integrations/hubspot/hubspot.fixtures';
 import { POSTHOG_EVENTS_EXPLORE } from '../../../services/QuerySourceService/live/integrations/postHog/models';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
@@ -37,14 +46,14 @@ import {
 } from '../../models/ExternalConnectionModel';
 import { ExternalConnectionService } from './ExternalConnectionService';
 
-// No integration declares a flag yet, so the tests declare one for every
-// integration but Hydra.
+// The tests declare a flag for every integration but Statsig, which stands in
+// for an integration that declares none.
 vi.mock('@lightdash/common', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@lightdash/common')>();
     return {
         ...actual,
         getLiveSourceFeatureFlag: (connector: string) =>
-            connector === actual.ApiConnectorType.HYDRA
+            connector === actual.ApiConnectorType.STATSIG
                 ? undefined
                 : `live-source-${connector}`,
     };
@@ -1946,19 +1955,22 @@ describe('ExternalConnectionService live source explores', () => {
 
         it('leaves a source whose only missing explore is switched off', async () => {
             const hashes = getLiveSourceDefinitionHashes(
-                ApiConnectorType.HYDRA,
+                ApiConnectorType.SENTRY,
                 neverCurated,
             );
             const { service, projectModel, externalConnectionModel } = setUp([
-                { connectionUuid: 'conn-1', definitionHash: hashes.events },
+                { connectionUuid: 'conn-1', definitionHash: hashes.errors },
             ]);
             externalConnectionModel.listLiveSourceRefs.mockResolvedValue([
                 {
                     ...refs[0],
-                    connector: ApiConnectorType.HYDRA,
+                    connector: ApiConnectorType.SENTRY,
                     state: {
                         ...neverCurated,
-                        explores: { users: { inUse: false } },
+                        explores: {
+                            issues: { inUse: false },
+                            sessions: { inUse: false },
+                        },
                     },
                 },
             ]);
@@ -3812,17 +3824,17 @@ describe('ExternalConnectionService integration feature flags', () => {
             connections: [
                 posthogConnection({
                     apiSource: {
-                        connector: ApiConnectorType.HYDRA,
+                        connector: ApiConnectorType.STATSIG,
                     } as ExternalConnection['apiSource'],
                 }),
             ],
-            disabledIntegrations: [ApiConnectorType.HYDRA],
+            disabledIntegrations: [ApiConnectorType.STATSIG],
         });
 
         await expect(service.list(account, 'proj-1')).resolves.toHaveLength(1);
         expect(featureFlagModel.get).not.toHaveBeenCalledWith(
             expect.objectContaining({
-                featureFlagId: expect.stringContaining('hydra'),
+                featureFlagId: expect.stringContaining('statsig'),
             }),
         );
     });
@@ -3885,42 +3897,35 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 });
 
-describe('ExternalConnectionService explores found by a Refresh, through Hydra', () => {
-    const DEALS: HydraObject = {
-        id: 'Deals',
-        label: 'Deals',
-        recordCount: 20,
-        fields: [
-            { id: 'stage', label: 'Stage', type: 'string' as const },
-            { id: 'amount', label: 'Amount', type: 'number' as const },
-            {
-                id: 'sync_token',
-                label: 'Sync token',
-                type: 'string',
-                system: true,
-            },
-        ],
+describe('ExternalConnectionService explores found by a Refresh, through HubSpot custom objects', () => {
+    const [SUBSCRIPTIONS] = HUBSPOT_CUSTOM_OBJECT_SCHEMAS.results;
+    /** A custom object whose name a declared explore has. */
+    const DEALS_OBJECT = {
+        ...SUBSCRIPTIONS,
+        objectTypeId: '2-777',
+        name: 'deals',
+        fullyQualifiedName: 'p_deals',
+        labels: { singular: 'Deal', plural: 'Deals' },
     };
-    const EVENTS: HydraObject = {
-        id: 'Events',
-        label: 'Events',
-        fields: [{ id: 'kind', label: 'Kind', type: 'string' as const }],
-    };
-    const hydraConnection = (objects: HydraObject[]) =>
+    const DECLARED_EXPLORES = hubspotIntegration.model.explores.map(
+        ({ name }) => `crm_${name}`,
+    );
+    /** The custom objects HubSpot's account has, as the next Refresh sees them. */
+    let customObjects: unknown[] = [];
+    const hubspotConnection = () =>
         posthogConnection({
-            origin: 'https://hydra.lightdash.dev',
-            allowedPathPrefixes: ['/v1/'],
+            origin: HUBSPOT_ORIGIN,
+            allowedPathPrefixes: HUBSPOT_PATH_PREFIXES,
             allowedMethods: ['GET', 'POST'],
             liveSourceName: 'crm',
-            apiSource: { connector: ApiConnectorType.HYDRA, objects },
+            apiSource: { connector: ApiConnectorType.HUBSPOT },
         });
-    /** Changes the objects Hydra's workspace has, as the next Refresh sees them. */
-    const setObjects = (
-        connection: ExternalConnection,
-        objects: HydraObject[],
-    ) => {
-        Object.assign(connection.apiSource ?? {}, { objects });
-    };
+    const json = (body: unknown) => ({
+        status: 200,
+        contentType: 'application/json',
+        headers: {},
+        bodyText: JSON.stringify(body),
+    });
     const lastExplores = (
         projectModel: ReturnType<typeof buildService>['projectModel'],
     ) =>
@@ -3944,13 +3949,35 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             [{ exploreName, inUse: true }],
         );
 
-    it('starts an object it finds off, under the name it keeps, and reports it', async () => {
-        const connection = hydraConnection([]);
-        const { service, externalConnectionModel } = buildService({
-            connections: [connection],
+    beforeEach(() => {
+        customObjects = [];
+        mockSecureFetch.mockReset();
+        // Property lists and owners are empty; the schemas call lists the
+        // custom objects; a subscriptions search matches 20 records.
+        mockSecureFetch.mockImplementation(async (url) => {
+            const { pathname } = new URL(String(url));
+            if (pathname === HUBSPOT_SCHEMAS_PATH) {
+                return json({ results: customObjects });
+            }
+            if (
+                pathname.startsWith('/crm/v3/properties/') ||
+                pathname === HUBSPOT_OWNERS_PATH
+            ) {
+                return json({ results: [] });
+            }
+            if (pathname === getHubspotSearchPath(SUBSCRIPTIONS.objectTypeId)) {
+                return json(hubspotSearchPage([], 20));
+            }
+            throw new Error(`unexpected call to ${url}`);
+        });
+    });
+
+    it('starts a custom object it finds off, under the name it keeps, and reports it', async () => {
+        const { service } = buildService({
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        setObjects(connection, [DEALS]);
+        customObjects = [SUBSCRIPTIONS];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -3958,59 +3985,63 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.addedExplores).toEqual(['crm_deals']);
+        expect(summary.addedExplores).toEqual(['crm_subscriptions']);
         const { explores } = await service.getLiveSourceFields(
             account,
             'proj-1',
             'conn-1',
         );
         expect(
-            explores.find(({ exploreName }) => exploreName === 'crm_deals'),
+            explores.find(
+                ({ exploreName }) => exploreName === 'crm_subscriptions',
+            ),
         ).toMatchObject({ inUse: false });
     });
 
-    it('builds the explore of an object an admin turns on, with off-by-default fields hidden', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('builds the explore of a custom object an admin turns on, with off-by-default fields hidden', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
         expect(
             lastExplores(projectModel).map(({ name }) => name),
-        ).not.toContain('crm_deals');
+        ).not.toContain('crm_subscriptions');
 
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
 
-        const deals = lastExplores(projectModel).find(
-            ({ name }) => name === 'crm_deals',
+        const subscriptions = lastExplores(projectModel).find(
+            ({ name }) => name === 'crm_subscriptions',
         );
-        expect(deals?.apiSource?.apiName).toBe('Deals');
-        const { dimensions } = deals!.tables.crm_deals;
+        expect(subscriptions?.apiSource?.apiName).toBe('2-123456');
+        const { dimensions } = subscriptions!.tables.crm_subscriptions;
         expect(Object.keys(dimensions)).toEqual(
-            expect.arrayContaining(['id', 'stage', 'amount']),
+            expect.arrayContaining(['id', 'plan', 'plan_label', 'seats']),
         );
-        expect(dimensions.sync_token).toBeUndefined();
+        // A HubSpot hs_ system property starts off
+        expect(dimensions.hs_merged_object_ids).toBeUndefined();
     });
 
-    it('leaves out an object whose name another explore of the project holds', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('leaves out a custom object whose name another explore of the project holds', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
-            takenExploreNames: ['crm_deals'],
+            connections: [hubspotConnection()],
+            takenExploreNames: ['crm_subscriptions'],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
 
-        expect(lastExplores(projectModel).map(({ name }) => name)).toEqual([
-            'crm_events',
-            'crm_users',
-        ]);
+        expect(lastExplores(projectModel).map(({ name }) => name)).toEqual(
+            DECLARED_EXPLORES,
+        );
     });
 
-    it('leaves out an object whose name a declared explore has', async () => {
-        const connection = hydraConnection([EVENTS]);
-        const { service } = buildService({ connections: [connection] });
+    it('leaves out a custom object whose name a declared explore has', async () => {
+        customObjects = [DEALS_OBJECT];
+        const { service, projectModel } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
         const { explores } = await service.getLiveSourceFields(
@@ -4018,29 +4049,31 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'proj-1',
             'conn-1',
         );
-        expect(explores.map(({ exploreName }) => exploreName)).toEqual([
-            'crm_events',
-            'crm_users',
-        ]);
+        expect(explores.map(({ exploreName }) => exploreName)).toEqual(
+            DECLARED_EXPLORES,
+        );
+        expect(
+            lastExplores(projectModel).find(({ name }) => name === 'crm_deals')
+                ?.apiSource?.apiName,
+        ).not.toBe(DEALS_OBJECT.objectTypeId);
     });
 
-    it('keeps an object explore the source has built when a deploy rebuilds it', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('keeps a custom object explore the source has built when a deploy rebuilds it', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel, externalConnectionModel } = buildService(
-            { connections: [connection] },
+            { connections: [hubspotConnection()] },
         );
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        // Built while object explores still started on
+        // Built while custom object explores still started on
         projectModel.getApiSourceExploreNames.mockResolvedValue([
-            'crm_events',
-            'crm_users',
-            'crm_deals',
+            ...DECLARED_EXPLORES,
+            'crm_subscriptions',
         ]);
         externalConnectionModel.listLiveSourceRefs.mockResolvedValue([
             {
                 externalConnectionUuid: 'conn-1',
                 projectUuid: 'proj-1',
-                connector: ApiConnectorType.HYDRA,
+                connector: ApiConnectorType.HUBSPOT,
                 state: await externalConnectionModel.getLiveSourceFieldState(
                     'conn-1',
                 ),
@@ -4055,28 +4088,33 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
         ).resolves.toEqual({ rebuilt: 1, failed: 0 });
 
         expect(lastExplores(projectModel).map(({ name }) => name)).toEqual([
-            'crm_events',
-            'crm_users',
-            'crm_deals',
+            ...DECLARED_EXPLORES,
+            'crm_subscriptions',
         ]);
         const state =
             await externalConnectionModel.getLiveSourceFieldState('conn-1');
-        expect(state.explores).toMatchObject({ deals: { inUse: true } });
+        expect(state.explores).toMatchObject({
+            subscriptions: { inUse: true },
+        });
     });
 
     it('refuses to edit an explore the source does not have', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
         await expect(turnOn(service, 'crm_x')).rejects.toThrow(ParameterError);
     });
 
-    it('queries an object explore, and refuses an object it does not have', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+    it('queries a custom object explore, and refuses a custom object it does not have', async () => {
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
         const source = await service.getLiveSource(
             account,
             'proj-1',
@@ -4086,49 +4124,41 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
 
         const result = await runLiveRequest(source, {
             query: JSON.stringify({
-                object: 'Deals',
-                dimensions: ['stage'],
-                metrics: ['record_count'],
+                kind: 'count',
+                object: SUBSCRIPTIONS.objectTypeId,
                 filters: [],
-                orderBy: [],
-                limit: 10,
             }),
-            limit: 10,
+            limit: 1,
         });
-        const total = result.rows.reduce(
-            (sum, row) => sum + Number(row.record_count),
-            0,
-        );
-        expect(total).toBe(20);
+        expect(result.rows).toEqual([{ total: 20 }]);
 
+        mockSecureFetch.mockClear();
         await expect(
             runLiveRequest(source, {
                 query: JSON.stringify({
-                    object: 'Other',
-                    dimensions: ['stage'],
-                    metrics: ['record_count'],
+                    kind: 'count',
+                    object: '2-999',
                     filters: [],
-                    orderBy: [],
-                    limit: 10,
                 }),
-                limit: 10,
+                limit: 1,
             }),
-        ).rejects.toThrow('Hydra has no object Other');
+        ).rejects.toThrow();
+        expect(mockSecureFetch).not.toHaveBeenCalled();
     });
 
-    it('drops the explore of an object a Refresh no longer finds, and reports it', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('drops the explore of a custom object a Refresh no longer finds, and reports it', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
         projectModel.getApiSourceFieldIds.mockResolvedValue(
             lastExplores(projectModel).flatMap(({ apiSource }) =>
                 Object.keys(apiSource?.fields ?? {}),
             ),
         );
-        setObjects(connection, []);
+        customObjects = [];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -4136,32 +4166,39 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.removedExplores).toEqual(['crm_deals']);
+        expect(summary.removedExplores).toEqual(['crm_subscriptions']);
         expect(
             lastExplores(projectModel).map(({ name }) => name),
-        ).not.toContain('crm_deals');
+        ).not.toContain('crm_subscriptions');
     });
 
     it('starts new fields of an explore it has as their definition says', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
-        setObjects(connection, [
+        await turnOn(service, 'crm_subscriptions');
+        customObjects = [
             {
-                ...DEALS,
-                fields: [
-                    ...DEALS.fields,
-                    { id: 'owner', label: 'Owner', type: 'string' },
+                ...SUBSCRIPTIONS,
+                properties: [
+                    ...SUBSCRIPTIONS.properties,
                     {
-                        id: 'etag',
+                        name: 'region',
+                        label: 'Region',
+                        type: 'string',
+                        fieldType: 'text',
+                    },
+                    {
+                        name: 'hs_etag',
                         label: 'Etag',
                         type: 'string',
-                        system: true,
+                        fieldType: 'text',
                     },
                 ],
             },
-        ]);
+        ];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -4169,21 +4206,24 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.addedFields).toEqual({ crm_deals: ['owner', 'etag'] });
+        expect(summary.addedFields).toEqual({
+            crm_subscriptions: ['region', 'hs_etag'],
+        });
         const { explores } = await service.getLiveSourceFields(
             account,
             'proj-1',
             'conn-1',
         );
-        const deals =
-            explores.find(({ exploreName }) => exploreName === 'crm_deals')
-                ?.fields ?? [];
-        expect(deals.find(({ name }) => name === 'owner')).toMatchObject({
-            inUse: true,
-        });
-        expect(deals.find(({ name }) => name === 'etag')).toMatchObject({
-            inUse: false,
-        });
+        const subscriptions =
+            explores.find(
+                ({ exploreName }) => exploreName === 'crm_subscriptions',
+            )?.fields ?? [];
+        expect(
+            subscriptions.find(({ name }) => name === 'region'),
+        ).toMatchObject({ inUse: true });
+        expect(
+            subscriptions.find(({ name }) => name === 'hs_etag'),
+        ).toMatchObject({ inUse: false });
     });
 });
 

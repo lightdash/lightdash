@@ -10,7 +10,6 @@ import { AIRTABLE_TOKEN_FORM } from './airtableConnection';
 import { ATTIO_TOKEN_FORM } from './attioConnection';
 import { GITHUB_TOKEN_FORM } from './githubConnection';
 import { HUBSPOT_TOKEN_FORM } from './hubspotConnection';
-import { HYDRA_TOKEN_FORM } from './hydraConnection';
 import airtableIcon from './icons/airtable.svg';
 import amplitudeIcon from './icons/amplitude.svg';
 import attioIcon from './icons/attio.svg';
@@ -19,7 +18,6 @@ import googleAdsIcon from './icons/google-ads.svg';
 import googleAnalyticsIcon from './icons/google-analytics.svg';
 import googleSearchConsoleIcon from './icons/google-search-console.svg';
 import hubspotIcon from './icons/hubspot.svg';
-import hydraIcon from './icons/hydra.svg';
 import jiraIcon from './icons/jira.svg';
 import linkedinAdsIcon from './icons/linkedin-ads.svg';
 import metaAdsIcon from './icons/meta-ads.svg';
@@ -95,7 +93,6 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.SENTRY]: sentryIcon,
     [ApiConnectorType.AIRTABLE]: airtableIcon,
     [ApiConnectorType.STATSIG]: statsigIcon,
-    [ApiConnectorType.HYDRA]: hydraIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -133,7 +130,6 @@ const DISPLAY_ORDER = [
     ApiConnectorType.SENTRY,
     ApiConnectorType.AIRTABLE,
     ApiConnectorType.STATSIG,
-    ApiConnectorType.HYDRA,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */
@@ -147,7 +143,6 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.SENTRY]: SENTRY_TOKEN_FORM,
     [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
     [ApiConnectorType.STATSIG]: STATSIG_TOKEN_FORM,
-    [ApiConnectorType.HYDRA]: HYDRA_TOKEN_FORM,
 };
 
 const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {

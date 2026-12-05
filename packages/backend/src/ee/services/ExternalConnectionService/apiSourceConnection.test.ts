@@ -1,7 +1,5 @@
 import {
     ApiConnectorType,
-    HYDRA_DEFAULT_SOURCE,
-    HYDRA_ORIGIN,
     ParameterError,
     type CreateExternalConnection,
     type ExternalConnectionApiSource,
@@ -269,33 +267,6 @@ describe('Google Ads connections', () => {
             validateApiSourceConnection({ ...valid, ...override }),
         ).toThrow(ParameterError);
     });
-});
-
-describe('Hydra connections', () => {
-    const hydra = (overrides: Record<string, unknown>) =>
-        config({
-            origin: HYDRA_ORIGIN,
-            apiSource: {
-                ...HYDRA_DEFAULT_SOURCE,
-                ...overrides,
-            } as ExternalConnectionApiSource,
-        });
-
-    it('accepts the default settings', () => {
-        expect(() => validateApiSourceConnection(hydra({}))).not.toThrow();
-    });
-
-    it.each([
-        [{ rowCount: -1 }, 'rowCount must be a whole number from 0 to 100000'],
-        [{ latencyMs: 500 }, 'latencyMs is not a Hydra setting'],
-    ])(
-        'refuses %o, naming the field and what is wrong',
-        (overrides, message) => {
-            expect(() => validateApiSourceConnection(hydra(overrides))).toThrow(
-                new ParameterError(`The Hydra setting ${message}`),
-            );
-        },
-    );
 });
 
 describe('Supabase keys', () => {

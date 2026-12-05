@@ -1532,24 +1532,26 @@ describe('ProjectModel', () => {
             tracker.reset();
             tracker.on.select('external_connections').response([
                 {
-                    name: 'Product Hydra',
-                    source_name: 'hydra',
-                    connector: ApiConnectorType.HYDRA,
+                    name: 'Product Sentry',
+                    source_name: 'sentry',
+                    connector: ApiConnectorType.SENTRY,
                     api_source: {
-                        connector: ApiConnectorType.HYDRA,
-                        explores: { events: { inUse: false } },
+                        connector: ApiConnectorType.SENTRY,
+                        organizationSlug: 'acme',
+                        projectSlugs: ['web'],
+                        explores: { errors: { inUse: false } },
                     },
                 },
             ]);
             vi.spyOn(model, 'findExploresFromCache').mockResolvedValueOnce({});
 
             await expect(
-                model.getExploreFromCache(projectUuid, 'hydra_events'),
+                model.getExploreFromCache(projectUuid, 'sentry_errors'),
             ).rejects.toEqual(
                 new LiveExploreSwitchedOffError({
-                    exploreName: 'hydra_events',
-                    sourceName: 'Product Hydra',
-                    exploreLabel: 'Events',
+                    exploreName: 'sentry_errors',
+                    sourceName: 'Product Sentry',
+                    exploreLabel: 'Errors',
                 }),
             );
         });

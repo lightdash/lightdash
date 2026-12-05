@@ -2,7 +2,6 @@ import {
     ApiConnectorType,
     DimensionType,
     getItemMap,
-    HYDRA_DEFAULT_SOURCE,
     ParameterError,
     UnexpectedServerError,
     type MetricQuery,
@@ -29,15 +28,8 @@ const [ADS] = buildLiveExplores({
         loginCustomerId: null,
     },
 });
-const [EVENTS] = buildLiveExplores({
-    connectionUuid: 'c2',
-    sourceName: 'hydra',
-    name: 'Hydra',
-    apiSource: HYDRA_DEFAULT_SOURCE,
-});
 
 const ads = (name: string) => `${ADS.name}_${name}`;
-const events = (name: string) => `${EVENTS.name}_${name}`;
 
 const column = (reference: string, type: DimensionType) => ({
     reference,
@@ -109,21 +101,21 @@ describe('toLiveRegroupMetrics', () => {
     it('refuses a non-additive metric, naming it and the regrouped field', () => {
         const regroup = () =>
             toLiveRegroupMetrics({
-                explore: EVENTS,
-                metricIds: [events('event_count'), events('unique_users')],
+                explore: ADS,
+                metricIds: [ads('clicks'), ads('average_cpm')],
                 across: 'Date',
             });
         expect(regroup).toThrow(ParameterError);
         expect(regroup).toThrow(
-            "Unique users can't be combined across Date; use a built-in grain.",
+            "Average CPM can't be combined across Date; use a built-in grain.",
         );
     });
 
     it('refuses a metric the explore lacks as our error', () => {
         expect(() =>
             toLiveRegroupMetrics({
-                explore: EVENTS,
-                metricIds: [events('missing')],
+                explore: ADS,
+                metricIds: [ads('missing')],
                 across: 'Date',
             }),
         ).toThrow(UnexpectedServerError);
