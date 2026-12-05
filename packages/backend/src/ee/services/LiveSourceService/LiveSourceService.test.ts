@@ -1254,27 +1254,48 @@ describe('LiveSourceService live source writes', () => {
         );
     });
 
-    it('tracks a live source by kind and integration', async () => {
-        const { service, connectionService, analytics } = buildService();
+    it('tracks a live source lifecycle under live_source events', async () => {
+        const { connectionService, analytics } = buildService();
         await connectionService.create(account, 'proj-1', postHogCreate);
+        await connectionService.update(account, 'proj-1', 'conn-1', {
+            name: 'PostHog EU',
+        });
+        await connectionService.rotateSecret(
+            account,
+            'proj-1',
+            'conn-1',
+            'phx_rotated',
+        );
         await connectionService.delete(account, 'proj-1', 'conn-1');
 
+        const properties = {
+            organizationId: 'org-1',
+            projectId: 'proj-1',
+            externalConnectionUuid: 'conn-1',
+            integration: ApiConnectorType.POSTHOG,
+        };
         const tracked = analytics.track.mock.calls.map(([event]) => event);
         expect(tracked).toEqual([
-            expect.objectContaining({
-                event: 'external_connection.created',
-                properties: expect.objectContaining({
-                    connectionKind: 'live_source',
-                    integration: ApiConnectorType.POSTHOG,
-                }),
-            }),
-            expect.objectContaining({
-                event: 'external_connection.deleted',
-                properties: expect.objectContaining({
-                    connectionKind: 'live_source',
-                    integration: ApiConnectorType.POSTHOG,
-                }),
-            }),
+            {
+                event: 'live_source.created',
+                userId: account.user.id,
+                properties: { ...properties, authType: 'bearer_token' },
+            },
+            {
+                event: 'live_source.updated',
+                userId: account.user.id,
+                properties,
+            },
+            {
+                event: 'live_source.secret_rotated',
+                userId: account.user.id,
+                properties,
+            },
+            {
+                event: 'live_source.deleted',
+                userId: account.user.id,
+                properties,
+            },
         ]);
     });
 

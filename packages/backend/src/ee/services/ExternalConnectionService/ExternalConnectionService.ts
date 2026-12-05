@@ -329,17 +329,25 @@ export class ExternalConnectionService extends BaseService {
             ),
             explorePrefix,
         );
-        this.analytics.track({
-            event: 'external_connection.created',
-            userId: account.user.id,
-            properties: {
-                organizationId: organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connection.externalConnectionUuid,
-                ...connectionKindProperties(connection),
-                authType: connection.type,
-            },
-        });
+        if (connection.kind === 'live_source') {
+            this.liveSourceService.trackLiveSourceLifecycle(
+                account,
+                'created',
+                connection,
+            );
+        } else {
+            this.analytics.track({
+                event: 'external_connection.created',
+                userId: account.user.id,
+                properties: {
+                    organizationId: organizationUuid,
+                    projectId: projectUuid,
+                    externalConnectionUuid: connection.externalConnectionUuid,
+                    ...connectionKindProperties(connection),
+                    authType: connection.type,
+                },
+            });
+        }
         await this.liveSourceService.scheduleApiSourceSchemaScan(
             account,
             connection,
@@ -793,16 +801,24 @@ export class ExternalConnectionService extends BaseService {
                 connectionUuid,
             );
         }
-        this.analytics.track({
-            event: 'external_connection.updated',
-            userId: account.user.id,
-            properties: {
-                organizationId: existing.organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connectionUuid,
-                ...connectionKindProperties(updated),
-            },
-        });
+        if (updated.kind === 'live_source') {
+            this.liveSourceService.trackLiveSourceLifecycle(
+                account,
+                'updated',
+                updated,
+            );
+        } else {
+            this.analytics.track({
+                event: 'external_connection.updated',
+                userId: account.user.id,
+                properties: {
+                    organizationId: existing.organizationUuid,
+                    projectId: projectUuid,
+                    externalConnectionUuid: connectionUuid,
+                    ...connectionKindProperties(updated),
+                },
+            });
+        }
         if (
             data.secret !== undefined ||
             !isEqual(updated.apiSource, existing.apiSource)
@@ -851,17 +867,23 @@ export class ExternalConnectionService extends BaseService {
                 projectUuid,
                 connectionUuid,
             );
+            this.liveSourceService.trackLiveSourceLifecycle(
+                account,
+                'deleted',
+                existing,
+            );
+        } else {
+            this.analytics.track({
+                event: 'external_connection.deleted',
+                userId: account.user.id,
+                properties: {
+                    organizationId: existing.organizationUuid,
+                    projectId: projectUuid,
+                    externalConnectionUuid: connectionUuid,
+                    ...connectionKindProperties(existing),
+                },
+            });
         }
-        this.analytics.track({
-            event: 'external_connection.deleted',
-            userId: account.user.id,
-            properties: {
-                organizationId: existing.organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connectionUuid,
-                ...connectionKindProperties(existing),
-            },
-        });
     }
 
     async rotateSecret(
@@ -883,15 +905,23 @@ export class ExternalConnectionService extends BaseService {
                 connectionUuid,
             );
         }
-        this.analytics.track({
-            event: 'external_connection.secret_rotated',
-            userId: account.user.id,
-            properties: {
-                organizationId: existing.organizationUuid,
-                projectId: projectUuid,
-                externalConnectionUuid: connectionUuid,
-            },
-        });
+        if (existing.kind === 'live_source') {
+            this.liveSourceService.trackLiveSourceLifecycle(
+                account,
+                'secret_rotated',
+                existing,
+            );
+        } else {
+            this.analytics.track({
+                event: 'external_connection.secret_rotated',
+                userId: account.user.id,
+                properties: {
+                    organizationId: existing.organizationUuid,
+                    projectId: projectUuid,
+                    externalConnectionUuid: connectionUuid,
+                },
+            });
+        }
         return this.getOwnedConnection(account, projectUuid, connectionUuid);
     }
 

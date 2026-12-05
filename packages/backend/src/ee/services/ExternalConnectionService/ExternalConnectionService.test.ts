@@ -159,6 +159,7 @@ function buildService(opts: {
             opts.getSampleConnectionUuidFn ??
             vi.fn().mockResolvedValue(connectionUuid),
         linkToApp: opts.linkToAppFn ?? vi.fn().mockResolvedValue(undefined),
+        softDelete: vi.fn().mockResolvedValue(undefined),
         findApp:
             opts.findAppFn ??
             vi.fn().mockResolvedValue({
@@ -177,6 +178,7 @@ function buildService(opts: {
                 providers: {},
             }),
     };
+    const analytics = { track: vi.fn() };
     const serviceArgs = {
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
@@ -218,7 +220,7 @@ function buildService(opts: {
                 directOnly: false,
             }),
         } as never,
-        analytics: { track: vi.fn() } as never,
+        analytics,
         googleTokenProvider: {
             getAccessToken: vi.fn().mockResolvedValue('test-access-token'),
         } as never,
@@ -246,7 +248,7 @@ function buildService(opts: {
         ).createAuditedAbility(),
     );
 
-    return { service, model, orgAiCopilotConfigResolver };
+    return { service, model, orgAiCopilotConfigResolver, analytics };
 }
 
 // Spy on createAuditedAbility to control the CASL decision
@@ -481,6 +483,36 @@ describe('ExternalConnectionService linked app usage', () => {
 // -------------------------------------------------------------------
 // update — auth type switches must not carry the old secret/fields across
 // -------------------------------------------------------------------
+describe('ExternalConnectionService data app lifecycle events', () => {
+    it('keeps external_connection events for data app connections', async () => {
+        const { service, analytics } = buildService({});
+        mockAdminAbility(service);
+        await service.update(adminAccount, projectUuid, connectionUuid, {
+            name: 'Renamed',
+        });
+        await service.delete(adminAccount, projectUuid, connectionUuid);
+        const properties = {
+            organizationId: orgUuid,
+            projectId: projectUuid,
+            externalConnectionUuid: connectionUuid,
+            connectionKind: 'data_app',
+            integration: null,
+        };
+        expect(analytics.track.mock.calls.map(([event]) => event)).toEqual([
+            {
+                event: 'external_connection.updated',
+                userId: 'user-1',
+                properties,
+            },
+            {
+                event: 'external_connection.deleted',
+                userId: 'user-1',
+                properties,
+            },
+        ]);
+    });
+});
+
 describe('ExternalConnectionService.update type switches', () => {
     const googleConnection: ExternalConnection = {
         ...connection,
