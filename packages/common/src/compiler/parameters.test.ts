@@ -15,6 +15,14 @@ import {
 } from './parameters';
 
 describe('getParameterReferences', () => {
+    it('reads a range end compared in a format expression', () => {
+        expect(
+            getParameterReferences(
+                '${ld.parameters.orders.period.start=="2026-01-01"?"$":"€"}0,0',
+            ),
+        ).toEqual(['orders.period.start']);
+    });
+
     describe('Project-level parameters', () => {
         it('should extract project parameter with lightdash.parameters format', () => {
             const sql =
@@ -507,6 +515,35 @@ describe('getMissingRequiredParameters', () => {
         expect(result).toEqual(['region']);
     });
 
+    it('flags a range whose default is unreadable', () => {
+        expect(
+            getMissingRequiredParameters(
+                ['period.start'],
+                {},
+                {
+                    period: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 101 years',
+                    },
+                },
+            ),
+        ).toEqual(['period']);
+        expect(
+            getMissingRequiredParameters(
+                ['period.start'],
+                {},
+                {
+                    period: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 7 days',
+                    },
+                },
+            ),
+        ).toEqual([]);
+    });
+
     it('does not flag a parameter that has a value', () => {
         const result = getMissingRequiredParameters(
             ['region'],
@@ -579,6 +616,18 @@ describe('validateParameterConfiguration', () => {
         const result = validateParameterConfiguration({});
         expect(result.isValid).toBe(true);
         expect(result.error).toBeNull();
+    });
+
+    it('should fail for a date_range parameter with options', () => {
+        const result = validateParameterConfiguration({
+            period: {
+                label: 'Period',
+                type: 'date_range',
+                options: ['inThePast 14 days'],
+            },
+        });
+        expect(result.isValid).toBe(false);
+        expect(result.error).toContain('date_range parameters take no options');
     });
 
     it('should pass for parameter with options', () => {
@@ -845,6 +894,14 @@ describe('date_range parameter references', () => {
         );
     });
 
+    it('keeps the plain message for a model name used as a parameter', () => {
+        expect(() =>
+            validateParameterReferences('orders', ['orders'], available),
+        ).toThrow(
+            /^Failed to compile explore "orders"\. Missing parameters: orders\.$/,
+        );
+    });
+
     it('rejects .start or .end on a parameter that is not a date_range', () => {
         expect(() =>
             validateParameterReferences('orders', ['country.end'], available),
@@ -987,6 +1044,16 @@ describe('model date_range references', () => {
         expect(() =>
             validateParameterReferences('orders', [reference], available),
         ).toThrow(hint);
+    });
+
+    it('gives no range hint for a model parameter named start', () => {
+        const withStart = getAvailableParameterNames(
+            {},
+            { 'orders.start': { label: 'Start' } },
+        );
+        expect(() =>
+            validateParameterReferences('orders', ['orders'], withStart),
+        ).toThrow(/^(?!.*on its own).*Missing parameters: orders/);
     });
 
     it('rejects a project range end that also names a model parameter', () => {

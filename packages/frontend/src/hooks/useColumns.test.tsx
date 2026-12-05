@@ -18,6 +18,7 @@ import {
     formatResultsTableCell,
     getJsonCellValue,
     getFormattedValueCell,
+    getTableRowsResolvedDateRanges,
     getJsonLikeString,
     getValueCell,
 } from './useColumns';
@@ -935,5 +936,51 @@ describe('formatCellContent - Parameter-based formatting', () => {
         expect(formatCellContent(data, mockItem, { symbol: '¥' })).toBe(
             '¥5,000.75',
         );
+    });
+});
+
+describe('getTableRowsResolvedDateRanges', () => {
+    const primary = {
+        resolvedDateRanges: {
+            period: { start: '2026-11-27', end: '2026-12-03' },
+        },
+    };
+    const unpivoted = {
+        resolvedDateRanges: {
+            period: { start: '2026-11-28', end: '2026-12-04' },
+        },
+    };
+
+    test('reads the unpivoted run when the table shows its rows', () => {
+        expect(
+            getTableRowsResolvedDateRanges({
+                mergeResults: null,
+                unpivotedEnabled: true,
+                unpivotedQueryResults: unpivoted,
+                queryResults: primary,
+            }),
+        ).toBe(unpivoted.resolvedDateRanges);
+    });
+
+    test('reads the chart run when there is no unpivoted run', () => {
+        expect(
+            getTableRowsResolvedDateRanges({
+                mergeResults: null,
+                unpivotedEnabled: false,
+                unpivotedQueryResults: unpivoted,
+                queryResults: primary,
+            }),
+        ).toBe(primary.resolvedDateRanges);
+    });
+
+    test("reads a merge's unpivoted run before its chart run", () => {
+        expect(
+            getTableRowsResolvedDateRanges({
+                mergeResults: { results: primary, unpivotedResults: unpivoted },
+                unpivotedEnabled: false,
+                unpivotedQueryResults: {},
+                queryResults: {},
+            }),
+        ).toBe(unpivoted.resolvedDateRanges);
     });
 });

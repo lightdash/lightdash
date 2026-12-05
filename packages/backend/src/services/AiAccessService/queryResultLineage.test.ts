@@ -96,6 +96,24 @@ it('strips every server-owned result binding from client parameters', () => {
     ).toBeUndefined();
 });
 
+test('stores range dates only when the query resolved some', () => {
+    const client = { sql: 'SELECT 1' } as ExecuteAsyncQueryRequestParams;
+    const stored = (resolvedDateRanges: Record<string, never> | undefined) =>
+        JSON.parse(
+            JSON.stringify(
+                getQueryResultRequestParameters(client, { resolvedDateRanges }),
+            ),
+        );
+    expect(stored({})).not.toHaveProperty('resolvedDateRanges');
+    expect(
+        getQueryResultRequestParameters(client, {
+            resolvedDateRanges: {
+                period: { start: '2026-11-27', end: '2026-12-03' },
+            },
+        }).resolvedDateRanges,
+    ).toEqual({ period: { start: '2026-11-27', end: '2026-12-03' } });
+});
+
 describe('round 23 conservative entitlement scope', () => {
     const controls = (region: string, unrelated = 'same') => ({
         userAttributes: { region: [region], unrelated: [unrelated] },

@@ -19,6 +19,7 @@ import {
     rankCatalog,
 } from '../decisions/catalogRanking';
 import type { FindExploresFn } from '../types/aiAgentDependencies';
+import { type StartOfWeekByExplore } from '../utils/appliedParameters';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import type { ExecuteStructuredToolResult } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -45,6 +46,7 @@ type Dependencies = {
     conversation?: AgentDecisionContext;
     projectParameterDefinitions?: ParameterDefinitions;
     queryTimezone?: string | null;
+    startOfWeekByExplore?: StartOfWeekByExplore;
     availableExplores: Explore[];
     // FTS catalog search, reused as a fuzzy fallback when literal grep is dry.
     findExplores: FindExploresFn;
@@ -590,6 +592,7 @@ const runGrepFields = async (
         | 'conversation'
         | 'projectParameterDefinitions'
         | 'queryTimezone'
+        | 'startOfWeekByExplore'
     >,
 ): Promise<GrepFieldsExecuteResult> => {
     // A typo'd or out-of-scope explore name would otherwise scope to zero
@@ -799,6 +802,7 @@ const runGrepFields = async (
                   ranking.queryTimezone ?? null,
                   ranked.fieldRanks,
                   ranked.exploreRanks,
+                  ranking.startOfWeekByExplore ?? {},
               )
             : null,
         ranked?.ambiguous ? CATALOG_AMBIGUITY_GUIDANCE : null,
@@ -876,6 +880,7 @@ export const executeGrepFields = async (
         conversation,
         projectParameterDefinitions,
         queryTimezone,
+        startOfWeekByExplore,
     }: Dependencies,
 ): Promise<GrepFieldsExecuteResult> =>
     runGrepFields(
@@ -888,6 +893,7 @@ export const executeGrepFields = async (
             conversation,
             projectParameterDefinitions,
             queryTimezone,
+            startOfWeekByExplore,
         },
     );
 

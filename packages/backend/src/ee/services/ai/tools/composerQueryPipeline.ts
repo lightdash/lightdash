@@ -26,7 +26,10 @@ import {
 } from '@lightdash/common';
 import { stringify } from 'csv-stringify/sync';
 import type { ComposerNodeStatus } from '../types/aiAgentDependencies';
-import { getAppliedParameters } from '../utils/appliedParameters';
+import {
+    getAppliedParameters,
+    type StartOfWeekByExplore,
+} from '../utils/appliedParameters';
 import { validateQueryParameters } from '../utils/validators';
 import { resolveComposerQueryNode } from './composerSemanticLayerNode';
 import { validateSelectOnly } from './runSql';
@@ -98,6 +101,7 @@ export const buildComposerQueryPipeline = ({
     explores,
     projectParameterDefinitions,
     queryTimezone,
+    startOfWeekByExplore,
     reusableNodes,
     scopeName = 'thread',
     enablePythonNodes,
@@ -109,6 +113,7 @@ export const buildComposerQueryPipeline = ({
     explores: Explore[];
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    startOfWeekByExplore: StartOfWeekByExplore;
     reusableNodes: ThreadComposerQueryNode[];
     scopeName?: ComposerNodeScopeName;
     enablePythonNodes: boolean;
@@ -167,6 +172,7 @@ export const buildComposerQueryPipeline = ({
                   node,
                   node.parameters ?? null,
                   queryTimezone,
+                  startOfWeekByExplore,
               )
             : null;
         return applied ? [{ nodeId: node.nodeId, ...applied }] : [];

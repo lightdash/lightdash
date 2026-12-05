@@ -6204,7 +6204,6 @@ Example B — "Revenue by month with year-over-year comparison"
                               "properties": {
                                 "unitOfTime": {
                                   "enum": [
-                                    "days",
                                     "weeks",
                                     "months",
                                     "quarters",
@@ -6221,6 +6220,7 @@ Example B — "Revenue by month with year-over-year comparison"
                             "values": {
                               "description": "Always [1].",
                               "items": {
+                                "const": 1,
                                 "type": "number",
                               },
                               "maxItems": 1,
@@ -18021,7 +18021,6 @@ Example B — "Revenue by month with year-over-year comparison"
                         "properties": {
                           "unitOfTime": {
                             "enum": [
-                              "days",
                               "weeks",
                               "months",
                               "quarters",
@@ -18038,6 +18037,7 @@ Example B — "Revenue by month with year-over-year comparison"
                       "values": {
                         "description": "Always [1].",
                         "items": {
+                          "const": 1,
                           "type": "number",
                         },
                         "maxItems": 1,
@@ -18383,7 +18383,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18400,6 +18399,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -18540,7 +18540,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18557,6 +18556,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -18905,7 +18905,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18922,6 +18921,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -19062,7 +19062,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -19079,6 +19078,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -20611,7 +20611,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -20628,6 +20627,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -21522,7 +21522,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -21539,6 +21538,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -21679,7 +21679,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -21696,6 +21695,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -24953,12 +24953,164 @@ Use a metric's default time dimension unless the user asks for a different one.
                                           },
                                           "type": "array",
                                         },
+                                        {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "enum": [
+                                                    "inThePast",
+                                                    "inTheNext",
+                                                  ],
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "completed": {
+                                                      "description": "true: whole periods only, excluding the current one.",
+                                                      "type": "boolean",
+                                                    },
+                                                    "unitOfTime": {
+                                                      "enum": [
+                                                        "days",
+                                                        "weeks",
+                                                        "months",
+                                                        "quarters",
+                                                        "years",
+                                                      ],
+                                                      "type": "string",
+                                                    },
+                                                  },
+                                                  "required": [
+                                                    "unitOfTime",
+                                                    "completed",
+                                                  ],
+                                                  "type": "object",
+                                                },
+                                                "values": {
+                                                  "description": "Number of periods.",
+                                                  "items": {
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 9007199254740991,
+                                                    "type": "integer",
+                                                  },
+                                                  "maxItems": 1,
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "const": "inTheCurrent",
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "unitOfTime": {
+                                                      "enum": [
+                                                        "weeks",
+                                                        "months",
+                                                        "quarters",
+                                                        "years",
+                                                      ],
+                                                      "type": "string",
+                                                    },
+                                                  },
+                                                  "required": [
+                                                    "unitOfTime",
+                                                  ],
+                                                  "type": "object",
+                                                },
+                                                "values": {
+                                                  "description": "Always [1].",
+                                                  "items": {
+                                                    "const": 1,
+                                                    "type": "number",
+                                                  },
+                                                  "maxItems": 1,
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "const": "inBetween",
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "type": "null",
+                                                },
+                                                "values": {
+                                                  "description": "Inclusive start and end, YYYY-MM-DD.",
+                                                  "items": {
+                                                    "type": "string",
+                                                  },
+                                                  "maxItems": 2,
+                                                  "minItems": 2,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                          ],
+                                          "description": "A date_range value, e.g. {"operator":"inThePast","values":[14],"settings":{"unitOfTime":"days","completed":false}}.",
+                                        },
                                       ],
                                     },
                                     {
                                       "type": "null",
                                     },
                                   ],
+                                },
+                                "defaultDates": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "end": {
+                                          "type": "string",
+                                        },
+                                        "start": {
+                                          "type": "string",
+                                        },
+                                      },
+                                      "required": [
+                                        "start",
+                                        "end",
+                                      ],
+                                      "type": "object",
+                                    },
+                                    {
+                                      "type": "null",
+                                    },
+                                  ],
+                                  "description": "A date_range default resolved to its inclusive dates.",
                                 },
                                 "description": {
                                   "type": [
@@ -25030,6 +25182,7 @@ Use a metric's default time dimension unless the user asks for a different one.
                                 "description",
                                 "type",
                                 "default",
+                                "defaultDates",
                                 "multiple",
                                 "allowCustomValues",
                                 "options",
@@ -27797,7 +27950,6 @@ Example B — "Revenue by month with year-over-year comparison"
                       "properties": {
                         "unitOfTime": {
                           "enum": [
-                            "days",
                             "weeks",
                             "months",
                             "quarters",
@@ -27814,6 +27966,7 @@ Example B — "Revenue by month with year-over-year comparison"
                     "values": {
                       "description": "Always [1].",
                       "items": {
+                        "const": 1,
                         "type": "number",
                       },
                       "maxItems": 1,
@@ -28159,7 +28312,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28176,6 +28328,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28316,7 +28469,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28333,6 +28485,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28681,7 +28834,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28698,6 +28850,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28838,7 +28991,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28855,6 +29007,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,

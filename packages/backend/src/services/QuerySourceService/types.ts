@@ -59,6 +59,8 @@ export type ValidateSourceQueryArgs = SourceQueryExecutionContext & {
     projectUuid: string;
     query: SourceQuery;
     submission: SubmittedSourceQueries;
+    /** The moment the run's relative ranges resolve against, shared with its submits */
+    dateRangeNow?: Date;
 };
 
 export type SubmitSourceQueryArgs = SourceQueryExecutionContext & {
@@ -85,6 +87,8 @@ export type SubmitSourceQueryArgs = SourceQueryExecutionContext & {
      * submissions carry a plan; the public endpoint cannot express one.
      */
     plan: DuckdbQueryPlan | null;
+    /** The moment relative ranges resolve against; unset resolves at execution */
+    dateRangeNow?: Date;
 };
 
 /**

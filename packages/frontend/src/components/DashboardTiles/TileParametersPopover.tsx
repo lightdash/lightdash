@@ -8,6 +8,7 @@ import { ActionIcon, Popover, Stack, Text } from '@mantine/core';
 import { IconVariable } from '@tabler/icons-react';
 import { type FC } from 'react';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
+import { useParameterDisplayValue } from '../../features/parameters/hooks/useParameterDisplayValue';
 import MantineIcon from '../common/MantineIcon';
 import tileClasses from './DashboardTiles.module.css';
 import { TileHeaderPopover } from './TileBase/TileHeaderPopover';
@@ -34,6 +35,7 @@ export const TileParametersPopover: FC<{ items: TileParameterItem[] }> = ({
     items,
 }) => {
     const getUiString = useUiStrings();
+    const getParameterDisplayValue = useParameterDisplayValue();
     if (items.length === 0) return null;
     return (
         <TileHeaderPopover>
@@ -55,7 +57,7 @@ export const TileParametersPopover: FC<{ items: TileParameterItem[] }> = ({
                             {Array.isArray(value)
                                 ? value.join(', ')
                                 : isDateRangeParameterValue(value)
-                                  ? JSON.stringify(value)
+                                  ? getParameterDisplayValue({ label }, value)
                                   : value}{' '}
                             <Text span inherit fs="italic">
                                 {`(${getParameterSourceLabel(source, getUiString)})`}

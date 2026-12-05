@@ -68,6 +68,7 @@ const makeContext = () => {
         pivotDimensions: undefined,
         initialPivotRows: undefined,
         parameters: undefined,
+        queryParameters: undefined,
         unsavedMetricQuery: undefined,
         tableCalculationsMetadata: undefined,
         dashboardFilters: undefined,

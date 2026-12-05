@@ -374,6 +374,7 @@ describe('buildComposeMergeSql', () => {
             limit: 500,
             parameterReferences: [],
             usedParametersValues: {},
+            resolvedDateRanges: {},
             warehouseClient: duckdbWarehouseClient,
             // Indexed pivot (groupByColumns present), so the DENSE_RANK
             // row/column-index pipeline compiles for the DuckDB dialect —

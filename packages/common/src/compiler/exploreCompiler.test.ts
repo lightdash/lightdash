@@ -1199,6 +1199,23 @@ describe('Explore compilation with model-level parameters', () => {
         });
     });
 
+    test('fails a model whose date_range parameter lists options', () => {
+        expect(() =>
+            compiler.compileExplore({
+                ...exploreWithParameters,
+                meta: {
+                    parameters: {
+                        period: {
+                            label: 'Period',
+                            type: 'date_range',
+                            options: ['inThePast 14 days'],
+                        },
+                    },
+                },
+            }),
+        ).toThrow('date_range parameters take no options: period');
+    });
+
     describe('date parameter defaults', () => {
         const warningsFor = (defaultValue: string) =>
             compiler.compileExplore({

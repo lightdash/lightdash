@@ -3,6 +3,7 @@ import {
     isChartScheduler,
     isDashboardScheduler,
     omitDateRangeParameterValues,
+    pickDateRangeParameterValues,
     serializeDashboardFiltersForAiContext,
     type AiChartRuntimeOverrides,
     type AiDashboardRuntimeOverrides,
@@ -47,9 +48,12 @@ export const getDashboardRuntimeOverrides = (
     dashboard: DashboardDAO,
     scheduler: SchedulerAndTargets | SendNowScheduler,
 ): AiDashboardRuntimeOverrides => {
-    const parameters = omitDateRangeParameterValues(
-        getDeliveryDashboardParameters(dashboard, scheduler),
+    const deliveryParameters = getDeliveryDashboardParameters(
+        dashboard,
+        scheduler,
     );
+    const parameters = omitDateRangeParameterValues(deliveryParameters);
+    const ranges = pickDateRangeParameterValues(deliveryParameters);
     const selectedTabs = getDeliverySelectedTabs(scheduler);
     const activeTab =
         selectedTabs?.length === 1
@@ -61,6 +65,9 @@ export const getDashboardRuntimeOverrides = (
         ),
         ...(Object.keys(parameters).length > 0
             ? { dashboardParameters: parameters }
+            : {}),
+        ...(Object.keys(ranges).length > 0
+            ? { dashboardDateRangeParameters: ranges }
             : {}),
         ...(activeTab
             ? { activeTab: { uuid: activeTab.uuid, name: activeTab.name } }

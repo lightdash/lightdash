@@ -212,6 +212,7 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
             pivotConfiguration: resolveArgs.pivotConfiguration,
             pivotDimensions: resolveArgs.pivotDimensions,
             startOfWeek: resolveArgs.startOfWeek,
+            dateRangeSettings: resolveArgs.dateRangeSettings,
             userAccessControls: resolveArgs.userAccessControls!,
             availableParameterDefinitions:
                 resolveArgs.availableParameterDefinitions!,

@@ -404,6 +404,7 @@ const makeTool = ({
         useSlackStreamCard,
         projectParameterDefinitions,
         queryTimezone: 'UTC',
+        startOfWeekByExplore: {},
         filterTimezone: null,
     };
 

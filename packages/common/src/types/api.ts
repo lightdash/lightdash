@@ -398,7 +398,7 @@ import {
     type OneLoginSsoConfigSummary,
 } from './organizationSso';
 import type { ResultsPaginationMetadata } from './paginateResults';
-import type { ParametersValuesMap } from './parameters';
+import type { ParametersValuesMap, ResolvedDateRanges } from './parameters';
 import {
     type CreatePersonalAccessToken,
     type PersonalAccessToken,
@@ -1331,6 +1331,11 @@ export type ReadyQueryResultsPage = ResultsPaginationMetadata<ResultRow> & {
      * from the page without it.
      */
     resolvedTimezone?: string | null;
+    /**
+     * Dates each date range parameter the SQL read resolved to, by parameter
+     * name. Format expressions read `<name>.start` and `<name>.end` from it.
+     */
+    resolvedDateRanges?: ResolvedDateRanges;
     metadata: QueryResultsMetadata;
     status: QueryHistoryStatus.READY;
     pivotDetails: {

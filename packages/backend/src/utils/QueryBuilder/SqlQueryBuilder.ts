@@ -11,7 +11,11 @@ import {
     WeekDay,
     type ParametersValuesMap,
 } from '@lightdash/common';
-import { isSafeInsideQuotes, safeReplaceParameters } from './parameters';
+import {
+    isSafeInsideQuotes,
+    safeReplaceParameters,
+    safeReplaceParametersCastingDates,
+} from './parameters';
 import { prepareSqlForWrapping } from './sqlScript';
 import {
     applyLimitToSqlQuery,
@@ -39,6 +43,8 @@ export class SqlQueryBuilder {
 
     private readonly parameters?: ParametersValuesMap;
 
+    private readonly dateParameterKeys: string[];
+
     private readonly limit: number | undefined;
 
     constructor(
@@ -48,6 +54,8 @@ export class SqlQueryBuilder {
             from: From;
             filters?: FilterGroup;
             parameters?: ParametersValuesMap;
+            /** Parameters substituted as DATE: date range ends */
+            dateParameterKeys?: string[];
             limit: number | undefined;
         },
         private config: {
@@ -65,6 +73,7 @@ export class SqlQueryBuilder {
         this.filters = args.filters;
         this.referenceMap = args.referenceMap;
         this.parameters = args.parameters;
+        this.dateParameterKeys = args.dateParameterKeys ?? [];
         this.limit = args.limit;
     }
 
@@ -269,9 +278,10 @@ export class SqlQueryBuilder {
             : querySql;
 
         const { replacedSql, references, missingReferences } =
-            safeReplaceParameters({
+            safeReplaceParametersCastingDates({
                 sql,
                 parameterValuesMap: this.parameters ?? {},
+                dateKeys: this.dateParameterKeys,
                 escapeString: this.config.escapeString,
                 quoteChar: this.config.stringQuoteChar,
             });

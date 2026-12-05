@@ -3,6 +3,7 @@ import {
     DateGranularity,
     FilterOperator,
     UnitOfTime,
+    type DateRangeParameterValue,
     type AiDashboardRuntimeOverrides,
     type DashboardFilters,
     type DashboardParameterControl,
@@ -124,7 +125,7 @@ describe('dashboard page context', () => {
         });
     });
 
-    it('leaves date range values out of the pinned parameters', () => {
+    it('carries a picked date range beside the other parameter values', () => {
         expect(
             getNonDefaultDashboardRuntimeOverrides({
                 defaultFilters: emptyFilters,
@@ -144,7 +145,15 @@ describe('dashboard page context', () => {
                 defaultDateZoom: null,
                 effectiveDateZoom: null,
             }),
-        ).toBeNull();
+        ).toEqual({
+            dashboardDateRangeParameters: {
+                period: {
+                    operator: FilterOperator.IN_THE_PAST,
+                    values: [7],
+                    settings: { unitOfTime: UnitOfTime.days, completed: false },
+                },
+            },
+        });
     });
 
     it('captures selecting no date zoom when a saved default exists', () => {
@@ -459,6 +468,106 @@ describe('addControlsToDashboardRuntimeOverrides', () => {
                 tileParameterReferences: { 'tile-1': ['region'] },
             })?.tileParameters,
         ).toHaveLength(2);
+    });
+
+    it('sends a picked range control on each tile it reaches', () => {
+        const lastMonth: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.months, completed: true },
+        };
+        const periodControl: DashboardParameterControl = {
+            id: 'control-period',
+            label: null,
+            value: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+            valueType: { type: 'date_range', multiple: false },
+            parameters: { period: 'all' },
+        };
+        const parameterControlInputs = getParameterControlInputs(
+            [periodControl],
+            {},
+            ['period'],
+            { 'control-period': lastMonth },
+        );
+        expect(
+            addControlsToDashboardRuntimeOverrides({
+                ...withoutControls,
+                runtimeOverrides: null,
+                parameterControls: [periodControl],
+                parameterControlInputs,
+                tileParameterReferences: {
+                    'tile-1': ['period'],
+                    'tile-2': ['period'],
+                },
+            }),
+        ).toEqual({
+            tileParameters: [
+                {
+                    tile: { uuid: 'tile-1', name: 'Revenue' },
+                    parameters: {},
+                    dateRangeParameters: { period: lastMonth },
+                },
+                {
+                    tile: { uuid: 'tile-2', name: 'Orders' },
+                    parameters: {},
+                    dateRangeParameters: { period: lastMonth },
+                },
+            ],
+        });
+    });
+
+    it('sends each tile the range its own control picked', () => {
+        const pastDays = (days: number): DateRangeParameterValue => ({
+            operator: FilterOperator.IN_THE_PAST,
+            values: [days],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        });
+        const periodControl = (
+            id: string,
+            tileUuid: string,
+        ): DashboardParameterControl => ({
+            id,
+            label: null,
+            value: pastDays(7),
+            valueType: { type: 'date_range', multiple: false },
+            parameters: { period: { only: [tileUuid] } },
+        });
+        const parameterControls = [
+            periodControl('control-1', 'tile-1'),
+            periodControl('control-2', 'tile-2'),
+        ];
+        const overrides = addControlsToDashboardRuntimeOverrides({
+            ...withoutControls,
+            runtimeOverrides: null,
+            parameterControls,
+            parameterControlInputs: getParameterControlInputs(
+                parameterControls,
+                {},
+                ['period'],
+                { 'control-1': pastDays(14), 'control-2': pastDays(30) },
+            ),
+            tileParameterReferences: {
+                'tile-1': ['period'],
+                'tile-2': ['period'],
+            },
+        });
+        expect(overrides?.dashboardDateRangeParameters).toBeUndefined();
+        expect(overrides?.tileParameters).toEqual([
+            {
+                tile: { uuid: 'tile-1', name: 'Revenue' },
+                parameters: {},
+                dateRangeParameters: { period: pastDays(14) },
+            },
+            {
+                tile: { uuid: 'tile-2', name: 'Orders' },
+                parameters: {},
+                dateRangeParameters: { period: pastDays(30) },
+            },
+        ]);
     });
 
     it('sends the values each tile runs with after a pick on a scoped control', () => {

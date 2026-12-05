@@ -1283,6 +1283,7 @@ export class McpService extends BaseService {
                     [explore],
                     toolsRuntime.getQueryTimezone,
                 ),
+                await toolsRuntime.getStartOfWeekByExplore([explore]),
             ),
         };
     }
@@ -1622,6 +1623,8 @@ export class McpService extends BaseService {
                 explores,
                 toolsRuntime.getQueryTimezone,
             ),
+            startOfWeekByExplore:
+                await toolsRuntime.getStartOfWeekByExplore(explores),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
@@ -4245,19 +4248,25 @@ export class McpService extends BaseService {
                             projectUuid,
                             args.agentUuid,
                         );
+                        const exploresRead = toolsRuntime.listExplores();
                         const [
                             availableExplores,
                             projectParameterDefinitions,
                             queryTimezone,
+                            startOfWeekByExplore,
                         ] = await Promise.all([
-                            toolsRuntime.listExplores(),
+                            exploresRead,
                             toolsRuntime.getProjectParameterDefinitions(),
                             toolsRuntime.getQueryTimezone(),
+                            exploresRead.then(
+                                toolsRuntime.getStartOfWeekByExplore,
+                            ),
                         ]);
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
                             queryTimezone,
+                            startOfWeekByExplore,
                         });
 
                         return await this.buildScopedResponse(

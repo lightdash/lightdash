@@ -37,6 +37,7 @@ import {
     getPreAggregateDuckdbLocator,
 } from '../../../utils/duckdb/duckdbSqlTables';
 import { getDuckdbRuntimeConfig } from '../../../utils/duckdb/getDuckdbRuntimeConfig';
+import { type PinnedDateRangeSettings } from '../../../utils/QueryBuilder/dateRangeSettings';
 import { QueryComposer } from '../../../utils/QueryBuilder/QueryComposer';
 import { type PreAggregateModel } from '../../models/PreAggregateModel';
 
@@ -83,6 +84,7 @@ export type ResolvePreAggregationDuckDbArgs = {
     pivotConfiguration: PivotConfiguration | undefined;
     pivotDimensions?: string[];
     startOfWeek: CreateWarehouseCredentials['startOfWeek'];
+    dateRangeSettings: PinnedDateRangeSettings;
     userAccessControls: UserAccessControls;
     availableParameterDefinitions: ParameterDefinitions;
     useTimezoneAwareDateTrunc?: boolean;
@@ -439,6 +441,10 @@ export class PreAggregationDuckDbClient {
                     args.userAccessControls.intrinsicUserAttributes,
                 userAttributes: args.userAccessControls.userAttributes,
                 timezone: args.timezone,
+                // DuckDB's week default isn't the source warehouse's
+                projectTimezone: args.dateRangeSettings.timezone,
+                dateRangeStartOfWeek: args.dateRangeSettings.startOfWeek,
+                dateRangeNow: args.dateRangeSettings.now,
                 availableParameterDefinitions:
                     args.availableParameterDefinitions,
                 parameters: args.parameters,

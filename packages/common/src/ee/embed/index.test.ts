@@ -1,3 +1,5 @@
+import { FilterOperator, UnitOfTime } from '../../types/filter';
+import { type DateRangeParameterValue } from '../../types/parameters';
 import {
     canAddDashboardFiltersInEmbed,
     canEmbedViewerResolveTileParameters,
@@ -470,6 +472,77 @@ describe('embed parameter interactivity', () => {
             region: 'EMEA',
         });
         expect(canEmbedViewerResolveTileParameters(options)).toBe(true);
+    });
+
+    it('accepts a date range value and rejects a malformed one', () => {
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inBetween',
+                            values: ['2026-01-01', '2026-03-31'],
+                            settings: null,
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(true);
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inBetween',
+                            values: ['2026-1-1', '2026-03-31'],
+                            settings: null,
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(false);
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inThePast',
+                            values: [3],
+                            settings: {
+                                unitOfTime: 'fortnights',
+                                completed: false,
+                            },
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(false);
+    });
+
+    it('keeps a locked date range over the viewer value', () => {
+        const tokenRange: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [14],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        const viewerRange: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.years, completed: false },
+        };
+        expect(
+            getEmbedParameterValues(
+                {
+                    enabled: true,
+                    allowedParameters: ['region'],
+                    values: { period: tokenRange },
+                },
+                { period: viewerRange },
+            ),
+        ).toEqual({ period: tokenRange });
     });
 
     it('rejects a value that is not a parameter value', () => {

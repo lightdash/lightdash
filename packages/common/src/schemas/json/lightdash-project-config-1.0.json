@@ -148,6 +148,14 @@
                         }
                     },
                     "required": ["label"],
+                    "if": {
+                        "properties": { "type": { "const": "date_range" } },
+                        "required": ["type"]
+                    },
+                    "then": {
+                        "not": { "required": ["options"] },
+                        "errorMessage": "date_range parameters take no options"
+                    },
                     "anyOf": [
                         {
                             "required": ["options_from_dimension"],

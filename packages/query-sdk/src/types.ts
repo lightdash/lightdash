@@ -105,8 +105,31 @@ export type CustomDimension = {
 
 // --- Parameter types ---
 
+/** A `date_range` parameter's value: a relative period, or two `YYYY-MM-DD` dates */
+export type DateRangeParameterValue =
+    | {
+          operator: 'inThePast' | 'inTheNext';
+          values: number[];
+          settings: { unitOfTime: UnitOfTime; completed: boolean };
+      }
+    | {
+          operator: 'inTheCurrent';
+          values: number[];
+          settings: { unitOfTime: Exclude<UnitOfTime, 'days'> };
+      }
+    | {
+          operator: 'inBetween';
+          values: [string, string];
+          settings: null;
+      };
+
 /** A single Lightdash parameter value (`${lightdash.parameters.X}` substitution) */
-export type ParameterValue = string | number | string[] | number[];
+export type ParameterValue =
+    | string
+    | number
+    | string[]
+    | number[]
+    | DateRangeParameterValue;
 
 /** Map of parameter name to value, passed at query time */
 export type ParametersValuesMap = Record<string, ParameterValue>;

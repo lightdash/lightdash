@@ -6,7 +6,10 @@ import {
     type DashboardFilters,
 } from '../../types/filter';
 import { type PullRequestProvider } from '../../types/gitIntegration';
-import { type PrimitiveParametersValuesMap } from '../../types/parameters';
+import {
+    type DateRangeParameterValue,
+    type PrimitiveParametersValuesMap,
+} from '../../types/parameters';
 import { type ChartKind } from '../../types/savedCharts';
 import { type TraceTaskBase } from '../../types/scheduler';
 import { type DateGranularity } from '../../types/timeFrames';
@@ -71,12 +74,16 @@ export type AiDashboardDateZoomControl = {
 export type AiDashboardTileParameters = {
     tile: AiDashboardTileRef;
     parameters: PrimitiveParametersValuesMap;
+    /** The date range rules this tile runs with; absent when it reads none */
+    dateRangeParameters?: Record<string, DateRangeParameterValue>;
 };
 
 export type AiDashboardRuntimeOverrides = {
     activeTab?: AiDashboardActiveTab;
     dashboardFilters?: AiDashboardFilters;
     dashboardParameters?: PrimitiveParametersValuesMap;
+    /** Date range parameter picks that differ from the saved ones */
+    dashboardDateRangeParameters?: Record<string, DateRangeParameterValue>;
     dateZoom?: DateZoom | null;
     /** Every named date zoom on the dashboard; absent when it has none */
     dateZoomControls?: AiDashboardDateZoomControl[];

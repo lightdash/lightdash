@@ -1,7 +1,9 @@
 import {
+    getDefaultStartOfWeek,
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    hasUsableParameterDefault,
     isRelativeParameterDefault,
     resolveParameterDefaultAsPrimitive,
     type Explore,
@@ -9,7 +11,19 @@ import {
     type ParametersValuesMap,
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
+    type WeekDay,
 } from '@lightdash/common';
+
+/** Each explore's connection week start; a missing or null entry means none is configured. */
+export type StartOfWeekByExplore = Readonly<Record<string, WeekDay | null>>;
+
+/** The explore connection's week start, else its warehouse default, as date filters do. */
+export const getExploreStartOfWeek = (
+    explore: Pick<Explore, 'name' | 'targetDatabase'>,
+    startOfWeekByExplore: StartOfWeekByExplore,
+): WeekDay =>
+    startOfWeekByExplore[explore.name] ??
+    getDefaultStartOfWeek(explore.targetDatabase);
 
 // Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
 export const getQueryTimezoneIfNeeded = async (
@@ -32,6 +46,7 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    startOfWeekByExplore: StartOfWeekByExplore,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -51,12 +66,11 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            // shortcut: weeks start on the locale default here, pass the warehouse start of week if week ranges look off
             const value = resolveParameterDefaultAsPrimitive(
                 definitions[name],
                 new Date(),
                 queryTimezone,
-                null,
+                getExploreStartOfWeek(explore, startOfWeekByExplore),
             );
             return value !== undefined ? [[name, value] as const] : [];
         }),
@@ -64,7 +78,7 @@ export const getAppliedParameters = (
     const unset = referenced.filter(
         (name) =>
             provided?.[name] === undefined &&
-            definitions[name].default === undefined,
+            !hasUsableParameterDefault(definitions[name]),
     );
     return { applied, defaulted, unset };
 };
@@ -96,6 +110,7 @@ export const summarizeAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    startOfWeekByExplore: StartOfWeekByExplore,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -104,5 +119,6 @@ export const summarizeAppliedParameters = (
             query,
             provided,
             queryTimezone,
+            startOfWeekByExplore,
         ),
     );

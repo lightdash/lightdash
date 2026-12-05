@@ -78,6 +78,8 @@ type SubmitQueriesArgs = SourceQueryExecutionContext & {
     context: QueryExecutionContext;
     plans: Record<string, DuckdbQueryPlan>;
     aiAttribution: SourceQueryAiAttribution | null;
+    /** Pins every node's relative ranges to one moment, e.g. a merge's compile */
+    dateRangeNow?: Date;
 };
 
 /** One query of a submission with its source and in-request dependencies. */
@@ -559,6 +561,7 @@ export class QuerySourceService extends BaseService {
         plans,
         authority,
         aiAttribution,
+        dateRangeNow,
     }: SubmitQueriesArgs & {
         authority: QueryRunAuthority;
     }): Promise<{ queries: InternalSourceQuerySubmission[] }> {
@@ -591,6 +594,8 @@ export class QuerySourceService extends BaseService {
             ...query,
             nodeId,
         }));
+        // One moment for every node, so a merge compiles with its legs' dates
+        const runNow = dateRangeNow ?? new Date();
         await Promise.all(
             ordered.map(({ source, query }) =>
                 source.validateQuery?.({
@@ -604,6 +609,7 @@ export class QuerySourceService extends BaseService {
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     invalidateCache,
+                    dateRangeNow: runNow,
                 }),
             ),
         );
@@ -634,6 +640,7 @@ export class QuerySourceService extends BaseService {
                           null)
                         : null,
                 plan: plans[entry.nodeId] ?? null,
+                dateRangeNow: runNow,
             });
             resolvedReferences[entry.nodeId] = queryUuid;
             submissions.push({

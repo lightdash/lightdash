@@ -1,6 +1,7 @@
 import { type Explore, type ParameterDefinitions } from '@lightdash/common';
 import { executeGetMetadata } from '../tools/getMetadata';
 import { type FieldEntry } from '../tools/grepFieldsIndex';
+import { type StartOfWeekByExplore } from '../utils/appliedParameters';
 import { CATALOG_RELEVANCE_THRESHOLD } from './catalogRanking';
 
 const MAX_METADATA_CHARS = 12_000;
@@ -15,6 +16,7 @@ export const prepareCatalogMetadata = (
     queryTimezone: string | null,
     fieldRanks?: ReadonlyMap<string, number> | null,
     exploreRanks?: ReadonlyMap<string, number> | null,
+    startOfWeekByExplore: StartOfWeekByExplore = {},
 ): string | null => {
     const blocks: string[] = [];
     const includedExplores = new Set<string>();
@@ -30,6 +32,7 @@ export const prepareCatalogMetadata = (
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
+        startOfWeekByExplore,
         includeSourceDetails: true,
     };
     // Ranks are negative relevance probabilities. Keep the full discovery pool

@@ -1,12 +1,14 @@
 import {
-    collapseDateRangeParameterValues,
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
+    getDateRangePartKeys,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
     mergeReservedValues,
     resolveReservedParameterValues,
+    splitUsedDateRangeParameterValues,
+    validateReferencedDateRangeParameterValues,
     type DateZoom,
     type Explore,
     type IntrinsicUserAttributes,
@@ -17,13 +19,19 @@ import {
     type PivotConfiguration,
     type QueryExecutionContext,
     type QueryWarning,
+    type ResolvedDateRanges,
     type SemanticQueryUsage,
     type UserAccessControls,
     type UserAttributeValueMap,
     type WarehouseSqlBuilder,
+    type WeekDay,
 } from '@lightdash/common';
 import { compileMetricQuery } from '../../queryCompiler';
 import { wrapSentryTransactionSync } from '../../utils';
+import {
+    getDateRangeStartOfWeek,
+    type PinnedDateRangeSettings,
+} from './dateRangeSettings';
 import { updateExploreWithDateZoom } from './dateZoom';
 import { CompiledQuery, MetricQueryBuilder } from './MetricQueryBuilder';
 import { isSafeInsideQuotes } from './parameters';
@@ -59,6 +67,12 @@ export type QueryComposerContext = {
     intrinsicUserAttributes?: IntrinsicUserAttributes;
     userAttributes?: UserAttributeValueMap;
     timezone?: string;
+    /** The project's query timezone (project, else instance default, else UTC), which date ranges resolve "today" in */
+    projectTimezone?: string;
+    /** The week start date ranges use when the builder's dialect isn't the project warehouse's (pre-aggregates) */
+    dateRangeStartOfWeek?: WeekDay;
+    /** The moment relative ranges resolve against; unset pins it on first read */
+    dateRangeNow?: Date;
     availableParameterDefinitions?: ParameterDefinitions;
     parameters?: ParametersValuesMap;
     dateZoom?: DateZoom;
@@ -102,6 +116,13 @@ export class QueryComposer {
     protected readonly context: QueryComposerContext;
 
     protected compiledQuery: CompiledQuery | undefined;
+
+    /** Every range the parameters resolved to; compile() keeps those the SQL read. */
+    protected resolvedDateRanges: ResolvedDateRanges = {};
+
+    private usedResolvedDateRanges: ResolvedDateRanges = {};
+
+    private dateRangeNow: Date | undefined;
 
     private queryBuilder: MetricQueryBuilder | undefined;
 
@@ -161,10 +182,11 @@ export class QueryComposer {
         const dateRanges = expandDateRangeParameters({
             parameters: parameters ?? {},
             definitions: availableParameterDefinitions,
-            now: new Date(),
-            timezone: timezone || 'UTC',
-            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+            // compile() refuses a malformed range once the SQL shows it reads it
+            references: [],
+            ...this.getDateRangeSettings(),
         });
+        this.resolvedDateRanges = dateRanges.resolvedDateRanges;
         const parameterDefinitionsWithReserved: ParameterDefinitions =
             mergeReservedDefinitions(dateRanges.definitions);
         const availableParameters = Object.keys(
@@ -216,6 +238,9 @@ export class QueryComposer {
             timezone,
             parameters: parametersWithReserved,
             parameterDefinitions: parameterDefinitionsWithReserved,
+            dateRangePartKeys: getDateRangePartKeys(
+                dateRanges.resolvedDateRanges,
+            ),
             pivotConfiguration,
             pivotDimensions,
             continueOnError,
@@ -296,6 +321,23 @@ export class QueryComposer {
         );
     }
 
+    /** What date range values resolve against: also passed to pre-aggregate composers, whose dialect isn't the warehouse's. */
+    getDateRangeSettings(): PinnedDateRangeSettings {
+        const { projectTimezone, dateRangeStartOfWeek, warehouseSqlBuilder } =
+            this.context;
+        this.dateRangeNow ??= this.context.dateRangeNow ?? new Date();
+        return {
+            now: this.dateRangeNow,
+            timezone: projectTimezone || 'UTC',
+            startOfWeek:
+                dateRangeStartOfWeek ??
+                getDateRangeStartOfWeek({
+                    type: warehouseSqlBuilder.getAdapterType(),
+                    startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+                }),
+        };
+    }
+
     /** Resolved timezone the SQL was compiled with. */
     getTimezone(): string | undefined {
         return this.context.timezone;
@@ -360,14 +402,28 @@ export class QueryComposer {
             return this.compiledQuery;
         }
         const compiled = this.computeCompiled();
+        validateReferencedDateRangeParameterValues(
+            this.context.parameters ?? {},
+            this.context.availableParameterDefinitions ?? {},
+            compiled.parameterReferences,
+        );
+        const used = splitUsedDateRangeParameterValues(
+            compiled.usedParameters,
+            this.context.parameters ?? {},
+            this.resolvedDateRanges,
+        );
+        this.usedResolvedDateRanges = used.resolvedDateRanges;
         this.compiledQuery = {
             ...compiled,
-            usedParameters: collapseDateRangeParameterValues(
-                compiled.usedParameters,
-                this.context.parameters ?? {},
-            ),
+            usedParameters: used.usedParameters,
         };
         return this.compiledQuery;
+    }
+
+    /** The dates each range the query reads resolved to, both ends; only formats read them. */
+    getResolvedDateRanges(): ResolvedDateRanges {
+        this.compile();
+        return this.usedResolvedDateRanges;
     }
 
     /**

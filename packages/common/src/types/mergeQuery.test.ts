@@ -995,8 +995,14 @@ describe('getMergeCompiledSqlText', () => {
                         sourceId: 'orders',
                         sql: 'SELECT 1 AS orders_month',
                         metricQuery: null,
+                        resolvedDateRanges: {},
                     },
-                    { sourceId: 'payments', sql: null, metricQuery: null },
+                    {
+                        sourceId: 'payments',
+                        sql: null,
+                        metricQuery: null,
+                        resolvedDateRanges: {},
+                    },
                 ],
                 sql: 'SELECT * FROM "merge_source_0" FULL OUTER JOIN "merge_source_1" USING (month)',
             },
@@ -1031,6 +1037,7 @@ describe('getMergeCompiledSqlText', () => {
                             sourceId: 'orders',
                             sql: 'SELECT `orders`.`month` AS `orders_month` FROM `orders`',
                             metricQuery: null,
+                            resolvedDateRanges: {},
                         },
                     ],
                     sql: 'SELECT merge_0_a."orders_month" AS "month" FROM "merge_source_0" AS merge_0_a',
@@ -1060,7 +1067,14 @@ describe('getMergeCompiledSqlText', () => {
         const legSql = "SELECT payload->>'status' AS orders_status FROM orders";
         const text = getText(
             {
-                legs: [{ sourceId: 'orders', sql: legSql, metricQuery: null }],
+                legs: [
+                    {
+                        sourceId: 'orders',
+                        sql: legSql,
+                        metricQuery: null,
+                        resolvedDateRanges: {},
+                    },
+                ],
                 sql: 'SELECT * FROM "merge_source_0"',
             },
             undefined,

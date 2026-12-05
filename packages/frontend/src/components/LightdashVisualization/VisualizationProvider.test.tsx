@@ -4,6 +4,7 @@ import {
     FieldType,
     MERGE_TABLE_NAME,
     MetricType,
+    parseDateRangeDefault,
     QueryHistoryStatus,
     type Dimension,
     type ItemsMap,
@@ -205,5 +206,66 @@ describe('VisualizationProvider column order', () => {
 
         expect(columnOrder).toBe(saved.join(','));
         expect(columns).toBe(saved.join(','));
+    });
+});
+
+const ParametersProbe = () => {
+    const { parameters, queryParameters } = useVisualizationContext();
+    return (
+        <div
+            data-testid="parameters-probe"
+            data-parameters={JSON.stringify(parameters)}
+            data-query-parameters={JSON.stringify(queryParameters)}
+        />
+    );
+};
+
+describe('VisualizationProvider parameters', () => {
+    afterEach(() => {
+        cleanup();
+    });
+
+    it('formats with the dates the query resolved and keeps the rule for requests', () => {
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        renderWithProviders(
+            <MemoryRouter>
+                <ChartColorMappingContextProvider>
+                    <VisualizationProvider
+                        chartConfig={{
+                            type: ChartType.TABLE,
+                            config: undefined,
+                        }}
+                        initialPivotDimensions={undefined}
+                        resultsData={{
+                            ...resultsFor(ordersMetricQuery, ordersFields),
+                            resolvedDateRanges: {
+                                period: {
+                                    start: '2026-11-27',
+                                    end: '2026-12-03',
+                                },
+                            },
+                        }}
+                        isLoading={false}
+                        columnOrder={[]}
+                        colorPalette={[]}
+                        parameters={{ period, region: 'EU' }}
+                    >
+                        <ParametersProbe />
+                    </VisualizationProvider>
+                </ChartColorMappingContextProvider>
+            </MemoryRouter>,
+        );
+        const probe = screen.getByTestId('parameters-probe');
+        expect(
+            JSON.parse(probe.getAttribute('data-parameters') ?? 'null'),
+        ).toEqual({
+            period,
+            region: 'EU',
+            'period.start': '2026-11-27',
+            'period.end': '2026-12-03',
+        });
+        expect(
+            JSON.parse(probe.getAttribute('data-query-parameters') ?? 'null'),
+        ).toEqual({ period, region: 'EU' });
     });
 });

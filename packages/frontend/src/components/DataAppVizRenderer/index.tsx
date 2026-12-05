@@ -173,7 +173,7 @@ const DataAppVizRenderer: FC<Props> = ({
         savedChartReference,
         hasUnpublishedChanges,
         minimal,
-        parameters,
+        queryParameters: parameters,
         dateZoom,
         resolvedTimezone,
         isEditMode,

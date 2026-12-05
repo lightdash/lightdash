@@ -9,6 +9,7 @@ import {
     MetricQuery,
     MetricType,
     PivotConfiguration,
+    renderDateFilterSql,
     SortByDirection,
     SupportedDbtAdapter,
     TableCalculationTotalMode,
@@ -18,6 +19,7 @@ import {
     VizIndexType,
 } from '@lightdash/common';
 import {
+    bigqueryClientMock,
     EXPLORE,
     INTRINSIC_USER_ATTRIBUTES,
     METRIC_QUERY,
@@ -586,6 +588,76 @@ describe('QueryComposer date_range parameters', () => {
         expect(query).toContain('"table1".dim1 AS "table1_dim1"');
     });
 
+    it.each([
+        [warehouseClientMock, '2026-11-30'],
+        [bigqueryClientMock, '2026-11-29'],
+    ])(
+        'starts an unset week on the warehouse default, as the date filter does',
+        (warehouseSqlBuilder, weekStart) => {
+            const currentWeek = {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.weeks },
+            } as const;
+            const { query } = new QueryComposer(
+                { metricQuery, pivotConfiguration: undefined },
+                {
+                    ...CONTEXT,
+                    explore,
+                    warehouseSqlBuilder,
+                    availableParameterDefinitions: {
+                        period: { label: 'Period', type: 'date_range' },
+                    },
+                    parameters: {
+                        period: { ...currentWeek, values: [1] },
+                    },
+                },
+            ).compile();
+            expect(query).toContain(`.day >= CAST('${weekStart}' AS DATE)`);
+            expect(
+                renderDateFilterSql({
+                    dimensionSql: 'd',
+                    filter: {
+                        id: 'filter',
+                        target: { fieldId: 'd' },
+                        ...currentWeek,
+                        values: [1],
+                    },
+                    adapterType: warehouseSqlBuilder.getAdapterType(),
+                    timezone: 'UTC',
+                    startOfWeek: undefined,
+                }),
+            ).toContain(weekStart);
+        },
+    );
+
+    it('resolves "today" in the project timezone, not the query timezone', () => {
+        // 10:00 UTC on 4 Dec is already 5 Dec in Kiritimati (UTC+14)
+        const { query } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                timezone: 'Pacific/Kiritimati',
+                projectTimezone: 'UTC',
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                },
+            },
+        ).compile();
+        expect(query).toContain(`.day >= CAST('2026-11-20' AS DATE)`);
+    });
+
     it('substitutes a model-scoped range and rejects a bad value for it', () => {
         const modelExplore = {
             ...EXPLORE,
@@ -621,6 +693,9 @@ describe('QueryComposer date_range parameters', () => {
         expect(composer.getUsedParameters()).toEqual({
             'table1.period': period,
         });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            'table1.period': { start: '2026-01-01', end: '2026-01-31' },
+        });
         expect(() =>
             new QueryComposer(
                 { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
@@ -636,12 +711,83 @@ describe('QueryComposer date_range parameters', () => {
         );
     });
 
-    it('reports the range itself as a used parameter', () => {
-        const period: DateRangeParameterValue = {
-            operator: FilterOperator.IN_THE_CURRENT,
-            values: [1],
-            settings: { unitOfTime: UnitOfTime.months },
+    it('keeps a project range out of the top-level Liquid names', () => {
+        const liquidExplore = {
+            ...explore,
+            tables: {
+                ...explore.tables,
+                table1: {
+                    ...explore.tables.table1,
+                    dimensions: {
+                        ...explore.tables.table1.dimensions,
+                        dim1: {
+                            ...explore.tables.table1.dimensions.dim1,
+                            compiledSql:
+                                '{% if ld.parameters.start %}0{% else %}"table1".dim1{% endif %}',
+                        },
+                    },
+                },
+            },
         };
+        const { query } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: liquidExplore,
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                },
+            },
+        ).compile();
+        expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+    });
+
+    it('reports the range as its rule and both resolved ends apart', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [14],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        const startOnly = {
+            ...EXPLORE,
+            tables: {
+                ...EXPLORE.tables,
+                table1: {
+                    ...table1,
+                    sqlWhere: '"table1".day >= ${ld.parameters.period.start}',
+                },
+            },
+        };
+        const composer = new QueryComposer(
+            { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: startOnly,
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                    unread: { label: 'Unread', type: 'date_range' },
+                },
+                parameters: { period, unread: period },
+            },
+        );
+        expect(composer.getUsedParameters()).toEqual({ period });
+        expect(composer.compile().usedParameters).toEqual({ period });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-11-20', end: '2026-12-04' },
+        });
+    });
+
+    it('resolves the rule again when a response echoes its range ends', () => {
         const composer = new QueryComposer(
             { metricQuery, pivotConfiguration: undefined },
             {
@@ -650,34 +796,118 @@ describe('QueryComposer date_range parameters', () => {
                 availableParameterDefinitions: {
                     period: { label: 'Period', type: 'date_range' },
                 },
-                parameters: { period },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                    'period.start': '2000-01-01',
+                    'period.end': '2000-01-02',
+                },
             },
         );
-        expect(composer.getUsedParameters()).toEqual({ period });
-        expect(composer.compile().usedParameters).toEqual({ period });
+        const { query } = composer.compile();
+        expect(query).toContain(`"table1".day >= CAST('2026-11-20' AS DATE)`);
+        expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+        expect(query).not.toContain('2000-01-01');
+        expect(Object.keys(composer.getUsedParameters())).toEqual(['period']);
     });
 
-    it('resolves a relative range in the query timezone', () => {
+    it('resolves a relative range in the project timezone', () => {
         const { query } = new QueryComposer(
             { metricQuery, pivotConfiguration: undefined },
             {
                 ...CONTEXT,
                 explore,
-                timezone: 'Pacific/Kiritimati',
+                timezone: 'UTC',
+                projectTimezone: 'Pacific/Kiritimati',
                 availableParameterDefinitions: {
                     period: { label: 'Period', type: 'date_range' },
                 },
                 parameters: {
                     period: {
-                        operator: FilterOperator.IN_THE_CURRENT,
+                        operator: FilterOperator.IN_THE_PAST,
                         values: [1],
-                        settings: { unitOfTime: UnitOfTime.days },
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
                     },
                 },
             },
         ).compile();
         // 10:00 UTC is already the next day at UTC+14
-        expect(query).toContain(`"table1".day >= CAST('2026-12-05' AS DATE)`);
+        expect(query).toContain(`"table1".day >= CAST('2026-12-04' AS DATE)`);
+    });
+
+    it('resolves at one moment and hands it on, even after midnight passes', () => {
+        const parameters: QueryComposerContext['parameters'] = {
+            period: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        };
+        const definitions = {
+            period: { label: 'Period', type: 'date_range' as const },
+        };
+        vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+        const composer = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: definitions,
+                parameters,
+            },
+        );
+        const { query } = composer.compile();
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        expect(query).toContain(`"table1".day >= CAST('2026-12-03' AS DATE)`);
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-12-03', end: '2026-12-04' },
+        });
+        // Pre-aggregates resolve against the moment the SQL did
+        expect(composer.getDateRangeSettings().now).toEqual(
+            new Date('2026-12-04T23:59:00Z'),
+        );
+        // A caller's moment wins over the clock
+        const { query: pinned } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: definitions,
+                parameters,
+                dateRangeNow: new Date('2026-12-04T23:59:00Z'),
+            },
+        ).compile();
+        expect(pinned).toContain(`"table1".day >= CAST('2026-12-03' AS DATE)`);
+    });
+
+    it('ignores a malformed range the query does not read', () => {
+        const range = { label: 'Range', type: 'date_range' as const };
+        expect(
+            compile(
+                {
+                    period: {
+                        operator: FilterOperator.IN_BETWEEN,
+                        values: ['2026-01-01', '2026-01-31'],
+                        settings: null,
+                    },
+                    other_period: {
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings: { unitOfTime: UnitOfTime.days },
+                    },
+                },
+                { period: range, other_period: range },
+            ).query,
+        ).toContain("CAST('2026-01-31' AS DATE)");
     });
 
     it('rejects a wrong-shaped range value', () => {
@@ -706,7 +936,7 @@ describe('QueryComposer date_range parameters', () => {
         ).toThrow('the count must be a whole number from 1 to 100 years');
     });
 
-    it('rejects a range value for a non-range parameter', () => {
+    it('ignores a range value for a non-range parameter', () => {
         expect(() =>
             compile(
                 {
@@ -718,7 +948,7 @@ describe('QueryComposer date_range parameters', () => {
                 },
                 { period: { label: 'Period', type: 'date' } },
             ),
-        ).toThrow('only date range parameters take a date range');
+        ).toThrow('only date_range parameters have .start and .end');
     });
 
     it('compiles an existing date parameter to the same SQL as before', () => {

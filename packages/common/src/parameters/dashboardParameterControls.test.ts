@@ -67,6 +67,26 @@ describe('parameter control targeting', () => {
             }),
         ).toEqual(['b']);
     });
+    it('treats a malformed saved range like an empty control', () => {
+        const rangeControl = (value: DashboardParameterControl['value']) => ({
+            ...control('range', { period: 'all' }, value),
+            valueType: { type: 'date_range' as const, multiple: false },
+        });
+        const inputs = (value: DashboardParameterControl['value']) =>
+            getTileParameterInputs({
+                controls: [rangeControl(value)],
+                tileUuid: 'a',
+                tileParameterReferences: { a: ['period'] },
+                overrides: {},
+            });
+        const malformed = {
+            operator: 'inThePast',
+            values: [0],
+            settings: { unitOfTime: 'days', completed: false },
+        } as unknown as DashboardParameterControl['value'];
+        expect(inputs(malformed)).toEqual(inputs(null));
+        expect(inputs(malformed).dashboardValues).toEqual({});
+    });
     it('a picked control beats a value by key on its tiles only', () => {
         const resolve = (tileUuid: string) =>
             getTileParameterInputs({
@@ -235,5 +255,32 @@ describe('getStoredParameterControlValues', () => {
         expect(getStoredParameterControlValues(undefined)).toBeUndefined();
         expect(getStoredParameterControlValues(['EU'])).toBeUndefined();
         expect(getStoredParameterControlValues('EU')).toBeUndefined();
+    });
+});
+
+describe('date range parameter controls', () => {
+    const range = {
+        operator: 'inThePast',
+        values: [14],
+        settings: { unitOfTime: 'days', completed: false },
+    } as DashboardParameterControl['value'];
+    const rangeControl: DashboardParameterControl = {
+        ...control('period', { period: 'all' }, range),
+        valueType: { type: 'date_range', multiple: false },
+    };
+
+    it('accepts a range value and valueType', () => {
+        expect(getMalformedParameterControlMessages([rangeControl])).toEqual(
+            [],
+        );
+        expect(getParameterMirror([rangeControl])).toEqual({
+            period: { parameterName: 'period', value: range },
+        });
+    });
+
+    it('stores a range delivery value', () => {
+        expect(getStoredParameterControlValues({ period: range })).toEqual({
+            period: range,
+        });
     });
 });

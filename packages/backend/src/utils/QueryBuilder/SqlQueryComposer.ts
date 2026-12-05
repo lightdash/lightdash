@@ -4,7 +4,9 @@ import {
     createVirtualView,
     expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
+    getDateRangePartKeys,
     getItemMap,
+    getParameterReferences,
     quoteFieldReference,
     unmarkBraces,
     type DashboardFilters,
@@ -14,13 +16,14 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
     type PivotConfiguration,
+    type ResolvedDateRanges,
     type SemanticQueryUsage,
     type SortField,
     type UserAccessControls,
     type WarehouseClient,
-    type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
+import { type DateRangeSettings } from './dateRangeSettings';
 import { CompiledQuery } from './MetricQueryBuilder';
 import { QueryComposer } from './QueryComposer';
 import { ReferenceMap, SqlQueryBuilder } from './SqlQueryBuilder';
@@ -31,10 +34,11 @@ export const SQL_QUERY_MOCK_EXPLORER_NAME = 'sql_query_explorer';
 /** A column discovered from running the user SQL. */
 export type SqlQueryColumn = { name: string; type: DimensionType };
 
-/** What date_range values resolve against: the project's definitions and query timezone. */
-export type SqlDateRangeContext = {
+/** What date_range values resolve against: the project's definitions, timezone and warehouse week start. */
+export type SqlDateRangeContext = DateRangeSettings & {
     parameterDefinitions: ParameterDefinitions;
-    timezone: string;
+    /** Pins relative ranges to one moment across a run; unset resolves at each read. */
+    now?: Date;
 };
 
 /** Raw inputs the SQL composer builds everything from. */
@@ -91,22 +95,37 @@ export class SqlQueryComposer extends QueryComposer {
         );
         this.sqlQueryBuilder = built.sqlQueryBuilder;
         this.appliedDashboardFilters = built.appliedDashboardFilters;
+        this.resolvedDateRanges = built.resolvedDateRanges;
     }
 
     /** Parameter values as the SQL reads them, each date range as its `.start` and `.end` dates. */
     static resolveParameters(
         parameters: ParametersValuesMap,
         dateRangeContext: SqlDateRangeContext | null,
-        warehouseSqlBuilder: WarehouseSqlBuilder,
-    ): ParametersValuesMap {
-        if (!dateRangeContext) return parameters;
-        return expandDateRangeParameters({
+        /** Only ranges this SQL reads are checked */
+        sql: string,
+    ): {
+        parameters: ParametersValuesMap;
+        dateKeys: string[];
+        resolvedDateRanges: ResolvedDateRanges;
+    } {
+        if (!dateRangeContext)
+            return { parameters, dateKeys: [], resolvedDateRanges: {} };
+        const expanded = expandDateRangeParameters({
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
-            now: new Date(),
+            references: getParameterReferences(sql),
+            now: dateRangeContext.now ?? new Date(),
+            // The SQL may run on DuckDB, so weeks follow the project warehouse
             timezone: dateRangeContext.timezone,
-            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
-        }).parameters;
+            startOfWeek: dateRangeContext.startOfWeek,
+        });
+        // Range ends are DATE values, as in modeled SQL
+        return {
+            parameters: expanded.parameters,
+            dateKeys: getDateRangePartKeys(expanded.resolvedDateRanges),
+            resolvedDateRanges: expanded.resolvedDateRanges,
+        };
     }
 
     /** Shape the wrapped user SQL into a CompiledQuery. */
@@ -139,6 +158,7 @@ export class SqlQueryComposer extends QueryComposer {
         metricQuery: MetricQuery;
         sqlQueryBuilder: SqlQueryBuilder;
         appliedDashboardFilters: DashboardFilters | undefined;
+        resolvedDateRanges: ResolvedDateRanges;
     } {
         const {
             userSql,
@@ -225,6 +245,13 @@ export class SqlQueryComposer extends QueryComposer {
             };
         }
 
+        const resolvedParameters =
+            parameters &&
+            SqlQueryComposer.resolveParameters(
+                parameters,
+                dateRangeContext,
+                userSql,
+            );
         const sqlQueryBuilder = new SqlQueryBuilder(
             {
                 referenceMap,
@@ -236,13 +263,8 @@ export class SqlQueryComposer extends QueryComposer {
                           and: appliedDashboardFilters.dimensions,
                       }
                     : undefined,
-                parameters:
-                    parameters &&
-                    SqlQueryComposer.resolveParameters(
-                        parameters,
-                        dateRangeContext,
-                        warehouseClient,
-                    ),
+                parameters: resolvedParameters?.parameters,
+                dateParameterKeys: resolvedParameters?.dateKeys,
                 limit,
             },
             {
@@ -262,6 +284,7 @@ export class SqlQueryComposer extends QueryComposer {
             metricQuery,
             sqlQueryBuilder,
             appliedDashboardFilters,
+            resolvedDateRanges: resolvedParameters?.resolvedDateRanges ?? {},
         };
     }
 }

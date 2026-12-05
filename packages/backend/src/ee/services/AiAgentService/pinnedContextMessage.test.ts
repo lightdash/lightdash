@@ -1,6 +1,7 @@
 import {
     AiPromptContext,
     FilterOperator,
+    UnitOfTime,
     type DashboardFilters,
 } from '@lightdash/common';
 import { type ResolvedThreadImage } from '../ai/threadImageContext';
@@ -282,6 +283,36 @@ describe('AiAgentService.createPinnedContextMessage review pins', () => {
             'Parameter values: {"region":"EU","tiers":["gold"]}',
         );
         expect(content).toContain('Date zoom: {"granularity":"Week"}');
+    });
+
+    it('renders picked date range values', () => {
+        const content = buildMessage([
+            {
+                type: 'dashboard',
+                dashboardUuid: 'dashboard-1',
+                dashboardSlug: 'exec-dashboard',
+                displayName: 'Executive dashboard',
+                pinnedVersionUuid: null,
+                runtimeOverrides: {
+                    dashboardDateRangeParameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_PAST,
+                            values: [1],
+                            settings: {
+                                unitOfTime: UnitOfTime.months,
+                                completed: true,
+                            },
+                        },
+                    },
+                },
+            },
+        ]);
+        expect(content).toContain(
+            'Date range parameter values: {"period":{"operator":"inThePast","values":[1],"settings":{"unitOfTime":"months","completed":true}}}',
+        );
+        expect(content).not.toContain(
+            'As saved on the dashboard: filters, parameter values',
+        );
     });
 
     it('renders an explicit no-date-zoom override', () => {

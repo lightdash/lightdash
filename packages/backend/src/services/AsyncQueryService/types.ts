@@ -36,6 +36,7 @@ import {
     type QuerySourceTableName,
     type QuerySurface,
     type QueryUsageMetadata,
+    type ResolvedDateRanges,
     type ResultColumns,
     type ResultsPaginationArgs,
     type RunQueryTags,
@@ -56,6 +57,7 @@ import type {
     QueryComposer,
     TotalConfiguration,
 } from '../../utils/QueryBuilder/QueryComposer';
+import type { SqlDateRangeContext } from '../../utils/QueryBuilder/SqlQueryComposer';
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { DocumentQueryContext } from '../DocumentService/DocumentQueryContext';
 import type { MeteredLiveSource } from '../QuerySourceService/live/calls';
@@ -188,6 +190,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    /** Pins relative ranges to a caller's moment, e.g. a merge's compile */
+    dateRangeNow?: Date;
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {
@@ -450,6 +454,8 @@ export type RunAsyncWarehouseQueryArgs = {
     /** Resolved parameter values for this execution — interpolates parameter
      *  placeholders in column format expressions at column-build time. */
     usedParameters: ParametersValuesMap | null;
+    /** Dates each range the SQL reads resolved to, for the same format expressions; absent when none. */
+    resolvedDateRanges?: ResolvedDateRanges | null;
     cacheKey: string;
     warehouseCredentialsOverrides?: {
         snowflakeVirtualWarehouse?: string;
@@ -481,6 +487,7 @@ export type SuppliedDuckdbQueryColumns = {
     mode: 'supplied';
     fieldsMap: ItemsMap;
     usedParameters: ParametersValuesMap | null;
+    resolvedDateRanges?: ResolvedDateRanges | null;
     originalColumns: ResultColumns;
     pivotConfiguration: PivotConfiguration | undefined;
 };
@@ -492,6 +499,8 @@ export type DuckdbQueryColumns =
           mode: 'discover';
           limit: number | undefined;
           parameters: ParametersValuesMap;
+          /** Resolves date range values; null leaves their ends missing */
+          dateRangeContext: SqlDateRangeContext | null;
           /** Composed over the discovered columns. */
           pivotConfiguration: PivotConfiguration | undefined;
       }

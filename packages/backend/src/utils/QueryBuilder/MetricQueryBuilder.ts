@@ -144,6 +144,8 @@ export type BuildQueryProps = {
     userAttributes?: UserAttributeValueMap;
     parameters?: ParametersValuesMap;
     parameterDefinitions: ParameterDefinitions;
+    // Keys that are a date range's resolved `.start`/`.end`
+    dateRangePartKeys?: string[];
     intrinsicUserAttributes: IntrinsicUserAttributes;
     pivotConfiguration?: PivotConfiguration;
     /**
@@ -6887,6 +6889,7 @@ export class MetricQueryBuilder {
             parameterDefinitions: this.args.parameterDefinitions,
             sqlBuilder: this.unmarkedSqlBuilder,
             fieldsContext: this.buildFieldsContext(),
+            dateRangePartKeys: this.args.dateRangePartKeys,
         });
 
         const referencesInSql = new Set(

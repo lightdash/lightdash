@@ -20,7 +20,10 @@ import {
     type MetricQuery,
     type SortField,
 } from './metricQuery';
-import { type ParametersValuesMap } from './parameters';
+import {
+    type ParametersValuesMap,
+    type ResolvedDateRanges,
+} from './parameters';
 import { type PivotConfiguration } from './pivot';
 import { WarehouseTypes } from './projects';
 import { type TimeFrames } from './timeFrames';
@@ -792,6 +795,8 @@ export type MergeCompiledLeg = {
      * did not select. Null for a result source, which runs nothing.
      */
     metricQuery: MetricQuery | null;
+    /** Dates each date range parameter this source read resolved to, by parameter name. */
+    resolvedDateRanges: ResolvedDateRanges;
 };
 
 /**
@@ -838,6 +843,8 @@ export type ApiCompiledMergeQueryResults = {
     parameterReferences: string[];
     /** Resolved parameter values embedded in the compiled source queries. */
     usedParametersValues: ParametersValuesMap;
+    /** Dates each date range parameter a source read resolved to, by parameter name. */
+    resolvedDateRanges: ResolvedDateRanges;
     /**
      * Field id for each column the statement returns. Warehouse aliases are
      * short and positional so they cannot breach an identifier length limit;

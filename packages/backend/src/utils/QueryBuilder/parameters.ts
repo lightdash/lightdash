@@ -131,14 +131,47 @@ export const safeReplaceParameters = ({
     );
 };
 
+/** As safeReplaceParameters, with the `dateKeys` values (date range ends) cast to DATE. */
+export const safeReplaceParametersCastingDates = ({
+    dateKeys,
+    parameterValuesMap,
+    ...args
+}: Parameters<typeof safeReplaceParameters>[0] & { dateKeys: string[] }) => {
+    const dates = Object.fromEntries(
+        Object.entries(parameterValuesMap).filter(([key]) =>
+            dateKeys.includes(key),
+        ),
+    );
+    const datesResult = safeReplaceParameters({
+        ...args,
+        parameterValuesMap: dates,
+        cast: 'DATE',
+    });
+    const result = safeReplaceParameters({
+        ...args,
+        sql: datesResult.replacedSql,
+        parameterValuesMap: Object.fromEntries(
+            Object.entries(parameterValuesMap).filter(
+                ([key]) => !dateKeys.includes(key),
+            ),
+        ),
+    });
+    return {
+        ...result,
+        references: new Set([...datesResult.references, ...result.references]),
+    };
+};
+
 export const safeReplaceParametersWithSqlBuilder = (
     sql: string,
     parameterValuesMap: ParametersValuesMap,
     sqlBuilder: WarehouseSqlBuilder,
+    dateKeys: string[] = [],
 ) =>
-    safeReplaceParameters({
+    safeReplaceParametersCastingDates({
         sql,
         parameterValuesMap,
+        dateKeys,
         escapeString: sqlBuilder.escapeString.bind(sqlBuilder),
         quoteChar: sqlBuilder.getStringQuoteChar(),
     });
@@ -190,6 +223,7 @@ export const safeReplaceParametersWithTypes = ({
     sqlBuilder,
     wrapChar,
     fieldsContext,
+    dateRangePartKeys,
 }: {
     sql: string;
     parameterValuesMap: ParametersValuesMap;
@@ -197,6 +231,7 @@ export const safeReplaceParametersWithTypes = ({
     sqlBuilder: WarehouseSqlBuilder;
     wrapChar?: string;
     fieldsContext?: FieldsContext;
+    dateRangePartKeys?: string[];
 }) => {
     const { escapeString } = withValuesMarkedAsData(sqlBuilder);
 
@@ -208,6 +243,7 @@ export const safeReplaceParametersWithTypes = ({
         parameterValuesMap,
         fieldsContext,
         sqlBuilder.escapeString.bind(sqlBuilder),
+        new Set(dateRangePartKeys),
     );
 
     const allowEmptyKeys = getEmptyReservedKeys(parameterValuesMap);

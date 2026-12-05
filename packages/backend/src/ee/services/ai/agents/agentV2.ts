@@ -189,6 +189,7 @@ import type {
 import { toAbsoluteHref } from '../utils/absoluteHref';
 import { AgentContext } from '../utils/AgentContext';
 import { hasBinaryModelInputs } from '../utils/aiCallTelemetry';
+import { type StartOfWeekByExplore } from '../utils/appliedParameters';
 import {
     AiAgentEmptyResponseError,
     AiAgentStepCapReachedError,
@@ -866,6 +867,7 @@ const prepareCandidateSeed = async (
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
+    startOfWeekByExplore: StartOfWeekByExplore,
 ): Promise<string | undefined> => {
     if (!args.decisions || args.execution.mode !== 'standard') return undefined;
     const query = getAgentQuestion(args);
@@ -898,6 +900,7 @@ const prepareCandidateSeed = async (
         queryTimezone,
         ranked.fieldRanks,
         ranked.exploreRanks,
+        startOfWeekByExplore,
     );
     let carriedFieldContext: string | null = null;
     if (args.chartMutationContext) {
@@ -1855,6 +1858,7 @@ export const getAgentTools = (
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
     agentContext: AgentContext,
+    startOfWeekByExplore: StartOfWeekByExplore = {},
 ): ToolSet => {
     const queryDependencies = withAnswerEvidence(
         dependencies,
@@ -1966,6 +1970,7 @@ export const getAgentTools = (
                 conversation: decisionContext,
                 projectParameterDefinitions,
                 queryTimezone,
+                startOfWeekByExplore,
                 findExplores: dependencies.findExplores,
                 verifiedFieldUsage,
             }),
@@ -1977,6 +1982,7 @@ export const getAgentTools = (
                 availableExplores,
                 projectParameterDefinitions,
                 queryTimezone,
+                startOfWeekByExplore,
             }),
         analyzeFieldImpact: () =>
             getAnalyzeFieldImpact({
@@ -2132,6 +2138,7 @@ export const getAgentTools = (
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
                 queryTimezone,
+                startOfWeekByExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2164,6 +2171,7 @@ export const getAgentTools = (
                 enableDataAccess: true,
                 projectParameterDefinitions,
                 queryTimezone,
+                startOfWeekByExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2361,6 +2369,7 @@ export const getAgentTools = (
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
                 queryTimezone,
+                startOfWeekByExplore,
                 filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
@@ -2870,16 +2879,19 @@ const prepareAgentTurn = async ({
     reportEarlyToolProgress: boolean;
     verifyAnswers: boolean;
 }) => {
+    const exploresRead = dependencies.listExplores();
     const [
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
+        startOfWeekByExplore,
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
-        dependencies.listExplores(),
+        exploresRead,
         dependencies.getProjectParameterDefinitions(),
         dependencies.getQueryTimezone(),
+        exploresRead.then(dependencies.getStartOfWeekByExplore),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()
@@ -2935,6 +2947,7 @@ const prepareAgentTurn = async ({
         projectParameterDefinitions,
         queryTimezone,
         agentContext,
+        startOfWeekByExplore,
     );
     await persistDeepResearchExecutionContext(
         args,
@@ -2958,6 +2971,7 @@ const prepareAgentTurn = async ({
                   verifiedFieldUsage,
                   projectParameterDefinitions,
                   queryTimezone,
+                  startOfWeekByExplore,
               ),
         fastDataAnswerContext
             ? Promise.resolve(fastDataAnswerContext)

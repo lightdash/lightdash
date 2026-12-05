@@ -8,14 +8,17 @@ import {
     MetricType,
     QuerySourceType,
     SupportedDbtAdapter,
+    UnitOfTime,
     type ComposerChartPipelineNode,
     type DashboardFilterRule,
     type DashboardFilters,
+    type DateRangeParameterValue,
     type Explore,
     type LightdashProjectParameter,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
+    applyCallerParametersToComposerNodes,
     applyDashboardFiltersToComposerNodes,
     applyDashboardParametersToComposerNodes,
     getComposerNodeDateZooms,
@@ -755,5 +758,24 @@ describe('getComposerNodeDateZooms', () => {
                 ),
             ).toEqual(['events_created', 'events_shipped']);
         });
+    });
+});
+
+describe('applyCallerParametersToComposerNodes', () => {
+    it('keeps a project range in the shared map SQL nodes read', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [7],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        const { parameters } = applyCallerParametersToComposerNodes({
+            nodes: [ordersNode, sqlNode],
+            exploreByNodeId: { orders },
+            projectDefinitions: {
+                period: { label: 'Period', type: 'date_range' },
+            },
+            callerValues: { period },
+        });
+        expect(parameters).toEqual({ period });
     });
 });

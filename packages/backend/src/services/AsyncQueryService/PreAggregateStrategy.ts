@@ -22,6 +22,7 @@ import {
     type QueryResultProducer,
 } from '@lightdash/common';
 import { type S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
+import { type PinnedDateRangeSettings } from '../../utils/QueryBuilder/dateRangeSettings';
 import {
     type PreAggregateExecutionEngine,
     type PreAggregationRoute,
@@ -124,6 +125,8 @@ export type ResolveExecutionArgs = {
      */
     pivotDimensions?: string[];
     startOfWeek: CreateWarehouseCredentials['startOfWeek'];
+    /** The source query's, so ranges resolve to the same period on the pre-aggregate */
+    dateRangeSettings: PinnedDateRangeSettings;
     userAccessControls?: UserAccessControls;
     availableParameterDefinitions?: ParameterDefinitions;
     useTimezoneAwareDateTrunc?: boolean;

@@ -377,7 +377,12 @@ const getMaxBackoffMs = () => (isHeadlessBrowser() ? 5000 : 1000);
 export type InfiniteQueryResults = Partial<
     Pick<
         ReadyQueryResultsPage,
-        'queryUuid' | 'totalResults' | 'metadata' | 'pivotDetails' | 'columns'
+        | 'queryUuid'
+        | 'totalResults'
+        | 'metadata'
+        | 'pivotDetails'
+        | 'columns'
+        | 'resolvedDateRanges'
     >
 > & {
     projectUuid?: string;
@@ -750,6 +755,7 @@ export const useInfiniteQueryResults = (
             queryStatus: dependenciesChanged ? undefined : nextPageData?.status, // show latest status
             totalResults: fetchedPages[0]?.totalResults,
             metadata: fetchedPages[0]?.metadata,
+            resolvedDateRanges: fetchedPages[0]?.resolvedDateRanges,
             pivotDetails: fetchedPages[0]?.pivotDetails,
             columns: fetchedPages[0]?.columns,
             hasFetchedAllRows,

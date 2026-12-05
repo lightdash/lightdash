@@ -1,6 +1,17 @@
-import { formatDate, parseDate, TimeFrames } from '@lightdash/common';
+import {
+    DEFAULT_UI_STRINGS,
+    FilterOperator,
+    formatDate,
+    parseDate,
+    TimeFrames,
+    UnitOfTime,
+    type DateRangeParameterValue,
+} from '@lightdash/common';
 import { describe, expect, it, vi } from 'vitest';
-import { getParameterDisplayValue } from './parameterDisplayValue';
+import {
+    formatParameterValueText,
+    getParameterDisplayValue,
+} from './parameterDisplayValue';
 
 const shownDate = (iso: string) =>
     formatDate(parseDate(iso, TimeFrames.DAY), TimeFrames.DAY, false);
@@ -113,5 +124,105 @@ describe('getParameterDisplayValue', () => {
         expect(getParameterDisplayValue({ label: 'P' }, null)).toBe(
             'any value',
         );
+    });
+
+    describe('date range', () => {
+        const range = { label: 'P', type: 'date_range' as const };
+        const past14: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [14],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+
+        it('shows the rule label, then the dates in the project timezone', () => {
+            vi.useFakeTimers();
+            vi.setSystemTime(new Date('2026-09-17T21:00:00Z'));
+            try {
+                expect(
+                    getParameterDisplayValue(range, past14, 'Pacific/Auckland'),
+                ).toBe(
+                    `in the last 14 days (${shownDate('2026-09-04')} and ${shownDate('2026-09-18')})`,
+                );
+                expect(getParameterDisplayValue(range, past14, 'UTC')).toBe(
+                    `in the last 14 days (${shownDate('2026-09-03')} and ${shownDate('2026-09-17')})`,
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('shows a malformed saved range as unset instead of crashing', () => {
+            expect(
+                getParameterDisplayValue(
+                    { ...range, default: 'inThePast 30 days' },
+                    {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [7],
+                        settings: null,
+                    } as unknown as DateRangeParameterValue,
+                    'UTC',
+                ),
+            ).toMatch(/^in the last 30 days/);
+        });
+
+        it('shows the label alone when the project timezone is unknown', () => {
+            expect(
+                getParameterDisplayValue(
+                    range,
+                    {
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings: { unitOfTime: UnitOfTime.quarters },
+                    },
+                    undefined,
+                ),
+            ).toBe('in the current quarter');
+        });
+
+        it('shows a custom range as its two dates, and a default range when unset', () => {
+            expect(
+                getParameterDisplayValue(range, {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: ['2026-01-01', '2026-03-31'],
+                    settings: null,
+                }),
+            ).toBe(`${shownDate('2026-01-01')} and ${shownDate('2026-03-31')}`);
+            expect(
+                getParameterDisplayValue(
+                    { ...range, default: 'inTheNext 2 completed weeks' },
+                    null,
+                ),
+            ).toBe('in the next 2 completed weeks');
+        });
+
+        it('uses the embed strings for the label', () => {
+            expect(
+                getParameterDisplayValue(range, past14, undefined, {
+                    startOfWeek: undefined,
+                    getUiString: (key) =>
+                        key === 'filters.operators.inThePast'
+                            ? 'dans les'
+                            : DEFAULT_UI_STRINGS[key],
+                }),
+            ).toBe('dans les 14 days');
+        });
+    });
+});
+
+describe('formatParameterValueText', () => {
+    it('labels a range with no dates instead of throwing', () => {
+        const shapeless = {
+            operator: FilterOperator.IN_BETWEEN,
+        } as unknown as DateRangeParameterValue;
+        expect(formatParameterValueText(shapeless)).toBe(
+            DEFAULT_UI_STRINGS['filters.invalidFilter'],
+        );
+        expect(
+            formatParameterValueText(shapeless, {
+                timezone: 'UTC',
+                startOfWeek: undefined,
+                getUiString: undefined,
+            }),
+        ).toBe(DEFAULT_UI_STRINGS['filters.invalidFilter']);
     });
 });

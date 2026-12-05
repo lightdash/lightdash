@@ -1,4 +1,5 @@
 import {
+    getFormatParameterValues,
     getItemId,
     getMergeSourceTableLabel,
     getResultColumnMetadataFromItem,
@@ -15,6 +16,7 @@ import {
     type MergeTypedColumn,
     type MetricQuery,
     type ParametersValuesMap,
+    type ResolvedDateRanges,
     type ResultColumns,
     type SemanticLayerSourceQuery,
 } from '@lightdash/common';
@@ -62,24 +64,46 @@ export const buildMergeLegNode = ({
  *
  * A leg reference is its queryUuid, or the id of the DAG node that will
  * produce it: a node id resolves to the queryUuid when the join submits.
+ *
+ * A source-owned column formats with its own source's range dates; join keys
+ * and calculations use the dates every source agrees on.
  */
 export const buildComposeMergeOriginalColumns = ({
     typedColumns,
     itemsMap,
     usedParametersValues,
+    resolvedDateRanges,
+    resolvedDateRangesBySourceId,
     legReferenceBySourceId,
 }: {
     typedColumns: MergeTypedColumn[];
     itemsMap: ItemsMap;
     usedParametersValues: ParametersValuesMap;
+    /** The dates every source agrees on. */
+    resolvedDateRanges: ResolvedDateRanges;
+    resolvedDateRangesBySourceId: Record<string, ResolvedDateRanges>;
     legReferenceBySourceId: Record<string, string>;
-}): ResultColumns =>
-    Object.fromEntries(
+}): ResultColumns => {
+    // shortcut: while any range is in conflict, join keys and calculations
+    // drop every parameter-dependent format, not only the ones reading it.
+    const hasRangeConflict = Object.values(resolvedDateRangesBySourceId).some(
+        (ranges) =>
+            Object.keys(ranges).some((name) => !resolvedDateRanges[name]),
+    );
+    const sharedFormatParameters = hasRangeConflict
+        ? null
+        : getFormatParameterValues(usedParametersValues, resolvedDateRanges);
+    return Object.fromEntries(
         typedColumns.map((column) => {
             const metadata = getResultColumnMetadataFromItem(
                 itemsMap[column.reference],
                 column.reference,
-                usedParametersValues,
+                column.origin.kind === 'source'
+                    ? getFormatParameterValues(
+                          usedParametersValues,
+                          resolvedDateRangesBySourceId[column.origin.sourceId],
+                      )
+                    : sharedFormatParameters,
             );
             if (column.origin.kind === 'source') {
                 const sourceQueryUuid =
@@ -101,6 +125,7 @@ export const buildComposeMergeOriginalColumns = ({
             ];
         }),
     );
+};
 
 /** A composer merge's calculations read as their own names, without the merged table's label. */
 export const withBareCalculationItems = (

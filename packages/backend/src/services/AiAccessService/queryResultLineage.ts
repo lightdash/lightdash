@@ -12,6 +12,7 @@ import {
     type QueryHistory,
     type UserAccessControls,
 } from '@lightdash/common';
+import { isEmpty } from 'es-toolkit/compat';
 import {
     getResultEntitlementFingerprintForms,
     getSqlResultEntitlementFingerprintForms,
@@ -72,6 +73,7 @@ export type TrustedQueryResultParameters = Pick<
     | 'externalSourceReferences'
     | 'analyticsActivityWindow'
     | 'composerChartSource'
+    | 'resolvedDateRanges'
 >;
 
 export const getQueryResultRequestParameters = (
@@ -93,6 +95,10 @@ export const getQueryResultRequestParameters = (
     analyticsActivityWindow: undefined,
     composerChartSource: undefined,
     ...trusted,
+    // A query without a range stores no resolvedDateRanges key
+    resolvedDateRanges: isEmpty(trusted.resolvedDateRanges)
+        ? undefined
+        : trusted.resolvedDateRanges,
     agentConnectionExecution:
         agentExecutionContext.getStore()?.agentConnectionExecution ?? undefined,
 });

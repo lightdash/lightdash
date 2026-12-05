@@ -155,6 +155,38 @@ describe('QueryHistoryModel', () => {
         }
     });
 
+    test('records the dates a run read in the request metadata', async () => {
+        const database = knex({ client: MockClient, dialect: 'pg' });
+        const tracker = getTracker();
+        tracker.reset();
+        tracker.on.update('query_history').response(1);
+        try {
+            const model = new QueryHistoryModel({ database });
+            await model.recordResolvedDateRanges(
+                'query',
+                'project',
+                { user: { id: 'person' }, isRegisteredUser: () => true },
+                { period: { start: '2026-11-28', end: '2026-12-05' } },
+            );
+            const update = tracker.history.update[0];
+            expect(update.sql).toContain(
+                `jsonb_set(request_parameters, '{resolvedDateRanges}'`,
+            );
+            expect(update.sql).toContain('"created_by_user_uuid"');
+            expect(update.bindings).toEqual([
+                JSON.stringify({
+                    period: { start: '2026-11-28', end: '2026-12-05' },
+                }),
+                'query',
+                'project',
+                'person',
+            ]);
+        } finally {
+            tracker.reset();
+            await database.destroy();
+        }
+    });
+
     test('isolates cached results by principal after the connection segment', () => {
         const identifiers = {
             sql: 'SELECT 1',

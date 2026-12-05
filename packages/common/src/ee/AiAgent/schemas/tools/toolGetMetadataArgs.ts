@@ -6,6 +6,7 @@ import {
 } from '../outputMetadata';
 import { toolNameFor } from './discoveryToolNames';
 import { findExploresRequiredFilterSchema } from './toolFindExploresArgs';
+import { parameterValueSchema } from './toolRunQueryArgs';
 
 const exploreMetadataGuidanceByRuntime = {
     agent: 'joined tables, table filters, and parameters',
@@ -79,19 +80,16 @@ export const getMetadataInputSchema = z.object({
 
 export type ToolGetMetadataArgs = z.infer<typeof getMetadataInputSchema>;
 
-const parameterValueSchema = z.union([
-    z.string(),
-    z.number(),
-    z.array(z.string()),
-    z.array(z.number()),
-]);
-
 const getMetadataParameterSchema = z.object({
     name: z.string(),
     label: z.string(),
     description: z.string().nullable(),
     type: z.enum(['string', 'number', 'date', 'date_range']),
     default: parameterValueSchema.nullable(),
+    defaultDates: z
+        .object({ start: z.string(), end: z.string() })
+        .nullable()
+        .describe('A date_range default resolved to its inclusive dates.'),
     multiple: z.boolean(),
     allowCustomValues: z.boolean(),
     options: z.array(z.union([z.string(), z.number()])).nullable(),

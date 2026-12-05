@@ -74,12 +74,14 @@ import {
     SignInSubjectBasis,
     SnowflakeAuthenticationType,
     SupportedDbtAdapter,
+    UnitOfTime,
     upgradeSavedMergeQuery,
     VizAggregationOptions,
     VizIndexType,
     WarehouseClient,
     WarehouseQueryError,
     WarehouseTypes,
+    WeekDay,
     type AgentIdentityClaim,
     type AuthType,
     type CaslSubjectNames,
@@ -90,6 +92,7 @@ import {
     type CustomSqlDimension,
     type DashboardDAO,
     type DashboardParameterControl,
+    type DateRangeParameterValue,
     type Document,
     type DocumentExploreChartContent,
     type DocumentQueryReference,
@@ -466,6 +469,7 @@ const createQueryComposerMock = ({
         getParameterReferences: () => [],
         getWarnings: () => [],
         getUsedParameters: () => ({}),
+        getResolvedDateRanges: () => ({}),
         getParameters: () => undefined,
         getDateZoom: () => undefined,
         getTimezone: () => timezone,
@@ -473,6 +477,10 @@ const createQueryComposerMock = ({
         getUseTimezoneAwareDateTrunc: () => useTimezoneAwareDateTrunc,
         getUserAccessControls: () => userAccessControls,
         getAvailableParameterDefinitions: () => availableParameterDefinitions,
+        getDateRangeSettings: () => ({
+            timezone: timezone ?? 'UTC',
+            startOfWeek: WeekDay.MONDAY,
+        }),
     }) as unknown as QueryComposer;
 
 const projectModel = {
@@ -524,6 +532,15 @@ const projectModel = {
     findProjectDefaults: vi.fn(
         async (): Promise<ProjectDefaults | null> => null,
     ),
+};
+// A live-source-only project: ProjectModel finds no warehouse credentials row
+const noWarehouseProjectModel = {
+    ...projectModel,
+    getWarehouseCredentialsForProject: vi.fn(async () => {
+        throw new NotFoundError(
+            'Cannot find any warehouse credentials for project.',
+        );
+    }),
 };
 const onboardingModel = {
     getByOrganizationUuid: vi.fn(async () => ({
@@ -1207,6 +1224,59 @@ describe('underlying data dimension selection', () => {
             );
         },
     );
+});
+
+describe('underlying data range parameters', () => {
+    it('keeps a custom SQL dimension that reads a range end', async () => {
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        const customDimension = {
+            id: 'period_start',
+            name: 'Period start',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${ld.parameters.period.start}',
+            dimensionType: DimensionType.DATE,
+        };
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: {
+                ...metricQueryMock,
+                customDimensions: [customDimension],
+            },
+            fields: {},
+            requestParameters: {},
+            usedParameters: null,
+        } as unknown as QueryHistory);
+        vi.spyOn(
+            service as unknown as {
+                getAvailableParameters: () => Promise<ParameterDefinitions>;
+            },
+            'getAvailableParameters',
+        ).mockResolvedValue({
+            period: { label: 'Period', type: 'date_range' },
+        });
+        vi.spyOn(service, 'combineParameters').mockResolvedValue({
+            period: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: true },
+            },
+        });
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+        const result = await service.executeAsyncUnderlyingDataQuery({
+            account,
+            projectUuid,
+            underlyingDataSourceQueryUuid: 'source-query',
+            context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+            filters: {},
+        });
+        expect(result.metricQuery.customDimensions).toEqual([
+            expect.objectContaining({ id: 'period_start' }),
+        ]);
+    });
 });
 
 const buildEmbedAccount = () => {
@@ -1954,6 +2024,346 @@ describe('AsyncQueryService', () => {
                     tables: { attachment: 'table-uuid' },
                 }),
             ).rejects.toThrow('This attachment belongs to another user');
+        });
+    });
+
+    describe('DuckDB SQL date ranges', () => {
+        test('probes a range reference as its resolved DATE ends', async () => {
+            vi.useFakeTimers().setSystemTime(new Date('2026-12-04T10:00:00Z'));
+            try {
+                const service = getMockedAsyncQueryService(lightdashConfigMock);
+                const streamQuery = vi.fn<WarehouseClient['streamQuery']>(
+                    async () => {},
+                );
+                await service['probeDuckdbQueryColumns']({
+                    sql: 'SELECT * FROM source WHERE day <= ${ld.parameters.period.end}',
+                    referenceCtes: [],
+                    parameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_PAST,
+                            values: [7],
+                            settings: {
+                                unitOfTime: UnitOfTime.days,
+                                completed: false,
+                            },
+                        },
+                    },
+                    dateRangeContext: {
+                        parameterDefinitions: {
+                            period: { label: 'Period', type: 'date_range' },
+                        },
+                        timezone: 'UTC',
+                        startOfWeek: WeekDay.MONDAY,
+                    },
+                    warehouseClient: { ...warehouseClientMock, streamQuery },
+                    queryTags: {
+                        query_context: QueryExecutionContext.SQL_RUNNER,
+                    },
+                });
+                expect(streamQuery.mock.calls[0][0]).toContain(
+                    "day <= CAST('2026-12-04' AS DATE)",
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+    });
+
+    describe('DuckDB SQL date range settings', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [7],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+
+        test('keys cached results on the resolved dates, not the rule', () => {
+            const columns = {
+                mode: 'discover' as const,
+                limit: undefined,
+                parameters: { period, region: 'EU' },
+                dateRangeContext: {
+                    parameterDefinitions: {
+                        period: {
+                            label: 'Period',
+                            type: 'date_range' as const,
+                        },
+                    },
+                    timezone: 'UTC',
+                    startOfWeek: WeekDay.MONDAY,
+                },
+                pivotConfiguration: undefined,
+            };
+            const keyAt = (now: string) => {
+                vi.useFakeTimers().setSystemTime(new Date(now));
+                try {
+                    return AsyncQueryService.getDuckdbCacheParameters(columns);
+                } finally {
+                    vi.useRealTimers();
+                }
+            };
+            expect(keyAt('2026-12-04T10:00:00Z')).toEqual({
+                'period.start': '2026-11-27',
+                'period.end': '2026-12-04',
+                region: 'EU',
+            });
+            expect(keyAt('2026-12-05T10:00:00Z')).not.toEqual(
+                keyAt('2026-12-04T10:00:00Z'),
+            );
+        });
+
+        test('keys external-source SQL on the resolved dates, not the rule', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                featureFlagModel: {
+                    get: vi.fn(async ({ featureFlagId }) => ({
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId === FeatureFlags.ComposeSqlRunner,
+                    })),
+                } as unknown as FeatureFlagModel,
+                composeEngineClient: {
+                    createExecutionWarehouseClient: () => warehouseClientMock,
+                } as unknown as ComposeEngineClient,
+                externalSourceTableResolver: vi.fn(async () => ({
+                    external_source_table_uuid: 'table-uuid',
+                    external_source_scope: null,
+                    external_source_created_by_user_uuid: null,
+                    version: 3,
+                    locator: {
+                        storage: 's3',
+                        format: 'parquet',
+                        uri: 's3://mock_preagg_bucket/external-sources/file.parquet',
+                    },
+                    columns: {
+                        one: { reference: 'one', type: DimensionType.NUMBER },
+                    },
+                })),
+                projectParametersModel: {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'period',
+                            config: { label: 'Period', type: 'date_range' },
+                        },
+                    ]),
+                } as unknown as ProjectParametersModel,
+            } as never);
+            const runDuckdbQuery = vi
+                .spyOn(service as AnyType, 'runDuckdbQuery')
+                .mockResolvedValue(undefined);
+            const rangeSql =
+                'SELECT one FROM attachment WHERE CURRENT_DATE <= ${ld.parameters.period.end}';
+            const keyAt = async (
+                now: string,
+                sql: string,
+                parameters: ParametersValuesMap,
+            ) => {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(new Date(now));
+                try {
+                    runDuckdbQuery.mockClear();
+                    await service.executeAsyncExternalSqlQuery({
+                        account: sessionAccount,
+                        projectUuid,
+                        context: QueryExecutionContext.SQL_RUNNER,
+                        sql,
+                        tables: { attachment: 'table-uuid' },
+                        parameters,
+                    });
+                } finally {
+                    vi.useRealTimers();
+                }
+                return (runDuckdbQuery.mock.calls[0][0] as RunDuckdbQueryArgs)
+                    .cacheKey;
+            };
+            expect(
+                await keyAt('2026-12-04T10:00:00Z', rangeSql, { period }),
+            ).not.toEqual(
+                await keyAt('2026-12-05T10:00:00Z', rangeSql, { period }),
+            );
+            // Without a range the key is the raw parameters, as before
+            expect(
+                await keyAt(
+                    '2026-12-04T10:00:00Z',
+                    'SELECT one FROM attachment',
+                    {
+                        region: 'EU',
+                    },
+                ),
+            ).toEqual(
+                QueryHistoryModel.getCacheKey(projectUuid, {
+                    sql: JSON.stringify({
+                        sql: 'SELECT one FROM attachment',
+                        tables: [['attachment', 'table-uuid']],
+                        parameters: { region: 'EU' },
+                    }),
+                    userUuid: null,
+                    externalSourceSalt: 'esv:table-uuid:3',
+                }),
+            );
+        });
+
+        test('a submitted DuckDB query records the dates its cache key holds, even after midnight passes', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectParametersModel: {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'period',
+                            config: { label: 'Period', type: 'date_range' },
+                        },
+                    ]),
+                } as unknown as ProjectParametersModel,
+            } as never);
+            // The pivot preflight runs after midnight, before the key
+            vi.spyOn(
+                service as AnyType,
+                'preflightDiscoveredPivot',
+            ).mockImplementation(async () => {
+                vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+            });
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+            try {
+                const resolved = await service['resolveDuckdbQueryPlan']({
+                    plan: {
+                        columns: { mode: 'discover' },
+                        engine: 'scopedToReferencedResults',
+                        guard: null,
+                        referenceLabels: {},
+                    },
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    sql: 'SELECT * FROM orders WHERE day <= ${ld.parameters.period.end}',
+                    limit: undefined,
+                    references: { orders: 'leg-uuid' },
+                    parameters: { period },
+                    pivotConfiguration: {
+                        indexColumn: undefined,
+                        valuesColumns: [],
+                        groupByColumns: undefined,
+                        sortBy: undefined,
+                    },
+                    warehouseClient: warehouseClientMock,
+                    queryTags: {
+                        query_context: QueryExecutionContext.SQL_RUNNER,
+                    },
+                });
+                expect(resolved.resolvedDateRanges).toEqual({
+                    period: { start: '2026-11-27', end: '2026-12-04' },
+                });
+                expect(
+                    AsyncQueryService.getDuckdbCacheParameters(
+                        resolved.columns,
+                    ),
+                ).toEqual({
+                    'period.start': '2026-11-27',
+                    'period.end': '2026-12-04',
+                });
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        const periodDefinition = {
+            label: 'Period',
+            type: 'date_range' as const,
+        };
+        const rangeSql =
+            'SELECT 1 WHERE CURRENT_DATE <= ${ld.parameters.period.end}';
+
+        test('resolves in the project timezone, else the instance default, else UTC', async () => {
+            const contextFor = async (
+                projectTimezone: string | null,
+                instanceTimezone: string | undefined,
+            ) => {
+                const service = getMockedAsyncQueryService(
+                    {
+                        ...lightdashConfigMock,
+                        query: {
+                            ...lightdashConfigMock.query,
+                            timezone: instanceTimezone,
+                        },
+                    },
+                    {
+                        projectModel: {
+                            getQueryTimezone: vi.fn(
+                                async () => projectTimezone,
+                            ),
+                        },
+                    } as never,
+                );
+                vi.spyOn(
+                    service,
+                    'getWarehouseSqlBuilderSettings',
+                ).mockResolvedValue({
+                    type: WarehouseTypes.BIGQUERY,
+                    startOfWeek: null,
+                } as never);
+                vi.spyOn(
+                    service.projectParametersModel,
+                    'find',
+                ).mockResolvedValue([
+                    { name: 'period', config: periodDefinition },
+                ] as never);
+                return service['getSqlDateRangeContext'](
+                    'project-uuid',
+                    rangeSql,
+                );
+            };
+            expect(
+                await contextFor('Asia/Tokyo', 'Pacific/Kiritimati'),
+            ).toEqual({
+                parameterDefinitions: { period: periodDefinition },
+                timezone: 'Asia/Tokyo',
+                // BigQuery's default, not DuckDB's
+                startOfWeek: WeekDay.SUNDAY,
+            });
+            expect(
+                (await contextFor(null, 'Pacific/Kiritimati')).timezone,
+            ).toBe('Pacific/Kiritimati');
+            expect((await contextFor(null, undefined)).timezone).toBe('UTC');
+        });
+
+        test("uses DuckDB's week when the project has no warehouse", async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+            } as never);
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
+            await expect(
+                service['getSqlDateRangeContext']('project-uuid', rangeSql),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+        });
+
+        test("uses DuckDB's week when the warehouse can't be read", async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            vi.spyOn(
+                service,
+                'getWarehouseSqlBuilderSettings',
+            ).mockRejectedValue(new Error('Unable to decrypt credentials'));
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
+            await expect(
+                service['getSqlDateRangeContext']('project-uuid', rangeSql),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+        });
+
+        test('reads no warehouse for SQL that reads no range', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const settings = vi
+                .spyOn(service, 'getWarehouseSqlBuilderSettings')
+                .mockRejectedValue(new Error('Unable to decrypt credentials'));
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
+            await expect(
+                service['getSqlDateRangeContext'](
+                    'project-uuid',
+                    'SELECT * FROM orders',
+                ),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+            expect(settings).not.toHaveBeenCalled();
         });
     });
 
@@ -3604,6 +4014,48 @@ describe('AsyncQueryService', () => {
             });
         });
 
+        test('runs a compose SQL query on a project with no warehouse', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+                featureFlagModel: composeFlags,
+                composeEngineClient: new ComposeEngineClient({
+                    resolveCaCertFile: () =>
+                        '/etc/ssl/certs/ca-certificates.crt',
+                    lightdashConfig: lightdashConfigMock,
+                    createDuckdbWarehouseClient: () => warehouseClientMock,
+                }),
+                queryHistoryModel: inMemoryDuckdbHistory({
+                    queryUuid: 'queryUuid',
+                    account: sessionAccount,
+                    overrides: {
+                        get: vi.fn(async () => referencedQueryHistory),
+                        pollForQueryCompletion: vi.fn(
+                            async () => referencedQueryHistory,
+                        ),
+                    },
+                }),
+                resultsStorageClient: {
+                    isEnabled: true,
+                    configuration: { bucket: 'mock_bucket' },
+                } as unknown as S3ResultsFileStorageClient,
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+
+            await expect(
+                service.executeAsyncComposeSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    sql: 'SELECT one FROM orders',
+                    references: {
+                        orders: '0b7c9c62-4b6e-4b1a-9c3e-4f6a0c8d2e11',
+                    },
+                }),
+            ).resolves.toMatchObject({ queryUuid: 'queryUuid' });
+        });
+
         test('runs a compose SQL query over referenced results without a license', async () => {
             const createDuckdbWarehouseClient = vi.fn(
                 () => warehouseClientMock,
@@ -3845,6 +4297,7 @@ describe('AsyncQueryService', () => {
                         getSql: () => 'SELECT pivoted FROM orders',
                         getFields: () => ({}),
                         getUsedParameters: () => ({}),
+                        getResolvedDateRanges: () => ({}),
                         getMetricQuery: () => ({ exploreName: 'merge' }),
                     }) as unknown as QueryComposer,
             );
@@ -3957,6 +4410,7 @@ describe('AsyncQueryService', () => {
                 getSql: vi.fn(() => 'SELECT * FROM orders ORDER BY 1'),
                 getFields: () => fieldsMap,
                 getUsedParameters: () => ({ region: 'EU' }),
+                getResolvedDateRanges: () => ({}),
                 getMetricQuery: () => metricQuery,
             } as unknown as QueryComposer;
             const compose = vi.fn(() => composer);
@@ -4244,6 +4698,48 @@ describe('AsyncQueryService', () => {
                 expect(streamQuery).not.toHaveBeenCalled();
                 expect(service.queryHistoryModel.create).not.toHaveBeenCalled();
             });
+        });
+
+        test('runs external-source SQL on a project with no warehouse', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+                featureFlagModel: {
+                    get: vi.fn(async ({ featureFlagId }) => ({
+                        id: featureFlagId,
+                        enabled: true,
+                    })),
+                } as unknown as FeatureFlagModel,
+                composeEngineClient: {
+                    createExecutionWarehouseClient: () => warehouseClientMock,
+                } as unknown as ComposeEngineClient,
+                externalSourceTableResolver: vi.fn(async () => ({
+                    external_source_table_uuid: 'table-uuid',
+                    external_source_scope: null,
+                    external_source_created_by_user_uuid: null,
+                    version: 3,
+                    locator: {
+                        storage: 's3',
+                        format: 'parquet',
+                        uri: 's3://mock_preagg_bucket/external-sources/file.parquet',
+                    },
+                    columns: {
+                        one: { reference: 'one', type: DimensionType.NUMBER },
+                    },
+                })),
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+
+            await expect(
+                service.executeAsyncExternalSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.AI,
+                    sql: 'SELECT one FROM attachment',
+                    tables: { attachment: 'table-uuid' },
+                }),
+            ).resolves.toBeDefined();
         });
 
         test('reads external-source files on the pre-aggregate bucket session', async () => {
@@ -10003,7 +10499,12 @@ describe('AsyncQueryService', () => {
                 warehouseQueryId: 'test-warehouse-query-id',
                 warehouseQueryMetadata: null,
                 warehouseExecutionStats: null,
-                requestParameters: {} as ExecuteAsyncQueryRequestParams,
+                requestParameters: {
+                    ...({} as ExecuteAsyncQueryRequestParams),
+                    resolvedDateRanges: {
+                        period: { start: '2026-11-28', end: '2026-12-05' },
+                    },
+                },
                 usedParameters: null,
                 totalRowCount: 10,
                 warehouseExecutionTimeMs: 1500,
@@ -10054,6 +10555,9 @@ describe('AsyncQueryService', () => {
                 queryUuid: 'test-query-uuid',
                 rows: expect.any(Array),
                 resolvedTimezone: metricQueryMock.timezone ?? null,
+                resolvedDateRanges: {
+                    period: { start: '2026-11-28', end: '2026-12-05' },
+                },
             });
 
             // THEN: Includes execution metadata
@@ -10088,6 +10592,86 @@ describe('AsyncQueryService', () => {
             );
 
             // THEN: Test completed successfully - all critical behaviors verified
+        });
+
+        test('formats API rows without the run parameter values', async () => {
+            const revenue = {
+                fieldType: FieldType.METRIC,
+                type: MetricType.SUM,
+                name: 'revenue',
+                label: 'Revenue',
+                table: 'orders',
+                tableLabel: 'Orders',
+                sql: '',
+                hidden: false,
+                format: '${ld.parameters.currency=="USD"?"$":"€"}0,0',
+            };
+            const queryHistory: QueryHistory = {
+                createdAt: new Date(),
+                organizationUuid: sessionAccount.organization.organizationUuid!,
+                createdByUserUuid: sessionAccount.user.id,
+                createdBy: sessionAccount.user.id,
+                createdByAccount: null,
+                createdByActorType: 'session',
+                queryUuid: 'range-query-uuid',
+                projectUuid,
+                status: QueryHistoryStatus.READY,
+                error: null,
+                erroredAt: null,
+                metricQuery: { ...metricQueryMock, timezone: undefined },
+                context: QueryExecutionContext.API,
+                fields: { orders_revenue: revenue },
+                compiledSql: 'SELECT 1',
+                warehouseQueryId: null,
+                warehouseQueryMetadata: null,
+                warehouseExecutionStats: null,
+                requestParameters: {
+                    ...({} as ExecuteAsyncQueryRequestParams),
+                    resolvedDateRanges: {
+                        period: { start: '2026-11-29', end: '2026-12-05' },
+                    },
+                },
+                usedParameters: { currency: 'USD' },
+                totalRowCount: 1,
+                warehouseExecutionTimeMs: 5,
+                defaultPageSize: 10,
+                cacheKey: 'range-cache-key',
+                pivotConfiguration: null,
+                pivotTotalColumnCount: null,
+                pivotValuesColumns: null,
+                resultsFileName: 'range-results.jsonl',
+                resultsCreatedAt: new Date(),
+                resultsUpdatedAt: new Date(),
+                resultsExpiresAt: new Date(Date.now() + 60_000),
+                columns: {},
+                originalColumns: {},
+                preAggregateCompiledSql: null,
+                preAggregateExecution: null,
+                preAggregateFallbackReason: null,
+                processingStartedAt: null,
+                agentIdentity: null,
+            };
+            serviceWithCache.queryHistoryModel.get = vi
+                .fn()
+                .mockResolvedValue(queryHistory);
+            (serviceWithCache as AnyType).getResultsPageFromS3 = vi
+                .fn()
+                .mockImplementation(async (...args: AnyType[]) => ({
+                    rows: [args[5]({ orders_revenue: 1200 })],
+                }));
+
+            const result = await serviceWithCache.getAsyncQueryResults({
+                account: sessionAccount,
+                projectUuid,
+                queryUuid: 'range-query-uuid',
+                page: 1,
+                pageSize: 10,
+            });
+
+            expect(
+                result.status === QueryHistoryStatus.READY &&
+                    result.rows[0].orders_revenue.value.formatted,
+            ).toBe('1,200');
         });
 
         test('serves DuckDB compose query columns from the persisted row without adding metadata', async () => {
@@ -10172,6 +10756,7 @@ describe('AsyncQueryService', () => {
                 columns: composeColumns,
                 resolvedTimezone: null,
             });
+            expect(result).not.toHaveProperty('resolvedDateRanges');
             // No metadata is added at read time either.
             if (result.status === QueryHistoryStatus.READY) {
                 Object.values(result.columns).forEach((column) => {
@@ -13309,6 +13894,60 @@ describe('AsyncQueryService', () => {
             });
         });
 
+        test('formats columns with the range dates the query read', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: {
+                    ...projectModel,
+                    ...singleRouteProjectModelMethods,
+                    getWarehouseCredentialsForProject: vi.fn(() =>
+                        Promise.resolve(warehouseClientMock.credentials),
+                    ),
+                    getWarehouseClientFromCredentials: vi.fn(() => ({
+                        ...warehouseClientMock,
+                        runQuery: vi.fn(async () => resultsWith1Row),
+                    })),
+                } as unknown as ProjectModel,
+            });
+            Object.assign(service.resultsStorageClient, {
+                createUploadStream: vi.fn(() => ({
+                    write: vi.fn(),
+                    close: vi.fn(),
+                })),
+            });
+            service.queryHistoryModel.update = vi.fn();
+            const transform = vi.spyOn(
+                AsyncQueryService,
+                'runQueryAndTransformRows',
+            );
+            await service.runAsyncWarehouseQuery({
+                userUuid: sessionAccount.user.id,
+                organizationUuid: sessionAccount.organization.organizationUuid!,
+                isPreviewProject: false,
+                isRegisteredUser: true,
+                projectUuid,
+                query: 'SELECT 1',
+                fieldsMap: {},
+                usedParameters: { region: 'EU' },
+                resolvedDateRanges: {
+                    period: { start: '2026-11-28', end: '2026-12-05' },
+                },
+                queryTags: { query_context: QueryExecutionContext.EXPLORE },
+                queryUuid: 'test-query-uuid',
+                cacheKey: 'test-cache-key',
+                queryCreatedAt: new Date(),
+                displayTimezone: null,
+            });
+            expect(transform).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    usedParameters: {
+                        region: 'EU',
+                        'period.start': '2026-11-28',
+                        'period.end': '2026-12-05',
+                    },
+                }),
+            );
+        });
+
         test('Query Execution and Storage - Complete Flow', async () => {
             // GIVEN: Valid warehouse credentials and query
             const mockProjectModel = {
@@ -13897,6 +14536,38 @@ describe('AsyncQueryService', () => {
                 );
             },
         );
+
+        test('a failed parameter lookup is not left unhandled when the warehouse fails first', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const warehouseError = new Error('warehouse failed');
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'withWarehouseClient',
+            ).mockRejectedValue(warehouseError);
+            vi.spyOn(service.projectParametersModel, 'find').mockRejectedValue(
+                new Error('parameters failed'),
+            );
+            const unhandled = vi.fn();
+            process.on('unhandledRejection', unhandled);
+            try {
+                await expect(
+                    service['prepareSqlChartAsyncQueryArgs']({
+                        account: sessionAccount,
+                        projectUuid,
+                        organizationUuid:
+                            sessionAccount.organization.organizationUuid!,
+                        sql: 'SELECT 1 AS value',
+                        context: QueryExecutionContext.SQL_RUNNER,
+                    }),
+                ).rejects.toBe(warehouseError);
+                await new Promise((resolve) => {
+                    setImmediate(resolve);
+                });
+                expect(unhandled).not.toHaveBeenCalled();
+            } finally {
+                process.off('unhandledRejection', unhandled);
+            }
+        });
     });
 
     describe('runAsyncWarehouseQuery dry-run estimate gate', () => {
@@ -14979,6 +15650,221 @@ describe('AsyncQueryService', () => {
                     true,
                 );
             });
+        });
+
+        it('ignores a malformed range the SQL does not read, and refuses one it does', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectParametersModel: {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'period',
+                            config: { label: 'Period', type: 'date_range' },
+                        },
+                    ]),
+                } as unknown as ProjectParametersModel,
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+            service.getUserAttributes = vi.fn(async () => ({
+                userAttributes: {},
+                intrinsicUserAttributes: {},
+            }));
+            service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                async () => ({
+                    warehouseClient: {
+                        ...warehouseClientMock,
+                        streamQuery: vi.fn(async (_sql, callback) => {
+                            await callback({
+                                fields: {
+                                    unaffected: { type: DimensionType.NUMBER },
+                                },
+                                rows: [],
+                            });
+                        }),
+                    },
+                    sshTunnel: mockSshTunnel,
+                    tunnelConnectMs: null,
+                }),
+            );
+            const run = (sql: string) =>
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    parameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_CURRENT,
+                            values: [1],
+                            settings: { unitOfTime: UnitOfTime.days },
+                        } as DateRangeParameterValue,
+                    },
+                });
+
+            await expect(run('SELECT 7 AS unaffected')).resolves.toBeDefined();
+            await expect(
+                run('SELECT ${ld.parameters.period.start} AS d'),
+            ).rejects.toThrow(
+                'Invalid value for date range parameter "period"',
+            );
+        });
+
+        it("resolves range weeks on the bound connection, not the project's original", async () => {
+            vi.useFakeTimers({
+                now: new Date('2026-12-03T12:00:00Z'),
+                toFake: ['Date'],
+            });
+            try {
+                const service = getMockedAsyncQueryService(
+                    lightdashConfigMock,
+                    {
+                        projectModel: {
+                            ...projectModel,
+                            getWarehouseCredentialsForProject: vi.fn(
+                                async () => ({
+                                    ...warehouseClientMock.credentials,
+                                    startOfWeek: WeekDay.WEDNESDAY,
+                                }),
+                            ),
+                        },
+                        projectParametersModel: {
+                            find: vi.fn(async () => [
+                                {
+                                    name: 'period',
+                                    config: {
+                                        label: 'Period',
+                                        type: 'date_range',
+                                        default: 'inTheCurrent week',
+                                    },
+                                },
+                            ]),
+                        } as unknown as ProjectParametersModel,
+                    } as never,
+                );
+                // The original connection is gone; the query binds elsewhere
+                vi.spyOn(
+                    service,
+                    'getWarehouseSqlBuilderSettings',
+                ).mockRejectedValue(
+                    new NotFoundError(
+                        'Cannot find any warehouse credentials for project.',
+                    ),
+                );
+                vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                    undefined,
+                );
+                service.getUserAttributes = vi.fn(async () => ({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                }));
+                let capturedSql = '';
+                service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                    async () => ({
+                        warehouseClient: {
+                            ...warehouseClientMock,
+                            streamQuery: vi.fn(async (sql, callback) => {
+                                capturedSql = sql;
+                                await callback({
+                                    fields: {
+                                        d: { type: DimensionType.DATE },
+                                    },
+                                    rows: [],
+                                });
+                            }),
+                        },
+                        sshTunnel: mockSshTunnel,
+                        tunnelConnectMs: null,
+                    }),
+                );
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT ${ld.parameters.period.start} AS d',
+                    context: QueryExecutionContext.SQL_RUNNER,
+                });
+                expect(capturedSql).toContain('2026-12-02');
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('compiles the range dates column discovery resolved, even after midnight passes', async () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+            try {
+                const service = getMockedAsyncQueryService(
+                    lightdashConfigMock,
+                    {
+                        projectParametersModel: {
+                            find: vi.fn(async () => [
+                                {
+                                    name: 'period',
+                                    config: {
+                                        label: 'Period',
+                                        type: 'date_range',
+                                    },
+                                },
+                            ]),
+                        } as unknown as ProjectParametersModel,
+                    } as never,
+                );
+                const runWarehouseQuery = vi
+                    .spyOn(service, 'runAsyncWarehouseQuery')
+                    .mockResolvedValue(undefined);
+                service.getUserAttributes = vi.fn(async () => ({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                }));
+                let discoverySql = '';
+                service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                    async () => ({
+                        warehouseClient: {
+                            ...warehouseClientMock,
+                            streamQuery: vi.fn(async (sql, callback) => {
+                                discoverySql = sql;
+                                // The compile runs after midnight
+                                vi.setSystemTime(
+                                    new Date('2026-12-05T00:01:00Z'),
+                                );
+                                await callback({
+                                    fields: { d: { type: DimensionType.DATE } },
+                                    rows: [],
+                                });
+                            }),
+                        },
+                        sshTunnel: mockSshTunnel,
+                        tunnelConnectMs: null,
+                    }),
+                );
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT ${ld.parameters.period.end} AS d',
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    parameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_PAST,
+                            values: [7],
+                            settings: {
+                                unitOfTime: UnitOfTime.days,
+                                completed: false,
+                            },
+                        },
+                    },
+                });
+                expect(discoverySql).toContain('2026-12-04');
+                expect(runWarehouseQuery.mock.calls[0][0].query).toContain(
+                    '2026-12-04',
+                );
+                expect(runWarehouseQuery.mock.calls[0][0].query).not.toContain(
+                    '2026-12-05',
+                );
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         describe('column discovery', () => {
@@ -19641,6 +20527,28 @@ describe('saved chart query result access', () => {
         expect(getChart).toHaveBeenCalled();
     });
 
+    it('reads the range dates a merged result ran with from its history row', async () => {
+        const { account, service, history, resolveAccess } = buildFixture();
+        resolveAccess.mockResolvedValue({
+            inheritsFromOrgOrProject: false,
+            access: [{ userUuid: account.user.id, role: 'viewer' }],
+        });
+        const resolvedDateRanges = {
+            period: { start: '2026-11-27', end: '2026-12-03' },
+        };
+        history.requestParameters = {
+            ...history.requestParameters,
+            resolvedDateRanges,
+        };
+        await expect(
+            service['getMergeResultSourceMetadata'](
+                account,
+                projectUuid,
+                'source-query-uuid',
+            ),
+        ).resolves.toEqual(expect.objectContaining({ resolvedDateRanges }));
+    });
+
     it('denies merge metadata for a revoked saved-chart result', async () => {
         const { account, service } = buildFixture();
         await expect(
@@ -20035,6 +20943,7 @@ describe('runDuckdbQuery', () => {
                 getByQueryUuid: vi.fn(async () => undefined),
                 recordAiSignInCredential: vi.fn(),
                 recordResultProducer: vi.fn(),
+                recordResolvedDateRanges: vi.fn(),
                 update: vi.fn(),
                 pollForQueryCompletion,
                 recordDuckdbRefusal,
@@ -20144,6 +21053,7 @@ describe('runDuckdbQuery', () => {
             mode: 'discover',
             limit: undefined,
             parameters: {},
+            dateRangeContext: null,
             pivotConfiguration: undefined,
         },
         storedCompiledSql: null,
@@ -20202,6 +21112,214 @@ describe('runDuckdbQuery', () => {
             'duckdb.execute',
         ]);
     });
+
+    it('records the range dates the run read, not those of its submission', async () => {
+        const { warehouseClient } = probingClient({
+            one: { type: DimensionType.NUMBER },
+        });
+        const { service, run, runWarehouseQuery, update } = buildService();
+        const recordResolvedDateRanges = vi.mocked(
+            service.queryHistoryModel.recordResolvedDateRanges,
+        );
+        vi.useFakeTimers({ toFake: ['Date'] });
+        // Submitted just before midnight, run just after it
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        try {
+            await run(
+                baseArgs({
+                    sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                    engine: { kind: 'client', warehouseClient },
+                    columns: {
+                        mode: 'discover',
+                        limit: undefined,
+                        parameters: {
+                            period: {
+                                operator: FilterOperator.IN_THE_PAST,
+                                values: [7],
+                                settings: {
+                                    unitOfTime: UnitOfTime.days,
+                                    completed: false,
+                                },
+                            },
+                        },
+                        dateRangeContext: {
+                            parameterDefinitions: {
+                                period: { label: 'Period', type: 'date_range' },
+                            },
+                            timezone: 'UTC',
+                            startOfWeek: WeekDay.MONDAY,
+                        },
+                        pivotConfiguration: undefined,
+                    },
+                }),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+        const resolvedDateRanges = {
+            period: { start: '2026-11-28', end: '2026-12-05' },
+        };
+        expect(update).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.objectContaining({
+                compiled_sql: expect.stringContaining(
+                    "CAST('2026-12-05' AS DATE)",
+                ),
+            }),
+            expect.anything(),
+        );
+        expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.anything(),
+            resolvedDateRanges,
+        );
+        expect(runWarehouseQuery.mock.calls[0][0]).toEqual(
+            expect.objectContaining({ resolvedDateRanges }),
+        );
+    });
+
+    it('records the range dates of a run served from another run cache', async () => {
+        const { warehouseClient } = probingClient({});
+        const { service, run, runWarehouseQuery, markDuckdbCacheHit } =
+            buildService(cachedResults);
+        const recordResolvedDateRanges = vi.mocked(
+            service.queryHistoryModel.recordResolvedDateRanges,
+        );
+        vi.useFakeTimers({ toFake: ['Date'] });
+        // Submitted just before midnight, served from cache just after it
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        try {
+            await run(
+                baseArgs({
+                    sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                    engine: { kind: 'client', warehouseClient },
+                    references: {
+                        kind: 'queries',
+                        references: { orders: 'leg-uuid' },
+                        guard: null,
+                        labelByTable: {},
+                    },
+                    columns: {
+                        mode: 'discover',
+                        limit: undefined,
+                        parameters: {
+                            period: {
+                                operator: FilterOperator.IN_THE_PAST,
+                                values: [7],
+                                settings: {
+                                    unitOfTime: UnitOfTime.days,
+                                    completed: false,
+                                },
+                            },
+                        },
+                        dateRangeContext: {
+                            parameterDefinitions: {
+                                period: { label: 'Period', type: 'date_range' },
+                            },
+                            timezone: 'UTC',
+                            startOfWeek: WeekDay.MONDAY,
+                        },
+                        pivotConfiguration: undefined,
+                    },
+                }),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(runWarehouseQuery).not.toHaveBeenCalled();
+        expect(markDuckdbCacheHit).toHaveBeenCalledWith('duckdb-query-uuid');
+        expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.anything(),
+            { period: { start: '2026-11-28', end: '2026-12-05' } },
+        );
+    });
+
+    it.each([
+        { outcome: 'miss', cached: null },
+        { outcome: 'hit', cached: cachedResults },
+    ])(
+        'resolves range dates once per run when midnight passes mid-run ($outcome)',
+        async ({ cached }) => {
+            const { warehouseClient } = probingClient({
+                one: { type: DimensionType.NUMBER },
+            });
+            const { service, run, update, lookupCachedResultsFile } =
+                buildService(cached);
+            const recordResolvedDateRanges = vi.mocked(
+                service.queryHistoryModel.recordResolvedDateRanges,
+            );
+            const lookup = lookupCachedResultsFile.getMockImplementation()!;
+            // The key resolves before midnight, the rest of the run after it
+            lookupCachedResultsFile.mockImplementation(async () => {
+                vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+                return lookup();
+            });
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+            try {
+                await run(
+                    baseArgs({
+                        sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                        engine: { kind: 'client', warehouseClient },
+                        references: {
+                            kind: 'queries',
+                            references: { orders: 'leg-uuid' },
+                            guard: null,
+                            labelByTable: {},
+                        },
+                        columns: {
+                            mode: 'discover',
+                            limit: undefined,
+                            parameters: {
+                                period: {
+                                    operator: FilterOperator.IN_THE_PAST,
+                                    values: [7],
+                                    settings: {
+                                        unitOfTime: UnitOfTime.days,
+                                        completed: false,
+                                    },
+                                },
+                            },
+                            dateRangeContext: {
+                                parameterDefinitions: {
+                                    period: {
+                                        label: 'Period',
+                                        type: 'date_range',
+                                    },
+                                },
+                                timezone: 'UTC',
+                                startOfWeek: WeekDay.MONDAY,
+                            },
+                            pivotConfiguration: undefined,
+                        },
+                    }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                expect.anything(),
+                { period: { start: '2026-11-27', end: '2026-12-04' } },
+            );
+            if (cached === null)
+                expect(update).toHaveBeenCalledWith(
+                    'duckdb-query-uuid',
+                    projectUuid,
+                    expect.objectContaining({
+                        compiled_sql: expect.stringContaining(
+                            "CAST('2026-12-04' AS DATE)",
+                        ),
+                    }),
+                    expect.anything(),
+                );
+        },
+    );
 
     // A results file name may contain '--'; the limit's comment stripper
     // must never see the reference CTEs that name it
@@ -21702,6 +22820,33 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
     ) =>
         vi.waitFor(() => expect(mergeEvents(trackAccount)).toHaveLength(count));
 
+    it("runs every leg at the compile's moment, so merged columns format with the dates the legs ran", async () => {
+        const { service, trackAccount } = buildService({
+            config: cappedConfig,
+            legRowCount: 2,
+        });
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+        // The legs run after midnight
+        vi.mocked(service.compileMergeQuery).mockImplementation(async () => {
+            vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+            return compiledMerge as never;
+        });
+        try {
+            await execute(service);
+        } finally {
+            vi.useRealTimers();
+        }
+        const compileNow = vi.mocked(service.compileMergeQuery).mock.calls[0][0]
+            .dateRangeNow;
+        expect(compileNow).toEqual(new Date('2026-12-04T23:59:00Z'));
+        const legNows = vi
+            .mocked(service.executeAsyncMetricQuery)
+            .mock.calls.map(([args]) => args.dateRangeNow);
+        expect(legNows).toEqual([compileNow, compileNow]);
+        await drainMergeEvents(trackAccount, 1);
+    });
+
     it.each([true, false])(
         'uses the trusted artifact scope for the merge claim and ignores a forged actor: %s',
         async (enabled) => {
@@ -22040,6 +23185,8 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 typedColumns,
                 itemsMap,
                 usedParametersValues: {},
+                resolvedDateRanges: {},
+                resolvedDateRangesBySourceId: {},
                 legReferenceBySourceId: legQueryUuidBySourceId,
             }),
         );
@@ -22251,6 +23398,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 metricQuery: isMergeMetricSource(source)
                     ? { ...source.metricQuery, dimensions: ['a_dim1'] }
                     : null,
+                resolvedDateRanges: {},
             })),
         } as never);
 
@@ -22815,8 +23963,18 @@ describe('executeAsyncMergeQuery over a result source', () => {
         expect(compiled.errors).toEqual([]);
         // A result source contributes rows, never a leg statement
         expect(compiled.legs).toEqual([
-            { sourceId: 'a', sql: null, metricQuery: null },
-            { sourceId: 'b', sql: null, metricQuery: null },
+            {
+                sourceId: 'a',
+                sql: null,
+                metricQuery: null,
+                resolvedDateRanges: {},
+            },
+            {
+                sourceId: 'b',
+                sql: null,
+                metricQuery: null,
+                resolvedDateRanges: {},
+            },
         ]);
         expect(compiled.coreSql).toContain('"merge_source_0"');
         expect(compiled.coreSql).toContain('"merge_source_1"');
@@ -22920,6 +24078,7 @@ describe('DuckDB source queries on the worker', () => {
                     getSql: () => 'SELECT * FROM merge_source_0',
                     getFields: () => ({}),
                     getUsedParameters: () => ({}),
+                    getResolvedDateRanges: () => ({}),
                     getMetricQuery: () => ({ exploreName: 'merge' }),
                 }) as unknown as QueryComposer,
             originalColumns: {},
@@ -33481,6 +34640,11 @@ describe('fresh execution producer to result reader', () => {
                     limit: 10,
                     references: { source: queryUuid },
                     parameters: {},
+                    dateRangeContext: {
+                        parameterDefinitions: {},
+                        timezone: 'UTC',
+                        startOfWeek: WeekDay.MONDAY,
+                    },
                     pivotConfiguration: {
                         indexColumn: {
                             reference: 'value',

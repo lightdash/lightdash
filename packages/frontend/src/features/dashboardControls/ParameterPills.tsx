@@ -26,8 +26,8 @@ import { getParameterControlOptionValues } from '../dashboard/store/parameterCon
 import filterClasses from '../dashboardFilters/ActiveFilters/Filter.module.css';
 import { useFilterTabPlacement } from '../dashboardFilters/ActiveFilters/useFilterTabPlacement';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
+import { useParameterDisplayValue } from '../parameters/hooks/useParameterDisplayValue';
 import { useProjectQueryTimezone } from '../parameters/hooks/useProjectQueryTimezone';
-import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import { useControlContractClasses } from './controlContractClasses';
 import { ControlEditorPopover } from './ControlEditorPopover';
 import pillClasses from './FilterPills.module.css';
@@ -166,6 +166,7 @@ const ParameterPill: FC<{
 }> = ({ entry, bar, neighbourIds }) => {
     const getUiString = useUiStrings();
     const timezone = useProjectQueryTimezone();
+    const getParameterDisplayValue = useParameterDisplayValue();
     const contractClasses = useControlContractClasses();
     const { control, parameters, input, isNeedsValue, isMissing } = entry;
     const isOpen = useParameterEditorSelector(
@@ -404,7 +405,6 @@ const ParameterPill: FC<{
                                         {getParameterDisplayValue(
                                             input.definition,
                                             entry.shownValue,
-                                            timezone,
                                         )}
                                     </Text>
                                 </>

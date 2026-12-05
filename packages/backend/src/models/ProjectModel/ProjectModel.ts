@@ -3651,6 +3651,19 @@ export class ProjectModel {
         );
     }
 
+    async findAllExploreWarehouseConnectionUuids(
+        projectUuid: string,
+    ): Promise<Record<string, string | null>> {
+        const rows = await this.database(CachedExploreTableName)
+            .select<
+                { name: string; warehouse_connection_uuid: string | null }[]
+            >('name', 'warehouse_connection_uuid')
+            .where('project_uuid', projectUuid);
+        return Object.fromEntries(
+            rows.map((row) => [row.name, row.warehouse_connection_uuid]),
+        );
+    }
+
     async getExploreWarehouseConnectionUuid(
         projectUuid: string,
         exploreName: string,

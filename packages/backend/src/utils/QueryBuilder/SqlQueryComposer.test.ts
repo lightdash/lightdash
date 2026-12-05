@@ -7,6 +7,7 @@ import {
     UnitOfTime,
     VizAggregationOptions,
     VizIndexType,
+    WeekDay,
     type DashboardFilters,
     type DateRangeParameterValue,
 } from '@lightdash/common';
@@ -267,7 +268,7 @@ describe('SqlQueryComposer date_range parameters', () => {
         parameters: { period, region: 'EU' },
     };
 
-    it('substitutes the resolved dates and reports the range as used', () => {
+    it('substitutes the resolved dates and reports the range as its rule', () => {
         const composer = new SqlQueryComposer({
             ...rangeArgs,
             dateRangeContext: {
@@ -276,16 +277,62 @@ describe('SqlQueryComposer date_range parameters', () => {
                     region: { label: 'Region' },
                 },
                 timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
-            "day BETWEEN '2026-11-20' AND '2026-12-04' AND region = 'EU'",
+            "day BETWEEN CAST('2026-11-20' AS DATE) AND CAST('2026-12-04' AS DATE) AND region = 'EU'",
         );
         expect(composer.getMissingParameterReferences()).toEqual([]);
         expect(composer.getUsedParameters()).toEqual({
             period,
             region: 'EU',
         });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-11-20', end: '2026-12-04' },
+        });
+    });
+
+    it('casts range ends to DATE when a response echoes them back', () => {
+        const composer = new SqlQueryComposer({
+            ...rangeArgs,
+            parameters: {
+                period,
+                region: 'EU',
+                'period.start': '2000-01-01',
+                'period.end': '2000-01-02',
+            },
+            dateRangeContext: {
+                parameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                    region: { label: 'Region' },
+                },
+                timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "day BETWEEN CAST('2026-11-20' AS DATE) AND CAST('2026-12-04' AS DATE)",
+        );
+    });
+
+    it('keeps an existing date parameter a quoted string', () => {
+        const composer = new SqlQueryComposer({
+            ...baseArgs,
+            userSql: 'SELECT * FROM sales WHERE day >= ${ld.parameters.as_of}',
+            pivotConfiguration: undefined,
+            parameters: { as_of: '2026-01-01' },
+            dateRangeContext: {
+                parameterDefinitions: {
+                    as_of: { label: 'As of', type: 'date' },
+                },
+                timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "day >= '2026-01-01'",
+        );
     });
 
     it('resolves against the given timezone', () => {
@@ -296,12 +343,41 @@ describe('SqlQueryComposer date_range parameters', () => {
                     period: { label: 'Period', type: 'date_range' },
                 },
                 timezone: 'Pacific/Kiritimati',
+                startOfWeek: WeekDay.MONDAY,
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
-            "BETWEEN '2026-11-21' AND '2026-12-05'",
+            "BETWEEN CAST('2026-11-21' AS DATE) AND CAST('2026-12-05' AS DATE)",
         );
     });
+
+    it.each([
+        [WeekDay.MONDAY, '2026-11-30'],
+        [WeekDay.SUNDAY, '2026-11-29'],
+    ])(
+        'starts weeks on the context week start, not the SQL engine default',
+        (startOfWeek, weekStart) => {
+            expect(
+                SqlQueryComposer.resolveParameters(
+                    {
+                        period: {
+                            operator: FilterOperator.IN_THE_CURRENT,
+                            values: [1],
+                            settings: { unitOfTime: UnitOfTime.weeks },
+                        },
+                    },
+                    {
+                        parameterDefinitions: {
+                            period: { label: 'Period', type: 'date_range' },
+                        },
+                        timezone: 'UTC',
+                        startOfWeek,
+                    },
+                    'SELECT ${ld.parameters.period.start}',
+                ).parameters['period.start'],
+            ).toBe(weekStart);
+        },
+    );
 
     it('leaves .start/.end missing on paths without a date range context', () => {
         const composer = new SqlQueryComposer({

@@ -559,4 +559,42 @@ describe('model date_range ends in Liquid', () => {
             ),
         ).toBe('yes');
     });
+
+    it('nests a project range end without a top-level short name', () => {
+        const context = buildLiquidContext(
+            {
+                'period.start': '2026-11-20',
+                'period.end': '2026-12-04',
+                'orders.grain': 'day',
+            },
+            undefined,
+            undefined,
+            new Set(['period.start', 'period.end']),
+        );
+        expect(context.ld.parameters.period).toEqual({
+            start: '2026-11-20',
+            end: '2026-12-04',
+        });
+        expect(context.ld.parameters.start).toBeUndefined();
+        expect(context.ld.parameters.end).toBeUndefined();
+        expect(context.ld.parameters.grain).toBe('day');
+    });
+
+    it('keeps a project range when a model parameter has its name', () => {
+        const context = buildLiquidContext(
+            {
+                'period.start': '2026-11-20',
+                'period.end': '2026-12-04',
+                'orders.period': 'fiscal',
+            },
+            undefined,
+            undefined,
+            new Set(['period.start', 'period.end']),
+        );
+        expect(context.ld.parameters.period).toEqual({
+            start: '2026-11-20',
+            end: '2026-12-04',
+        });
+        expect(context.ld.parameters.orders).toEqual({ period: 'fiscal' });
+    });
 });

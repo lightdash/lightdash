@@ -27,6 +27,7 @@ import {
 } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import { ParameterInput } from '../../../parameters/components/ParameterInput';
+import { useParameterDisplayValue } from '../../../parameters/hooks/useParameterDisplayValue';
 import { useProjectQueryTimezone } from '../../../parameters/hooks/useProjectQueryTimezone';
 
 type SchedulerParameterItemProps = {
@@ -57,6 +58,7 @@ export const ParameterItem: FC<SchedulerParameterItemProps> = ({
     dashboardControl,
 }) => {
     const [isEditing, setIsEditing] = useState(false);
+    const getParameterDisplayValue = useParameterDisplayValue();
 
     const currentValue = useMemo(
         () => schedulerValue ?? dashboardValue,
@@ -76,10 +78,10 @@ export const ParameterItem: FC<SchedulerParameterItemProps> = ({
                 : 'No value set';
         }
         if (isDateRangeParameterValue(currentValue)) {
-            return JSON.stringify(currentValue);
+            return getParameterDisplayValue(parameter, currentValue);
         }
         return currentValue;
-    }, [currentValue]);
+    }, [currentValue, getParameterDisplayValue, parameter]);
 
     return (
         <Stack key={paramKey} gap="xs">

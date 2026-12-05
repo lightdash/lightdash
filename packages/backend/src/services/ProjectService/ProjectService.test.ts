@@ -46,6 +46,7 @@ import {
     getCustomSqlFieldKey,
     getDbtManifestVersion,
     getItemId,
+    getItemMap,
     getModelsFromManifest,
     getPreAggregateExploreName,
     getUserAbilityBuilder,
@@ -122,12 +123,14 @@ import {
     type LightdashProjectConfig,
     type MergeQuery,
     type MergeQueryMetricSource,
+    type ParametersValuesMap,
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
     type ProjectMemberProfile,
     type ProjectSummary,
     type RegisteredAccount,
+    type ResolvedDateRanges,
     type SchedulerIndexCatalogJobPayload,
     type UpdateProject,
     type UserWarehouseCredentialsWithSecrets,
@@ -6481,6 +6484,191 @@ describe('ProjectService', () => {
                 ).not.toHaveBeenCalled();
             },
         );
+    });
+
+    describe('virtual view date ranges', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_BETWEEN,
+            values: ['2026-01-01', '2026-03-31'],
+            settings: null,
+        };
+        const sql =
+            'select * from orders where created >= ${lightdash.parameters.period.start} and created <= ${lightdash.parameters.period.end}';
+        const withPeriod = () => {
+            const configured = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            );
+            vi.mocked(configured.projectParametersModel.find).mockResolvedValue(
+                [
+                    {
+                        name: 'period',
+                        config: { label: 'Period', type: 'date_range' },
+                    },
+                ] as Awaited<ReturnType<ProjectParametersModel['find']>>,
+            );
+            return configured;
+        };
+
+        test('saves the range value its .start and .end read', async () => {
+            const configured = withPeriod();
+            const virtualViewAccount = buildAccount();
+            virtualViewAccount.user.ability = new Ability<PossibleAbilities>([
+                { subject: 'Project', action: 'view' },
+                { subject: 'VirtualView', action: 'create' },
+            ]);
+            projectModel.findExploresFromCache.mockResolvedValueOnce([]);
+            await configured.createVirtualView(
+                virtualViewAccount,
+                projectUuid,
+                {
+                    name: 'orders_view',
+                    sql,
+                    columns: [
+                        { reference: 'order_id', type: DimensionType.NUMBER },
+                    ],
+                    parameterValues: { period },
+                },
+                true,
+            );
+            expect(
+                projectModel.createVirtualView.mock.calls.at(-1)?.[1]
+                    .parameterValues,
+            ).toEqual({ period });
+        });
+
+        test.each(['create', 'update'] as const)(
+            'refuses to %s a view whose SQL reads a malformed range',
+            async (operation) => {
+                const configured = withPeriod();
+                const virtualViewAccount = buildAccount();
+                virtualViewAccount.user.ability =
+                    new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: 'view' },
+                        { subject: 'VirtualView', action: 'create' },
+                    ]);
+                projectModel.findExploresFromCache.mockResolvedValueOnce(
+                    operation === 'create'
+                        ? []
+                        : [
+                              {
+                                  ...validExplore,
+                                  name: 'orders_view',
+                                  type: ExploreType.VIRTUAL,
+                              },
+                          ],
+                );
+                const payload = {
+                    name: 'orders_view',
+                    sql,
+                    columns: [
+                        { reference: 'order_id', type: DimensionType.NUMBER },
+                    ],
+                    parameterValues: {
+                        period: { operator: FilterOperator.IN_BETWEEN },
+                    } as unknown as ParametersValuesMap,
+                };
+                const save =
+                    operation === 'create'
+                        ? configured.createVirtualView(
+                              virtualViewAccount,
+                              projectUuid,
+                              payload,
+                              true,
+                          )
+                        : configured.updateVirtualView(
+                              virtualViewAccount,
+                              projectUuid,
+                              payload.name,
+                              payload,
+                              true,
+                          );
+                await expect(save).rejects.toThrow(ParameterError);
+                expect(projectModel.createVirtualView).not.toHaveBeenCalled();
+                expect(projectModel.updateVirtualView).not.toHaveBeenCalled();
+            },
+        );
+
+        test('accepts .start and .end references to a range as code', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                    { period },
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('refuses a bare reference to a range, like explores do', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    'select * from orders where day <= ${ld.parameters.period}',
+                    { period },
+                ),
+            ).rejects.toThrow(
+                '"period" can\'t be used on its own — use ${lightdash.parameters.period.start} or ${lightdash.parameters.period.end}',
+            );
+        });
+
+        test('treats an unreadable range default as no default', async () => {
+            const configured = withPeriod();
+            vi.mocked(
+                configured.projectParametersModel.find,
+            ).mockResolvedValueOnce([
+                {
+                    name: 'period',
+                    config: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 101 years',
+                    },
+                },
+            ] as Awaited<ReturnType<ProjectParametersModel['find']>>);
+            await expect(
+                configured.validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                    {},
+                ),
+            ).rejects.toThrow(
+                'Virtual view is missing values for required parameters: period',
+            );
+        });
+
+        test.each([
+            [
+                'reversed',
+                {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: ['2026-12-31', '2026-01-01'],
+                    settings: null,
+                },
+            ],
+            ['malformed', { operator: FilterOperator.IN_BETWEEN }],
+        ])(
+            'refuses a %s range the SQL reads, as the editor does',
+            async (_label, value) => {
+                await expect(
+                    withPeriod().validateVirtualViewParameterReferences(
+                        projectUuid,
+                        sql,
+                        { period: value } as unknown as ParametersValuesMap,
+                    ),
+                ).rejects.toThrow(ParameterError);
+            },
+        );
+
+        test('still refuses a value for a parameter the SQL never reads', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    'select 1',
+                    { period },
+                ),
+            ).rejects.toThrow(
+                'Virtual view contains values for unreferenced parameters: period',
+            );
+        });
     });
 
     describe('scoped query tunnel lifecycle', () => {
@@ -14040,15 +14228,50 @@ describe('ProjectService', () => {
                 expect(result.period).toEqual({ ...range, values: [14] });
             });
 
-            test('rejects a wrong-shaped request value', async () => {
+            test('a request value saved before a type change falls back to the default', async () => {
+                mockRangeParameter();
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    { period: '2026-01-01' },
+                );
+                expect(result.period).toEqual({ ...range, values: [14] });
+            });
+
+            test('ignores a range request value for a parameter of another type', async () => {
+                (
+                    service as unknown as {
+                        projectParametersModel: {
+                            find: import('vitest').Mock;
+                        };
+                    }
+                ).projectParametersModel.find.mockResolvedValueOnce([
+                    {
+                        name: 'period',
+                        config: {
+                            label: 'Period',
+                            type: 'date',
+                            default: '2026-01-01',
+                        },
+                    },
+                ]);
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    { period: range },
+                );
+                expect(result.period).toBe('2026-01-01');
+            });
+
+            test('keeps a malformed range request value for the query to judge', async () => {
                 mockRangeParameter();
                 await expect(
                     service.combineParameters(projectUuid, undefined, {
-                        period: '2026-01-01',
+                        period: { ...range, values: [0] },
                     }),
-                ).rejects.toThrow(
-                    'Invalid value for date range parameter "period": expected a date range.',
-                );
+                ).resolves.toMatchObject({
+                    period: { ...range, values: [0] },
+                });
             });
         });
 
@@ -14345,6 +14568,106 @@ describe('ProjectService', () => {
                     excludedKeys: [],
                 }),
             ).resolves.toEqual({ tier: 'gold', year: '2024' });
+        });
+
+        test('a range value the tile has no range parameter for is ignored', async () => {
+            const range: DateRangeParameterValue = {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            };
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: range },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({});
+            await expect(
+                service.getDashboardTileParameterOverrides({
+                    projectUuid,
+                    explores: [statusExplore(false)],
+                    dashboardValues: { period: range },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                }),
+            ).resolves.toEqual({});
+        });
+
+        test('a malformed saved range is left for the query to judge, unless excluded', async () => {
+            const malformed = {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days },
+            } as DateRangeParameterValue;
+            const { find } = (
+                service as unknown as {
+                    projectParametersModel: { find: import('vitest').Mock };
+                }
+            ).projectParametersModel;
+            const definitions = [
+                {
+                    name: 'period',
+                    config: { label: 'Period', type: 'date_range' },
+                },
+            ];
+            find.mockResolvedValueOnce(definitions);
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: malformed },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({ period: malformed });
+            find.mockResolvedValueOnce(definitions);
+            await expect(
+                service.getDashboardTileParameterOverrides({
+                    projectUuid,
+                    explores: [statusExplore(false)],
+                    dashboardValues: { period: malformed },
+                    chartSavedValues: {},
+                    excludedKeys: ['period'],
+                }),
+            ).resolves.toEqual({});
+        });
+
+        test('a dashboard value saved before a type change falls back to the default', async () => {
+            (
+                service as unknown as {
+                    projectParametersModel: { find: import('vitest').Mock };
+                }
+            ).projectParametersModel.find.mockResolvedValueOnce([
+                {
+                    name: 'period',
+                    config: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent year',
+                    },
+                },
+            ]);
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: '2026-01-01' },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({
+                period: {
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.years },
+                },
+            });
         });
     });
 
@@ -16186,6 +16509,105 @@ describe('ProjectService', () => {
             tableCalculations: [],
             limit: 500,
             ...overrides,
+        });
+
+        test('omits a range two sources resolved to different dates', async () => {
+            const compileQuery = service.compileQuery.bind(service);
+            const rangesBySource: ResolvedDateRanges[] = [
+                {
+                    period: { start: '2026-11-30', end: '2026-12-06' },
+                    quarter: { start: '2026-10-01', end: '2026-12-31' },
+                },
+                {
+                    period: { start: '2026-11-29', end: '2026-12-05' },
+                    quarter: { start: '2026-10-01', end: '2026-12-31' },
+                },
+            ];
+            const spy = vi
+                .spyOn(service, 'compileQuery')
+                .mockImplementation(async (args) => {
+                    // Sources compile in parallel: take the index before awaiting
+                    const resolvedDateRanges =
+                        rangesBySource[spy.mock.calls.length - 1] ?? {};
+                    return {
+                        ...(await compileQuery(args)),
+                        resolvedDateRanges,
+                    };
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery(),
+            });
+            spy.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual({
+                quarter: { start: '2026-10-01', end: '2026-12-31' },
+            });
+        });
+
+        test('reads the range dates of a source that reuses a result', async () => {
+            const stored = source('b');
+            const storedDates: ResolvedDateRanges = {
+                period: { start: '2026-11-27', end: '2026-12-03' },
+            };
+            const metadata = vi
+                .spyOn(
+                    service as unknown as {
+                        getMergeResultSourceMetadata: () => Promise<unknown>;
+                    },
+                    'getMergeResultSourceMetadata',
+                )
+                .mockResolvedValue({
+                    metricQuery: stored.metricQuery,
+                    fields: getItemMap(validExplore),
+                    resolvedDateRanges: storedDates,
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery({
+                    sources: [source('a'), { id: 'b', queryUuid: 'q-b' }],
+                }),
+            });
+            metadata.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual(storedDates);
+        });
+
+        test('reports the range dates every source resolved', async () => {
+            const compileQuery = service.compileQuery.bind(service);
+            const rangesBySource: ResolvedDateRanges[] = [
+                { period: { start: '2026-11-27', end: '2026-12-03' } },
+                { quarter: { start: '2026-10-01', end: '2026-12-31' } },
+            ];
+            const spy = vi
+                .spyOn(service, 'compileQuery')
+                .mockImplementation(async (args) => {
+                    const resolvedDateRanges =
+                        rangesBySource[spy.mock.calls.length - 1] ?? {};
+                    return {
+                        ...(await compileQuery(args)),
+                        resolvedDateRanges,
+                    };
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery(),
+            });
+            spy.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual({
+                ...rangesBySource[0],
+                ...rangesBySource[1],
+            });
         });
 
         test('refuses a source calculation that depends on its own row set', async () => {

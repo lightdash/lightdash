@@ -2,6 +2,7 @@ import {
     DashboardTileTypes,
     getMissingRequiredDashboardParameters,
     getDashboardTileParameterOverrides,
+    getReferencedParameterName,
     isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
@@ -90,7 +91,7 @@ export const selectParametersHaveChanged = (state: DashboardStoreState) =>
     state.parameters.parametersHaveChanged;
 export const selectPinnedParameters = (state: DashboardStoreState) =>
     state.parameters.pinnedParameters;
-export const selectTileParameterReferences = (state: DashboardStoreState) =>
+const selectRawTileParameterReferences = (state: DashboardStoreState) =>
     state.parameters.tileParameterReferences;
 const selectTileChartSavedParameters = (state: DashboardStoreState) =>
     state.parameters.tileChartSavedParameters;
@@ -138,6 +139,29 @@ export const selectAppliedParameterValues = createSelector(
         ...savedParameterValues,
         ...parameterValues,
     }),
+);
+
+// SQL reads a range as `period.start`/`period.end`: controls and tiles match on `period`
+export const selectTileParameterReferences = createSelector(
+    [selectRawTileParameterReferences, selectRawParameterDefinitions],
+    (tileParameterReferences, definitions) =>
+        Object.fromEntries(
+            Object.entries(tileParameterReferences).map(
+                ([tileUuid, references]) => [
+                    tileUuid,
+                    [
+                        ...new Set(
+                            references.map((reference) =>
+                                getReferencedParameterName(
+                                    reference,
+                                    definitions,
+                                ),
+                            ),
+                        ),
+                    ],
+                ],
+            ),
+        ),
 );
 
 export const selectDashboardParameterDefinitions = createSelector(

@@ -23,7 +23,10 @@ export type VisualizationInputs = {
     columnOrder: string[];
     pivotDimensions: string[] | undefined;
     initialPivotRows: string[] | undefined;
+    /** Values formats read: the query's values plus each resolved range's `.start` and `.end` */
     parameters: ParametersValuesMap | undefined;
+    /** The query's values as requests and links carry them: each range as its rule */
+    queryParameters: ParametersValuesMap | undefined;
     unsavedMetricQuery: MetricQuery | undefined;
     tableCalculationsMetadata: TableCalculationMetadata[] | undefined;
     dashboardFilters: DashboardFilters | undefined;

@@ -194,7 +194,7 @@ export const AiChartQuickOptions = ({
         resultsData,
         pivotDimensions,
         savedChartUuid,
-        parameters,
+        queryParameters: parameters,
     } = useVisualizationInputs();
     const canDownloadResults =
         showDownloadResults &&

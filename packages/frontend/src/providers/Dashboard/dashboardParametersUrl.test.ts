@@ -31,6 +31,29 @@ describe('dashboard parameter URL helpers', () => {
         });
     });
 
+    it('parses a date range value and rejects a malformed one', () => {
+        const range = {
+            operator: 'inThePast',
+            values: [14],
+            settings: { unitOfTime: 'days', completed: false },
+        };
+        expect(
+            parseDashboardParametersUrl(JSON.stringify({ period: range })),
+        ).toEqual({ period: range });
+        expect(() =>
+            parseDashboardParametersUrl(
+                JSON.stringify({ period: { ...range, values: [] } }),
+            ),
+        ).toThrow();
+        expect(
+            parseParameterControlPicksUrl(
+                new URLSearchParams({
+                    'parameter.c-period': JSON.stringify(range),
+                }),
+            ),
+        ).toEqual({ 'c-period': range });
+    });
+
     it.each([
         'null',
         '[]',

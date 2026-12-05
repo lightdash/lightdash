@@ -8,8 +8,10 @@ import {
     SortByDirection,
     SupportedDbtAdapter,
     TableCalculationType,
+    UnitOfTime,
     VizAggregationOptions,
     VizIndexType,
+    WeekDay,
     type Explore,
     type ItemsMap,
     type MetricQuery,
@@ -129,6 +131,11 @@ describe('PreAggregationExternalResolver', () => {
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
+        dateRangeSettings: {
+            timezone: 'UTC',
+            startOfWeek: WeekDay.MONDAY,
+            now: new Date(),
+        },
         userAccessControls: {
             userAttributes: {},
             intrinsicUserAttributes: {},
@@ -410,6 +417,51 @@ describe('PreAggregationExternalResolver', () => {
         expect(result.query).not.toContain(
             '"orders_total_order_amount" / "orders_total_order_amount"',
         );
+    });
+
+    test('resolves a range with the source week start, project timezone and moment', async () => {
+        // The clock has moved on a week; the source query's moment holds
+        vi.useFakeTimers().setSystemTime(new Date('2026-12-11T10:00:00Z'));
+        try {
+            const { resolver } = getResolver();
+            const result = await resolver.resolve({
+                ...baseResolveArgs,
+                metricQuery: {
+                    ...metricQuery,
+                    dimensions: ['week_start'],
+                    customDimensions: [
+                        {
+                            id: 'week_start',
+                            type: CustomDimensionType.SQL,
+                            name: 'Week start',
+                            table: 'orders',
+                            sql: '${ld.parameters.period.start}',
+                            dimensionType: DimensionType.DATE,
+                        },
+                    ],
+                },
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings: { unitOfTime: UnitOfTime.weeks },
+                    },
+                },
+                // Postgres would start the week on Monday 30 Nov; Kiritimati is already Saturday
+                dateRangeSettings: {
+                    timezone: 'Pacific/Kiritimati',
+                    startOfWeek: WeekDay.SUNDAY,
+                    now: new Date('2026-12-04T10:00:00Z'),
+                },
+            });
+            if (!result.resolved) throw new Error('unresolved');
+            expect(result.query).toContain("CAST('2026-11-29' AS DATE)");
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     test('returns unresolved when pre-aggregates are disabled', async () => {

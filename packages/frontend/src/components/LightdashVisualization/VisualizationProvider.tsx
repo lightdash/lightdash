@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     ChartType,
+    getFormatParameterValues,
     MERGE_TABLE_NAME,
     type ApiErrorDetail,
     type ChartConfig,
@@ -475,6 +476,14 @@ const VisualizationProvider: FC<
     );
 
     const resolvedTimezone = resultsData.resolvedTimezone;
+    const { resolvedDateRanges } = resultsData;
+    const formatParameters = useMemo(
+        () =>
+            resolvedDateRanges
+                ? getFormatParameterValues(parameters, resolvedDateRanges)
+                : parameters,
+        [parameters, resolvedDateRanges],
+    );
     const state: VisualizationState = useMemo(
         () => ({
             minimal,
@@ -487,7 +496,8 @@ const VisualizationProvider: FC<
             itemsMap,
             colorPalette,
             getGroupColor,
-            parameters,
+            parameters: formatParameters,
+            queryParameters: parameters,
             unsavedMetricQuery,
             tableCalculationsMetadata,
             dashboardFilters,
@@ -513,6 +523,7 @@ const VisualizationProvider: FC<
             itemsMap,
             colorPalette,
             getGroupColor,
+            formatParameters,
             parameters,
             unsavedMetricQuery,
             tableCalculationsMetadata,

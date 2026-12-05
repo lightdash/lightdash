@@ -4,6 +4,7 @@ import {
     type ParametersValuesMap,
     type ParameterValue,
 } from '../types/parameters';
+import { getReferencedParameterName } from './dateRangeParameter';
 import { resolveParameterDefault } from './parameterDefaults';
 import { omitDisallowedParameterValues } from './parameterOptions';
 
@@ -59,7 +60,10 @@ export const getContentParameters = ({
         savedValues,
         definitions,
     );
-    return [...new Set(parameterReferences)].flatMap((name) => {
+    const names = parameterReferences.map((reference) =>
+        getReferencedParameterName(reference, definitions),
+    );
+    return [...new Set(names)].flatMap((name) => {
         const config = definitions[name];
         if (!config) return [];
         const projectConfig = projectDefinitions[name];

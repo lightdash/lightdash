@@ -102,6 +102,7 @@ describe('preloaded catalog metadata', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: null,
+                startOfWeekByExplore: {},
                 includeSourceDetails: true,
             },
             { includeFieldLists: false },
@@ -129,6 +130,7 @@ describe('preloaded catalog metadata', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: null,
+                startOfWeekByExplore: {},
             },
         );
         expect(full.result).toContain('a_unrelated_inventory_field');

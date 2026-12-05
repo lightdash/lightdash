@@ -24,6 +24,7 @@ import { useColumnTotalsEnabledByDefault } from '../../../hooks/useAsyncCalculat
 import { useColumns } from '../../../hooks/useColumns';
 import { useExplore } from '../../../hooks/useExplore';
 import { useExplorerQuery } from '../../../hooks/useExplorerQuery';
+import { useFormatParameterValues } from '../../../hooks/useFormatParameterValues';
 import type {
     useGetReadyQueryResults,
     useInfiniteQueryResults,
@@ -85,7 +86,7 @@ export const ExplorerResults = memo(({ viewMode }: ExplorerResultsProps) => {
     const additionalMetrics = useExplorerSelector(selectAdditionalMetrics);
     const tableCalculations = useExplorerSelector(selectTableCalculations);
     const customDimensions = useExplorerSelector(selectCustomDimensions);
-    const parameters = useExplorerSelector(selectParameters);
+    const stateParameters = useExplorerSelector(selectParameters);
 
     // Get chart config for column properties
     const chartConfig = useExplorerSelector(selectChartConfig);
@@ -107,6 +108,10 @@ export const ExplorerResults = memo(({ viewMode }: ExplorerResultsProps) => {
         missingRequiredParameters,
         projectUuid,
     } = useExplorerQuery();
+    const parameters = useFormatParameterValues(
+        stateParameters,
+        (mergeResults?.results ?? queryResults).resolvedDateRanges,
+    );
 
     // Hide the totals footer entirely when the `column_totals` project
     // default disables totals for the results table

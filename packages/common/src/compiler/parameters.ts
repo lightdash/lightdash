@@ -8,6 +8,7 @@ import AjvErrors from 'ajv-errors';
 import {
     expandDateRangeParameterDefinitions,
     getReferencedParameterName,
+    hasUsableParameterDefault,
 } from '../parameters/dateRangeParameter';
 import {
     isReservedParameterName,
@@ -27,8 +28,7 @@ import type {
 
 // Regex for SQL parameter substitution - requires the full ${...} syntax.
 // Used by `replaceLightdashValues` to find substitution sites.
-// A third part is only ever a model date_range's `.start`/`.end`
-// (`orders.period.start`); one- and two-part references parse as before.
+// A third part is only ever a model date_range's `.start`/`.end` (`orders.period.start`)
 export const parameterRegex =
     /\$\{(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?(?:\.(?:start|end))?)\}/g;
 
@@ -114,10 +114,9 @@ export const validateParameterReferences = (
         // but a model-prefixed parameter does (e.g. `model.attribution_source`),
         // surface the correct full reference so the user knows what to write.
         const hints = missingParameters.reduce<string[]>((acc, missing) => {
-            const parts = availableParameters.filter((p) =>
-                p.startsWith(`${missing}.`),
-            );
-            if (parts.length > 0) {
+            const parts = [`${missing}.start`, `${missing}.end`];
+            // A range always exposes both ends; a lone model parameter `start` isn't one
+            if (parts.every((p) => availableParameters.includes(p))) {
                 acc.push(
                     `"${missing}" can't be used on its own — use ${parts
                         .map((p) => `\${lightdash.parameters.${p}}`)
@@ -193,9 +192,9 @@ export const hasReservedParameterReference = (
 ): boolean => parameterReferences.some(isReservedParameterName);
 
 /**
- * Which referenced parameters still need a value (no value and no default). Both checks
- * use key presence, so an explicit falsy value or default (`0`, `''`, `[]`) counts as
- * supplied, matching the backend's `default !== undefined`. Reserved params never count.
+ * Which referenced parameters still need a value (no value and no usable default). An
+ * explicit falsy value or default (`0`, `''`, `[]`) counts as supplied, matching the
+ * backend's `default !== undefined`. Reserved params never count.
  */
 export const getMissingRequiredParameters = (
     parameterReferences: string[],
@@ -212,9 +211,10 @@ export const getMissingRequiredParameters = (
         ),
     ].filter((name) => {
         const hasValue = name in (parameterValues ?? {});
-        const definition = parameterDefinitions?.[name];
-        const hasDefault = definition !== undefined && 'default' in definition;
-        return !hasValue && !hasDefault;
+        return (
+            !hasValue &&
+            !hasUsableParameterDefault(parameterDefinitions?.[name])
+        );
     });
 
 /**

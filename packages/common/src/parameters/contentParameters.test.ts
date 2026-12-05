@@ -34,6 +34,30 @@ describe('getContentParameters', () => {
         ]);
     });
 
+    it('lists a date range once for its .start and .end references', () => {
+        const period = {
+            label: 'Period',
+            type: 'date_range' as const,
+            default: 'inTheCurrent year',
+        };
+        const result = getContentParameters({
+            parameterReferences: ['period.start', 'period.end', 'region'],
+            definitions: { ...definitions, period },
+            projectDefinitions: { ...projectDefinitions, period },
+            savedValues: {},
+            now,
+        });
+        expect(result.map(({ name }) => name)).toEqual(['period', 'region']);
+        expect(result[0]).toMatchObject({
+            source: 'project',
+            currentValue: {
+                operator: 'inTheCurrent',
+                values: [1],
+                settings: { unitOfTime: 'years' },
+            },
+        });
+    });
+
     it('says whether each is defined in the project or a model', () => {
         const result = getContentParameters({
             parameterReferences: ['region', 'min_amount'],

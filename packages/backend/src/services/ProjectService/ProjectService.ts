@@ -123,6 +123,7 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
+    getExploreParameterDefinitions,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -130,6 +131,7 @@ import {
     getItemId,
     getItemMap,
     getLiveIntegrationCatalogEntry,
+    getMalformedDateRangeValues,
     getMergeSourceTableLabels,
     getMetricOverridesWithPopInheritance,
     getMetrics,
@@ -140,11 +142,13 @@ import {
     getParameterReferences,
     getPersonSignIn,
     getPreAggregateExploreName,
+    getReferencedParameterName,
     getRequestMethod,
     getTimezoneLabel,
     getUnaccountedDimensions,
     GroupType,
     hasConnectionChanges,
+    hasUsableParameterDefault,
     hasWarehouseCredentials,
     IntrinsicUserAttributes,
     isAdditionalMetric,
@@ -298,8 +302,8 @@ import {
     UserWarehouseCredentialsWithSecrets,
     usesAwsWebIdentity,
     usesBigqueryWorkloadIdentity,
-    validateDateRangeParameterValues,
     validateMergeQuery,
+    validateReferencedDateRangeParameterValues,
     VizAggregationOptions,
     VizColumn,
     WarehouseCatalog,
@@ -330,6 +334,7 @@ import {
     type ParameterFallbackSources,
     type ParametersValuesMap,
     type QueryResultProducer,
+    type ResolvedDateRanges,
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
@@ -348,7 +353,7 @@ import {
 } from '@lightdash/warehouses';
 import * as Sentry from '@sentry/node';
 import { createHmac, timingSafeEqual } from 'crypto';
-import { isEqual, uniq, uniqBy } from 'es-toolkit/compat';
+import { isEqual, omit, uniq, uniqBy } from 'es-toolkit/compat';
 import * as fs from 'fs';
 import { GoogleAuth } from 'google-auth-library';
 import * as yaml from 'js-yaml';
@@ -2376,6 +2381,98 @@ export class ProjectService
             await this.warehouseConnectionModel.getCredentials(
                 await this.warehouseConnectionModel.getProject(projectUuid),
                 target.warehouseConnectionUuid,
+            ),
+        );
+    }
+
+    /** Null when the binding reads no warehouse, as on a live-source-only project. */
+    async findWarehouseSqlBuilderSettings(
+        projectUuid: string,
+        binding: ConnectionBinding,
+    ): Promise<WarehouseSqlBuilderSettings | null> {
+        try {
+            return await this.getWarehouseSqlBuilderSettings(
+                projectUuid,
+                binding,
+            );
+        } catch (error) {
+            if (error instanceof NotFoundError) return null;
+            throw error;
+        }
+    }
+
+    /** The connection week start of each explore a date range can resolve on; a read error falls back to the adapter default. */
+    async getStartOfWeekByExplore(
+        projectUuid: string,
+        explores: Explore[],
+    ): Promise<Record<string, WeekDay | null>> {
+        try {
+            return await this.readStartOfWeekByExplore(projectUuid, explores);
+        } catch (error) {
+            this.logger.warn(
+                `Could not read connection week starts for date ranges: ${getErrorMessage(error)}`,
+            );
+            return Object.fromEntries(
+                explores.map((explore) => [
+                    explore.name,
+                    getDefaultStartOfWeek(explore.targetDatabase),
+                ]),
+            );
+        }
+    }
+
+    private async readStartOfWeekByExplore(
+        projectUuid: string,
+        explores: Explore[],
+    ): Promise<Record<string, WeekDay | null>> {
+        // SQL, custom fields and table calculations can read a project range
+        // from any explore, so a project range reads every explore's week
+        const projectHasRange = (
+            await this.projectParametersModel.find(projectUuid)
+        ).some(({ config }) => config.type === 'date_range');
+        const rangeExplores = explores.filter(
+            (explore) =>
+                projectHasRange ||
+                Object.values(getExploreParameterDefinitions(explore)).some(
+                    ({ type }) => type === 'date_range',
+                ),
+        );
+        if (rangeExplores.length === 0) return {};
+        const connectionByExplore =
+            await this.projectModel.findAllExploreWarehouseConnectionUuids(
+                projectUuid,
+            );
+        const weekStartByConnection = new Map<
+            string | null,
+            Promise<WeekDay | null | 'unreadable'>
+        >();
+        const readWeekStart = (warehouseConnectionUuid: string | null) =>
+            this.findWarehouseSqlBuilderSettings(projectUuid, {
+                kind: 'connection',
+                warehouseConnectionUuid,
+            }).then(
+                (settings) => settings?.startOfWeek ?? null,
+                (error: unknown) => {
+                    this.logger.warn(
+                        `Could not read the week start of connection ${warehouseConnectionUuid ?? 'original'} for date ranges: ${getErrorMessage(error)}`,
+                    );
+                    return 'unreadable' as const;
+                },
+            );
+        return Object.fromEntries(
+            await Promise.all(
+                rangeExplores.map(async (explore) => {
+                    const uuid = connectionByExplore[explore.name] ?? null;
+                    if (!weekStartByConnection.has(uuid))
+                        weekStartByConnection.set(uuid, readWeekStart(uuid));
+                    const weekStart = await weekStartByConnection.get(uuid);
+                    return [
+                        explore.name,
+                        weekStart === 'unreadable'
+                            ? getDefaultStartOfWeek(explore.targetDatabase)
+                            : (weekStart ?? null),
+                    ] as const;
+                }),
             ),
         );
     }
@@ -10277,6 +10374,8 @@ export class ProjectService
             /** Saved chart whose custom SQL an embed viewer may compile */
             customSqlProvenanceChartUuid?: UUID;
             dateZoom?: DateZoom;
+            /** The moment relative ranges resolve against; unset resolves now */
+            dateRangeNow?: Date;
         } & ({ exploreName: string } | { explore: Explore }),
     ) {
         const {
@@ -10430,8 +10529,10 @@ export class ProjectService
                 intrinsicUserAttributes,
                 userAttributes,
                 timezone,
+                projectTimezone,
                 availableParameterDefinitions,
                 parameters: combinedParameters,
+                dateRangeNow: args.dateRangeNow,
                 dateZoom: args.dateZoom,
                 pivotDimensions,
                 pivotItemsMap: undefined,
@@ -10456,6 +10557,7 @@ export class ProjectService
 
         return {
             ...compiledQuery,
+            resolvedDateRanges: queryComposer.getResolvedDateRanges(),
             // Convert to array so TSOA can serialize it when using in controllers
             parameterReferences: Array.from(compiledQuery.parameterReferences),
             // Only include compilationErrors if there are any
@@ -10513,9 +10615,33 @@ export class ProjectService
         _account: Account,
         _projectUuid: string,
         _queryUuid: string,
-    ): Promise<{ metricQuery: MetricQuery; fields: ItemsMap }> {
+    ): Promise<{
+        metricQuery: MetricQuery;
+        fields: ItemsMap;
+        resolvedDateRanges: ResolvedDateRanges;
+    }> {
         throw new ParameterError(
             'Merging existing query results is not available on this endpoint',
+        );
+    }
+
+    /** The dates every source agrees on for each range, for columns with no single source; a conflicting range is dropped. */
+    private static mergeSourceDateRanges(
+        rangesBySource: ResolvedDateRanges[],
+    ): ResolvedDateRanges {
+        const names = new Set(rangesBySource.flatMap(Object.keys));
+        return Object.fromEntries(
+            Array.from(names).flatMap((name) => {
+                const ranges = rangesBySource.flatMap((sourceRanges) =>
+                    sourceRanges[name] ? [sourceRanges[name]] : [],
+                );
+                return ranges.every(
+                    ({ start, end }) =>
+                        start === ranges[0].start && end === ranges[0].end,
+                )
+                    ? [[name, ranges[0]]]
+                    : [];
+            }),
         );
     }
 
@@ -10672,6 +10798,8 @@ export class ProjectService
         sourcesRunAsNodes?: boolean;
         /** Composer only: the date zoom each metric source's leg runs with. */
         dateZoomBySourceId?: Record<string, DateZoom>;
+        /** The moment every source's relative ranges resolve against */
+        dateRangeNow?: Date;
     }): Promise<ApiCompiledMergeQueryResults> {
         const {
             account,
@@ -10681,6 +10809,8 @@ export class ProjectService
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
         } = args;
+        // Sources compile in parallel, so they share one moment
+        const dateRangeNow = args.dateRangeNow ?? new Date();
 
         const authority = args.authority ?? REQUEST_AUTHORITY;
         switch (authority.kind) {
@@ -10725,6 +10855,7 @@ export class ProjectService
                             metricQuery: stored.metricQuery,
                             itemMap: stored.fields,
                             explore: null,
+                            resolvedDateRanges: stored.resolvedDateRanges,
                         };
                     } catch (e) {
                         // Access denial surfaces as the same 403 that fetching the results would
@@ -10769,6 +10900,7 @@ export class ProjectService
                     ),
                     itemMap,
                     explore,
+                    resolvedDateRanges: {},
                 };
             }),
         );
@@ -10785,6 +10917,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences: [],
                 usedParametersValues: {},
+                resolvedDateRanges: {},
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -10808,6 +10941,12 @@ export class ProjectService
         );
         const itemMapBySourceId = Object.fromEntries(
             resolvedSources.map((source) => [source.id, source.itemMap]),
+        );
+        const storedDateRangesBySourceId = Object.fromEntries(
+            resolvedSources.map((source) => [
+                source.id,
+                source.resolvedDateRanges,
+            ]),
         );
         // The resolved form: every source metric-query-shaped, so the checks
         // a result source defers from the shared validator run here.
@@ -10860,6 +10999,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences: [],
                 usedParametersValues: {},
+                resolvedDateRanges: {},
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -10936,6 +11076,8 @@ export class ProjectService
                         missingParameters: [],
                         parameterReferences: [],
                         usedParametersValues: {},
+                        resolvedDateRanges:
+                            storedDateRangesBySourceId[source.id],
                         originBySourceColumn,
                     };
                 }
@@ -10980,6 +11122,7 @@ export class ProjectService
                         missingParameters: [],
                         parameterReferences: [],
                         usedParametersValues: {},
+                        resolvedDateRanges: {},
                         originBySourceColumn,
                     };
                 }
@@ -11004,6 +11147,7 @@ export class ProjectService
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
+                    dateRangeNow,
                 });
                 // The single-query path refuses to run with an unvalued
                 // parameter; the compile-for-embedding path only warns.
@@ -11024,6 +11168,7 @@ export class ProjectService
                         compiled.parameterReferences,
                     ),
                     usedParametersValues: compiled.usedParameters,
+                    resolvedDateRanges: compiled.resolvedDateRanges,
                     originBySourceColumn,
                 };
             }),
@@ -11050,10 +11195,14 @@ export class ProjectService
             {},
             ...sources.map((source) => source.usedParametersValues),
         );
+        const resolvedDateRanges = ProjectService.mergeSourceDateRanges(
+            sources.map((source) => source.resolvedDateRanges),
+        );
         const legs: MergeCompiledLeg[] = sources.map((source) => ({
             sourceId: source.id,
             sql: source.sql,
             metricQuery: source.metricQuery,
+            resolvedDateRanges: source.resolvedDateRanges,
         }));
         if (parameterErrors.length > 0) {
             return {
@@ -11068,6 +11217,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11171,6 +11321,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11501,6 +11652,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11553,6 +11705,7 @@ export class ProjectService
             fieldOrigins,
             parameterReferences,
             usedParametersValues,
+            resolvedDateRanges,
             fieldIdByColumn,
             requiresCompose: false,
             errors: [],
@@ -12619,6 +12772,7 @@ export class ProjectService
                                     intrinsicUserAttributes,
                                     userAttributes: mergedUserAttributes,
                                     timezone,
+                                    projectTimezone,
                                     dateZoom,
                                     parameters,
                                     availableParameterDefinitions,
@@ -13688,6 +13842,7 @@ export class ProjectService
                         intrinsicUserAttributes,
                         userAttributes: mergedUserAttributes,
                         timezone,
+                        projectTimezone,
                         parameters: combinedParameters,
                         availableParameterDefinitions,
                         useTimezoneAwareDateTrunc,
@@ -20787,9 +20942,9 @@ export class ProjectService
             explore ? [explore] : [],
             preloadedProjectParameters,
         );
-        // Values outside a parameter's fixed options fall through to the next source
+        // Values outside a parameter's fixed options fall through to the next source;
+        // so does one of the wrong kind, e.g. saved before a type change
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
-        validateDateRangeParameterValues(requestParameters ?? {}, definitions);
         return {
             ...resolveFallbackParameterValues(fallbackSources),
             ...omitDisallowedParameterValues(
@@ -20798,6 +20953,11 @@ export class ProjectService
             ),
             ...omitDisallowedParameterValues(
                 requestParameters || {},
+                definitions,
+            ),
+            // Refused only by a query that reads it
+            ...getMalformedDateRangeValues(
+                requestParameters ?? {},
                 definitions,
             ),
         };
@@ -20821,16 +20981,20 @@ export class ProjectService
             [explore],
             preloadedProjectParameters ?? undefined,
         );
-        validateDateRangeParameterValues(
-            dashboardValues,
-            getEffectiveParameterDefinitions(fallbackSources),
-        );
-        return resolveDashboardTileParameters({
-            fallbackSources,
-            dashboardValues,
-            chartSavedValues,
-            excludedKeys,
-        });
+        const definitions = getEffectiveParameterDefinitions(fallbackSources);
+        return {
+            ...resolveDashboardTileParameters({
+                fallbackSources,
+                dashboardValues,
+                chartSavedValues,
+                excludedKeys,
+            }),
+            // Refused only by a query that reads it
+            ...omit(
+                getMalformedDateRangeValues(dashboardValues, definitions),
+                excludedKeys,
+            ),
+        };
     }
 
     // Tile overrides only, for queries that apply the fallback chain themselves (merge sources)
@@ -20849,13 +21013,19 @@ export class ProjectService
             explores,
         );
         const definitions = getEffectiveParameterDefinitions(definitionSources);
-        validateDateRangeParameterValues(dashboardValues, definitions);
-        return getDashboardTileParameterOverrides({
-            definitions,
-            dashboardValues,
-            chartSavedValues,
-            excludedKeys,
-        });
+        return {
+            ...getDashboardTileParameterOverrides({
+                definitions,
+                dashboardValues,
+                chartSavedValues,
+                excludedKeys,
+            }),
+            // Refused only by a query that reads it
+            ...omit(
+                getMalformedDateRangeValues(dashboardValues, definitions),
+                excludedKeys,
+            ),
+        };
     }
 
     /**
@@ -20868,13 +21038,28 @@ export class ProjectService
         sql: string,
         parameterValues?: ParametersValuesMap,
     ): Promise<ParametersValuesMap | undefined> {
-        const referencedParams = getParameterReferences(sql);
-        if (referencedParams.length === 0) return undefined;
+        const references = getParameterReferences(sql);
+        if (references.length === 0) return undefined;
 
+        const projectParameters =
+            await this.projectParametersModel.find(projectUuid);
+        const definitions = Object.fromEntries(
+            projectParameters.map((p) => [p.name, p.config]),
+        );
+        validateReferencedDateRangeParameterValues(
+            parameterValues ?? {},
+            definitions,
+            references,
+        );
+        const referencedParams = references.map((reference) =>
+            getReferencedParameterName(reference, definitions),
+        );
         const allValues = await this.combineParameters(
             projectUuid,
             undefined,
             parameterValues,
+            undefined,
+            projectParameters,
         );
         const filtered = Object.fromEntries(
             Object.entries(allValues).filter(([key]) =>
@@ -20889,11 +21074,48 @@ export class ProjectService
         sql: string,
         parameterValues?: ParametersValuesMap,
     ): Promise<void> {
-        const references = getParameterReferences(sql);
         const definitions = await this.projectParametersModel.find(projectUuid);
         const definitionsByName = new Map(
             definitions.map((definition) => [definition.name, definition]),
         );
+        const configs = Object.fromEntries(
+            definitions.map(({ name, config }) => [name, config]),
+        );
+        const rawReferences = getParameterReferences(sql);
+        // A range is only read through its two ends, as in explores
+        const bareRanges = [...new Set(rawReferences)].filter(
+            (reference) => configs[reference]?.type === 'date_range',
+        );
+        if (bareRanges.length > 0) {
+            throw new ParameterError(
+                `Virtual view references date range parameters on their own: ${bareRanges
+                    .map(
+                        (name) =>
+                            `"${name}" can't be used on its own — use \${lightdash.parameters.${name}.start} or \${lightdash.parameters.${name}.end}`,
+                    )
+                    .join('; ')}`,
+            );
+        }
+        validateReferencedDateRangeParameterValues(
+            parameterValues ?? {},
+            configs,
+            rawReferences,
+        );
+        const references = [
+            ...new Set(
+                rawReferences.map((reference) =>
+                    getReferencedParameterName(reference, configs),
+                ),
+            ),
+        ];
+        const unusedParameters = Object.keys(parameterValues ?? {}).filter(
+            (name) => !references.includes(name),
+        );
+        if (unusedParameters.length > 0) {
+            throw new ParameterError(
+                `Virtual view contains values for unreferenced parameters: ${unusedParameters.join(', ')}`,
+            );
+        }
         const unknown = references.filter(
             (name) =>
                 !definitionsByName.has(name) && !isReservedParameterName(name),
@@ -20908,7 +21130,7 @@ export class ProjectService
             if (!definition && isReservedParameterName(name)) return false;
             return (
                 !(name in (parameterValues ?? {})) &&
-                definition?.config.default === undefined
+                !hasUsableParameterDefault(definition?.config)
             );
         });
         if (missing.length > 0) {

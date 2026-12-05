@@ -19,6 +19,7 @@ import {
     type AiDeepResearchWorkerTaskInput,
     type AiSemanticChartArtifactConfig,
     type ApiConnectorType,
+    type Explore,
     type StudioChangeSummary,
 } from '@lightdash/common';
 // eslint-disable-next-line import/extensions
@@ -37,6 +38,7 @@ import type {
 } from '../decisions/AiDecisionClient';
 import { AiModel, AiProvider } from '../models/types';
 import { AiAgentSkillReference } from '../skills/types';
+import { type StartOfWeekByExplore } from '../utils/appliedParameters';
 import type { ArtifactChartExportAccess } from '../utils/artifactChartAsCode';
 import {
     AnalyzeFieldImpactFn,
@@ -462,6 +464,9 @@ export type AiAgentDependencies = {
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
     getQueryTimezone: () => Promise<string>;
+    getStartOfWeekByExplore: (
+        explores: Explore[],
+    ) => Promise<StartOfWeekByExplore>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     listContent: ListContentFn;
