@@ -1,3 +1,10 @@
+# [3.535.0](https://github.com/lightdash/lightdash/compare/3.534.0...3.535.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** join reports of one live source in the local step ([#34220](https://github.com/lightdash/lightdash/issues/34220)) ([aeac62c](https://github.com/lightdash/lightdash/commit/aeac62c3f0030e7a8b0dd027971fa7312001cea3))
+
 # [3.534.0](https://github.com/lightdash/lightdash/compare/3.533.0...3.534.0) (2026-12-05)
 
 
