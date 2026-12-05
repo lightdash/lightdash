@@ -4,12 +4,17 @@ import {
     isAndFilterGroup,
     isFilterRule,
     MetricType,
+    ParameterError,
     type AdditionalMetric,
     type Explore,
     type FilterGroup,
     type FilterGroupItem,
+    type IntrinsicUserAttributes,
     type MetricQuery,
+    type UserAttributeValueMap,
 } from '@lightdash/common';
+import { replaceUserAttributesAsStrings } from '../../../utils/QueryBuilder/utils';
+import { assertLiveQuery } from './explores/definition';
 import { getLqlReads, governLiveQuery } from './governance';
 import {
     compileLqlToMetricQuery,
@@ -17,7 +22,12 @@ import {
     LQL_ROW_COUNT_METRIC,
 } from './lql/compile';
 import { LqlSyntaxError, parseLql } from './lql/parse';
-import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
+import {
+    getLqlColumnRefs,
+    LqlUnsupportedError,
+    validateLqlStatement,
+} from './lql/tree';
+import { planLiveQuery } from './pipeline/plan';
 import { refuseLiveQuery } from './query/refuse';
 import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 
@@ -194,4 +204,186 @@ export const compileLiveSql = async ({
         ...metricQuery,
         limit: Math.min(metricQuery.limit, limit ?? metricQuery.limit),
     };
+};
+
+/**
+ * A SQL query on one live table, as its source runs it: a metric query the
+ * planner splits, or one query in the vendor's language transpiled from
+ * the governed parse tree.
+ */
+export type LiveSqlQuery =
+    | { kind: 'metric_query'; metricQuery: MetricQuery }
+    | { kind: 'transpiled'; query: string };
+
+/**
+ * The table's row filter in the integration's language, user attributes
+ * filled in: undefined when it has none, null when it can't be written.
+ */
+const getRowFilter = (
+    explore: Explore,
+    userAttributes: UserAttributeValueMap,
+    intrinsicUserAttributes: IntrinsicUserAttributes,
+): string | undefined | null => {
+    const filtered = Object.values(explore.tables).filter(
+        ({ sqlWhere, uncompiledSqlWhere }) => sqlWhere || uncompiledSqlWhere,
+    );
+    if (filtered.length === 0) return undefined;
+    const base = explore.tables[explore.baseTable];
+    const { warehouseSqlBuilder } = getLiveIntegration(
+        explore.apiSource!.integration,
+    ).query;
+    // Only the table a transpiled query reads can be filtered by it
+    if (
+        filtered.some((table) => table !== base) ||
+        !base.sqlWhere ||
+        !warehouseSqlBuilder
+    ) {
+        return null;
+    }
+    return replaceUserAttributesAsStrings(
+        base.sqlWhere,
+        intrinsicUserAttributes,
+        userAttributes,
+        warehouseSqlBuilder,
+    );
+};
+
+/** The SELECT list's output names, for telling columns from aliases. */
+const getSelectAliases = (tree: unknown): string[] => {
+    const statements =
+        typeof tree === 'object' && tree !== null && 'statements' in tree
+            ? tree.statements
+            : [];
+    const [statement] = Array.isArray(statements) ? statements : [];
+    const selectList: unknown = statement?.node?.select_list;
+    return Array.isArray(selectList)
+        ? selectList.flatMap((item: { alias?: unknown }) =>
+              typeof item?.alias === 'string' && item.alias !== ''
+                  ? [item.alias]
+                  : [],
+          )
+        : [];
+};
+
+/**
+ * The query in the vendor's own language, when its integration can write
+ * it: governed like any live query, with the row filter in the query.
+ */
+const transpileLiveSql = async ({
+    sql,
+    explore,
+    userAttributes,
+    intrinsicUserAttributes,
+    now,
+}: {
+    sql: string;
+    explore: Explore;
+    userAttributes: UserAttributeValueMap;
+    intrinsicUserAttributes: IntrinsicUserAttributes;
+    now: Date;
+}): Promise<LiveSqlQuery | undefined> => {
+    const { apiSource } = explore;
+    if (!apiSource || !isLiveIntegrationRegistered(apiSource.integration)) {
+        return undefined;
+    }
+    const { transpile } = getLiveIntegration(apiSource.integration).query;
+    if (!transpile) return undefined;
+    const tree = await parseLql(sql).catch((e) => {
+        if (e instanceof LqlSyntaxError) return undefined;
+        throw e;
+    });
+    if (tree === undefined) return undefined;
+    const rowFilter = getRowFilter(
+        explore,
+        userAttributes,
+        intrinsicUserAttributes,
+    );
+    if (rowFilter === null) return undefined;
+    const query = transpile({ tree, explore, rowFilter, now });
+    if (query === undefined) return undefined;
+    // The same permissions step as every live query; the transpiled query
+    // reads only the table and filters its rows itself
+    const aliases = new Set(
+        getSelectAliases(tree).map((alias) => alias.toLowerCase()),
+    );
+    governLiveQuery({
+        explore,
+        reads: {
+            tables: findLiveTables(tree),
+            fieldIds: [
+                ...new Set(
+                    getLqlColumnRefs(tree).flatMap(({ column_names: names }) =>
+                        names.length === 1 &&
+                        aliases.has(names[0].toLowerCase())
+                            ? []
+                            : [names[names.length - 1]],
+                    ),
+                ),
+            ],
+        },
+        rowFilters: 'applied',
+    });
+    return { kind: 'transpiled', query };
+};
+
+/** A refusal SQL's metric query path gave, which another strategy may answer. */
+const isLiveRefusal = (error: unknown): error is ParameterError =>
+    error instanceof ParameterError &&
+    typeof error.data?.liveSourceErrorCode === 'string';
+
+/**
+ * How a SQL query on a live table runs, trying in order: the vendor
+ * answers its metric query whole, the integration transpiles it to its
+ * own language, DuckDB computes what the vendor can't on top of its rows,
+ * or it refuses with the metric query's reason.
+ */
+export const planLiveSql = async ({
+    sql,
+    explore,
+    limit,
+    userAttributes,
+    intrinsicUserAttributes,
+    timezone,
+    now,
+}: {
+    sql: string;
+    explore: Explore;
+    limit: number | undefined;
+    userAttributes: UserAttributeValueMap;
+    intrinsicUserAttributes: IntrinsicUserAttributes;
+    timezone: string;
+    now: Date;
+}): Promise<LiveSqlQuery> => {
+    const transpile = () =>
+        transpileLiveSql({
+            sql,
+            explore,
+            userAttributes,
+            intrinsicUserAttributes,
+            now,
+        });
+    let metricQuery: MetricQuery;
+    try {
+        metricQuery = await compileLiveSql({ sql, explore, limit });
+    } catch (error) {
+        if (!isLiveRefusal(error)) throw error;
+        const transpiled = await transpile();
+        if (transpiled) return transpiled;
+        throw error;
+    }
+    const passesThrough = (() => {
+        try {
+            assertLiveQuery(explore, metricQuery);
+            return (
+                planLiveQuery({ explore, metricQuery, timezone, now }).local
+                    .kind === 'pass_through'
+            );
+        } catch (error) {
+            if (isLiveRefusal(error)) return false;
+            throw error;
+        }
+    })();
+    if (passesThrough) return { kind: 'metric_query', metricQuery };
+    // The local step runs what the vendor can't, unless the vendor can run all of it
+    return (await transpile()) ?? { kind: 'metric_query', metricQuery };
 };

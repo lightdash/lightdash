@@ -101,15 +101,22 @@ export const getLqlReads = (select: LqlSelect): LiveQueryReads => {
  * and fields the user can't see are gone. A query reads only that table,
  * and only fields it still has; a field it can't see refuses exactly like a
  * field that doesn't exist, so a refusal names nothing hidden. Row filters
- * from user attributes can't reach a vendor's API, so a table with one
- * refuses rather than return rows the filter would drop.
+ * from user attributes can't reach a vendor's API through a metric query,
+ * so a table with one refuses rather than return rows the filter would
+ * drop, unless the query applies it itself.
  */
 export const governLiveQuery = ({
     explore,
     reads,
+    rowFilters = 'refused',
 }: {
     explore: Explore;
     reads: LiveQueryReads;
+    /**
+     * `applied` when the query itself filters every row it reads by the
+     * table's row filter, as a transpiled query does.
+     */
+    rowFilters?: 'refused' | 'applied';
 }): void => {
     const other = reads.tables.find(
         (table) => table.toLowerCase() !== explore.name.toLowerCase(),
@@ -123,7 +130,7 @@ export const governLiveQuery = ({
     const filtered = Object.values(explore.tables).find(
         ({ sqlWhere, uncompiledSqlWhere }) => sqlWhere || uncompiledSqlWhere,
     );
-    if (filtered) {
+    if (filtered && rowFilters === 'refused') {
         throw refuseLiveQuery(
             'live_source.refused.unknown_field',
             `${filtered.label} has a row filter, which ${explore.label} can't apply to its live source.`,

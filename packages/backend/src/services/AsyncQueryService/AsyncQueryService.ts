@@ -191,6 +191,7 @@ import {
     type ExecuteAsyncPythonQueryRequestParams,
     type ExecuteAsyncQueryRequestParams,
     type ExecuteAsyncSavedChartRequestParams,
+    type ExecuteAsyncSqlQueryRequestParams,
     type ExecuteAsyncUnderlyingDataRequestParams,
     type ExploresResultsCacheInvalidation,
     type ExternalSourceTableReference,
@@ -451,9 +452,9 @@ import {
     type LiveQueryResult,
 } from '../QuerySourceService/live/query/run';
 import {
-    compileLiveSql,
     getLiveSqlTables,
     LIVE_SQL_SCHEMA,
+    planLiveSql,
 } from '../QuerySourceService/live/sqlRunner';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import type { LiveSourceResolver } from '../QuerySourceService/sources/ApiQuerySource';
@@ -11731,6 +11732,49 @@ export class AsyncQueryService extends ProjectService {
                     "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
                 );
             }
+            // Compiled against what this user can see, so a refusal names no hidden field
+            const { explore: liveExplore } =
+                await this.getExploreWithUserAccessControls(
+                    account,
+                    projectUuid,
+                    liveExploreName,
+                    organizationUuid,
+                    true,
+                    userAttributeOverrides,
+                );
+            const { userAttributes, intrinsicUserAttributes } =
+                applyUserAccessControlOverrides(
+                    await this.getUserAttributes({ account }),
+                    { userAttributeOverrides, intrinsicUserAttributeOverrides },
+                );
+            const liveSql = await planLiveSql({
+                sql,
+                explore: liveExplore,
+                limit,
+                userAttributes,
+                intrinsicUserAttributes,
+                timezone: await this.getQueryTimezoneForProject(projectUuid),
+                now: new Date(),
+            });
+            if (liveSql.kind === 'transpiled') {
+                return {
+                    ...(await this.executeTranspiledLiveSql({
+                        account,
+                        projectUuid,
+                        organizationUuid,
+                        explore: liveExplore,
+                        sql,
+                        query: liveSql.query,
+                        limit,
+                        context,
+                        querySurface,
+                        invalidateCache: invalidateCache ?? false,
+                    })),
+                    parameterReferences: [],
+                    usedParametersValues: {},
+                    resolvedTimezone: null,
+                };
+            }
             const result = await this.executeAsyncMetricQuery({
                 account,
                 projectUuid,
@@ -11740,21 +11784,7 @@ export class AsyncQueryService extends ProjectService {
                 parameters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-                metricQuery: await compileLiveSql({
-                    sql,
-                    // Compiled against what this user can see, so a refusal names no hidden field
-                    explore: (
-                        await this.getExploreWithUserAccessControls(
-                            account,
-                            projectUuid,
-                            liveExploreName,
-                            organizationUuid,
-                            true,
-                            userAttributeOverrides,
-                        )
-                    ).explore,
-                    limit,
-                }),
+                metricQuery: liveSql.metricQuery,
             });
             return {
                 queryUuid: result.queryUuid,
@@ -13307,6 +13337,101 @@ export class AsyncQueryService extends ProjectService {
             }),
         });
         return { queryUuid };
+    }
+
+    /**
+     * Runs SQL on a live table that its integration transpiled to its own
+     * language: one request, governed and row-filtered when it was
+     * written, whose rows come back as the SQL names its columns.
+     */
+    private async executeTranspiledLiveSql({
+        account,
+        projectUuid,
+        organizationUuid,
+        explore,
+        sql,
+        query,
+        limit,
+        context,
+        querySurface,
+        invalidateCache,
+    }: {
+        account: Account;
+        projectUuid: string;
+        organizationUuid: string;
+        explore: Explore;
+        sql: string;
+        query: string;
+        limit: number | undefined;
+        context: QueryExecutionContext;
+        querySurface: QuerySurface | undefined;
+        invalidateCache: boolean;
+    }): Promise<{
+        queryUuid: string;
+        cacheMetadata: { cacheHit: boolean };
+    }> {
+        assertIsAccountWithOrg(account);
+        assertRegisteredAccount(account);
+        const apiSource = explore.apiSource!;
+        const getLiveSource = this.getLiveSourceResolver();
+        const { maxLimit, defaultLimit } = this.lightdashConfig.query;
+        const effectiveLimit = Math.min(limit ?? defaultLimit, maxLimit);
+        await this.trackFirstQuery(account);
+        const payload = {
+            kind: 'query' as const,
+            query,
+        };
+        const { queryUuid, reusable } = await this.submitLiveQuery({
+            account,
+            projectUuid,
+            organizationUuid,
+            source: await getLiveSource(
+                account,
+                projectUuid,
+                apiSource.connectionUuid,
+                context,
+            ),
+            payload,
+            limit: effectiveLimit,
+            // The row filter's values are in the query, so each user's rows cache apart
+            cacheKeySql: JSON.stringify({
+                connectionUuid: apiSource.connectionUuid,
+                payload,
+                limit: effectiveLimit,
+            }),
+            context,
+            querySurface,
+            invalidateCache,
+            history: {
+                fields: null,
+                requestParameters: {
+                    sql,
+                    limit: effectiveLimit,
+                    context,
+                } satisfies ExecuteAsyncSqlQueryRequestParams,
+                metricQuery: {
+                    exploreName: explore.name,
+                    dimensions: [],
+                    metrics: [],
+                    filters: {},
+                    sorts: [],
+                    limit: effectiveLimit,
+                    tableCalculations: [],
+                    additionalMetrics: [],
+                },
+                explore,
+            },
+            toResult: (result) => ({
+                rows: result.rows,
+                columns: Object.fromEntries(
+                    result.columns.map((column) => [
+                        column.name,
+                        { reference: column.name, type: column.type },
+                    ]),
+                ),
+            }),
+        });
+        return { queryUuid, cacheMetadata: { cacheHit: reusable !== null } };
     }
 
     /**

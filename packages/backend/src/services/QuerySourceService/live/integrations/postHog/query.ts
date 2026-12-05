@@ -18,6 +18,7 @@ import {
     POSTHOG_MAX_QUERY_ROWS,
     runPostHogQuery,
 } from './run';
+import { transpilePostHogSql } from './transpile';
 
 // PostHog weeks start on Monday, like its week field, not on ClickHouse's
 // default Sunday
@@ -101,4 +102,6 @@ export const postHogQuery: LiveQuery<ApiConnectorType.POSTHOG, string> = {
         weekStart: 'sunday',
         nullOrder: { ascending: 'last', descending: 'last' },
     },
+    // SQL a metric query can't hold, such as window functions, as one HogQL query
+    transpile: (args) => transpilePostHogSql(args, POSTHOG_SQL_BUILDER),
 };

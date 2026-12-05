@@ -14932,6 +14932,65 @@ describe('AsyncQueryService', () => {
                 );
             });
 
+            it('sends SQL a metric query refuses to PostHog as one transpiled HogQL query', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+                const source = { integration: { connector: 'posthog' } };
+                const getLiveSource = vi.fn().mockResolvedValue(source);
+                vi.spyOn(
+                    service as AnyType,
+                    'getLiveSourceResolver',
+                ).mockReturnValue(getLiveSource);
+                vi.spyOn(
+                    service as AnyType,
+                    'getUserAttributes',
+                ).mockResolvedValue({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                });
+                vi.spyOn(
+                    service as AnyType,
+                    'getQueryTimezoneForProject',
+                ).mockResolvedValue('UTC');
+                vi.spyOn(
+                    service as AnyType,
+                    'trackFirstQuery',
+                ).mockResolvedValue(undefined);
+                const submitLiveQuery = vi
+                    .spyOn(service as AnyType, 'submitLiveQuery')
+                    .mockResolvedValue({
+                        queryUuid: 'transpiled-query-uuid',
+                        reusable: null,
+                    });
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event, ROW_NUMBER() OVER (ORDER BY ${events.name}_timestamp) AS n FROM live.${events.name}`,
+                );
+
+                expect(result.queryUuid).toBe('transpiled-query-uuid');
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(getLiveSource).toHaveBeenCalledWith(
+                    sessionAccount,
+                    projectUuid,
+                    '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                    QueryExecutionContext.SQL_RUNNER,
+                );
+                expect(submitLiveQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        source,
+                        limit: 500,
+                        payload: expect.objectContaining({
+                            kind: 'query',
+                            query: expect.stringContaining(
+                                'row_number() OVER (ORDER BY',
+                            ),
+                        }),
+                    }),
+                );
+            });
+
             it('runs on the warehouse when live.<table> is no live table', async () => {
                 const { service, executeAsyncMetricQuery, prepareSql } =
                     setup(null);

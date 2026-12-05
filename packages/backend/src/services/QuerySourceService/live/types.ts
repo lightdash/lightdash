@@ -340,6 +340,28 @@ export type LiveQuery<
      * grid in `lql/semantics.test.ts` against what the local step means.
      */
     semantics?: LqlSemantics;
+    /**
+     * SQL on a live table the metric query can't hold (window functions,
+     * expressions over rows), written straight in the vendor's language
+     * from DuckDB's parse tree. Undefined when the vendor can't run it the
+     * way LQL means it, so the planner moves on to the next strategy.
+     */
+    transpile?: (args: LiveTranspileArgs) => string | undefined;
+};
+
+/** What `LiveQuery.transpile` reads: one SQL query on one live table. */
+export type LiveTranspileArgs = {
+    /** DuckDB's parse tree of the query (`json_serialize_sql`). */
+    tree: unknown;
+    /** The explore as the user may see it: hidden fields are gone. */
+    explore: Explore;
+    /**
+     * The table's row filter in the vendor's language, user attributes
+     * already filled in; every row the query reads must pass it.
+     */
+    rowFilter: string | undefined;
+    /** When the query runs, for the default date range. */
+    now: Date;
 };
 
 /**
