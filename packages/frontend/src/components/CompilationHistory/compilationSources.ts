@@ -81,7 +81,10 @@ export const getKeptExploreLine = (explore: CompilationKeptExplore) => {
     const sourceNames = [
         ...new Set(explore.joins.map((join) => join.sourceName)),
     ];
-    return `${explore.name} is kept: it joins ${joinWords(sourceNames)}`;
+    const exploreLabel = explore.sourceName
+        ? `${explore.name} (${explore.sourceName})`
+        : explore.name;
+    return `${exploreLabel} is kept: it joins ${joinWords(sourceNames)}`;
 };
 
 export const getMoreKeptExploresCount = (report: CompilationHistoryReport) =>

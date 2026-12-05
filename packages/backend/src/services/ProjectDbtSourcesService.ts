@@ -38,6 +38,7 @@ import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { assertGithubInstallationResolved } from '../projectAdapters/githubAuthorization';
 import { validateDbtSourceManifest } from '../projectAdapters/sourceFailureIsolation';
+import { type SchedulerClient } from '../scheduler/SchedulerClient';
 import { hasSameDbtCredentialDestination } from '../utils/credentialDestination';
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
@@ -52,6 +53,10 @@ type ProjectDbtSourcesServiceArguments = {
     projectDbtSourcesModel: ProjectDbtSourcesModel;
     githubAppInstallationsModel: GithubAppInstallationsModel;
     featureFlagService: Pick<FeatureFlagService, 'get'>;
+    getSchedulerClient?: () => Pick<
+        SchedulerClient,
+        'generateValidation' | 'indexCatalog'
+    >;
 };
 
 type SourceWriteContext = {
@@ -101,6 +106,8 @@ export class ProjectDbtSourcesService extends BaseService {
 
     private readonly featureFlagService: Pick<FeatureFlagService, 'get'>;
 
+    private readonly getSchedulerClient: ProjectDbtSourcesServiceArguments['getSchedulerClient'];
+
     constructor(args: ProjectDbtSourcesServiceArguments) {
         super();
         this.lightdashConfig = args.lightdashConfig;
@@ -109,6 +116,7 @@ export class ProjectDbtSourcesService extends BaseService {
         this.projectDbtSourcesModel = args.projectDbtSourcesModel;
         this.githubAppInstallationsModel = args.githubAppInstallationsModel;
         this.featureFlagService = args.featureFlagService;
+        this.getSchedulerClient = args.getSchedulerClient;
     }
 
     private async assertSupportedSourceType(
@@ -1047,6 +1055,11 @@ export class ProjectDbtSourcesService extends BaseService {
                 organizationUuid,
             )
         ) {
+            if (!this.getSchedulerClient) {
+                throw new UnexpectedServerError(
+                    'Source removal requires the project job scheduler',
+                );
+            }
             const project = await this.projectModel.get(projectUuid);
             await this.projectModel.runInDbtSourceWriteLock(
                 projectUuid,
@@ -1059,6 +1072,26 @@ export class ProjectDbtSourcesService extends BaseService {
                         trx,
                     ),
             );
+            const schedulerClient = this.getSchedulerClient();
+            const job = {
+                projectUuid,
+                organizationUuid,
+                userUuid: account.user.id,
+            };
+            await Promise.all([
+                schedulerClient.generateValidation({
+                    ...job,
+                    context: 'lightdash_app',
+                }),
+                schedulerClient.indexCatalog({
+                    ...job,
+                    refreshMetadataBeforeIndex: true,
+                    prevCatalogItemsWithTags: [],
+                    prevCatalogItemsWithIcons: [],
+                    prevMetricTreeEdges: [],
+                    prevMetricsTreeNodes: [],
+                }),
+            ]);
             return;
         }
         await this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>

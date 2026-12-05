@@ -22,6 +22,7 @@ export type CompilationStrategy = 'individual_sources' | 'merged_manifest';
 
 export type CompilationKeptExplore = {
     name: string;
+    sourceName?: string;
     joins: { alias: string; sourceName: string }[];
 };
 

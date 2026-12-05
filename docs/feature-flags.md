@@ -889,8 +889,9 @@ of these fields is optional, so old reports still read:
 - `savedExploresCount`: the number of explores that the project holds after a
   full save.
 - `keptExplores`: the explores kept because they join a skipped source, with
-  the alias and the source name of each join. The list holds at most 50
-  explores. `keptJoiningExploresCount` gives the full count.
+  the owning source name when available and the alias and source name of each
+  join. The list holds at most 50 explores. `keptJoiningExploresCount` gives
+  the full count.
 - `warningCount`, `warningExploreCount` and `exploresWithWarnings`: the
   warnings of the explores, such as skipped joins. The list holds at most 50
   explores.
@@ -920,11 +921,12 @@ The compilation history page reads these fields, with the flag on and off:
   the why is its message from `skippedSources`, in full; a long word wraps. For a
   source that keeps explores for a join, the why names them from
   `keptExplores` and says how many more the list leaves out. When more than
-  one source keeps explores for a join, the report does not say which explore
-  belongs to which source, so each line gives the count and the names go in a
-  list under the lines. When the report has `warningExploreCount`, the open row
-  also gives the number of explores with warnings and the first three with
-  their messages. A row without `sources` has no button.
+  one source keeps explores for a join, each source line gives the count and
+  the explore names go in a list below. Where the report names an explore's
+  source, the page shows it next to the explore name. When the report has
+  `warningExploreCount`, the open row also gives the number of explores with
+  warnings and the first three with their messages. A row without `sources`
+  has no button.
 - **Columns.** The table has the columns Timestamp, Source, Triggered by user,
   Explores, Metrics and Status. It fits a 1280 px window with the settings
   sidebar open. The log drawer still gives `dimensionsCount`.
@@ -982,7 +984,9 @@ With the flag on, the primary source is no longer special in three places:
   project does not save custom granularities, so a skipped or kept source's
   custom granularities are not kept. The project context is not kept either:
   the refresh replaces it with the project context of the sources of the
-  compile. With the flag off, the config comes from the primary source only.
+  compile. The warning for a skipped source says that the refresh excludes
+  its project context entries. With the flag off, the config comes from the
+  primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
   source and keeps its explores from the last successful refresh. On the
   single-connection path, this includes a primary source whose dbt connection
@@ -1087,14 +1091,16 @@ Mixed projects have these limits:
 
 With the flag on, every source can be removed, including the first source and
 the last source. No other source takes the place of a removed source. The
-removal deletes the explores of that source at once, in one transaction. Charts on those explores then show as broken in
-validation. When the first source is removed, the project's own dbt connection
-becomes "none". A project with no sources left behaves like a project with no
-dbt connection: a refresh fails, and the CLI can still deploy explores. A
-refresh of a project with no dbt connection of its own compiles its other
-sources and keeps the explores that have no source or that the CLI deployed. A
-first source of a preview project cannot be removed. With the flag off, the
-first source cannot be removed.
+removal deletes the explores of that source at once, in one transaction. After
+the removal commits, the server queues chart validation and catalog indexing.
+Validation marks charts on the removed explores as broken. When the first
+source is removed, the project's own dbt connection becomes "none". A project
+with no sources left behaves like a project with no dbt connection: a refresh
+fails, and the CLI can still deploy explores. A refresh of a project with no
+dbt connection of its own compiles its other sources and keeps the explores
+that have no source or that the CLI deployed. A first source of a preview
+project cannot be removed. With the flag off, the first source cannot be
+removed.
 
 A refresh with more than one source saves the explore names of the project, and
 the names of the project's own models stay after the other sources are removed.

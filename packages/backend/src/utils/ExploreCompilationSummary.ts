@@ -244,6 +244,9 @@ export class ExploreCompilationSummary {
             sources: Iterable<string | null>,
             sourceUuid: string,
         ) => [...sources].filter((owner) => owner === sourceUuid).length;
+        const sourceUuidByExplore = new Map(
+            carriedExplores.map(({ name, sourceUuid }) => [name, sourceUuid]),
+        );
         const warnings = [...this.exploresWithWarnings.values()];
         return {
             ...this.report,
@@ -274,13 +277,22 @@ export class ExploreCompilationSummary {
                 ? {
                       keptExplores: limitCompilationList(
                           keptJoiningExplores,
-                      ).map(({ name, joins }) => ({
-                          name,
-                          joins: joins.map(({ joinName, sourceName }) => ({
-                              alias: joinName,
-                              sourceName,
-                          })),
-                      })),
+                      ).map(({ name, joins }) => {
+                          const sourceUuid = sourceUuidByExplore.get(name);
+                          const owner = compiledSources?.sources.find(
+                              (source) => source.sourceUuid === sourceUuid,
+                          );
+                          return {
+                              name,
+                              ...(owner
+                                  ? { sourceName: owner.sourceName }
+                                  : {}),
+                              joins: joins.map(({ joinName, sourceName }) => ({
+                                  alias: joinName,
+                                  sourceName,
+                              })),
+                          };
+                      }),
                       keptJoiningExploresCount: keptJoiningExplores.length,
                   }
                 : {}),

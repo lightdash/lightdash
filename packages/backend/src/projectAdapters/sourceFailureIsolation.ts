@@ -334,7 +334,10 @@ export class SourceFailureIsolation {
             carriedExploreCount > 0
                 ? `kept its ${carriedExploreCount} explores from the last successful refresh${this.keepsProjectConfig ? ', and its project config from that refresh is still in use' : ''}`
                 : 'no explores from a previous successful refresh are available; nothing was carried';
-        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carried}.${reason === '' ? '' : `\n${reason}`}`;
+        const projectContext = this.keepsProjectConfig
+            ? ' The refresh excludes project context entries from this source.'
+            : '';
+        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carried}.${projectContext}${reason === '' ? '' : `\n${reason}`}`;
         await this.onWarning(warning);
         if (this.failedSourceUuids.length === 0) this.firstError = error;
         this.failedSourceUuids.push(sourceUuid);
