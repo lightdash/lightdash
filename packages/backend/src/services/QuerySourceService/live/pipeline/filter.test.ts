@@ -1,5 +1,6 @@
 import { FilterOperator } from '@lightdash/common';
-import { filterLiveRows, type LiveRowFilter } from './filter';
+import { toLiveFilterSql, type LiveRowFilter } from './filter';
+import { getLiveStoredTypes, toLiveSqlColumnRef, withLiveSql } from './sql';
 
 const ROWS = [
     { name: 'Acme', size: 12 },
@@ -8,23 +9,38 @@ const ROWS = [
     { name: null, size: 40 },
 ];
 
-const keep = (
+/** The names of the rows DuckDB keeps through the filter, in row order. */
+const keep = async (
     filter: Omit<LiveRowFilter, 'caseSensitive'>,
     caseSensitive = true,
-) =>
-    filterLiveRows(ROWS, [{ ...filter, caseSensitive }]).map((row) => row.name);
+) => {
+    const table = { rows: ROWS, columns: {} };
+    const value = {
+        sql: toLiveSqlColumnRef(filter.fieldId),
+        type: getLiveStoredTypes(table)[filter.fieldId],
+    };
+    const { rows } = await withLiveSql({ t: table }, (session) =>
+        session.run(
+            `SELECT name FROM t WHERE ${toLiveFilterSql(value, {
+                ...filter,
+                caseSensitive,
+            })} ORDER BY __row`,
+        ),
+    );
+    return rows.map((row) => row.name);
+};
 
-describe('filterLiveRows', () => {
-    it('keeps empty values on "is not" and drops them on "is", as Lightdash SQL does', () => {
+describe('toLiveFilterSql', async () => {
+    it('keeps empty values on "is not" and drops them on "is", as Lightdash SQL does', async () => {
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.EQUALS,
                 values: ['Acme'],
             }),
         ).toEqual(['Acme']);
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.NOT_EQUALS,
                 values: ['Acme'],
@@ -32,16 +48,16 @@ describe('filterLiveRows', () => {
         ).toEqual(['acme labs', 'Globex', null]);
     });
 
-    it('matches text case-insensitively only when the explore says so', () => {
+    it('matches text case-insensitively only when the explore says so', async () => {
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.INCLUDE,
                 values: ['acme'],
             }),
         ).toEqual(['acme labs']);
         expect(
-            keep(
+            await keep(
                 {
                     fieldId: 'name',
                     operator: FilterOperator.INCLUDE,
@@ -51,7 +67,7 @@ describe('filterLiveRows', () => {
             ),
         ).toEqual(['Acme', 'acme labs']);
         expect(
-            keep(
+            await keep(
                 {
                     fieldId: 'name',
                     operator: FilterOperator.STARTS_WITH,
@@ -61,7 +77,7 @@ describe('filterLiveRows', () => {
             ),
         ).toEqual(['Globex']);
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.NOT_INCLUDE,
                 values: ['cme'],
@@ -69,23 +85,23 @@ describe('filterLiveRows', () => {
         ).toEqual(['Globex', null]);
     });
 
-    it('compares numbers as numbers and drops empty values', () => {
+    it('compares numbers as numbers and drops empty values', async () => {
         expect(
-            keep({
+            await keep({
                 fieldId: 'size',
                 operator: FilterOperator.GREATER_THAN,
                 values: [10],
             }),
         ).toEqual(['Acme', null]);
         expect(
-            keep({
+            await keep({
                 fieldId: 'size',
                 operator: FilterOperator.LESS_THAN_OR_EQUAL,
                 values: ['12'],
             }),
         ).toEqual(['Acme', 'acme labs']);
         expect(
-            keep({
+            await keep({
                 fieldId: 'size',
                 operator: FilterOperator.EQUALS,
                 values: [3, 40],
@@ -93,23 +109,23 @@ describe('filterLiveRows', () => {
         ).toEqual(['acme labs', null]);
     });
 
-    it('reads null filters, and keeps every row for a filter without values', () => {
+    it('reads null filters, and keeps every row for a filter without values', async () => {
         expect(
-            keep({
+            await keep({
                 fieldId: 'size',
                 operator: FilterOperator.NULL,
                 values: [],
             }),
         ).toEqual(['Globex']);
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.NOT_NULL,
                 values: [],
             }),
         ).toEqual(['Acme', 'acme labs', 'Globex']);
         expect(
-            keep({
+            await keep({
                 fieldId: 'name',
                 operator: FilterOperator.EQUALS,
                 values: [],

@@ -113,7 +113,7 @@ describe('live pipeline', () => {
             limit: fetch.query.limit!,
         });
 
-        const ran = runLiveLocalStep(pipeline, {
+        const ran = await runLiveLocalStep(pipeline, {
             vendor: toLiveFetchRows({
                 fetch,
                 result,
@@ -219,9 +219,9 @@ describe('live pipeline', () => {
             );
         });
 
-        it('returns rows unchanged when every fetch is complete', () => {
+        it('returns rows unchanged when every fetch is complete', async () => {
             const pipeline = twoFetches(true);
-            const result = runLiveLocalStepOnFetches({
+            const result = await runLiveLocalStepOnFetches({
                 pipeline,
                 resultsByNodeId: { campaigns: complete, performance: complete },
                 fields,
@@ -237,16 +237,18 @@ describe('live pipeline', () => {
             );
         });
 
-        it('keeps the first rows of a pass-through fetch the API cut short, as today', () => {
+        it('keeps the first rows of a pass-through fetch the API cut short, as today', async () => {
             const pipeline = handBuilt(metricQuery());
             expect(
-                runLiveLocalStepOnFetches({
-                    pipeline,
-                    resultsByNodeId: { vendor: cutShort },
-                    fields,
-                    label: 'Google Ads',
-                    maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
-                }).rows,
+                (
+                    await runLiveLocalStepOnFetches({
+                        pipeline,
+                        resultsByNodeId: { vendor: cutShort },
+                        fields,
+                        label: 'Google Ads',
+                        maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
+                    })
+                ).rows,
             ).toHaveLength(1);
         });
 

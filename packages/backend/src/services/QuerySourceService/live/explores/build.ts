@@ -694,7 +694,7 @@ export const assertLiveResultComplete = ({
  * A result column's type: a dimension's own, or a metric's, where a minimum
  * or maximum of a date stays a date.
  */
-const toResultColumnType = (
+export const toResultColumnType = (
     field: ItemsMap[string] | undefined,
     fields: ItemsMap,
 ): DimensionType => {

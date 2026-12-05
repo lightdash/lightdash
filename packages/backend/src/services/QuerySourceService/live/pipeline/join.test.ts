@@ -613,7 +613,8 @@ describe('joins declared in live source YAML', () => {
         expect(byYaml.result).toEqual(byHand.result);
     });
 
-    it('refuses custom fields with a joined table', () => {
+    it('computes custom fields of both tables over the joined rows', async () => {
+        const accounts = parse(fileOf('accounts').yaml);
         const withCustom = buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
             sourceName,
@@ -646,18 +647,54 @@ describe('joins declared in live source YAML', () => {
                         },
                     }),
                 },
+                accounts: {
+                    lastEdit: null,
+                    yaml: stringify({
+                        ...accounts,
+                        dimensions: [
+                            ...accounts.dimensions,
+                            {
+                                name: 'shouted_name',
+                                type: 'string',
+                                sql: 'upper(${name})',
+                            },
+                        ],
+                    }),
+                },
             },
         });
         const explore = byName(withCustom, 'pylon_issues');
-        expect(() =>
-            plan(
-                metricQuery({
-                    exploreName: explore.name,
-                    metrics: [field(ISSUES, 'doubled_touches')],
-                    sorts: [],
-                }),
-                explore,
-            ),
-        ).toThrow(/Custom fields can't be queried with joined tables yet/);
+        const { result, pipeline } = await runQuery(
+            metricQuery({
+                exploreName: explore.name,
+                dimensions: [field(ACCOUNTS, 'shouted_name')],
+                metrics: [field(ISSUES, 'doubled_touches')],
+                sorts: [],
+            }),
+            undefined,
+            explore,
+        );
+
+        expect(pipeline.local).toEqual(
+            expect.objectContaining({
+                kind: 'regroup',
+                joins: [expect.objectContaining({ type: 'left' })],
+            }),
+        );
+        // Groups in the order their first issue came: no account last
+        expect(result.rows).toEqual([
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'ACME',
+                [field(ISSUES, 'doubled_touches')]: 8,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'GLOBEX',
+                [field(ISSUES, 'doubled_touches')]: 10,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: null,
+                [field(ISSUES, 'doubled_touches')]: 12,
+            },
+        ]);
     });
 });
