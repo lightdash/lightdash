@@ -3029,7 +3029,8 @@ const prepareAgentTurn = async ({
         verifiedFieldUsage,
         customChartTypeLibrary,
         preparedContext?.turnIntent === 'reference_answer' ||
-            preparedContext?.turnIntent === 'repository_change'
+            preparedContext?.turnIntent === 'repository_change' ||
+            preparedContext?.turnIntent === 'app_page'
             ? ''
             : preparedSeed,
         !!preparedContext?.projectContextEntryIds.length,
