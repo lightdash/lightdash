@@ -47,14 +47,14 @@ const like = (
  * - `COUNT(DISTINCT ...)` is exact in both
  * - `SUM`, `MIN` and `MAX` stay local: over no rows ClickHouse gives 0
  *   where DuckDB gives NULL
+ * - integer casts stay local: DuckDB rounds 2.5 to 3, ClickHouse truncates
+ * - `%` stays local: by zero DuckDB gives NULL, ClickHouse throws
  */
 export const HOGQL_DIALECT: LqlDialect = {
     name: 'HogQL',
     string: (value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`,
     casts: {
         VARCHAR: (value) => `toString(${value})`,
-        INTEGER: (value) => `toInt(${value})`,
-        BIGINT: (value) => `toInt(${value})`,
         DOUBLE: (value) => `toFloat(${value})`,
         DATE: (value) => `toDate(${value})`,
     },
@@ -73,7 +73,6 @@ export const HOGQL_DIALECT: LqlDialect = {
         },
         '*': binary('*'),
         '/': binary('/'),
-        '%': binary('%'),
         '||': ([left, right, ...rest]) =>
             right !== undefined && rest.length === 0
                 ? `concat(${left}, ${right})`
