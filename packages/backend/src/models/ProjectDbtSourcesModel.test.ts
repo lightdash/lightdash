@@ -2,6 +2,10 @@ import { DbtProjectType } from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import {
+    ExploreNameAllocationsTableName,
+    type DbExploreNameAllocation,
+} from '../database/entities/exploreNameAllocations';
+import {
     ProjectDbtSourcesTableName,
     type DbProjectDbtSource,
 } from '../database/entities/projectDbtSources';
@@ -66,6 +70,7 @@ describe('ProjectDbtSourcesModel', () => {
     it('copies raw source configuration with new identities', async () => {
         tracker.on.select(ProjectDbtSourcesTableName).responseOnce(sources);
         tracker.on.insert(ProjectDbtSourcesTableName).responseOnce([]);
+        tracker.on.select(ExploreNameAllocationsTableName).responseOnce([]);
 
         await model.copySources(upstreamProjectUuid, previewProjectUuid);
 
@@ -95,5 +100,187 @@ describe('ProjectDbtSourcesModel', () => {
         );
         expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
         expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+        expect(tracker.history.insert).toHaveLength(1);
+    });
+
+    describe('saved explore names', () => {
+        const financeCopyUuid = '55555555-5555-4555-8555-555555555555';
+        const marketingCopyUuid = '66666666-6666-4666-8666-666666666666';
+        const allocation = (
+            name: string,
+            sourceKey: string,
+            sourceName: string | null,
+            modelName: string,
+        ): Omit<DbExploreNameAllocation, 'explore_name_allocation_uuid'> => ({
+            project_uuid: upstreamProjectUuid,
+            name,
+            source_key: sourceKey,
+            source_name: sourceName,
+            package_name: 'jaffle',
+            model_unique_id: `model.jaffle.${modelName}`,
+            model_name: modelName,
+            is_reserved: false,
+        });
+        const reservation = (
+            name: string,
+        ): Omit<DbExploreNameAllocation, 'explore_name_allocation_uuid'> => ({
+            project_uuid: upstreamProjectUuid,
+            name,
+            source_key: '__reserved__',
+            source_name: null,
+            package_name: '__reserved__',
+            model_unique_id: '__reserved__',
+            model_name: name,
+            is_reserved: true,
+        });
+        const upstreamAllocations = [
+            allocation('customers', 'primary', 'dbt_project', 'customers'),
+            allocation(
+                'finance_models__customers',
+                sources[0].project_dbt_source_uuid,
+                'finance_models',
+                'customers',
+            ),
+            allocation(
+                'orders',
+                sources[1].project_dbt_source_uuid,
+                'marketing_models',
+                'orders',
+            ),
+            allocation(
+                'removed__events',
+                '77777777-7777-4777-8777-777777777777',
+                'removed',
+                'events',
+            ),
+            reservation('payments'),
+        ];
+        const copiedSources = [
+            {
+                project_dbt_source_uuid: financeCopyUuid,
+                name: 'finance_models',
+            },
+            {
+                project_dbt_source_uuid: marketingCopyUuid,
+                name: 'marketing_models',
+            },
+        ];
+        const insertedAllocations = () =>
+            tracker.history.insert.find(({ sql }) =>
+                sql.includes(ExploreNameAllocationsTableName),
+            )?.bindings;
+        const toBindings = (
+            rows: Omit<
+                DbExploreNameAllocation,
+                'explore_name_allocation_uuid'
+            >[],
+        ) =>
+            rows.flatMap((row) => [
+                row.is_reserved,
+                row.model_name,
+                row.model_unique_id,
+                row.name,
+                row.package_name,
+                row.project_uuid,
+                row.source_key,
+                row.source_name,
+            ]);
+        const previewAllocations = [
+            {
+                ...upstreamAllocations[0],
+                project_uuid: previewProjectUuid,
+            },
+            {
+                ...upstreamAllocations[1],
+                project_uuid: previewProjectUuid,
+                source_key: financeCopyUuid,
+            },
+            {
+                ...upstreamAllocations[2],
+                project_uuid: previewProjectUuid,
+                source_key: marketingCopyUuid,
+            },
+            {
+                ...upstreamAllocations[4],
+                project_uuid: previewProjectUuid,
+            },
+        ];
+
+        it.each([
+            [
+                'copySources',
+                () =>
+                    model.copySources(upstreamProjectUuid, previewProjectUuid),
+            ],
+            [
+                'copySourcesWithConnectionMap',
+                () =>
+                    model.copySourcesWithConnectionMap(
+                        upstreamProjectUuid,
+                        previewProjectUuid,
+                        new Map(),
+                    ),
+            ],
+        ])(
+            '%s gives the copy the saved explore names of each source and the reserved names',
+            async (_method, copy) => {
+                tracker.on
+                    .select(
+                        ({ sql, bindings }) =>
+                            sql.includes(ProjectDbtSourcesTableName) &&
+                            bindings.includes(upstreamProjectUuid),
+                    )
+                    .responseOnce(
+                        sources.map((source) => ({
+                            ...source,
+                            warehouse_connection_uuid: null,
+                        })),
+                    );
+                tracker.on.insert(ProjectDbtSourcesTableName).responseOnce([]);
+                tracker.on
+                    .select(ExploreNameAllocationsTableName)
+                    .responseOnce(upstreamAllocations);
+                tracker.on
+                    .select(
+                        ({ sql, bindings }) =>
+                            sql.includes(ProjectDbtSourcesTableName) &&
+                            bindings.includes(previewProjectUuid),
+                    )
+                    .responseOnce(copiedSources);
+                tracker.on
+                    .insert(ExploreNameAllocationsTableName)
+                    .responseOnce([]);
+
+                await copy();
+
+                expect(
+                    tracker.history.select.find(({ sql }) =>
+                        sql.includes(ExploreNameAllocationsTableName),
+                    )?.bindings,
+                ).toEqual([upstreamProjectUuid]);
+                expect(insertedAllocations()).toEqual(
+                    toBindings(previewAllocations),
+                );
+            },
+        );
+
+        it('writes no explore names when the project has saved none', async () => {
+            tracker.on.select(ProjectDbtSourcesTableName).responseOnce(sources);
+            tracker.on.insert(ProjectDbtSourcesTableName).responseOnce([]);
+            tracker.on.select(ExploreNameAllocationsTableName).responseOnce([]);
+
+            await model.copySources(upstreamProjectUuid, previewProjectUuid);
+
+            expect(insertedAllocations()).toBeUndefined();
+            expect(tracker.history.select).toHaveLength(2);
+        });
+
+        it('reads no explore names when the project has no added source', async () => {
+            tracker.on.select(ProjectDbtSourcesTableName).responseOnce([]);
+
+            await model.copySources(upstreamProjectUuid, previewProjectUuid);
+
+            expect(tracker.history.all).toHaveLength(1);
+        });
     });
 });

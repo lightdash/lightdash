@@ -8,8 +8,10 @@ import {
     UnexpectedServerError,
     UpdateProjectDbtSource,
 } from '@lightdash/common';
+import { chunk } from 'es-toolkit/compat';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
+import { ExploreNameAllocationsTableName } from '../database/entities/exploreNameAllocations';
 import {
     DbProjectDbtSource,
     ProjectDbtSourcesTableName,
@@ -143,6 +145,7 @@ export class ProjectDbtSourcesModel {
     ): Promise<void> {
         const sources = await this.database(ProjectDbtSourcesTableName)
             .select(
+                'project_dbt_source_uuid',
                 'name',
                 'is_primary',
                 'precedence',
@@ -169,6 +172,65 @@ export class ProjectDbtSourcesModel {
                 warehouse_schema: source.warehouse_schema,
             })),
         );
+        await this.copyExploreNameAllocations(
+            sourceProjectUuid,
+            targetProjectUuid,
+            sources,
+        );
+    }
+
+    private async copyExploreNameAllocations(
+        sourceProjectUuid: string,
+        targetProjectUuid: string,
+        sources: Pick<DbProjectDbtSource, 'project_dbt_source_uuid' | 'name'>[],
+    ): Promise<void> {
+        const allocations = await this.database(ExploreNameAllocationsTableName)
+            .select(
+                'name',
+                'source_key',
+                'source_name',
+                'package_name',
+                'model_unique_id',
+                'model_name',
+                'is_reserved',
+            )
+            .where('project_uuid', sourceProjectUuid);
+        if (allocations.length === 0) {
+            return;
+        }
+        const copies = await this.database(ProjectDbtSourcesTableName)
+            .select('project_dbt_source_uuid', 'name')
+            .where('project_uuid', targetProjectUuid);
+        const copyUuidsByName = new Map(
+            copies.map((copy) => [copy.name, copy.project_dbt_source_uuid]),
+        );
+        const copyUuids = new Map(
+            sources.flatMap((source) => {
+                const copyUuid = copyUuidsByName.get(source.name);
+                return copyUuid
+                    ? [[source.project_dbt_source_uuid, copyUuid] as const]
+                    : [];
+            }),
+        );
+        const rows = allocations.flatMap((allocation) => {
+            const sourceKey =
+                allocation.is_reserved || allocation.source_key === 'primary'
+                    ? allocation.source_key
+                    : copyUuids.get(allocation.source_key);
+            return sourceKey === undefined
+                ? []
+                : [
+                      {
+                          ...allocation,
+                          project_uuid: targetProjectUuid,
+                          source_key: sourceKey,
+                      },
+                  ];
+        });
+        await chunk(rows, 500).reduce(async (previous, batch) => {
+            await previous;
+            await this.database(ExploreNameAllocationsTableName).insert(batch);
+        }, Promise.resolve());
     }
 
     async getSource(projectDbtSourceUuid: string): Promise<ProjectDbtSource> {
@@ -302,6 +364,7 @@ export class ProjectDbtSourcesModel {
             ProjectDbtSourcesTableName,
         )
             .select(
+                'project_dbt_source_uuid',
                 'name',
                 'is_primary',
                 'precedence',
@@ -342,5 +405,10 @@ export class ProjectDbtSourcesModel {
         await this.database<DbBoundProjectDbtSource>(
             ProjectDbtSourcesTableName,
         ).insert(rows);
+        await this.copyExploreNameAllocations(
+            sourceProjectUuid,
+            targetProjectUuid,
+            sources,
+        );
     }
 }
