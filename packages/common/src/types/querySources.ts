@@ -8,7 +8,10 @@ import {
     type FieldId,
     type TableCalculation,
 } from './field';
-import { type LiveResultNotice } from './liveResultNotices';
+import {
+    type LiveDefaultDateRangeNotice,
+    type LiveTruncatedNotice,
+} from './liveResultNotices';
 import {
     type MergeJoinKeyPart,
     type MergeJoinType,
@@ -440,7 +443,9 @@ export type SourceQueryStatus = {
     /** Result columns; null until the query is ready. */
     columns: ResultColumns | null;
     /** What a ready live source result leaves out, e.g. rows past its cap. */
-    liveResultNotices?: LiveResultNotice[];
+    liveResultNotices?: LiveTruncatedNotice[];
+    /** The dates a ready live source result read by default, when the query named none. */
+    liveDefaultDateRange?: LiveDefaultDateRangeNotice;
 };
 
 export type ApiGetSourceQueryStatusResults = {
