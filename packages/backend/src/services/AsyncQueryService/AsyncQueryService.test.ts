@@ -45,6 +45,7 @@ import {
     getUserAttributeRegex,
     isMergeMetricSource,
     lightdashVariablePattern,
+    LiveExploreSwitchedOffError,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeJoinType,
@@ -295,6 +296,7 @@ import {
     validExplore,
 } from '../ProjectService/ProjectService.mock';
 import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
+import { LIVE_SOURCES } from '../QuerySourceService/live/explores/liveSources.fixtures';
 import { tooManyRowsError } from '../QuerySourceService/live/query/rows';
 import { QuerySourceRegistry } from '../QuerySourceService/QuerySourceRegistry';
 import { QuerySourceService } from '../QuerySourceService/QuerySourceService';
@@ -335,6 +337,7 @@ import {
     type DownloadAsyncQueryResultsArgs,
     type ExecuteAsyncQueryReturn,
     type ExecuteAsyncSavedChartQueryArgs,
+    type ExecuteAsyncSqlQueryArgs,
     type RunAsyncWarehouseQueryArgs,
     type RunDuckdbQueryArgs,
 } from './types';
@@ -14839,6 +14842,158 @@ describe('AsyncQueryService', () => {
                 'SQL Runner is unavailable for managed analytics projects',
             );
             expect(warehouse).not.toHaveBeenCalled();
+        });
+
+        describe('on live tables', () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const [ga4] = buildLiveExplores({
+                connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                sourceName: 'ga4_03386598',
+                name: 'Marketing site',
+                apiSource: {
+                    connector: ApiConnectorType.GA4,
+                    propertyId: '123',
+                },
+            });
+            const restores: (() => void)[] = [];
+            afterEach(() => {
+                restores.splice(0).forEach((restore) => restore());
+            });
+            const setup = (explore: Explore | null) => {
+                const service = getMockedAsyncQueryService(lightdashConfigMock);
+                const fromCache = vi.spyOn(projectModel, 'getExploreFromCache');
+                restores.push(() => fromCache.mockRestore());
+                fromCache.mockImplementation(async () => {
+                    if (!explore) throw new NotFoundError('No explore');
+                    return explore;
+                });
+                service.getExploreWithUserAccessControls = vi
+                    .fn()
+                    .mockResolvedValue({
+                        explore,
+                        userAccessControls: {
+                            userAttributes: {},
+                            intrinsicUserAttributes: {},
+                        },
+                    });
+                const executeAsyncMetricQuery = vi
+                    .spyOn(service, 'executeAsyncMetricQuery')
+                    .mockResolvedValue({
+                        queryUuid: 'live-query-uuid',
+                        cacheMetadata: { cacheHit: false },
+                    } as AnyType);
+                const prepareSql = vi
+                    .spyOn(service as AnyType, 'prepareSqlChartAsyncQueryArgs')
+                    .mockRejectedValue(new Error('ran on the warehouse'));
+                return { service, executeAsyncMetricQuery, prepareSql };
+            };
+            const run = (
+                service: AsyncQueryService,
+                sql: string,
+                extra: Partial<ExecuteAsyncSqlQueryArgs> = {},
+            ) =>
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql,
+                    limit: 500,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    ...extra,
+                });
+
+            it('runs FROM live.<table> as a live query, not on the warehouse', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event, ${events.name}_event_count FROM live.${events.name} GROUP BY ${events.name}_event`,
+                );
+
+                expect(result.queryUuid).toBe('live-query-uuid');
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        context: QueryExecutionContext.SQL_RUNNER,
+                        metricQuery: expect.objectContaining({
+                            exploreName: events.name,
+                            dimensions: [`${events.name}_event`],
+                            metrics: [`${events.name}_event_count`],
+                            limit: 500,
+                        }),
+                    }),
+                );
+            });
+
+            it('runs on the warehouse when live.<table> is no live table', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(null);
+
+                await expect(
+                    run(service, 'SELECT id FROM live.orders'),
+                ).rejects.toThrow('ran on the warehouse');
+                expect(prepareSql).toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
+
+            it('says when the live source is switched off', async () => {
+                const { service, prepareSql } = setup(events);
+                vi.mocked(projectModel.getExploreFromCache).mockRejectedValue(
+                    new LiveExploreSwitchedOffError({
+                        exploreName: events.name,
+                        sourceName: 'PostHog',
+                        exploreLabel: events.label,
+                    }),
+                );
+
+                await expect(
+                    run(service, `SELECT x FROM live.${events.name}`),
+                ).rejects.toBeInstanceOf(LiveExploreSwitchedOffError);
+                expect(prepareSql).not.toHaveBeenCalled();
+            });
+
+            it('refuses a live table whose source has no SQL', async () => {
+                const { service, executeAsyncMetricQuery } = setup(ga4);
+
+                await expect(
+                    run(
+                        service,
+                        `SELECT ${ga4.name}_sessions FROM live.${ga4.name}`,
+                    ),
+                ).rejects.toThrow(
+                    `Google Analytics tables can't be queried in SQL yet. Query ${ga4.label} from the explorer.`,
+                );
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
+
+            it('refuses a pivoted chart on a live table', async () => {
+                const { service, executeAsyncMetricQuery } = setup(events);
+
+                await expect(
+                    run(
+                        service,
+                        `SELECT ${events.name}_event FROM live.${events.name}`,
+                        {
+                            pivotConfiguration: {
+                                indexColumn: undefined,
+                                valuesColumns: [],
+                                groupByColumns: [],
+                                sortBy: undefined,
+                            },
+                        },
+                    ),
+                ).rejects.toThrow(
+                    "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
+                );
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
         });
 
         it.each([undefined, 'analytics'])(

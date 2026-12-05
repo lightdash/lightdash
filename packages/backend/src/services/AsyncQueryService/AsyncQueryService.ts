@@ -107,6 +107,7 @@ import {
     KnexPaginateArgs,
     KnexPaginatedData,
     LightdashError,
+    LiveExploreSwitchedOffError,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
@@ -445,6 +446,11 @@ import {
     runLiveRequest,
     type LiveQueryResult,
 } from '../QuerySourceService/live/query/run';
+import {
+    compileLiveSql,
+    getLiveSqlTables,
+    LIVE_SQL_SCHEMA,
+} from '../QuerySourceService/live/sqlRunner';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import type { LiveSourceResolver } from '../QuerySourceService/sources/ApiQuerySource';
 import {
@@ -11709,6 +11715,52 @@ export class AsyncQueryService extends ProjectService {
             }
         }
 
+        // `FROM live.<table>` on a live source runs as that source's live query, not on the warehouse
+        const liveExploreName =
+            authority.kind === 'request'
+                ? await this.findLiveSqlExploreName(projectUuid, sql)
+                : null;
+        if (liveExploreName) {
+            if (pivotConfiguration) {
+                throw refuseLiveQuery(
+                    'live_source.refused.pivot',
+                    "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
+                );
+            }
+            const result = await this.executeAsyncMetricQuery({
+                account,
+                projectUuid,
+                context,
+                querySurface,
+                invalidateCache,
+                parameters,
+                userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
+                metricQuery: compileLiveSql({
+                    sql,
+                    // Compiled against what this user can see, so a refusal names no hidden field
+                    explore: (
+                        await this.getExploreWithUserAccessControls(
+                            account,
+                            projectUuid,
+                            liveExploreName,
+                            organizationUuid,
+                            true,
+                            userAttributeOverrides,
+                        )
+                    ).explore,
+                    limit,
+                }),
+            });
+            return {
+                queryUuid: result.queryUuid,
+                cacheMetadata: result.cacheMetadata,
+                parameterReferences: [],
+                usedParametersValues: {},
+                resolvedTimezone: null,
+            };
+        }
+
         if (
             requestedConnectionUuid !== undefined &&
             requestedConnectionUuid !== null &&
@@ -13251,6 +13303,45 @@ export class AsyncQueryService extends ProjectService {
             }),
         });
         return { queryUuid };
+    }
+
+    /**
+     * The live explore a SQL query reads as `live.<table>`, or null when it
+     * reads none, so a warehouse schema named `live` keeps working.
+     */
+    private async findLiveSqlExploreName(
+        projectUuid: string,
+        sql: string,
+    ): Promise<string | null> {
+        const [tableName, ...others] = getLiveSqlTables(sql);
+        if (tableName === undefined) return null;
+        const explore = await this.projectModel
+            .getExploreFromCache(projectUuid, tableName)
+            .catch((e) => {
+                // A switched-off live source says so, rather than the warehouse missing the table
+                if (
+                    e instanceof NotFoundError &&
+                    !(e instanceof LiveExploreSwitchedOffError)
+                ) {
+                    return null;
+                }
+                throw e;
+            });
+        if (!explore || isExploreError(explore) || !explore.apiSource) {
+            return null;
+        }
+        if (others.length > 0) {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                `A SQL query reads one live table, but this one reads ${[
+                    tableName,
+                    ...others,
+                ]
+                    .map((name) => `${LIVE_SQL_SCHEMA}.${name}`)
+                    .join(' and ')}. Query each on its own.`,
+            );
+        }
+        return explore.name;
     }
 
     // Live sources are wired only with a valid Enterprise licence
