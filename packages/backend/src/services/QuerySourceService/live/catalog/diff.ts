@@ -44,11 +44,11 @@ const isShown = (value: unknown) =>
     value !== false &&
     !(Array.isArray(value) && value.length === 0);
 
-/** The parts a person compares, by their names, leaving out what is unset. */
+/** The parts a person compares, as snake_case YAML keys, leaving out what is unset. */
 const toEntries = <T>(parts: Compared<T>[], item: T) =>
     Object.fromEntries(
         parts.flatMap(({ key, name }) =>
-            isShown(item[key]) ? [[name, item[key]]] : [],
+            isShown(item[key]) ? [[name.replaceAll(' ', '_'), item[key]]] : [],
         ),
     );
 
