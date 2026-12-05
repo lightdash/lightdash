@@ -100,13 +100,13 @@ export const compileLiveSql = ({
         );
     }
     const duplicate = compiled.columns.find(
-        ({ name }, index) =>
-            compiled.columns.findIndex((column) => column.name === name) !==
+        ({ source }, index) =>
+            compiled.columns.findIndex((column) => column.source === source) !==
             index,
     );
     if (duplicate) {
         throw refuseSql(
-            `Can't run this SQL on ${label}: it selects ${duplicate.name} twice. Select each column once.`,
+            `Can't run this SQL on ${label}: it selects ${duplicate.source} twice. Select each column once.`,
         );
     }
     return {
