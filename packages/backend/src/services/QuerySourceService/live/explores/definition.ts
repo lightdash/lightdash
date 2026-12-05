@@ -57,8 +57,9 @@ type ApiSourceFieldDefinition = {
     /** Stored YAML reads this catalog column, which the catalog no longer has. */
     missingUpstream?: string;
     /**
-     * Stored YAML computes the field from other fields, in the composer
-     * step: `sql` references them as `${field name}`. The vendor never sees it.
+     * Stored YAML computes the field from other fields: `sql` references
+     * them as `${field name}`. The local step computes it, unless the vendor
+     * runs Lightdash SQL, whose query then computes it.
      */
     local?: { sql: string };
 };
@@ -123,9 +124,54 @@ export type LiveExploreDefinition = {
     }[];
 };
 
+/**
+ * A vendor whose query language runs Lightdash SQL (`native` custom fields)
+ * computes stored YAML's composed fields itself: their SQL, reading other
+ * fields as `${name}`, compiles into the vendor query like any field's, and
+ * filters on them take the operators of their type.
+ */
+const toVendorComposedFields = (
+    definition: LiveExploreDefinition,
+    { pushdown, filters }: LiveCapabilities,
+): LiveExploreDefinition => {
+    const toVendorField = <F extends ApiSourceFieldDefinition>(
+        field: F,
+        operators: FilterOperator[] | undefined,
+    ): F => {
+        if (!field.local) return field;
+        return {
+            ...field,
+            local: undefined,
+            sql: field.local.sql,
+            filterOperators:
+                field.filterOperators.length > 0
+                    ? field.filterOperators
+                    : (operators ?? []),
+        };
+    };
+    return {
+        ...definition,
+        dimensions:
+            pushdown.customDimensions === 'native'
+                ? definition.dimensions.map((dimension) =>
+                      toVendorField(
+                          dimension,
+                          filters.operators[dimension.type],
+                      ),
+                  )
+                : definition.dimensions,
+        metrics:
+            pushdown.customMetrics === 'native'
+                ? definition.metrics.map((metric) =>
+                      toVendorField(metric, filters.operators.metric),
+                  )
+                : definition.metrics,
+    };
+};
+
 /** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
 export const buildLiveExplore = ({
-    definition,
+    definition: declared,
     exploreName,
     label,
     groupLabel,
@@ -153,6 +199,7 @@ export const buildLiveExplore = ({
     /** The source's tags, which AI agents limited to tags match on. */
     tags?: string[];
 }): Explore => {
+    const definition = toVendorComposedFields(declared, capabilities);
     const quote = warehouseSqlBuilder.getFieldQuoteChar();
     const base = {
         table: exploreName,
