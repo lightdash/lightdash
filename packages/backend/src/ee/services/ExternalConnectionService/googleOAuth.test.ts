@@ -1,4 +1,6 @@
 import { ApiConnectorType } from '@lightdash/common';
+import Logger from '../../../logging/logger';
+import { GOOGLE_ADS_ACCESS_LEVEL_HINT } from '../../../services/QuerySourceService/live/integrations/googleAds/api';
 import {
     GOOGLE_CONNECTORS,
     type GoogleApiGet,
@@ -170,6 +172,46 @@ describe('Google Ads account choices', () => {
         await expect(
             listChoices({ get: listed('1111111111'), post }, 'token'),
         ).rejects.toThrow(/Project has test access/);
+    });
+
+    it('names the access-level code, says what to apply for and logs the body', async () => {
+        const body = {
+            error: {
+                message: 'The caller does not have permission',
+                status: 'PERMISSION_DENIED',
+                details: [
+                    {
+                        errors: [
+                            {
+                                errorCode: {
+                                    authorizationError:
+                                        'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
+                                },
+                                message: 'Not approved for production.',
+                            },
+                        ],
+                        requestId: 'req-1',
+                    },
+                ],
+            },
+        };
+        const get = vi
+            .fn<GoogleApiGet>()
+            .mockResolvedValue({ status: 403, body });
+        const warn = vi.spyOn(Logger, 'warn');
+
+        const error = await listChoices({ get, post: vi.fn() }, 'token').catch(
+            (e) => e,
+        );
+
+        expect(error.message).toContain(
+            `Google said: Not approved for production. (AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION) ${GOOGLE_ADS_ACCESS_LEVEL_HINT}`,
+        );
+        expect(warn).toHaveBeenCalledWith(
+            'Google sign-in listing failed for Google Ads',
+            { status: 403, body },
+        );
+        warn.mockRestore();
     });
 
     it('round-trips a choice through the stored source', () => {

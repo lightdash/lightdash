@@ -5,6 +5,7 @@ import {
     type LiveSourceErrorCode,
     type QueryExecutionContext,
 } from '@lightdash/common';
+import Logger from '../../../logging/logger';
 import { getLiveHttpError, parseRetryAfterSeconds } from './httpErrors';
 import type { LiveQueryOutcome } from './query/outcome';
 import type {
@@ -61,7 +62,15 @@ export const createLiveRuntime = (
     const send = async (request: LiveHttpRequest) => {
         const response = await transport(request);
         if (!isOk(response.status)) {
-            throw getLiveHttpError(integration, response, settings);
+            const error = getLiveHttpError(integration, response, settings);
+            // So a vendor refusal shows up in server logs, not only in the
+            // error the user sees, whose text can echo filter values.
+            Logger.warn(`${integration.label} call failed`, {
+                status: response.status,
+                error: error.name,
+                codes: integration.query.readErrorCodes?.(response.body) ?? [],
+            });
+            throw error;
         }
         return response;
     };

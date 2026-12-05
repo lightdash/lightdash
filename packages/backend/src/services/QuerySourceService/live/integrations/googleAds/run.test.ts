@@ -7,9 +7,10 @@ import {
     WarehouseQueryError,
 } from '@lightdash/common';
 import { googleAdsIntegration } from '.';
+import Logger from '../../../../../logging/logger';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
-import { getGoogleAdsSearchPath } from './api';
+import { getGoogleAdsSearchPath, GOOGLE_ADS_ACCESS_LEVEL_HINT } from './api';
 import { GOOGLE_ADS_MAX_QUERY_ROWS, parseGoogleAdsRequest } from './run';
 
 const jsonResponse = (
@@ -276,7 +277,7 @@ describe('googleAdsIntegration run', () => {
 
             expect(error).toBeInstanceOf(WarehouseQueryError);
             expect(error.message).toBe(
-                'Google Ads rejected the request: Cannot select metrics.x with y.',
+                'Google Ads rejected the request: Cannot select metrics.x with y. (QueryError.PROHIBITED_METRIC_IN_SELECT)',
             );
         });
 
@@ -296,6 +297,54 @@ describe('googleAdsIntegration run', () => {
             await expect(
                 run(source, 'SELECT metrics.clicks FROM customer'),
             ).rejects.toThrow(WarehouseConnectionError);
+        });
+
+        it('names the access-level code and says what to apply for', async () => {
+            const { source } = connect(
+                jsonResponse(
+                    {
+                        error: {
+                            message: 'The caller does not have permission',
+                            status: 'PERMISSION_DENIED',
+                            details: [
+                                {
+                                    errors: [
+                                        {
+                                            errorCode: {
+                                                authorizationError:
+                                                    'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
+                                            },
+                                            message:
+                                                'The Google Cloud project is not approved for production access.',
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                    403,
+                ),
+            );
+            const warn = vi.spyOn(Logger, 'warn');
+
+            const error = await run(
+                source,
+                'SELECT metrics.clicks FROM customer',
+            ).catch((e) => e);
+
+            expect(error).toBeInstanceOf(WarehouseConnectionError);
+            expect(error.message).toBe(
+                `Google denied access to Google Ads account 1234567890: The Google Cloud project is not approved for production access. (AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION) ${GOOGLE_ADS_ACCESS_LEVEL_HINT}`,
+            );
+            expect(warn).toHaveBeenCalledWith('Google Ads call failed', {
+                status: 403,
+                error: 'WarehouseConnectionError',
+                codes: [
+                    'PERMISSION_DENIED',
+                    'AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
+                ],
+            });
+            warn.mockRestore();
         });
 
         it('reports exhausted quota as rate limiting', async () => {

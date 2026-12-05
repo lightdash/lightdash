@@ -5,11 +5,14 @@ import {
     type GoogleLiveSourceChoice,
 } from '@lightdash/common';
 import { z } from 'zod';
+import Logger from '../../../logging/logger';
 import { GA4_DATA_ORIGIN } from '../../../services/QuerySourceService/live/integrations/ga4/api';
 import {
     getGoogleAdsSearchPath,
+    GOOGLE_ADS_ACCESS_LEVEL_HINT,
     GOOGLE_ADS_LIST_CUSTOMERS_PATH,
     GOOGLE_ADS_ORIGIN,
+    readGoogleAdsFailure,
 } from '../../../services/QuerySourceService/live/integrations/googleAds/api';
 import {
     SEARCH_CONSOLE_ORIGIN,
@@ -107,15 +110,31 @@ const googleErrorSchema = z.object({
     error: z.object({ message: z.string() }),
 });
 
+const readGoogleErrorMessage = (body: unknown): string | undefined =>
+    googleErrorSchema.safeParse(body).data?.error.message;
+
+const readGoogleAdsErrorMessage = (body: unknown): string | undefined => {
+    const failure = readGoogleAdsFailure(body);
+    if (!failure?.message) return undefined;
+    return failure.isAccessLevel
+        ? `${failure.message} ${GOOGLE_ADS_ACCESS_LEVEL_HINT}`
+        : failure.message;
+};
+
 const assertOk = (
     { status, body }: { status: number; body: unknown },
     label: string,
+    readMessage: (body: unknown) => string | undefined = readGoogleErrorMessage,
 ): void => {
     if (status < 200 || status >= 300) {
-        const parsed = googleErrorSchema.safeParse(body);
-        const detail = parsed.success
-            ? ` Google said: ${parsed.data.error.message}`
-            : '';
+        // The body carries Google's reason and request id, which the admin's
+        // message drops; Cloud logs are the only place to see them.
+        Logger.warn(`Google sign-in listing failed for ${label}`, {
+            status,
+            body,
+        });
+        const message = readMessage(body);
+        const detail = message ? ` Google said: ${message}` : '';
         throw new WarehouseConnectionError(
             `Could not list what the Google account can read in ${label} (status ${status}). Check that the ${label} API is enabled for this server's Google client.${detail}`,
         );
@@ -163,7 +182,7 @@ const listGoogleAdsChoices = async (
         `${GOOGLE_ADS_ORIGIN}${GOOGLE_ADS_LIST_CUSTOMERS_PATH}`,
         accessToken,
     );
-    assertOk(listed, 'Google Ads');
+    assertOk(listed, 'Google Ads', readGoogleAdsErrorMessage);
     const rootIds = (
         accessibleCustomersSchema.safeParse(listed.body).data?.resourceNames ??
         []
@@ -191,7 +210,11 @@ const listGoogleAdsChoices = async (
         firstFailure &&
         !responses.some(({ response }) => isOk(response.status))
     ) {
-        assertOk(firstFailure.response, 'Google Ads');
+        assertOk(
+            firstFailure.response,
+            'Google Ads',
+            readGoogleAdsErrorMessage,
+        );
     }
     const choices = new Map<string, GoogleLiveSourceChoice>();
     responses
