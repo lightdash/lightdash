@@ -19,7 +19,10 @@ import {
     type LiveExploreDefinition,
 } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
-import { runLiveLocalStepOnFetches } from '../../pipeline/pipeline';
+import {
+    runLiveLocalStepOnFetches,
+    toNarrowedRowLimitError,
+} from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
 import { type LiveHttpResponse } from '../../types';
 import { HUBSPOT_MAX_ROWS } from './api';
@@ -941,10 +944,16 @@ describe('HubSpot Count', () => {
         );
         const pipeline = plan(metricQuery);
         const fetch = getSingleLiveFetch(pipeline);
-        const result = await source.run({
-            query: fetch.query.payload.query,
-            limit: fetch.query.limit!,
-        });
+        // As the async query path runs it: a refusal for too many rows
+        // names the filters that narrow it
+        const result = await source
+            .run({
+                query: fetch.query.payload.query,
+                limit: fetch.query.limit!,
+            })
+            .catch((error) => {
+                throw toNarrowedRowLimitError(fetch, error);
+            });
         return runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
@@ -1036,7 +1045,11 @@ describe('HubSpot Count', () => {
                 }),
                 send,
             ),
-        ).rejects.toThrow('was cut off');
+        ).rejects.toThrow(
+            'This HubSpot query has more than 1,000 rows, the most one query can read, so its result would be incomplete. Narrow the date range, add a filter or remove a dimension. Filter by Create Date, Deal Stage (internal value) or Record ID to narrow it.',
+        );
+        // The first page's total says so: no page past it is read
+        expect(send).toHaveBeenCalledTimes(1);
     });
 
     it('plans Count alone with a metric filter as a count of records, not the search total', () => {

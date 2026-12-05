@@ -50,6 +50,42 @@ const LOCAL_STEP_ID = 'local';
 
 const unique = (fieldIds: FieldId[]) => [...new Set(fieldIds)];
 
+/**
+ * Up to three fields of the table the vendor filters on, named when its
+ * fetch has more rows than one query reads: a date first, then the fields
+ * the query groups by, then the rest.
+ */
+const getNarrowingFields = (
+    explore: Explore,
+    table: string,
+    groupBy: FieldId[],
+): string[] => {
+    const apiSource = getLiveExplore(explore);
+    const filterable = Object.values(
+        explore.tables[table]?.dimensions ?? {},
+    ).filter(
+        (dimension) =>
+            !dimension.hidden &&
+            !dimension.timeIntervalBaseDimensionName &&
+            (apiSource.fields[getItemId(dimension)]?.filterOperators.length ??
+                0) > 0,
+    );
+    const date = filterable.find(
+        ({ type }) =>
+            type === DimensionType.DATE || type === DimensionType.TIMESTAMP,
+    );
+    const grouped = filterable.filter((dimension) =>
+        groupBy.includes(getItemId(dimension)),
+    );
+    return [
+        ...new Set(
+            [...(date ? [date] : []), ...grouped, ...filterable].map(
+                ({ label }) => label,
+            ),
+        ),
+    ].slice(0, 3);
+};
+
 /** Metric types the local step computes from records, by SQL function. */
 const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
     [MetricType.COUNT]: 'count',
@@ -311,8 +347,14 @@ const planRowMetrics = ({
                     metricQuery: fetchQuery,
                     timezone,
                     now,
+                    readsEveryRow: true,
                 }),
                 needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    explore.baseTable,
+                    metricQuery.dimensions,
+                ),
             }),
         ],
         local: {
@@ -407,8 +449,14 @@ const planLocalBins = ({
                     metricQuery: fetchQuery,
                     timezone,
                     now,
+                    readsEveryRow: true,
                 }),
                 needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    explore.baseTable,
+                    metricQuery.dimensions,
+                ),
             }),
         ],
         local: {
@@ -719,8 +767,14 @@ const planRecordsJoins = ({
                     ),
                     timezone,
                     now,
+                    readsEveryRow: true,
                 }),
                 needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    explore.baseTable,
+                    metricQuery.dimensions,
+                ),
             }),
         ],
         dependentFetches: joins.map(({ table, nodeId, join }) => ({
@@ -736,6 +790,11 @@ const planRecordsJoins = ({
             },
             timezone,
             now,
+            narrowBy: getNarrowingFields(
+                explore,
+                table,
+                metricQuery.dimensions,
+            ),
         })),
         local: {
             kind: 'regroup',

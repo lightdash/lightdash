@@ -361,7 +361,16 @@ describe('Records metrics in the local step', () => {
                     has_more: true,
                 },
             }),
-        ).rejects.toThrow(ParameterError);
+        ).rejects.toThrow(
+            /"Charges" was cut off\. Filter by .+ to narrow it\.$/,
+        );
+    });
+
+    it('names a date, then the fields the query groups by, as filters that narrow the records', () => {
+        const [fetch] = plan(metricQuery()).fetches;
+
+        expect(fetch.narrowBy).toHaveLength(3);
+        expect(fetch.narrowBy?.[1]).toBe('Status');
     });
 
     it("filters the records on a field the vendor can't filter, before computing the metrics", async () => {

@@ -400,7 +400,9 @@ describe('Records joins in the local step', () => {
                 label: 'Pylon',
                 maxRows: 9_999,
             }),
-        ).rejects.toThrow(/"Accounts" was cut off/);
+        ).rejects.toThrow(
+            /"Accounts" was cut off\. Filter by .+ to narrow it\.$/,
+        );
     });
 
     it('plans a query that reads only the base table as before, with no lookup', () => {

@@ -20,7 +20,10 @@ import {
     type LiveExploreDefinition,
 } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
-import { runLiveLocalStepOnFetches } from '../../pipeline/pipeline';
+import {
+    runLiveLocalStepOnFetches,
+    toNarrowedRowLimitError,
+} from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
 import { type LiveHttpResponse } from '../../types';
 import { compileGithubQuery } from './compile';
@@ -430,10 +433,16 @@ describe('GitHub Count', () => {
         );
         const pipeline = plan(metricQuery);
         const fetch = getSingleLiveFetch(pipeline);
-        const result = await source.run({
-            query: fetch.query.payload.query,
-            limit: fetch.query.limit!,
-        });
+        // As the async query path runs it: a refusal for too many rows
+        // names the filters that narrow it
+        const result = await source
+            .run({
+                query: fetch.query.payload.query,
+                limit: fetch.query.limit!,
+            })
+            .catch((error) => {
+                throw toNarrowedRowLimitError(fetch, error);
+            });
         return runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
@@ -511,6 +520,8 @@ describe('GitHub Count', () => {
                 }),
                 send,
             ),
-        ).rejects.toThrow('was cut off');
+        ).rejects.toThrow('Filter by Created, Author or Title to narrow it.');
+        // The first page's total says so: no page past it is read
+        expect(send).toHaveBeenCalledTimes(1);
     });
 });

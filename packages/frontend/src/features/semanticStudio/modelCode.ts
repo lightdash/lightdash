@@ -667,4 +667,4 @@ export const countPublishedChanges = (
 
 /** Why a live source explore's YAML is read and not edited. */
 export const LIVE_SOURCE_CODE_READ_ONLY =
-    "Made from this live source's settings, where its fields are changed.";
+    "Change it in this live source's settings, or upload YAML.";
