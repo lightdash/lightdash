@@ -1355,7 +1355,6 @@ describe('SchedulerService', () => {
         const buildUpdateService = () => {
             const updateSchedulerModel = {
                 getScheduler: vi.fn(async () => chartSchedulerInPrivateSpace),
-                deleteScheduledLogs: vi.fn(async () => {}),
                 updateScheduler: vi.fn(async () => ({
                     ...chartSchedulerInPrivateSpace,
                     format: SchedulerFormat.GSHEETS,
@@ -2059,7 +2058,6 @@ describe('SchedulerService', () => {
                     ...existingAppScheduler,
                     targets: [],
                 })),
-                deleteScheduledLogs: vi.fn(async () => {}),
             };
             const addScheduledDeliveryJob = vi.fn(async () => ({}));
             const appUpdateService = new SchedulerService({

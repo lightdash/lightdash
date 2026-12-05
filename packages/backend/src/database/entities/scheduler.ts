@@ -246,7 +246,8 @@ export type SchedulerLogDb = {
 
 export type SchedulerLogTable = Knex.CompositeTableType<
     SchedulerLogDb,
-    Omit<SchedulerLogDb, 'created_at' | 'scheduler_log_uuid'>
+    Omit<SchedulerLogDb, 'created_at' | 'scheduler_log_uuid'> &
+        Partial<Pick<SchedulerLogDb, 'scheduler_log_uuid'>>
 >;
 
 export const getSchedulerTargetType = (

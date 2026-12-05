@@ -11,6 +11,7 @@ export default defineConfig({
             'src/models/NotificationsModel/NotificationsModel.inApp.integration.test.ts',
             'src/services/NotificationsService/NotificationsService.integration.test.ts',
             'src/models/SchedulerModel/SchedulerModel.attention.integration.test.ts',
+            'src/scheduler/SchedulerClient.recurring.integration.ts',
             'src/models/UsageQueryHistoryModel.integration.test.ts',
             'src/models/UserFavoritesModel.integration.test.ts',
             'src/models/GroupsModel.updateGroup.integration.test.ts',
