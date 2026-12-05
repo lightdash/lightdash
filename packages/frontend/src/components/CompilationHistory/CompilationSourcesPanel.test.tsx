@@ -1,0 +1,201 @@
+import {
+    InlineErrorType,
+    type CompilationHistoryReport,
+} from '@lightdash/common';
+import { screen, within } from '@testing-library/react';
+import { renderWithProviders } from '../../testing/testUtils';
+import { crmSkippedMessage, sourcesReport } from './compilationReports.mock';
+import { CompilationSourcesPanel } from './CompilationSourcesPanel';
+
+const renderPanel = (report: CompilationHistoryReport) =>
+    renderWithProviders(
+        <CompilationSourcesPanel id="sources-panel" report={report} />,
+    );
+
+const sourceRow = (sourceName: string) => {
+    const row = screen
+        .getAllByRole('row')
+        .find(
+            (candidate) =>
+                within(candidate).queryAllByRole('cell')[0]?.textContent ===
+                sourceName,
+        );
+    if (!row) throw new Error(`No row for ${sourceName}`);
+    return row;
+};
+
+const cellTexts = (sourceName: string) =>
+    within(sourceRow(sourceName))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+
+describe('CompilationSourcesPanel', () => {
+    test('shows one line for each source with its result, explores and reason', () => {
+        renderPanel(sourcesReport);
+
+        expect(
+            screen.getAllByRole('columnheader').map((cell) => cell.textContent),
+        ).toEqual(['Source', 'Result', 'Explores', 'Why']);
+        expect(cellTexts('shop')).toEqual([
+            'shop',
+            'Updated',
+            '2 updated · 1 kept',
+            'orders is kept: it joins crm',
+        ]);
+        expect(cellTexts('crm')).toEqual([
+            'crm',
+            'Skipped',
+            '1 kept',
+            crmSkippedMessage,
+        ]);
+        expect(cellTexts('events')).toEqual([
+            'events',
+            'Not read',
+            '3',
+            'A refresh does not read this source. The CLI deploys its explores.',
+        ]);
+    });
+
+    test('shows a long skipped reason whole, every line included', () => {
+        const longMessage = [
+            'Source "crm" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh.',
+            ...Array.from(
+                { length: 40 },
+                (_, index) =>
+                    `Model 'model_${index}' depends on a node that was not found`,
+            ),
+        ].join('\n');
+        renderPanel({
+            ...sourcesReport,
+            skippedSources: [
+                { kind: 'source', name: 'crm', message: longMessage },
+            ],
+        });
+
+        const reason = within(sourceRow('crm')).getByTestId(
+            'compilation-source-reason',
+        );
+        expect(reason.textContent).toBe(longMessage);
+        expect(
+            within(sourceRow('crm')).getByText(/model_39/),
+        ).toBeInTheDocument();
+    });
+
+    test('says how many more explores are kept when the list was cut at 50', () => {
+        const keptExplores = Array.from({ length: 50 }, (_, index) => ({
+            name: `explore_${index}`,
+            joins: [{ alias: 'accounts', sourceName: 'crm' }],
+        }));
+        renderPanel({
+            ...sourcesReport,
+            sources: sourcesReport.sources?.map((source) =>
+                source.sourceName === 'shop'
+                    ? { ...source, exploreCount: 10, keptExploreCount: 62 }
+                    : source,
+            ),
+            keptExplores,
+            keptJoiningExploresCount: 62,
+        });
+
+        const shop = within(sourceRow('shop'));
+        expect(shop.getByText('explore_0 is kept: it joins crm')).toBeVisible();
+        expect(
+            shop.getByText('explore_49 is kept: it joins crm'),
+        ).toBeVisible();
+        expect(shop.getByText('and 12 more')).toBeInTheDocument();
+    });
+
+    test('names every skipped source that a kept explore joins', () => {
+        renderPanel({
+            ...sourcesReport,
+            keptExplores: [
+                {
+                    name: 'orders',
+                    joins: [
+                        { alias: 'crm_accounts', sourceName: 'crm' },
+                        { alias: 'crm_contacts', sourceName: 'crm' },
+                        { alias: 'billing', sourceName: 'finance' },
+                    ],
+                },
+            ],
+        });
+
+        expect(
+            within(sourceRow('shop')).getByText(
+                'orders is kept: it joins crm and finance',
+            ),
+        ).toBeInTheDocument();
+    });
+
+    test('lists the kept explores under the table when several sources keep explores for a join', () => {
+        renderPanel({
+            ...sourcesReport,
+            sources: [
+                ...(sourcesReport.sources ?? []),
+                {
+                    sourceUuid: 'billing-uuid',
+                    sourceName: 'billing',
+                    status: 'compiled',
+                    exploreCount: 1,
+                    keptExploreCount: 1,
+                },
+            ],
+            keptExplores: [
+                { name: 'orders', joins: [{ alias: 'a', sourceName: 'crm' }] },
+                {
+                    name: 'invoices',
+                    joins: [{ alias: 'b', sourceName: 'crm' }],
+                },
+            ],
+            keptJoiningExploresCount: 2,
+        });
+
+        expect(cellTexts('shop')[3]).toBe('1 kept: it joins a skipped source');
+        expect(cellTexts('billing')[3]).toBe(
+            '1 kept: it joins a skipped source',
+        );
+        const keptList = screen.getByTestId('compilation-kept-explores');
+        expect(keptList).toHaveTextContent('orders is kept: it joins crm');
+        expect(keptList).toHaveTextContent('invoices is kept: it joins crm');
+    });
+
+    test('shows the explores with warnings, the first few with their messages', () => {
+        const warning = (name: string) => ({
+            name,
+            warnings: [
+                {
+                    type: InlineErrorType.SKIPPED_JOIN,
+                    message: `Join "accounts" on ${name} was skipped because source "crm" is unavailable.`,
+                },
+            ],
+        });
+        renderPanel({
+            ...sourcesReport,
+            warningCount: 4,
+            warningExploreCount: 4,
+            exploresWithWarnings: [
+                'customers',
+                'orders',
+                'payments',
+                'refunds',
+            ].map(warning),
+        });
+
+        const warnings = screen.getByTestId('compilation-explore-warnings');
+        expect(warnings).toHaveTextContent('4 explores have warnings');
+        expect(warnings).toHaveTextContent(
+            'customers: Join "accounts" on customers was skipped because source "crm" is unavailable.',
+        );
+        expect(warnings).toHaveTextContent('payments:');
+        expect(warnings).not.toHaveTextContent('refunds');
+        expect(warnings).toHaveTextContent('and 1 more');
+    });
+
+    test('shows no warning line for a report without warnings', () => {
+        renderPanel(sourcesReport);
+
+        expect(
+            screen.queryByTestId('compilation-explore-warnings'),
+        ).not.toBeInTheDocument();
+    });
+});
