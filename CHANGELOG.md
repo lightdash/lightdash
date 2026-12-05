@@ -1,3 +1,15 @@
+# [3.534.0](https://github.com/lightdash/lightdash/compare/3.533.0...3.534.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** agents see the live table SQL reads for SQL-kind live sources ([#34226](https://github.com/lightdash/lightdash/issues/34226)) ([a3bb780](https://github.com/lightdash/lightdash/commit/a3bb780f607da980d9c91d7fa1b790b0872ea147))
+* **live-sources:** join Salesforce models along lookups in one SOQL query ([#34224](https://github.com/lightdash/lightdash/issues/34224)) ([b9058bf](https://github.com/lightdash/lightdash/commit/b9058bfde6c7c9e5e6fc0c17b7c14fe848f5b8ef))
+* **live-sources:** run stored YAML custom fields in PostHog's HogQL ([#34219](https://github.com/lightdash/lightdash/issues/34219)) ([81de343](https://github.com/lightdash/lightdash/commit/81de3439ef9691d2cfd7b1418577e1653399cc54))
+* **live-sources:** run whole Salesforce live queries in SOQL, refusing what it can't express ([#34222](https://github.com/lightdash/lightdash/issues/34222)) ([0acaf69](https://github.com/lightdash/lightdash/commit/0acaf69feec2b4c859dfd446cbbaab3a553f5640))
+* **live-sources:** SQL reads Records live tables, with COUNT(*) as the table Count ([#34228](https://github.com/lightdash/lightdash/issues/34228)) ([a98ad17](https://github.com/lightdash/lightdash/commit/a98ad172f590b8e2f144581958cd06ba031eea86))
+* **live-sources:** SQL runner runs SQL on SQL-kind live tables as live queries ([#34225](https://github.com/lightdash/lightdash/issues/34225)) ([f4e8cb2](https://github.com/lightdash/lightdash/commit/f4e8cb2df662749b13ca60f4b89270716df4077c))
+
 # [3.533.0](https://github.com/lightdash/lightdash/compare/3.532.0...3.533.0) (2026-12-05)
 
 
