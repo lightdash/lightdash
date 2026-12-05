@@ -156,4 +156,126 @@ describe('CompilationStatusCell', () => {
         expect(screen.getByText('1 source skipped')).toBeInTheDocument();
         expect(screen.getByText(financeSkipped.message)).toBeInTheDocument();
     });
+    test('a refresh whose only warnings are connection warnings shows a warning and lists them', async () => {
+        const conflict =
+            'Config key "spotlight.default_visibility" is set by more than one source. The first source wins.';
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{ ...cleanReport, connectionWarnings: [conflict] }}
+            />,
+        );
+
+        expect(screen.getByTestId('compilation-status')).toHaveAttribute(
+            'data-status',
+            'warning',
+        );
+        hoverStatus();
+        expect(await screen.findByText(conflict)).toBeInTheDocument();
+        expect(
+            screen.queryByText('Compilation successful'),
+        ).not.toBeInTheDocument();
+    });
+
+    test('a skipped source message that is also a connection warning shows once', async () => {
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    skippedSources: [financeSkipped],
+                    connectionWarnings: [financeSkipped.message],
+                }}
+            />,
+        );
+
+        hoverStatus();
+        expect(await screen.findByText('1 source skipped')).toBeInTheDocument();
+        expect(screen.getAllByText(financeSkipped.message)).toHaveLength(1);
+    });
+
+    test('the details have a maximum height and scroll', async () => {
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{ ...cleanReport, skippedSources: [financeSkipped] }}
+            />,
+        );
+
+        hoverStatus();
+        const details = await screen.findByTestId('compilation-status-details');
+        expect(details.closest('.mantine-ScrollArea-root')).not.toBeNull();
+        expect(details.closest('[style*="max-height"]')).not.toBeNull();
+    });
+
+    test('equal lines of a message each show once without a key warning', async () => {
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined);
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    skippedSources: [
+                        {
+                            ...financeSkipped,
+                            message: 'Source failed.\nretry\nretry',
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        hoverStatus();
+        expect(await screen.findAllByText('retry')).toHaveLength(2);
+        expect(
+            consoleError.mock.calls.some((call) =>
+                String(call[0]).includes('same key'),
+            ),
+        ).toBe(false);
+        consoleError.mockRestore();
+    });
+
+    test('a refresh with model errors only lists each error on its own line', async () => {
+        renderWithProviders(
+            <CompilationStatusCell
+                report={{
+                    ...cleanReport,
+                    successfulExploresCount: 0,
+                    errorExploresCount: 2,
+                    exploresWithErrors: [
+                        {
+                            name: 'payments',
+                            label: 'Payments',
+                            errors: [
+                                {
+                                    type: InlineErrorType.METADATA_PARSE_ERROR,
+                                    message: 'Unknown column amount',
+                                },
+                            ],
+                        },
+                        {
+                            name: 'refunds',
+                            label: 'Refunds',
+                            errors: [
+                                {
+                                    type: InlineErrorType.METADATA_PARSE_ERROR,
+                                    message: 'Unknown column reason',
+                                },
+                            ],
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        expect(screen.getByTestId('compilation-status')).toHaveAttribute(
+            'data-status',
+            'error',
+        );
+        hoverStatus();
+        expect(
+            await screen.findByText('payments (Unknown column amount)'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('refunds (Unknown column reason)'),
+        ).toBeInTheDocument();
+    });
 });
