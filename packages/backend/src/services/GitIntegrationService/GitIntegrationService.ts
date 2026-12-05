@@ -6,8 +6,6 @@ import {
     ApiCustomDimensionWriteBackPreview,
     ApiGithubDbtWritePreview,
     CustomDimension,
-    CustomDimensionWriteback,
-    CustomMetricWriteback,
     DbtGithubProjectConfig,
     DbtGitlabProjectConfig,
     DbtProjectConfig,
@@ -141,14 +139,25 @@ type WritebackFields =
           fields: AdditionalMetric[];
       };
 
+type WritebackTarget =
+    | { kind: 'legacy'; table: string }
+    | {
+          kind: 'compiled';
+          table: string;
+          exploreName: string;
+          ymlPath: string | undefined;
+      };
+
+type ResolvedWriteback<T> = Writeback<T> & { target: WritebackTarget };
+
 type ResolvedWritebacks =
     | {
           fieldType: 'customDimensions';
-          items: CustomDimensionWriteback[];
+          items: ResolvedWriteback<CustomDimension>[];
       }
     | {
           fieldType: 'customMetrics';
-          items: CustomMetricWriteback[];
+          items: ResolvedWriteback<AdditionalMetric>[];
       };
 
 type WriteBackGitArgs = DbtWritebackGitProps & { projectUuid: UUID };
@@ -445,18 +454,24 @@ Affected charts:
 
     private async getModelFileName(
         project: Project,
-        dbtConnection: DbtProjectConfig,
-        model: string,
+        isNative: boolean,
+        target: WritebackTarget,
         path: string,
     ): Promise<string> {
-        const ymlPath = GitIntegrationService.isNativeConnection(dbtConnection)
-            ? await this.getNativeModelPath(project.projectUuid, model)
-            : (
-                  await this.projectModel.getExploreFromCache(
-                      project.projectUuid,
-                      model,
-                  )
-              ).ymlPath;
+        let ymlPath;
+        if (target.kind === 'compiled') {
+            ymlPath = target.ymlPath;
+        } else if (isNative) {
+            ymlPath = await this.getNativeModelPath(
+                project.projectUuid,
+                target.table,
+            );
+        } else {
+            ({ ymlPath } = await this.projectModel.getExploreFromCache(
+                project.projectUuid,
+                target.table,
+            ));
+        }
         if (!ymlPath) {
             throw new ParameterError(
                 'Your project needs to be compiled before writing back custom fields. Please refresh your project to fix this issue.',
@@ -495,11 +510,11 @@ Affected charts:
 
     private static createEditor(
         project: Project,
-        dbtConnection: DbtProjectConfig,
+        isNative: boolean,
         content: string,
         fileName: string,
     ): YamlEditor {
-        if (GitIntegrationService.isNativeConnection(dbtConnection)) {
+        if (isNative) {
             return new LightdashModelEditor(content, fileName);
         }
         const dbtVersion =
@@ -517,23 +532,25 @@ Affected charts:
     // written once.
     private async openYamlFiles(
         args: WriteBackGitArgs,
-        models: string[],
+        targets: Map<string, WritebackTarget>,
         source?: ExploreWritebackSource,
     ): Promise<Map<string, OpenYamlFile>> {
         const project = await this.projectModel.get(args.projectUuid);
-        const dbtConnection = source?.dbtConnection ?? project.dbtConnection;
+        const isNative = source
+            ? args.semanticLayer === 'lightdash'
+            : GitIntegrationService.isNativeConnection(project.dbtConnection);
         const byFileName = new Map<string, OpenYamlFile>();
-        const byModel = new Map<string, OpenYamlFile>();
-        for (const model of models) {
+        const byTable = new Map<string, OpenYamlFile>();
+        for (const [table, target] of targets) {
             const fileName = await this.getModelFileName(
                 project,
-                dbtConnection,
-                model,
+                isNative,
+                target,
                 args.path,
             );
             const open = byFileName.get(fileName);
             if (open) {
-                byModel.set(model, open);
+                byTable.set(table, open);
             } else {
                 const { content, sha } =
                     await GitIntegrationService.readGitFile(args, fileName);
@@ -542,30 +559,30 @@ Affected charts:
                     sha,
                     editor: GitIntegrationService.createEditor(
                         project,
-                        dbtConnection,
+                        isNative,
                         content,
                         fileName,
                     ),
                 };
                 byFileName.set(fileName, file);
-                byModel.set(model, file);
+                byTable.set(table, file);
             }
         }
-        return byModel;
+        return byTable;
     }
 
     private async getWarehouseSqlBuilder(
         projectUuid: UUID,
         tableName: string,
+        resolvedExploreName?: string,
     ): Promise<WarehouseSqlBuilder> {
-        const explore = await this.getExploreContainingTable(
-            projectUuid,
-            tableName,
-        );
+        const exploreName =
+            resolvedExploreName ??
+            (await this.getExploreContainingTable(projectUuid, tableName)).name;
         const credentials =
             await this.projectModel.getWarehouseConnectionForBinding(
                 projectUuid,
-                { kind: 'explore', exploreName: explore.name },
+                { kind: 'explore', exploreName },
             );
         return warehouseSqlBuilderFromType(
             credentials.type,
@@ -573,46 +590,60 @@ Affected charts:
         );
     }
 
-    private async createWritebackApplier(
+    private async getWritebackSqlBuilders(
         projectUuid: UUID,
-        writebacks: ResolvedWritebacks,
-    ): Promise<(editor: YamlEditor, model: string) => YamlEditor> {
-        const ofModel =
-            (model: string) =>
-            ({ column }: Writeback<unknown>) =>
-                column.model === model;
-        if (writebacks.fieldType === 'customMetrics') {
-            return (editor, model) =>
-                editor.addCustomMetrics(
-                    writebacks.items.filter(ofModel(model)),
-                );
-        }
-        const builders = new Map(
+        targets: Map<string, WritebackTarget>,
+    ): Promise<Map<string, WarehouseSqlBuilder>> {
+        return new Map(
             await Promise.all(
-                [
-                    ...new Set(
-                        writebacks.items.map((item) => item.column.model),
-                    ),
-                ].map(
-                    async (model) =>
+                [...targets].map(
+                    async ([table, target]) =>
                         [
-                            model,
+                            table,
                             await this.getWarehouseSqlBuilder(
                                 projectUuid,
-                                model,
+                                table,
+                                target.kind === 'compiled'
+                                    ? target.exploreName
+                                    : undefined,
                             ),
                         ] as const,
                 ),
             ),
         );
-        return (editor, model) => {
-            const builder = builders.get(model);
+    }
+
+    private static getWritebackTargets(items: ResolvedWriteback<unknown>[]) {
+        return new Map(items.map(({ target }) => [target.table, target]));
+    }
+
+    private async createWritebackApplier(
+        projectUuid: UUID,
+        writebacks: ResolvedWritebacks,
+        targets: Map<string, WritebackTarget>,
+    ): Promise<(editor: YamlEditor, table: string) => YamlEditor> {
+        const ofTable =
+            (table: string) =>
+            ({ target }: ResolvedWriteback<unknown>) =>
+                target.table === table;
+        if (writebacks.fieldType === 'customMetrics') {
+            return (editor, table) =>
+                editor.addCustomMetrics(
+                    writebacks.items.filter(ofTable(table)),
+                );
+        }
+        const builders = await this.getWritebackSqlBuilders(
+            projectUuid,
+            targets,
+        );
+        return (editor, table) => {
+            const builder = builders.get(table);
             if (!builder)
                 throw new ParameterError(
-                    `No warehouse connection found for model "${model}".`,
+                    `No warehouse connection found for model "${table}".`,
                 );
             return editor.addCustomDimensions(
-                writebacks.items.filter(ofModel(model)),
+                writebacks.items.filter(ofTable(table)),
                 builder,
             );
         };
@@ -623,26 +654,27 @@ Affected charts:
         writebacks: ResolvedWritebacks,
         source?: ExploreWritebackSource,
     ) {
-        const models = [
-            ...new Set(writebacks.items.map((item) => item.column.model)),
-        ];
-        const files = await this.openYamlFiles(args, models, source);
+        const targets = GitIntegrationService.getWritebackTargets(
+            writebacks.items,
+        );
+        const files = await this.openYamlFiles(args, targets, source);
         const apply = await this.createWritebackApplier(
             args.projectUuid,
             writebacks,
+            targets,
         );
-        files.forEach((file, model) => apply(file.editor, model));
+        files.forEach((file, table) => apply(file.editor, table));
         const fieldsType =
             writebacks.fieldType === 'customDimensions'
                 ? 'custom dimension'
                 : 'custom metric';
         return [...new Set(files.values())].map((file) => {
-            const fileModels = models.filter(
-                (model) => files.get(model) === file,
+            const fileItems = writebacks.items.filter(
+                (item) => files.get(item.target.table) === file,
             );
-            const fieldCount = writebacks.items.filter((item) =>
-                fileModels.includes(item.column.model),
-            ).length;
+            const fileModels = [
+                ...new Set(fileItems.map((item) => item.column.model)),
+            ];
             return {
                 type: args.type,
                 owner: args.owner,
@@ -654,7 +686,7 @@ Affected charts:
                 installationId: args.installationId,
                 token: args.token,
                 hostDomain: args.hostDomain,
-                message: `Updated file ${file.fileName} with ${fieldCount} custom ${fieldsType}s from ${fileModels.join(', ')}`,
+                message: `Updated file ${file.fileName} with ${fileItems.length} custom ${fieldsType}s from ${fileModels.join(', ')}`,
             };
         });
     }
@@ -693,16 +725,42 @@ Affected charts:
         getExplore: (
             table: string,
         ) => Promise<Explore> = this.createExploreLoader(projectUuid),
+        useCompiledTargets = false,
     ) {
         return <T extends { table: string }>(
             fields: T[],
             resolveColumn: (explore: Explore, field: T) => WritebackColumn,
-        ): Promise<Writeback<T>[]> =>
+        ): Promise<ResolvedWriteback<T>[]> =>
             Promise.all(
-                fields.map(async (field) => ({
-                    field,
-                    column: resolveColumn(await getExplore(field.table), field),
-                })),
+                fields.map(async (field) => {
+                    const explore = await getExplore(field.table);
+                    const column = resolveColumn(explore, field);
+                    if (!useCompiledTargets) {
+                        return {
+                            field,
+                            column,
+                            target: { kind: 'legacy', table: column.model },
+                        };
+                    }
+                    const rootTable = GitIntegrationService.getRootTableName(
+                        explore,
+                        field.table,
+                    );
+                    return {
+                        field,
+                        column,
+                        target: {
+                            kind: 'compiled',
+                            table: field.table,
+                            exploreName: explore.name,
+                            ymlPath:
+                                explore.tables[rootTable].ymlPath ??
+                                (rootTable === explore.baseTable
+                                    ? explore.ymlPath
+                                    : undefined),
+                        },
+                    };
+                }),
             );
     }
 
@@ -710,13 +768,18 @@ Affected charts:
         projectUuid: UUID,
         fields: WritebackFields,
         getExplore?: (table: string) => Promise<Explore>,
+        useCompiledTargets = false,
     ): Promise<ResolvedWritebacks> {
         if (fields.fields.length === 0) {
             throw new ParameterError(
                 `No custom ${fields.fieldType === 'customDimensions' ? 'dimension' : 'metric'}s found`,
             );
         }
-        const resolve = this.createColumnResolver(projectUuid, getExplore);
+        const resolve = this.createColumnResolver(
+            projectUuid,
+            getExplore,
+            useCompiledTargets,
+        );
         return fields.fieldType === 'customDimensions'
             ? {
                   fieldType: 'customDimensions',
@@ -876,10 +939,10 @@ Affected charts:
         };
     }
 
-    private static getTableSourceOwner(
+    private static getRootTableName(
         explore: Explore,
         tableName: string,
-    ): TableSourceOwner {
+    ): string {
         const visited = new Set<string>();
         let rootName = tableName;
         let parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
@@ -888,6 +951,17 @@ Affected charts:
             rootName = parentName;
             parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
         }
+        return rootName;
+    }
+
+    private static getTableSourceOwner(
+        explore: Explore,
+        tableName: string,
+    ): TableSourceOwner {
+        const rootName = GitIntegrationService.getRootTableName(
+            explore,
+            tableName,
+        );
         const rootTable = explore.tables[rootName];
         const modelIdentity =
             rootName === explore.baseTable
@@ -977,13 +1051,13 @@ Affected charts:
         return { name: source.name, dbtConnection: source.dbtConnection };
     }
 
-    private async getExploreWritebackSource(
+    private async getExploreWritebackSourceContext(
         user: SessionUser,
         organizationUuid: string,
         projectUuid: string,
         tables: string[],
         getExplore: (table: string) => Promise<Explore>,
-    ): Promise<ExploreWritebackSource | undefined> {
+    ): Promise<{ source: ExploreWritebackSource | undefined } | undefined> {
         const { enabled } = await this.featureFlagModel.get({
             featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
             user: { userUuid: user.userUuid, organizationUuid },
@@ -992,11 +1066,13 @@ Affected charts:
             await this.assertExploreWritebackSourceIsUnambiguous(projectUuid);
             return undefined;
         }
-        return this.resolveExploreWritebackSource(
-            projectUuid,
-            tables,
-            getExplore,
-        );
+        return {
+            source: await this.resolveExploreWritebackSource(
+                projectUuid,
+                tables,
+                getExplore,
+            ),
+        };
     }
 
     private async assertExploreWritebackSourceIsUnambiguous(
@@ -1211,6 +1287,7 @@ Affected charts:
                 project.dbtVersion === DbtVersionOptionLatest.LATEST
                     ? getLatestSupportDbtVersion()
                     : project.dbtVersion,
+            ...(source && { semanticLayer: connection.semanticLayer }),
         };
     }
 
@@ -1262,13 +1339,14 @@ Affected charts:
 
         GitIntegrationService.assertCustomDimensionsSupported(customDimensions);
         const getExplore = this.createExploreLoader(projectUuid);
-        const source = await this.getExploreWritebackSource(
+        const sourceContext = await this.getExploreWritebackSourceContext(
             user,
             organizationUuid,
             projectUuid,
             customDimensions.map((dimension) => dimension.table),
             getExplore,
         );
+        const source = sourceContext?.source;
 
         const gitProps = await this.getDbtWritebackGitProps(
             user,
@@ -1279,35 +1357,27 @@ Affected charts:
         const writebacks = await this.createColumnResolver(
             projectUuid,
             getExplore,
+            sourceContext !== undefined,
         )(customDimensions, resolveCustomDimensionWritebackColumn);
+        const targets = GitIntegrationService.getWritebackTargets(writebacks);
         const files = await this.openYamlFiles(
             { ...gitProps, projectUuid, branch: gitProps.mainBranch },
-            [...new Set(writebacks.map((item) => item.column.model))],
+            targets,
             source,
         );
         const definitions: Record<string, unknown> = {};
-        const builders = new Map(
-            await Promise.all(
-                [...files.keys()].map(
-                    async (model) =>
-                        [
-                            model,
-                            await this.getWarehouseSqlBuilder(
-                                projectUuid,
-                                model,
-                            ),
-                        ] as const,
-                ),
-            ),
+        const builders = await this.getWritebackSqlBuilders(
+            projectUuid,
+            targets,
         );
-        files.forEach((file, model) => {
-            const warehouseSqlBuilder = builders.get(model);
+        files.forEach((file, table) => {
+            const warehouseSqlBuilder = builders.get(table);
             if (!warehouseSqlBuilder)
                 throw new ParameterError(
-                    `No warehouse connection found for model "${model}".`,
+                    `No warehouse connection found for model "${table}".`,
                 );
             writebacks
-                .filter((item) => item.column.model === model)
+                .filter((item) => item.target.table === table)
                 .forEach((item) => {
                     definitions[item.field.id] =
                         file.editor.getCustomDimensionDefinition(
@@ -1370,13 +1440,14 @@ Affected charts:
         }
         const getExplore = this.createExploreLoader(projectUuid);
         const writebackFields = GitIntegrationService.toWritebackFields(args);
-        const source = await this.getExploreWritebackSource(
+        const sourceContext = await this.getExploreWritebackSourceContext(
             user,
             organizationUuid,
             projectUuid,
             GitIntegrationService.getFieldTables(writebackFields.fields),
             getExplore,
         );
+        const source = sourceContext?.source;
         const gitProps = await this.getDbtWritebackGitProps(
             user,
             projectUuid,
@@ -1390,6 +1461,7 @@ Affected charts:
             projectUuid,
             writebackFields,
             getExplore,
+            sourceContext !== undefined,
         );
         const baseCommitSha =
             await GitIntegrationService.getBaseCommitSha(gitProps);

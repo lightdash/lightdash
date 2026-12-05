@@ -17,6 +17,7 @@ import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividu
 import { useProject } from '../../../hooks/useProject';
 import { useProjectDbtSources } from '../../../hooks/useProjectDbtSources';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
+import { isLightdashYamlSource } from '../../ProjectConnection/isLightdashYamlSource';
 
 const writeBackCustomDimensions = async (
     lightdashApi: LightdashApi,
@@ -270,9 +271,7 @@ export const useCustomFieldWriteBackTarget = (
     return {
         source,
         supportsWriteBack: GIT_SOURCE_TYPES.includes(source.type),
-        isNative:
-            source.type === DbtProjectType.GITHUB &&
-            source.semanticLayer === 'lightdash',
+        isNative: isLightdashYamlSource(source, projectIsNative),
         isLoading,
         mixesSources,
     };
