@@ -1,5 +1,9 @@
-import { type LiveSourceModelFileChange } from '@lightdash/common';
+import {
+    type LiveSourceCatalogChangeImpact,
+    type LiveSourceTouchedField,
+} from '@lightdash/common';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { type PropsWithChildren } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,48 +36,96 @@ const DEALS_BEFORE =
     'name: crm_deals\ndimensions:\n  - name: stage\n  - name: source\n';
 const DEALS_AFTER = 'name: crm_deals\ndimensions:\n  - name: stage\n';
 
-const changes: LiveSourceModelFileChange[] = [
+const touched = (
+    field: Partial<LiveSourceTouchedField>,
+): LiveSourceTouchedField => ({
+    fieldId: `crm_deals_${field.name}`,
+    name: 'source',
+    label: 'Source',
+    column: 'source',
+    kind: 'removed',
+    usage: NO_USAGE,
+    ...field,
+});
+
+const changes: LiveSourceCatalogChangeImpact[] = [
     {
-        model: 'deals',
-        exploreName: 'crm_deals',
-        contentBefore: DEALS_BEFORE,
-        contentAfter: DEALS_AFTER,
-        fields: [
+        table: 'deals',
+        label: 'Deals',
+        kind: 'changed',
+        details: [],
+        columns: [
+            { key: 'priority', label: 'Priority', kind: 'added', details: [] },
+            { key: 'source', label: 'Source', kind: 'removed', details: [] },
             {
-                fieldId: 'crm_deals_source',
-                name: 'source',
-                label: 'Source',
-                kind: 'removed',
-                usage: {
-                    charts: [{ uuid: 'chart-1', name: 'Deals by source' }],
-                    hiddenChartCount: 2,
-                    dashboards: [{ uuid: 'dash-1', name: 'Pipeline' }],
-                    hiddenDashboardCount: 0,
-                },
+                key: 'amount',
+                label: 'Amount',
+                kind: 'changed',
+                details: ['type: string → number'],
+            },
+        ],
+        models: [
+            {
+                model: 'deals',
+                exploreName: 'crm_deals',
+                saved: false,
+                contentBefore: DEALS_BEFORE,
+                contentAfter: DEALS_AFTER,
+                fields: [
+                    touched({
+                        name: 'source',
+                        usage: {
+                            charts: [
+                                { uuid: 'chart-1', name: 'Deals by source' },
+                            ],
+                            hiddenChartCount: 2,
+                            dashboards: [{ uuid: 'dash-1', name: 'Pipeline' }],
+                            hiddenDashboardCount: 0,
+                        },
+                    }),
+                ],
             },
         ],
     },
     {
-        model: 'companies',
-        exploreName: 'crm_companies',
-        contentBefore: null,
-        contentAfter: 'name: crm_companies\n',
-        fields: [],
-    },
-    {
-        model: 'tickets',
-        exploreName: 'crm_tickets',
-        contentBefore: 'name: crm_tickets\n',
-        contentAfter: 'name: crm_tickets\n',
-        fields: [
+        table: 'tickets',
+        label: 'Tickets',
+        kind: 'changed',
+        details: [],
+        columns: [
             {
-                fieldId: 'crm_tickets_priority',
-                name: 'priority',
+                key: 'priority',
                 label: 'Priority',
-                kind: 'missing_upstream',
-                usage: NO_USAGE,
+                kind: 'removed',
+                details: [],
             },
         ],
+        models: [
+            {
+                model: 'tickets',
+                exploreName: 'crm_tickets',
+                saved: true,
+                contentBefore: null,
+                contentAfter: null,
+                fields: [
+                    touched({
+                        fieldId: 'crm_tickets_priority',
+                        name: 'priority',
+                        label: 'Priority',
+                        column: 'priority',
+                        kind: 'missing_upstream',
+                    }),
+                ],
+            },
+        ],
+    },
+    {
+        table: 'companies',
+        label: 'Companies',
+        kind: 'added',
+        details: [],
+        columns: [{ key: 'name', label: 'Name', kind: 'added', details: [] }],
+        models: [],
     },
 ];
 
@@ -88,16 +140,23 @@ const renderModal = () =>
         </MemoryRouter>,
     );
 
-const fileOf = (name: string) =>
-    screen.getByText(name).closest<HTMLElement>('.mantine-Paper-root')!;
+const tableOf = (label: string) =>
+    within(
+        screen.getByText(label).closest<HTMLElement>('.mantine-Paper-root')!,
+    );
 
 describe('LiveSourceRefreshResultsModal', () => {
-    it('shows each changed file with its diff, and the charts a removed field breaks', () => {
+    it('leads with the columns that changed upstream, and lists the charts a removed column breaks under it', () => {
         renderModal();
 
-        const deals = within(fileOf('deals.yml'));
+        const deals = tableOf('Deals');
         expect(deals.getByText('Changed')).toBeInTheDocument();
-        expect(deals.getByText(/removed/)).toBeInTheDocument();
+        // The column that breaks a chart comes first
+        const keys = deals
+            .getAllByText(/^(priority|source|amount)$/)
+            .map((element) => element.textContent);
+        expect(keys).toEqual(['source', 'priority', 'amount']);
+        expect(deals.getByText('type: string → number')).toBeInTheDocument();
         expect(
             deals.getByRole('link', { name: 'Deals by source' }),
         ).toHaveAttribute('href', '/projects/project-1/saved/chart-1');
@@ -108,19 +167,33 @@ describe('LiveSourceRefreshResultsModal', () => {
             'href',
             '/projects/project-1/dashboards/dash-1',
         );
-        expect(deals.getByTestId('diff')).toHaveTextContent('name: source');
 
-        expect(within(fileOf('companies.yml')).getByText('New')).toBeVisible();
+        expect(tableOf('Companies').getByText('New table')).toBeVisible();
+    });
+
+    it('opens a generated model’s YAML only on request', async () => {
+        renderModal();
+
+        const deals = tableOf('Deals');
+        expect(deals.queryByTestId('diff')).not.toBeInTheDocument();
+        await userEvent.click(
+            deals.getByRole('button', { name: 'View deals.yml' }),
+        );
+        expect(deals.getByTestId('diff')).toHaveTextContent('name: source');
     });
 
     it('keeps saved YAML as it is and names its fields missing upstream', () => {
         renderModal();
 
-        const tickets = within(fileOf('tickets.yml'));
-        expect(tickets.getByText('Saved YAML kept')).toBeInTheDocument();
+        const tickets = tableOf('Tickets');
         expect(
-            tickets.getByText(/missing upstream, used by no saved chart/),
+            tickets.getByText(/missing upstream in saved YAML/),
         ).toBeInTheDocument();
-        expect(tickets.queryByTestId('diff')).not.toBeInTheDocument();
+        expect(
+            tickets.getByText(/Refresh never edits saved YAML/),
+        ).toBeInTheDocument();
+        expect(
+            tickets.queryByRole('button', { name: /tickets\.yml/ }),
+        ).not.toBeInTheDocument();
     });
 });

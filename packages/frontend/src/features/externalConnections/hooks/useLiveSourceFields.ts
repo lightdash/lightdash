@@ -212,7 +212,7 @@ export const useRefreshLiveSourceFields = (
                 subtitle: changes
                     ? `Found ${changes}.`
                     : summary.changes.length > 0
-                      ? 'Some explores changed.'
+                      ? 'Some columns changed upstream.'
                       : 'Nothing changed since the last refresh.',
                 action:
                     onShowChanges && summary.changes.length > 0

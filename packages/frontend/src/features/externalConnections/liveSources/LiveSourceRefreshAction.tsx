@@ -3,7 +3,7 @@
  * integration offers now, with when that last happened beside it, and
  * open what the Refresh changed from its toast.
  */
-import { type LiveSourceModelFileChange } from '@lightdash/common';
+import { type LiveSourceCatalogChangeImpact } from '@lightdash/common';
 import { Button, Group, Text, Tooltip } from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
 import dayjs from 'dayjs';
@@ -22,7 +22,7 @@ export const LiveSourceRefreshAction: FC<{
     const params = { projectUuid, connectionUuid };
     const { data: fields } = useLiveSourceFields(params);
     const [shownChanges, setShownChanges] = useState<
-        LiveSourceModelFileChange[] | null
+        LiveSourceCatalogChangeImpact[] | null
     >(null);
     const refresh = useRefreshLiveSourceFields(params, ({ changes }) =>
         setShownChanges(changes),
