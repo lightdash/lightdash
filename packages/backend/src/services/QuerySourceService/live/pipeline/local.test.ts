@@ -569,4 +569,32 @@ describe('custom fields from stored YAML on a SQL source', async () => {
             FilterOperator.GREATER_THAN,
         );
     });
+
+    it("leaves a field the vendor SQL can't compile to the local step, keeping the explore", () => {
+        const [explore] = buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName,
+            name: source.name,
+            apiSource: source.apiSource,
+            state,
+            storedModels: {
+                [file.model]: {
+                    lastEdit: null,
+                    // A dimension can't read a metric; the save check refuses it
+                    yaml: addFields(file.yaml, {
+                        dimensions: [
+                            '  - name: events_plus_one',
+                            '    type: number',
+                            '    sql: ${event_count} + 1',
+                            '',
+                        ].join('\n'),
+                    }),
+                },
+            },
+        });
+
+        expect(
+            explore.apiSource?.fields[`${explore.name}_events_plus_one`]?.local,
+        ).toEqual({ sql: '${event_count} + 1' });
+    });
 });

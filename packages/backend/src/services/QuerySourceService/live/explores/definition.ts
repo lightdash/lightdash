@@ -1,4 +1,5 @@
 import {
+    CompileError,
     ExploreCompiler,
     ExploreType,
     FieldType,
@@ -134,6 +135,13 @@ const toVendorComposedFields = (
     definition: LiveExploreDefinition,
     { pushdown, filters }: LiveCapabilities,
 ): LiveExploreDefinition => {
+    const isNative =
+        pushdown.customDimensions === 'native' ||
+        pushdown.customMetrics === 'native';
+    const hasComposed = [...definition.dimensions, ...definition.metrics].some(
+        ({ local }) => local,
+    );
+    if (!isNative || !hasComposed) return definition;
     const toVendorField = <F extends ApiSourceFieldDefinition>(
         field: F,
         operators: FilterOperator[] | undefined,
@@ -169,9 +177,8 @@ const toVendorComposedFields = (
     };
 };
 
-/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
-export const buildLiveExplore = ({
-    definition: declared,
+const buildExplore = ({
+    definition,
     exploreName,
     label,
     groupLabel,
@@ -199,7 +206,6 @@ export const buildLiveExplore = ({
     /** The source's tags, which AI agents limited to tags match on. */
     tags?: string[];
 }): Explore => {
-    const definition = toVendorComposedFields(declared, capabilities);
     const quote = warehouseSqlBuilder.getFieldQuoteChar();
     const base = {
         table: exploreName,
@@ -358,6 +364,28 @@ export const buildLiveExplore = ({
             },
         },
     };
+};
+
+/**
+ * Builds a live source explore whose field ids are `<exploreName>_<field name>`.
+ * When a composed field won't compile into the vendor's SQL (a reference
+ * the compiler can't resolve), every composed field stays with the local
+ * step, so one field never breaks the whole explore.
+ */
+export const buildLiveExplore = (
+    args: Parameters<typeof buildExplore>[0],
+): Explore => {
+    const definition = toVendorComposedFields(
+        args.definition,
+        args.capabilities,
+    );
+    if (definition === args.definition) return buildExplore(args);
+    try {
+        return buildExplore({ ...args, definition });
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return buildExplore(args);
+    }
 };
 
 /** What an integration's `compile` writes; `compileLiveMetricQuery` adds the rest. */
