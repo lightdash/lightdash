@@ -6,7 +6,11 @@ import {
 } from './integrations/salesforce/soql';
 import { buildFixtureExplores, findExplore } from './liveExplores.fixtures';
 import { getSingleLiveFetch, planLiveQuery } from './pipeline/plan';
-import { compileLiveSql, getLiveSqlTables } from './sqlRunner';
+import {
+    compileLiveSql,
+    compileLiveSqlRows,
+    getLiveSqlTables,
+} from './sqlRunner';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
 
@@ -419,6 +423,20 @@ describe('SQL on Reports live tables', async () => {
             field('date'),
             field('clicks'),
         ]);
+    });
+
+    it('refuses to chart SQL on a Reports table, which a chart would wrap', async () => {
+        const refusal = await refusalOf(() =>
+            compileLiveSqlRows({
+                sql: `SELECT ${field('date')}, ${field('clicks')} FROM ${table} GROUP BY 1`,
+                explore: PERFORMANCE,
+                limit: undefined,
+            }),
+        );
+
+        expect(refusal.message).toBe(
+            "Can't chart this SQL on Search Console: Search performance is a Reports table, whose rows are the vendor's totals, so its SQL can't be pivoted or wrapped. Run it in the SQL runner, or chart Search performance from the explorer.",
+        );
     });
 
     it("refuses SQL DuckDB would run over a Reports table's rows, which are the vendor's totals", async () => {

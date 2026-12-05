@@ -2,8 +2,13 @@ import {
     getDimensions,
     getItemId,
     getLiveIntegrationCatalogEntry,
+    type DimensionType,
     type Explore,
+    type ItemsMap,
     type MetricQuery,
+    type ParametersValuesMap,
+    type PivotConfiguration,
+    type ResultColumns,
 } from '@lightdash/common';
 import {
     getLqlReads,
@@ -21,6 +26,7 @@ import { splitLiveSql, type LiveSqlSplit } from './lql/split';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
 import { getNarrowingFields } from './pipeline/plan';
 import { getLiveMetricRegroup } from './pipeline/regroupPlan';
+import { runLiveSqlLocalStep } from './pipeline/sqlQuery';
 import { refuseLiveQuery } from './query/refuse';
 import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 
@@ -76,6 +82,13 @@ export const isReportsLiveExplore = (explore: Explore): boolean =>
 const refuseSql = (message: string) =>
     refuseLiveQuery('live_source.refused.sql', message);
 
+/** What refusals call a live table's source, such as "PostHog". */
+const getLiveSqlLabel = (explore: Explore) =>
+    explore.apiSource
+        ? getLiveIntegrationCatalogEntry(explore.apiSource.integration)
+              .messageLabel
+        : explore.label;
+
 /** SQL on a live table as what runs: the live query, and the SQL DuckDB runs over its rows. */
 export type LiveSqlQuery = {
     /** The live query the vendor answers, with permissions applied by the governance step. */
@@ -89,8 +102,22 @@ export type LiveSqlQuery = {
     readsEveryRow: boolean;
 };
 
-/** What a live query answering SQL also does: the SQL's local step, if any. */
-export type LiveSqlRun = Pick<LiveSqlQuery, 'local' | 'readsEveryRow'>;
+/**
+ * How a saved SQL chart shapes its SQL's rows, as on a warehouse: its pivot,
+ * and the fields its columns read as.
+ */
+export type LiveSqlChart = {
+    pivotConfiguration: PivotConfiguration | undefined;
+    itemsMap: ItemsMap;
+    usedParameters: ParametersValuesMap;
+    /** The user SQL's columns, before the chart's grouping and pivot. */
+    originalColumns: ResultColumns;
+};
+
+/** What a live query answering SQL also does: the SQL's local step, if any, and a chart's shaping. */
+export type LiveSqlRun = Pick<LiveSqlQuery, 'local' | 'readsEveryRow'> & {
+    chart?: LiveSqlChart;
+};
 
 /**
  * A SQL query on one live table as what runs. DuckDB parses it (LQL).
@@ -113,10 +140,7 @@ export const compileLiveSql = async ({
     explore: Explore;
     limit: number | undefined;
 }): Promise<LiveSqlQuery> => {
-    const label = explore.apiSource
-        ? getLiveIntegrationCatalogEntry(explore.apiSource.integration)
-              .messageLabel
-        : explore.label;
+    const label = getLiveSqlLabel(explore);
     if (!isSqlLiveExplore(explore) || !explore.apiSource) {
         throw refuseSql(
             `${label} tables can't be queried in SQL yet. Query ${explore.label} from the explorer.`,
@@ -225,4 +249,69 @@ export const getLiveSqlLimits = (explore: Explore): string[] => {
               ]
             : []),
     ];
+};
+
+/**
+ * SQL as a subquery, which is never a metric query's shape, so it always
+ * splits and DuckDB returns its rows keyed by the SQL's own column names.
+ * The line break keeps a trailing comment from swallowing the parenthesis.
+ */
+const asLiveSqlSubquery = (sql: string) =>
+    `SELECT * FROM (${sql.trim().replace(/;+$/, '')}\n) AS live_sql`;
+
+/**
+ * SQL on a live table whose rows a chart reads by column name, such as a
+ * saved SQL chart's wrapping SQL: always a local step, never the bare live
+ * query, whose rows are keyed by field.
+ */
+export const compileLiveSqlRows = async ({
+    sql,
+    explore,
+    limit,
+}: {
+    sql: string;
+    explore: Explore;
+    limit: number | undefined;
+}): Promise<
+    Omit<LiveSqlQuery, 'local'> & { local: NonNullable<LiveSqlQuery['local']> }
+> => {
+    if (isReportsLiveExplore(explore)) {
+        throw refuseSql(
+            `Can't chart this SQL on ${getLiveSqlLabel(explore)}: ${explore.label} is a Reports table, whose rows are the vendor's totals, so its SQL can't be pivoted or wrapped. Run it in the SQL runner, or chart ${explore.label} from the explorer.`,
+        );
+    }
+    const { local, ...query } = await compileLiveSql({
+        sql: asLiveSqlSubquery(sql),
+        explore,
+        limit,
+    });
+    if (!local) {
+        throw new Error('SQL on a live table read no local step');
+    }
+    return { ...query, local };
+};
+
+/**
+ * The columns SQL on a live table returns, read without calling the source:
+ * DuckDB runs the SQL over no rows, typed as the live query would return
+ * them. Refuses as running the SQL would.
+ */
+export const describeLiveSql = async ({
+    sql,
+    explore,
+}: {
+    sql: string;
+    explore: Explore;
+}): Promise<{ name: string; type: DimensionType }[]> => {
+    const { local } = await compileLiveSqlRows({ sql, explore, limit: 0 });
+    const { columns } = await runLiveSqlLocalStep({
+        local,
+        rows: { rows: [], columns: {} },
+        limit: 0,
+        label: getLiveSqlLabel(explore),
+    });
+    return Object.values(columns).map(({ reference, type }) => ({
+        name: reference,
+        type,
+    }));
 };
