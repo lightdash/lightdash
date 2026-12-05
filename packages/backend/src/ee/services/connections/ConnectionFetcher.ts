@@ -510,4 +510,38 @@ export class ConnectionFetcher {
             responseBytes: Buffer.byteLength(fetched.bodyText, 'utf8'),
         };
     }
+
+    /**
+     * Runs one request for the admin-only test endpoints, forwarding the
+     * blocked reason's detail the runtime proxy withholds: the caller manages
+     * the connection, so the detail helps them fix it.
+     */
+    async executeTestFetch(
+        connection: ExternalConnection,
+        secret: string | null,
+        req: {
+            method: ExternalConnectionMethod;
+            path: string;
+            query?: Record<string, string>;
+            body?: unknown;
+        },
+        account: Account,
+    ): Promise<ExternalFetchResponse> {
+        try {
+            const { response } = await this.executeExternalFetch(
+                connection,
+                secret,
+                req,
+                { account, appUuid: null },
+            );
+            return response;
+        } catch (error) {
+            if (error instanceof SecureFetchError) {
+                throw new ParameterError(
+                    `Upstream request was blocked (${error.reason}): ${error.message}`,
+                );
+            }
+            throw error;
+        }
+    }
 }

@@ -1299,6 +1299,38 @@ describe('LiveSourceService live source writes', () => {
         ]);
     });
 
+    it('refuses to update, delete or rotate a data app connection directly', async () => {
+        const { service } = buildService({
+            connections: [
+                posthogConnection({ kind: 'data_app', apiSource: null }),
+            ],
+        });
+        await expect(
+            service.update(account, 'proj-1', 'conn-1', { name: 'x' }),
+        ).rejects.toThrow(ParameterError);
+        await expect(
+            service.delete(account, 'proj-1', 'conn-1'),
+        ).rejects.toThrow(ParameterError);
+        await expect(
+            service.rotateSecret(account, 'proj-1', 'conn-1', 'new'),
+        ).rejects.toThrow(ParameterError);
+    });
+
+    it('refuses to create a live source without integration settings', async () => {
+        const { service } = buildService({ connections: [] });
+        await expect(
+            service.create(account, 'proj-1', {
+                name: 'x',
+                type: 'bearer_token',
+                origin: 'https://api.example.com',
+                secret: 's',
+                allowedPathPrefixes: ['/'],
+                allowedMethods: ['GET'],
+                allowedContentTypes: ['application/json'],
+            } as never),
+        ).rejects.toThrow('A live source needs its integration settings');
+    });
+
     it('refuses to turn a data app connection into a live source', async () => {
         const { service, connectionService } = buildService({
             connections: [
