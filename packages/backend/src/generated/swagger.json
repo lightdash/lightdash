@@ -10483,7 +10483,8 @@
                     "sentry",
                     "airtable",
                     "statsig",
-                    "gdrive"
+                    "gdrive",
+                    "amazon_s3"
                 ],
                 "type": "string"
             },
@@ -17567,6 +17568,51 @@
                 "type": "object",
                 "description": "Files on Google Drive, read with the `drive.file` scope: Google Sheets,\nxlsx and CSV files the admin picked with the Google Picker."
             },
+            "ApiConnectorType.AMAZON_S3": {
+                "enum": ["amazon_s3"],
+                "type": "string"
+            },
+            "AmazonS3ApiSource": {
+                "properties": {
+                    "selection": {
+                        "$ref": "#/components/schemas/LiveStorageSelection",
+                        "description": "The picked files and folders, each file read as one table per sheet."
+                    },
+                    "endpoint": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "An S3-compatible service's https URL; null for Amazon S3."
+                    },
+                    "prefix": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The folder the source sees as its root, ending in `/`; null for the whole bucket."
+                    },
+                    "accessKeyId": {
+                        "type": "string"
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "bucket": {
+                        "type": "string"
+                    },
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.AMAZON_S3"
+                    }
+                },
+                "required": [
+                    "selection",
+                    "endpoint",
+                    "prefix",
+                    "accessKeyId",
+                    "region",
+                    "bucket",
+                    "connector"
+                ],
+                "type": "object",
+                "description": "Files in an Amazon S3 bucket, or a bucket of an S3-compatible service\n(MinIO, R2) at `endpoint`. The secret access key is the source's secret."
+            },
             "ExternalConnectionApiSource": {
                 "anyOf": [
                     {
@@ -17628,6 +17674,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/GdriveApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/AmazonS3ApiSource"
                     }
                 ],
                 "description": "Connector settings of a live source; the server fixes its access rules."

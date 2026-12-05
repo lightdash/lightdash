@@ -5,6 +5,7 @@ import {
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { airtableIntegration } from './integrations/airtable';
+import { amazonS3Integration } from './integrations/amazonS3';
 import { amplitudeIntegration } from './integrations/amplitude';
 import { attioIntegration } from './integrations/attio';
 import { ga4Integration } from './integrations/ga4';
@@ -50,6 +51,7 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.AIRTABLE]: airtableIntegration,
     [ApiConnectorType.STATSIG]: statsigIntegration,
     [ApiConnectorType.GDRIVE]: gdriveIntegration,
+    [ApiConnectorType.AMAZON_S3]: amazonS3Integration,
 };
 
 /** Whether the connector is one this server has an integration for. */

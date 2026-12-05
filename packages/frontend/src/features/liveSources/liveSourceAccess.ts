@@ -139,7 +139,11 @@ export const toLiveSourceAccessUpdate = (
     switch (access.kind) {
         case 'token':
             return {
-                ...toTokenLiveSourceUpdatePayload(access.form, values),
+                ...toTokenLiveSourceUpdatePayload(
+                    access.form,
+                    values,
+                    connection.apiSource,
+                ),
                 aiHint,
             };
         case 'posthogKey':

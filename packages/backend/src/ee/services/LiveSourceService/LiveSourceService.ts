@@ -188,6 +188,7 @@ import { checkUserAttributesAccess } from '../../../services/UserAttributesServi
 import type { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
 import { runWithConcurrency } from '../../../utils/runWithConcurrency';
 import {
+    createSecureHttpsAgent,
     getSecureFetchTimeoutMs,
     SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
     secureFetch,
@@ -4160,7 +4161,34 @@ export class LiveSourceService extends BaseService {
                 },
             );
         };
-        const runtime = createLiveRuntime(integration, apiSource, send);
+        const httpRuntime = createLiveRuntime(integration, apiSource, send);
+        // A storage integration whose SDK makes its own requests reads the
+        // secret and a vetted agent here
+        const runtime: LiveRuntime = integration.storage
+            ? {
+                  ...httpRuntime,
+                  storageHost: {
+                      readSecret: () =>
+                          this.externalConnectionModel.getDecryptedSecret(
+                              connection.externalConnectionUuid,
+                          ),
+                      httpsAgent: (url) =>
+                          createSecureHttpsAgent(
+                              url,
+                              this.allowedPrivateHostCidrs,
+                          ).catch((error) => {
+                              // A refused address is the source's settings, not a server fault
+                              throw error instanceof SecureFetchError
+                                  ? new ParameterError(error.message)
+                                  : error;
+                          }),
+                      maxFileBytes:
+                          this.lightdashConfig.liveSources.storage
+                              .maxFileSizeBytes,
+                      timeoutMs: connection.timeoutMs,
+                  },
+              }
+            : httpRuntime;
         return {
             integration,
             settings: apiSource,

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { type LiveStorageSelection } from '../ee/externalConnections/liveSourceStorage';
 import {
     AIRTABLE_BASE_ID,
+    AMAZON_S3_ACCESS_KEY_ID,
+    AMAZON_S3_BUCKET,
+    AMAZON_S3_REGION,
     AMPLITUDE_AUTH_HEADER,
     getHubspotReadScopes,
     HUBSPOT_CUSTOM_OBJECT_SCOPES,
@@ -428,7 +431,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         defaultName: 'Google Drive',
         messageLabel: 'Google Drive',
         agentLabel: 'Google Drive',
-        description: 'Google Sheets, Excel and CSV files',
+        description: 'Google Sheets, Excel, CSV and Parquet files',
         setup: 'google',
         settings: z.object({
             connector: z.literal(ApiConnectorType.GDRIVE),
@@ -436,6 +439,45 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ selection }) => describeLiveStorageSelection(selection),
         featureFlag: FeatureFlags.LiveSourceGdrive,
+    },
+    [ApiConnectorType.AMAZON_S3]: {
+        id: 'amazon_s3',
+        label: 'Amazon S3',
+        defaultName: 'Amazon S3',
+        messageLabel: 'Amazon S3',
+        agentLabel: 'Amazon S3',
+        description: 'CSV, Excel and Parquet files in a bucket',
+        setup: 'token',
+        scopes: ['s3:ListBucket', 's3:GetObject'],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.AMAZON_S3),
+            bucket: z.string().regex(AMAZON_S3_BUCKET, {
+                message: 'Use the bucket name, like acme-finance',
+            }),
+            region: z.string().regex(AMAZON_S3_REGION, {
+                message: 'Use the region code, like eu-west-1',
+            }),
+            accessKeyId: z.string().regex(AMAZON_S3_ACCESS_KEY_ID, {
+                message: 'Use the access key id, like AKIA…',
+            }),
+            prefix: z
+                .string()
+                .regex(/^[^/].*\/$/, {
+                    message: 'A folder ends in /, like finance/',
+                })
+                .nullable(),
+            endpoint: z
+                .string()
+                .url()
+                .refine((url) => url.startsWith('https://'), {
+                    message: 'Use an https:// endpoint',
+                })
+                .nullable(),
+            selection: liveStorageSelectionSchema,
+        }),
+        getTarget: ({ bucket, prefix, selection }) =>
+            `s3://${bucket}/${prefix ?? ''}: ${describeLiveStorageSelection(selection)}`,
+        featureFlag: FeatureFlags.LiveSourceAmazonS3,
     },
 };
 

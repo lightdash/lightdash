@@ -295,6 +295,11 @@ export enum FeatureFlags {
      * integration (Google Sheets, xlsx and CSV files).
      */
     LiveSourceGdrive = 'live-source-gdrive',
+    /**
+     * Org-scoped, stored off by a migration: the Amazon S3 live source
+     * integration (CSV, xlsx and Parquet files in a bucket).
+     */
+    LiveSourceAmazonS3 = 'live-source-amazon_s3',
 }
 
 export type FeatureFlag = {
