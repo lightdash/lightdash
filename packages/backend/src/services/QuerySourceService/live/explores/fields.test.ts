@@ -104,6 +104,43 @@ describe('fields in use', () => {
     });
 });
 
+describe('field source', () => {
+    it('names the catalog column a field reads, never the vendor key', () => {
+        const columns = Object.fromEntries(
+            listLiveSourceFields({
+                definition: {
+                    ...HYDRA_USERS_EXPLORE,
+                    dimensions: [
+                        {
+                            name: 'url',
+                            apiName: 'properties.$current_url',
+                            column: 'properties_current_url',
+                            label: 'URL',
+                            type: DimensionType.STRING,
+                            filterOperators: [],
+                        },
+                        {
+                            name: 'channel',
+                            apiName: 'sessionDefaultChannelGroup',
+                            label: 'Channel',
+                            type: DimensionType.STRING,
+                            filterOperators: [],
+                        },
+                    ],
+                    metrics: [],
+                },
+                declaredNames: new Set(),
+                edits: {},
+                usageByFieldName: {},
+            }).map(({ name, column }) => [name, column]),
+        );
+        expect(columns).toEqual({
+            url: 'properties_current_url',
+            channel: 'session_default_channel_group',
+        });
+    });
+});
+
 describe('explore edits', () => {
     const editor = { userUuid: 'user-1', userName: 'Ada', at: '2026-11-24' };
 
