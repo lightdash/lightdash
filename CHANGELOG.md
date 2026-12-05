@@ -1,3 +1,10 @@
+## [3.531.1](https://github.com/lightdash/lightdash/compare/3.531.0...3.531.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** point the field source test at a fixture that still exists ([#34217](https://github.com/lightdash/lightdash/issues/34217)) ([071d12c](https://github.com/lightdash/lightdash/commit/071d12c585f6bd48bcbaa373e7547cda1d02521e))
+
 # [3.531.0](https://github.com/lightdash/lightdash/compare/3.530.0...3.531.0) (2026-12-05)
 
 
