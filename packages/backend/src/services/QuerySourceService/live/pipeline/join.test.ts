@@ -202,7 +202,7 @@ const metricQuery = (overrides: Partial<MetricQuery> = {}): MetricQuery => ({
 const plan = (query: MetricQuery, explore: Explore = ISSUES_WITH_ACCOUNTS) =>
     planLiveQuery({ explore, metricQuery: query, timezone: 'UTC', now: NOW });
 
-/** Plans the query, runs its fetches on Pylon in order and composes the rows. */
+/** Plans the query, runs its fetches on Pylon in order and runs the local step. */
 const runQuery = async (
     query: MetricQuery,
     responses: LiveHttpResponse[] = [ISSUE_PAGE, ACCOUNT_PAGE],
@@ -221,7 +221,7 @@ const runQuery = async (
     return {
         send,
         pipeline,
-        composed: await runLivePipeline({
+        result: await runLivePipeline({
             pipeline,
             resultsByNodeId: { [fetch.query.nodeId]: await run(fetch) },
             runFetch: run,
@@ -236,7 +236,7 @@ const runQuery = async (
 const sentBody = (send: ReturnType<typeof vi.fn>, index: number) =>
     send.mock.calls[index][0].body as Record<string, unknown>;
 
-describe('Records joins in the composer step', () => {
+describe('Records joins in the local step', () => {
     it('fetches the base table, then the joined table by the base keys, with no metrics and every row', () => {
         const pipeline = plan(metricQuery());
         const [fetch] = pipeline.fetches;
@@ -268,7 +268,7 @@ describe('Records joins in the composer step', () => {
                 sorts: [],
             }),
         );
-        expect(pipeline.compose).toEqual(
+        expect(pipeline.local).toEqual(
             expect.objectContaining({
                 kind: 'regroup',
                 joins: [
@@ -286,7 +286,7 @@ describe('Records joins in the composer step', () => {
     });
 
     it('returns joined totals: each issue counts once under its account, unmatched issues under no account', async () => {
-        const { composed, send } = await runQuery(metricQuery());
+        const { result, send } = await runQuery(metricQuery());
 
         expect(send).toHaveBeenCalledTimes(2);
         // The accounts the issues name, whenever they were created: the
@@ -296,7 +296,7 @@ describe('Records joins in the composer step', () => {
             operator: 'in',
             values: ['acc-1', 'acc-2', 'acc-9'],
         });
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             {
                 [field(ACCOUNTS, 'name')]: null,
                 [field(ISSUES, 'issues')]: 2,
@@ -319,19 +319,20 @@ describe('Records joins in the composer step', () => {
     });
 
     it('drops issues without a matching account on an inner join', async () => {
-        const { composed } = await runQuery(
+        const { result } = await runQuery(
             metricQuery(),
             undefined,
             withJoin(ISSUES, ACCOUNTS, { type: 'inner' }),
         );
 
-        expect(
-            composed.rows.map((row) => row[field(ACCOUNTS, 'name')]),
-        ).toEqual(['Globex', 'Acme']);
+        expect(result.rows.map((row) => row[field(ACCOUNTS, 'name')])).toEqual([
+            'Globex',
+            'Acme',
+        ]);
     });
 
     it('filters on the joined table after the join, as SQL WHERE does', async () => {
-        const { composed, send } = await runQuery(
+        const { result, send } = await runQuery(
             metricQuery({
                 dimensions: [],
                 metrics: [field(ISSUES, 'issues')],
@@ -355,16 +356,16 @@ describe('Records joins in the composer step', () => {
         // Only the key filters the lookup: issues without an account are
         // dropped by the filter, not kept by the left join
         expect(JSON.stringify(sentBody(send, 1))).not.toContain('Globex');
-        expect(composed.rows).toEqual([{ [field(ISSUES, 'issues')]: 1 }]);
+        expect(result.rows).toEqual([{ [field(ISSUES, 'issues')]: 1 }]);
     });
 
     it('makes no lookup when no base record has a key', async () => {
-        const { composed, send } = await runQuery(metricQuery(), [
+        const { result, send } = await runQuery(metricQuery(), [
             page([issue(5, null, 4)]),
         ]);
 
         expect(send).toHaveBeenCalledTimes(1);
-        expect(composed.rows).toEqual([
+        expect(result.rows).toEqual([
             {
                 [field(ACCOUNTS, 'name')]: null,
                 [field(ISSUES, 'issues')]: 1,
@@ -414,10 +415,10 @@ describe('Records joins in the composer step', () => {
         );
 
         expect(pipeline.dependentFetches).toBeUndefined();
-        expect(pipeline.compose).not.toHaveProperty('joins');
+        expect(pipeline.local).not.toHaveProperty('joins');
     });
 
-    describe("refuses joins composer can't run", () => {
+    describe("refuses joins the local step can't run", () => {
         const refusal = (explore: Explore, query = metricQuery()) => {
             try {
                 plan(query, explore);
@@ -508,6 +509,65 @@ describe('Records joins in the composer step', () => {
                 "Customers can't be joined on this live source: it can't be looked up by customer_id.",
             );
         });
+    });
+});
+
+describe('filters Pylon applies only on our side', () => {
+    const withFirstResponse = (number: number, minutes: number | null) => ({
+        ...issue(number, 'acc-1', 1),
+        first_response_time: minutes === null ? null : '2026-11-01T10:00:00Z',
+        first_response_seconds: (minutes ?? 0) * 60,
+    });
+
+    it('counts only the issues a first response filter keeps, when the local step computes the count', async () => {
+        const { pipeline, result } = await runQuery(
+            {
+                exploreName: ISSUES.name,
+                dimensions: [],
+                metrics: [field(ISSUES, 'issues')],
+                filters: {
+                    dimensions: {
+                        id: 'filters',
+                        and: [
+                            {
+                                id: 'first-response',
+                                target: {
+                                    fieldId: field(
+                                        ISSUES,
+                                        'first_response_minutes',
+                                    ),
+                                },
+                                operator: FilterOperator.GREATER_THAN,
+                                values: [60],
+                            },
+                        ],
+                    },
+                },
+                sorts: [],
+                limit: 100,
+                tableCalculations: [],
+            },
+            [
+                page([
+                    withFirstResponse(1, 30),
+                    withFirstResponse(2, 90),
+                    withFirstResponse(3, null),
+                    withFirstResponse(4, 120),
+                ]),
+            ],
+            ISSUES,
+        );
+
+        expect(pipeline.local).toMatchObject({
+            kind: 'regroup',
+            where: [
+                {
+                    fieldId: field(ISSUES, 'first_response_minutes'),
+                    operator: FilterOperator.GREATER_THAN,
+                },
+            ],
+        });
+        expect(result.rows).toEqual([{ [field(ISSUES, 'issues')]: 2 }]);
     });
 });
 
@@ -608,11 +668,12 @@ describe('joins declared in live source YAML', () => {
             await runQuery(query),
         ];
 
-        expect(byYaml.composed.rows.length).toBeGreaterThan(0);
-        expect(byYaml.composed).toEqual(byHand.composed);
+        expect(byYaml.result.rows.length).toBeGreaterThan(0);
+        expect(byYaml.result).toEqual(byHand.result);
     });
 
-    it('refuses custom fields with a joined table', () => {
+    it('computes custom fields of both tables over the joined rows', async () => {
+        const accounts = parse(fileOf('accounts').yaml);
         const withCustom = buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
             sourceName,
@@ -645,18 +706,54 @@ describe('joins declared in live source YAML', () => {
                         },
                     }),
                 },
+                accounts: {
+                    lastEdit: null,
+                    yaml: stringify({
+                        ...accounts,
+                        dimensions: [
+                            ...accounts.dimensions,
+                            {
+                                name: 'shouted_name',
+                                type: 'string',
+                                sql: 'upper(${name})',
+                            },
+                        ],
+                    }),
+                },
             },
         });
         const explore = byName(withCustom, 'pylon_issues');
-        expect(() =>
-            plan(
-                metricQuery({
-                    exploreName: explore.name,
-                    metrics: [field(ISSUES, 'doubled_touches')],
-                    sorts: [],
-                }),
-                explore,
-            ),
-        ).toThrow(/Custom fields can't be queried with joined tables yet/);
+        const { result, pipeline } = await runQuery(
+            metricQuery({
+                exploreName: explore.name,
+                dimensions: [field(ACCOUNTS, 'shouted_name')],
+                metrics: [field(ISSUES, 'doubled_touches')],
+                sorts: [],
+            }),
+            undefined,
+            explore,
+        );
+
+        expect(pipeline.local).toEqual(
+            expect.objectContaining({
+                kind: 'regroup',
+                joins: [expect.objectContaining({ type: 'left' })],
+            }),
+        );
+        // Groups in the order their first issue came: no account last
+        expect(result.rows).toEqual([
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'ACME',
+                [field(ISSUES, 'doubled_touches')]: 8,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'GLOBEX',
+                [field(ISSUES, 'doubled_touches')]: 10,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: null,
+                [field(ISSUES, 'doubled_touches')]: 12,
+            },
+        ]);
     });
 });

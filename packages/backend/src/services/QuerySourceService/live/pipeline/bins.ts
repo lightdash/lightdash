@@ -7,19 +7,25 @@ import {
     type CustomBinDimension,
     type GroupValueRule,
 } from '@lightdash/common';
+import {
+    toJsNumberTextSql,
+    toJsTextSql,
+    toSqlNumber,
+    toSqlText,
+    type LiveSqlValue,
+} from './filter';
 
-/** A row's bin: its label, and where it sorts among the bins. */
-export type LiveBin = { label: string | null; order: number | null };
-
-export const toNumber = (value: unknown): number | null => {
-    if (value === null || value === undefined || value === '') return null;
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
-};
+/** A row's bin as SQL: its label, and where it sorts among the bins. */
+export type LiveBinSql = { label: string; order: string };
 
 // The open-ended last range is the warehouse's ELSE: it takes what's left
-const isInRange = (value: number, { from, to }: BinRange) =>
-    to === undefined || ((from === undefined || value >= from) && value < to);
+const toInRangeSql = (number: string, { from, to }: BinRange) => {
+    if (to === undefined) return 'TRUE';
+    const below = `${number} < ${toSqlNumber(to)}`;
+    return from === undefined
+        ? below
+        : `${number} >= ${toSqlNumber(from)} AND ${below}`;
+};
 
 const toRangeLabel = ({ from, to }: BinRange) => {
     if (from === undefined) return `<${to}`;
@@ -27,71 +33,113 @@ const toRangeLabel = ({ from, to }: BinRange) => {
     return `${from}-${to}`;
 };
 
-const matches = (value: string, { matchType, value: rule }: GroupValueRule) => {
+const toMatchSql = (
+    text: string,
+    { matchType, value: rule }: GroupValueRule,
+) => {
+    const expected = toSqlText(rule);
     switch (matchType) {
         case GroupValueMatchType.EXACT:
-            return value === rule;
+            return `${text} = ${expected}`;
         case GroupValueMatchType.STARTS_WITH:
-            return value.startsWith(rule);
+            return `starts_with(${text}, ${expected})`;
         case GroupValueMatchType.ENDS_WITH:
-            return value.endsWith(rule);
+            return `ends_with(${text}, ${expected})`;
         case GroupValueMatchType.INCLUDES:
-            return value.includes(rule);
+            return `contains(${text}, ${expected})`;
         default:
             return assertUnreachable(matchType, 'Unknown group match type');
     }
 };
 
+const toCaseSql = (cases: [string, string][], otherwise: string) =>
+    cases.length === 0
+        ? otherwise
+        : `CASE ${cases
+              .map(([when, then]) => `WHEN ${when} THEN ${then}`)
+              .join(' ')} ELSE ${otherwise} END`;
+
 /**
- * The bin of one value of the binned dimension, labelled as the warehouse
- * query labels it (`getFixedWidthBinSelectSql`, `getCustomRangeSelectSql`,
+ * The bin of the binned dimension's value, labelled as the warehouse query
+ * labels it (`getFixedWidthBinSelectSql`, `getCustomRangeSelectSql`,
  * `getCustomGroupSelectSql`), so a chart reads the same on a live source.
  */
-export const toLiveBin = (bin: CustomBinDimension, value: unknown): LiveBin => {
-    if (value === null || value === undefined) {
-        // The warehouse sorts a null after every range, in either direction
-        return {
-            label: null,
-            order:
-                bin.binType === BinType.CUSTOM_RANGE
-                    ? bin.customRange.length
-                    : null,
-        };
-    }
+export const toLiveBinSql = (
+    bin: CustomBinDimension,
+    value: LiveSqlValue,
+): LiveBinSql => {
+    const number = `TRY_CAST(${value.sql} AS DOUBLE)`;
     switch (bin.binType) {
         case BinType.FIXED_WIDTH: {
-            const number = toNumber(value);
-            if (number === null) return { label: null, order: null };
-            const start = Math.floor(number / bin.binWidth) * bin.binWidth;
-            const end =
-                (Math.floor(number / bin.binWidth) + 1) * bin.binWidth - 1;
-            return { label: `${start} - ${end}`, order: start };
+            const width = toSqlNumber(bin.binWidth);
+            const start = `(floor(${number} / ${width}) * ${width})`;
+            const end = `((floor(${number} / ${width}) + 1) * ${width} - 1)`;
+            return {
+                label: `${toJsNumberTextSql(start)} || ' - ' || ${toJsNumberTextSql(end)}`,
+                order: start,
+            };
         }
         case BinType.CUSTOM_RANGE: {
-            const number = toNumber(value);
-            const index =
-                number === null
-                    ? -1
-                    : bin.customRange.findIndex((range) =>
-                          isInRange(number, range),
-                      );
-            return index === -1
-                ? { label: null, order: bin.customRange.length }
-                : {
-                      label: toRangeLabel(bin.customRange[index]),
-                      order: index,
-                  };
+            const ranges = bin.customRange.map((range): [string, BinRange] => [
+                toInRangeSql(number, range),
+                range,
+            ]);
+            // A missing value sorts after every range, in either direction
+            const missing = `${number} IS NULL`;
+            return {
+                label: toCaseSql(
+                    [
+                        [missing, 'NULL'],
+                        ...ranges.map(([when, range]): [string, string] => [
+                            when,
+                            toSqlText(toRangeLabel(range)),
+                        ]),
+                    ],
+                    'NULL',
+                ),
+                order: toCaseSql(
+                    [
+                        [missing, String(ranges.length)],
+                        ...ranges.map(([when], index): [string, string] => [
+                            when,
+                            String(index),
+                        ]),
+                    ],
+                    String(ranges.length),
+                ),
+            };
         }
         case BinType.CUSTOM_GROUP: {
-            const groups = bin.customGroups.filter(
-                ({ values }) => values.length > 0,
-            );
-            const index = groups.findIndex(({ values }) =>
-                values.some((rule) => matches(String(value), rule)),
-            );
-            return index === -1
-                ? { label: 'Other', order: groups.length }
-                : { label: groups[index].name, order: index };
+            const text = toJsTextSql(value);
+            const groups = bin.customGroups
+                .filter(({ values }) => values.length > 0)
+                .map(({ name, values }): [string, string] => [
+                    `(${values.map((rule) => toMatchSql(text, rule)).join(' OR ')})`,
+                    name,
+                ]);
+            const missing = `${value.sql} IS NULL`;
+            return {
+                label: toCaseSql(
+                    [
+                        [missing, 'NULL'],
+                        ...groups.map(([when, name]): [string, string] => [
+                            when,
+                            toSqlText(name),
+                        ]),
+                    ],
+                    toSqlText('Other'),
+                ),
+                order: toCaseSql(
+                    [
+                        [missing, 'NULL'],
+                        ...groups.map(([when], index): [string, string] => [
+                            when,
+                            String(index),
+                        ]),
+                    ],
+                    String(groups.length),
+                ),
+            };
         }
         case BinType.FIXED_NUMBER:
             // Refused by the shared check: it needs the whole table's range

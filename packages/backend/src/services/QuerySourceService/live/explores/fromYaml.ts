@@ -32,7 +32,7 @@ import { getRequiredFieldNames } from './fields';
  * - a ratio metric, `${a} / ${b}` over two metrics, goes to the vendor when
  *   the catalog has a column that is that ratio
  * - any other field, and a second field over a column another field reads,
- *   is composed: the composer step computes it from the fields it names.
+ *   is local: the local step computes it from the fields it names.
  *   A column it reads through `${TABLE}` is read through the field over
  *   it, the generated one, hidden, when the YAML has none
  * - a metric regroups as its column does, never as its `type` says
@@ -126,7 +126,7 @@ const compact = <T extends object>(value: T): T =>
         Object.entries(value).filter(([, nested]) => nested !== undefined),
     ) as T;
 
-/** Metric types the composer step aggregates from the rows' values. */
+/** Metric types the local step aggregates from the rows' values. */
 const AGGREGATE_TYPES: string[] = [
     MetricType.COUNT,
     MetricType.COUNT_DISTINCT,
@@ -136,7 +136,7 @@ const AGGREGATE_TYPES: string[] = [
     MetricType.AVERAGE,
 ];
 
-/** Metric types the composer step computes from other metrics' values. */
+/** Metric types the local step computes from other metrics' values. */
 const COMPUTED_TYPES: string[] = [
     MetricType.NUMBER,
     MetricType.STRING,
@@ -148,16 +148,16 @@ const COMPUTED_TYPES: string[] = [
 const TABLE_REF = /\$\{\s*TABLE\s*\}\.([A-Za-z0-9_]+)/g;
 const FIELD_REF = /\$\{\s*([A-Za-z0-9_]+)\s*\}/g;
 
-/** The field names a composed field's SQL references. */
+/** The field names a local field's SQL references. */
 export const getLocalReferences = (sql: string): string[] => [
     ...new Set([...sql.matchAll(FIELD_REF)].map(([, name]) => name)),
 ];
 
 /**
- * The fields of a stored model the composer step computes: fields that
+ * The fields of a stored model the local step computes: fields that
  * aren't one vendor column, and fields over a column another field reads.
  * Their SQL reads columns through the vendor fields over them; a field
- * whose SQL names a field the explore lacks, or a type the composer step
+ * whose SQL names a field the explore lacks, or a type the local step
  * can't compute, is left out (the save check refuses both).
  */
 const buildLocalFields = ({
@@ -196,7 +196,7 @@ const buildLocalFields = ({
         ...metricCandidates.map(({ name }) => name),
     ]);
 
-    // A column the composed SQL reads, through a field over it: one the
+    // A column the local SQL reads, through a field over it: one the
     // YAML has, or else the generated one, hidden
     const helpers: (LiveDimensionDefinition | LiveMetricDefinition)[] = [];
     const helperDimensions: LiveDimensionDefinition[] = [];
@@ -320,7 +320,7 @@ const buildLocalFields = ({
             : resolve(next);
     };
     const resolved = resolve([...dimensions, ...metrics]);
-    // A composed field over a field missing upstream is missing too
+    // A local field over a field missing upstream is missing too
     const missingOf = new Map<string, string>(
         [...vendorDimensions, ...vendorMetrics, ...dimensions, ...metrics]
             .filter(({ missingUpstream }) => missingUpstream !== undefined)
@@ -534,7 +534,7 @@ export const buildStoredLiveExploreDefinition = ({
             const key = ratio
                 ? findRatioColumn(ratio)?.key
                 : readColumn(metric.sql);
-            // Not a vendor column: computed in the composer step, later
+            // Not a vendor column: computed in the local step, later
             if (key === undefined) return [];
             const col = columns.get(key);
             return [
@@ -566,7 +566,7 @@ export const buildStoredLiveExploreDefinition = ({
 
     // The vendor answers each column once, so a field the generated model
     // lacks can't read a column another field reads; it waits for the
-    // composer step
+    // local step
     const isGenerated = (
         field: LiveDimensionDefinition | LiveMetricDefinition,
     ) =>
@@ -584,7 +584,7 @@ export const buildStoredLiveExploreDefinition = ({
     ) => {
         if (isGenerated(field)) return true;
         // A Records metric of a SQL function reads its column's records,
-        // as the dimension over it does: the composer step aggregates them
+        // as the dimension over it does: the local step aggregates them
         if (
             kind === 'records' &&
             'type' in field &&
