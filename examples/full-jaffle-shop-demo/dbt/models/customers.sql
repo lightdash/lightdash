@@ -47,7 +47,7 @@ customer_payments as (
 
     from payments
 
-    -- T-SQL has no JOIN ... USING and cannot group by position
+    {# T-SQL has no JOIN ... USING and cannot group by position -#}
     left join orders {{ 'on orders.order_id = payments.order_id' if target.type == 'fabric' else 'using (order_id)' }}
 
     group by {{ 'orders.customer_id' if target.type == 'fabric' else '1' }}

@@ -194,9 +194,15 @@ Formula dialect (`packages/formula`) is separate. Athena added it later
 
 - [ ] `Dockerfile`: add `dbt-xxx` to the dbt venvs that support it. Add the
       system packages its driver needs.
+- [ ] `DBT_VERSION_SUPPORTED_WAREHOUSES` in
+      `packages/common/src/types/projects.ts` matches the venvs in the
+      `dockerfile`. Leave out dbt versions whose adapter needs a system
+      library the image does not ship (dbt-fabric before 1.11 needs ODBC).
 - [ ] `flake.nix` if the adapter needs system libraries
-- [ ] `examples/full-jaffle-shop-demo`: seed column types, warehouse
-      branches in `dbt/macros/`, and a profile target (#20634)
+- [ ] Do not edit `examples/full-jaffle-shop-demo/profiles/profiles.yml`.
+      The pre-commit hook rejects it. Pass a profile from outside the repo.
+- [ ] `examples/full-jaffle-shop-demo`: seed column types and warehouse
+      branches in `dbt/macros/` and models (#20634)
 - [ ] `dbt seed --target xxx && dbt run --target xxx` on a live instance
 
 ## What the compiler misses

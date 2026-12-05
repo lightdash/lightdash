@@ -1138,22 +1138,30 @@ export const DBT_VERSION_SUPPORTED_WAREHOUSES: Record<
     [SupportedDbtVersions.V1_4]: dbtWarehousesExcept(
         WarehouseTypes.ATHENA,
         WarehouseTypes.DUCKDB,
+        WarehouseTypes.FABRIC,
     ),
     [SupportedDbtVersions.V1_5]: dbtWarehousesExcept(
         WarehouseTypes.ATHENA,
         WarehouseTypes.DUCKDB,
+        WarehouseTypes.FABRIC,
     ),
     [SupportedDbtVersions.V1_6]: dbtWarehousesExcept(
         WarehouseTypes.ATHENA,
         WarehouseTypes.DUCKDB,
+        WarehouseTypes.FABRIC,
     ),
     [SupportedDbtVersions.V1_7]: dbtWarehousesExcept(
         WarehouseTypes.ATHENA,
         WarehouseTypes.DUCKDB,
+        WarehouseTypes.FABRIC,
     ),
-    [SupportedDbtVersions.V1_8]: dbtWarehousesExcept(WarehouseTypes.ATHENA),
-    [SupportedDbtVersions.V1_9]: dbtWarehousesExcept(),
-    [SupportedDbtVersions.V1_10]: dbtWarehousesExcept(),
+    [SupportedDbtVersions.V1_8]: dbtWarehousesExcept(
+        WarehouseTypes.ATHENA,
+        WarehouseTypes.FABRIC,
+    ),
+    // dbt-fabric before 1.11 needs a system ODBC driver the image does not ship
+    [SupportedDbtVersions.V1_9]: dbtWarehousesExcept(WarehouseTypes.FABRIC),
+    [SupportedDbtVersions.V1_10]: dbtWarehousesExcept(WarehouseTypes.FABRIC),
     [SupportedDbtVersions.V1_11]: dbtWarehousesExcept(),
     [SupportedDbtVersions.V1_12]: dbtWarehousesExcept(),
 };
