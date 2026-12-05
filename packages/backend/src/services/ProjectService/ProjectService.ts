@@ -5338,11 +5338,16 @@ export class ProjectService
         upstreamProjectUuid,
         previewProjectUuid,
         warehouseConnectionUuidMap,
+        copyExploreNames = false,
     }: {
         upstreamProjectUuid: string;
         previewProjectUuid: string;
         warehouseConnectionUuidMap: ReadonlyMap<string, string>;
+        copyExploreNames?: boolean;
     }): Promise<void> {
+        const options: [{ copyExploreNames: true }] | [] = copyExploreNames
+            ? [{ copyExploreNames: true }]
+            : [];
         if (
             (await this.projectModel.getConnectionRoute(upstreamProjectUuid, {
                 kind: 'original',
@@ -5352,6 +5357,7 @@ export class ProjectService
                 upstreamProjectUuid,
                 previewProjectUuid,
                 warehouseConnectionUuidMap,
+                ...options,
             );
             await this.projectDbtSourcesModel.copyPrimarySourceBindingWithConnectionMap(
                 upstreamProjectUuid,
@@ -5363,6 +5369,7 @@ export class ProjectService
         await this.projectDbtSourcesModel.copySources(
             upstreamProjectUuid,
             previewProjectUuid,
+            ...options,
         );
     }
 
@@ -5571,6 +5578,14 @@ export class ProjectService
             createProject.type === ProjectType.PREVIEW &&
             createProject.upstreamProjectUuid
         ) {
+            const { enabled: compileSourcesIndividually } =
+                await this.featureFlagModel.get({
+                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                    user: {
+                        userUuid: user.userUuid,
+                        organizationUuid: user.organizationUuid,
+                    },
+                });
             const connectionMap = await this.copyConnectionsFromMultiUpstream(
                 createProject.upstreamProjectUuid,
                 projectUuid,
@@ -5579,7 +5594,21 @@ export class ProjectService
                 upstreamProjectUuid: createProject.upstreamProjectUuid,
                 previewProjectUuid: projectUuid,
                 warehouseConnectionUuidMap: connectionMap?.uuids ?? new Map(),
+                copyExploreNames: compileSourcesIndividually,
             });
+            if (
+                compileSourcesIndividually &&
+                method === RequestMethod.WEB_APP &&
+                createProject.dbtConnection.type === DbtProjectType.NONE &&
+                (await this.projectDbtSourcesModel.hasServerCompiledSources(
+                    projectUuid,
+                ))
+            ) {
+                await this.projectModel.copyProjectCliExploresToPreview(
+                    createProject.upstreamProjectUuid,
+                    projectUuid,
+                );
+            }
             if (createProject.warehouseConnection) {
                 await this.recordPreviewCredentialOwnership({
                     previewProjectUuid: projectUuid,
@@ -6296,6 +6325,17 @@ export class ProjectService
                                 previewProjectUuid: newProjectUuid,
                                 warehouseConnectionUuidMap:
                                     newConnectionMap.uuids,
+                                copyExploreNames: (
+                                    await this.featureFlagModel.get({
+                                        featureFlagId:
+                                            FeatureFlags.IndividualDbtSourceCompile,
+                                        user: {
+                                            userUuid: user.userUuid,
+                                            organizationUuid:
+                                                user.organizationUuid,
+                                        },
+                                    })
+                                ).enabled,
                             });
                         }
                         // Give admin user permissions to user who created this project even if he is an admin

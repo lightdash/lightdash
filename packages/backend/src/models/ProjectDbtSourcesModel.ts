@@ -3,6 +3,7 @@ import {
     CreateProjectDbtSource,
     DbtProjectConfig,
     DbtProjectType,
+    getLightdashYamlProjectNameSuffix,
     NotFoundError,
     ParameterError,
     PROJECT_DBT_SOURCE_NAME_MAX_LENGTH,
@@ -12,6 +13,10 @@ import {
 } from '@lightdash/common';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
+import {
+    ExploreNameAllocationsTableName,
+    type DbExploreNameAllocation,
+} from '../database/entities/exploreNameAllocations';
 import {
     DbProjectDbtSource,
     ProjectDbtSourcesTableName,
@@ -36,6 +41,10 @@ type DbBoundProjectDbtSource = DbProjectDbtSource & {
 type ProjectDbtSourcesModelArguments = {
     database: Knex;
     encryptionUtil: EncryptionUtil;
+};
+
+type PreviewSourceCopyOptions = {
+    copyExploreNames: true;
 };
 
 /**
@@ -165,36 +174,145 @@ export class ProjectDbtSourcesModel {
     async copySources(
         sourceProjectUuid: string,
         targetProjectUuid: string,
+        options?: PreviewSourceCopyOptions,
     ): Promise<void> {
-        const sources = await this.database(ProjectDbtSourcesTableName)
-            .select(
-                'name',
-                'is_primary',
-                'precedence',
-                'dbt_connection_type',
-                'dbt_connection',
-                'warehouse_database',
-                'warehouse_schema',
-            )
-            .where('project_uuid', sourceProjectUuid)
-            .where('is_primary', false);
-
-        if (sources.length === 0) {
-            return;
-        }
-
-        await this.database(ProjectDbtSourcesTableName).insert(
-            sources.map((source) => ({
-                project_uuid: targetProjectUuid,
-                name: source.name,
-                is_primary: source.is_primary,
-                precedence: source.precedence,
-                dbt_connection_type: source.dbt_connection_type,
-                dbt_connection: source.dbt_connection,
-                warehouse_database: source.warehouse_database,
-                warehouse_schema: source.warehouse_schema,
-            })),
+        await this.copyAdditionalSources(
+            sourceProjectUuid,
+            targetProjectUuid,
+            options,
         );
+    }
+
+    private async copyAdditionalSources(
+        sourceProjectUuid: string,
+        targetProjectUuid: string,
+        options: PreviewSourceCopyOptions | undefined,
+        warehouseConnectionUuidMap?: ReadonlyMap<string, string>,
+    ): Promise<void> {
+        const copy = async (database: Knex) => {
+            const sources = await database<DbBoundProjectDbtSource>(
+                ProjectDbtSourcesTableName,
+            )
+                .select(
+                    'name',
+                    'is_primary',
+                    'precedence',
+                    'dbt_connection_type',
+                    'dbt_connection',
+                    'warehouse_database',
+                    'warehouse_schema',
+                    ...(warehouseConnectionUuidMap
+                        ? ['warehouse_connection_uuid']
+                        : []),
+                    ...(options ? ['project_dbt_source_uuid'] : []),
+                )
+                .where('project_uuid', sourceProjectUuid)
+                .where('is_primary', false);
+
+            const rows = sources.map((source) => {
+                const warehouseConnectionUuid =
+                    warehouseConnectionUuidMap &&
+                    source.warehouse_connection_uuid !== null
+                        ? warehouseConnectionUuidMap.get(
+                              source.warehouse_connection_uuid,
+                          )
+                        : null;
+                if (warehouseConnectionUuid === undefined) {
+                    throw new ParameterError(
+                        `The copy has no connection for dbt source "${source.name}"`,
+                    );
+                }
+                return {
+                    project_uuid: targetProjectUuid,
+                    name: source.name,
+                    is_primary: source.is_primary,
+                    precedence: source.precedence,
+                    dbt_connection_type: source.dbt_connection_type,
+                    dbt_connection: source.dbt_connection,
+                    warehouse_database: source.warehouse_database,
+                    warehouse_schema: source.warehouse_schema,
+                    ...(warehouseConnectionUuidMap
+                        ? { warehouse_connection_uuid: warehouseConnectionUuid }
+                        : {}),
+                };
+            });
+            const insert = database(ProjectDbtSourcesTableName).insert(rows);
+            if (!options) {
+                if (rows.length > 0) await insert;
+                return;
+            }
+            const copiedSources =
+                rows.length === 0
+                    ? []
+                    : await insert.returning([
+                          'name',
+                          'project_dbt_source_uuid',
+                      ]);
+            const upstreamSourceIds = new Map(
+                sources.map(({ name, project_dbt_source_uuid }) => [
+                    name,
+                    project_dbt_source_uuid,
+                ]),
+            );
+            const copiedSourceIds = new Map(
+                copiedSources.map(({ name, project_dbt_source_uuid }) => [
+                    upstreamSourceIds.get(name),
+                    project_dbt_source_uuid,
+                ]),
+            );
+
+            const allocations = await database<DbExploreNameAllocation>(
+                ExploreNameAllocationsTableName,
+            )
+                .select(
+                    'name',
+                    'source_key',
+                    'source_name',
+                    'package_name',
+                    'model_unique_id',
+                    'model_name',
+                    'is_reserved',
+                )
+                .where('project_uuid', sourceProjectUuid);
+            const previewAllocations = allocations.flatMap((allocation) => {
+                const sourceKey =
+                    allocation.is_reserved ||
+                    allocation.source_key === 'primary'
+                        ? allocation.source_key
+                        : copiedSourceIds.get(allocation.source_key);
+                if (sourceKey === undefined) return [];
+                const upstreamSuffix = getLightdashYamlProjectNameSuffix(
+                    allocation.source_key,
+                );
+                const upstreamPackage = allocation.package_name;
+                const modelPrefix = `model.${upstreamPackage}.`;
+                const remapYamlPackage =
+                    upstreamPackage.startsWith('lightdash_yaml_') &&
+                    upstreamPackage.endsWith(upstreamSuffix) &&
+                    allocation.model_unique_id.startsWith(modelPrefix);
+                const previewPackage = remapYamlPackage
+                    ? upstreamPackage.slice(0, -upstreamSuffix.length) +
+                      getLightdashYamlProjectNameSuffix(sourceKey)
+                    : upstreamPackage;
+                return [
+                    {
+                        ...allocation,
+                        project_uuid: targetProjectUuid,
+                        source_key: sourceKey,
+                        package_name: previewPackage,
+                        model_unique_id: remapYamlPackage
+                            ? `model.${previewPackage}.${allocation.model_unique_id.slice(modelPrefix.length)}`
+                            : allocation.model_unique_id,
+                    },
+                ];
+            });
+            if (previewAllocations.length > 0)
+                await database(ExploreNameAllocationsTableName).insert(
+                    previewAllocations,
+                );
+        };
+        if (options) await this.database.transaction(copy);
+        else await copy(this.database);
     }
 
     async getSource(
@@ -451,52 +569,14 @@ export class ProjectDbtSourcesModel {
         sourceProjectUuid: string,
         targetProjectUuid: string,
         warehouseConnectionUuidMap: ReadonlyMap<string, string>,
+        options?: PreviewSourceCopyOptions,
     ): Promise<void> {
-        const sources = await this.database<DbBoundProjectDbtSource>(
-            ProjectDbtSourcesTableName,
-        )
-            .select(
-                'name',
-                'is_primary',
-                'precedence',
-                'dbt_connection_type',
-                'dbt_connection',
-                'warehouse_database',
-                'warehouse_schema',
-                'warehouse_connection_uuid',
-            )
-            .where('project_uuid', sourceProjectUuid)
-            .where('is_primary', false);
-        if (sources.length === 0) {
-            return;
-        }
-        const rows = sources.map((source) => {
-            const warehouseConnectionUuid =
-                source.warehouse_connection_uuid === null
-                    ? null
-                    : warehouseConnectionUuidMap.get(
-                          source.warehouse_connection_uuid,
-                      );
-            if (warehouseConnectionUuid === undefined) {
-                throw new ParameterError(
-                    `The copy has no connection for dbt source "${source.name}"`,
-                );
-            }
-            return {
-                project_uuid: targetProjectUuid,
-                name: source.name,
-                is_primary: source.is_primary,
-                precedence: source.precedence,
-                dbt_connection_type: source.dbt_connection_type,
-                dbt_connection: source.dbt_connection,
-                warehouse_database: source.warehouse_database,
-                warehouse_schema: source.warehouse_schema,
-                warehouse_connection_uuid: warehouseConnectionUuid,
-            };
-        });
-        await this.database<DbBoundProjectDbtSource>(
-            ProjectDbtSourcesTableName,
-        ).insert(rows);
+        await this.copyAdditionalSources(
+            sourceProjectUuid,
+            targetProjectUuid,
+            options,
+            warehouseConnectionUuidMap,
+        );
     }
 
     async copyPrimarySourceBindingWithConnectionMap(

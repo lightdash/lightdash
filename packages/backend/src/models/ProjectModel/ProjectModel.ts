@@ -4338,6 +4338,89 @@ export class ProjectModel {
         );
     }
 
+    async copyProjectCliExploresToPreview(
+        upstreamProjectUuid: string,
+        previewProjectUuid: string,
+    ): Promise<void> {
+        await this.database.transaction(async (trx) => {
+            const upstream = await trx(ProjectTableName)
+                .select('dbt_source_uuid', 'dbt_connection_type')
+                .where('project_uuid', upstreamProjectUuid)
+                .first();
+            if (upstream?.dbt_connection_type !== DbtProjectType.NONE) return;
+
+            const upstreamSourceUuid =
+                upstream.dbt_source_uuid ?? upstreamProjectUuid;
+            const exploreNames =
+                await ProjectModel.cachedExploreNamesForDbtSources(
+                    trx,
+                    upstreamProjectUuid,
+                    [upstreamSourceUuid],
+                );
+            if (exploreNames.length === 0) return;
+
+            const { dbtSourceUuid, dbtSourceName } =
+                await this.getDbtSourceIdentity(previewProjectUuid, trx);
+            const upstreamExplores = await trx(CachedExploreTableName)
+                .select<
+                    {
+                        name: string;
+                        table_names: string[];
+                        explore: Explore | ExploreError;
+                    }[]
+                >('name', 'table_names', 'explore')
+                .where('project_uuid', upstreamProjectUuid)
+                .whereNull('warehouse_connection_uuid')
+                .whereRaw('?? = ANY(?::text[])', ['name', exploreNames]);
+            if (upstreamExplores.length === 0) return;
+
+            const previewExplores = upstreamExplores.map(
+                ({ explore, ...row }) => {
+                    const previewExplore = { ...explore };
+                    if (explore.dbtModelIdentity) {
+                        previewExplore.dbtModelIdentity = {
+                            ...explore.dbtModelIdentity,
+                            sourceUuid: dbtSourceUuid,
+                            sourceName: dbtSourceName,
+                        };
+                    }
+                    if (explore.tables) {
+                        const baseTable = explore.baseTable ?? row.name;
+                        previewExplore.tables = Object.fromEntries(
+                            Object.entries(explore.tables).map(
+                                ([name, table]) => [
+                                    name,
+                                    name === baseTable ||
+                                    table.dbtSourceUuid === upstreamSourceUuid
+                                        ? {
+                                              ...table,
+                                              dbtSourceUuid,
+                                              dbtSourceName,
+                                          }
+                                        : table,
+                                ],
+                            ),
+                        );
+                    }
+                    return {
+                        ...row,
+                        project_uuid: previewProjectUuid,
+                        explore: isExploreError(explore)
+                            ? { ...previewExplore, dbtSourceUuid }
+                            : previewExplore,
+                    };
+                },
+            );
+            await this.database
+                .batchInsert(
+                    CachedExploreTableName,
+                    previewExplores,
+                    INSERT_BATCH_SIZE,
+                )
+                .transacting(trx);
+        });
+    }
+
     private static async cachedExploreSourcesForDbtSources(
         database: Knex,
         projectUuid: string,

@@ -999,7 +999,9 @@ With the flag on, the primary source is no longer special in three places:
   source, the refresh fails with the error of the primary source. An explore
   of another source that has a join to a model of the failed source also
   keeps its version from the last successful refresh (see the join rules
-  above). The compile fails only when no source compiles, but
+  above). If a source moves to another warehouse connection and that
+  connection fails, its explores stay on the last connection that compiled
+  them. The compile fails only when no source compiles, but
   `lightdash refresh` exits with code 1 when a source is skipped. With the
   flag off, a failure of the primary source fails the compile.
 - **Warehouse connection.** On a project with multiple connections, the
@@ -1280,7 +1282,11 @@ With the flag off, "Add source" offers GitHub and Bitbucket only.
 With the flag on, a project with no dbt connection of its own and at least one
 source is not a CLI project. The explore page refreshes it like any other
 project. A preview of such a project compiles its own copies of the sources,
-so the explores carry the preview's source IDs. A preview whose upstream
+so the explores carry the preview's source IDs. When the preview is created,
+it inherits the upstream project's saved explore names and reservations.
+An app preview also starts with the explores that the CLI deployed directly to
+the upstream project. The preview keeps those explores
+when it refreshes its pulled sources. A preview whose upstream
 project has its own dbt connection, and a preview with no sources, still copy
 the upstream explores. A CLI deploy that matches no source is refused, as on a
 CLI project with sources, and the error lists only the sources the project

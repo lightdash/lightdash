@@ -1018,10 +1018,6 @@ export class MultiConnectionCompiler {
                   )
                 : null;
 
-        const carriedDbtSourceUuids = [
-            ...isolation.failedSourceUuids,
-            ...unreadSources.map((source) => source.projectDbtSourceUuid),
-        ];
         warnings.push(...isolation.warnings);
         if (originalAdapter instanceof DbtSourceSetProjectAdapter) {
             const projectConfigWarnings =
@@ -1053,6 +1049,13 @@ export class MultiConnectionCompiler {
         const failedSources = compileSourcesIndividually
             ? skippedPlanSources
             : [];
+        const carriedDbtSourceUuids = [
+            ...new Set([
+                ...isolation.failedSourceUuids,
+                ...failedSources.map(({ sourceUuid }) => sourceUuid),
+                ...unreadSources.map((source) => source.projectDbtSourceUuid),
+            ]),
+        ];
         const refreshedSourceUuids = [
             ...(compileSourcesIndividually ? [] : [identity.dbtSourceUuid]),
             ...originalSources.map((source) => source.dbtSourceUuid),
