@@ -204,6 +204,11 @@ describe('SQL on SQL-kind live tables', async () => {
             `Can't run this SQL on Salesforce: "row_number" isn't a column of Opportunities. Window functions and expressions over columns aren't supported on live tables.`,
         ],
         [
+            'a column selected twice',
+            'SELECT salesforce_opportunities_stage_name, salesforce_opportunities_stage_name FROM live.salesforce_opportunities',
+            "Can't run this SQL on Salesforce: it selects salesforce_opportunities_stage_name twice. Select each column once.",
+        ],
+        [
             'a renamed column',
             'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities',
             `Can't run this SQL on Salesforce: "stage" renames salesforce_opportunities_stage_name. Live tables return each column under its column key, so select it without AS.`,

@@ -98,6 +98,16 @@ export const compileLiveSql = ({
             `Can't run this SQL on ${label}: "${renamed.name}" renames ${renamed.source}. Live tables return each column under its column key, so select it without AS.`,
         );
     }
+    const duplicate = compiled.columns.find(
+        ({ name }, index) =>
+            compiled.columns.findIndex((column) => column.name === name) !==
+            index,
+    );
+    if (duplicate) {
+        throw refuseSql(
+            `Can't run this SQL on ${label}: it selects ${duplicate.name} twice. Select each column once.`,
+        );
+    }
     return {
         ...compiled.metricQuery,
         limit: Math.min(
