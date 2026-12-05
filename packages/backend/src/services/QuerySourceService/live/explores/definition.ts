@@ -218,6 +218,7 @@ export const buildLiveExplore = ({
     ): ApiSourceFieldRule => ({
         apiName: field.apiName,
         filterOperators: field.filterOperators,
+        ...(field.column !== undefined ? { column: field.column } : {}),
         ...(field.valueLabels ? { valueLabels: field.valueLabels } : {}),
         ...(field.missingUpstream !== undefined
             ? { missingUpstream: field.missingUpstream }

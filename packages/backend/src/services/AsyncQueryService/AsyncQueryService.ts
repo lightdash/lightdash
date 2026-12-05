@@ -445,6 +445,14 @@ import {
     runLiveRequest,
     type LiveQueryResult,
 } from '../QuerySourceService/live/query/run';
+import { getLiveIntegration } from '../QuerySourceService/live/registry';
+import {
+    compileLiveSql,
+    getLiveSqlExploreName,
+    getLiveSqlTableRef,
+    toLiveSqlRows,
+    type CompiledLiveSql,
+} from '../QuerySourceService/live/sql/sql';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import type { LiveSourceResolver } from '../QuerySourceService/sources/ApiQuerySource';
 import {
@@ -813,6 +821,14 @@ type ExecuteAsyncQueryArgs = Pick<
     organizationUuid?: string;
     // A live field value search's rows, matched to the search on our side
     liveFieldValuesMatch?: LiveFieldValuesMatch | null;
+    // SQL that runs as a live query: its rows and columns take the SQL's names
+    liveSql?: LiveSqlRun | null;
+};
+
+/** SQL the SQL runner sent, run as a live query, and the columns it names. */
+type LiveSqlRun = {
+    sql: string;
+    columns: CompiledLiveSql['columns'];
 };
 
 type ApiShapedResult = {
@@ -11722,6 +11738,24 @@ export class AsyncQueryService extends ProjectService {
             );
         }
 
+        // SQL over one live source table runs as that table's live query
+        const liveExplore = await this.findLiveSqlExplore(projectUuid, sql);
+        if (liveExplore) {
+            return this.executeAsyncLiveSqlQuery({
+                account,
+                projectUuid,
+                organizationUuid,
+                exploreName: liveExplore.name,
+                sql,
+                context,
+                querySurface,
+                invalidateCache,
+                limit,
+                pivotConfiguration,
+                userAttributeOverrides,
+            });
+        }
+
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
             projectUuid,
@@ -11795,6 +11829,161 @@ export class AsyncQueryService extends ProjectService {
             cacheMetadata,
             parameterReferences,
             usedParametersValues: usedParameters,
+            resolvedTimezone: null,
+        };
+    }
+
+    /**
+     * The live explore a SQL statement reads, when it reads one table of a
+     * live source whose integration runs SQL. Null sends the SQL to the
+     * warehouse as it was written.
+     */
+    private async findLiveSqlExplore(
+        projectUuid: string,
+        sql: string,
+    ): Promise<Explore | null> {
+        if (!this.getLiveSourceForExplore) return null;
+        const ref = getLiveSqlTableRef(sql);
+        if (!ref) return null;
+        const exploreName = getLiveSqlExploreName(ref);
+        const explore = (
+            await this.projectModel.findExploresFromCache(projectUuid, 'name', [
+                exploreName,
+            ])
+        )[exploreName];
+        if (
+            !explore ||
+            isExploreError(explore) ||
+            explore.type !== ExploreType.API_SOURCE ||
+            !explore.apiSource
+        ) {
+            return null;
+        }
+        const { kind } = getLiveIntegration(explore.apiSource.integration).model
+            .catalog;
+        return kind === 'sql' ? explore : null;
+    }
+
+    /**
+     * Runs SQL over one live source table as the table's live query: the
+     * vendor answers what it can and the local step the rest, never the
+     * Composer engine. Rows and columns take the SQL's column names.
+     */
+    private async executeAsyncLiveSqlQuery({
+        account,
+        projectUuid,
+        organizationUuid,
+        exploreName,
+        sql,
+        context,
+        querySurface,
+        invalidateCache,
+        limit,
+        pivotConfiguration,
+        userAttributeOverrides,
+    }: Pick<
+        ExecuteAsyncSqlQueryArgs,
+        | 'account'
+        | 'projectUuid'
+        | 'sql'
+        | 'context'
+        | 'querySurface'
+        | 'invalidateCache'
+        | 'limit'
+        | 'pivotConfiguration'
+        | 'userAttributeOverrides'
+    > & {
+        organizationUuid: string;
+        exploreName: string;
+    }): Promise<ApiExecuteAsyncSqlQueryResults> {
+        if (pivotConfiguration) {
+            throw refuseLiveQuery(
+                'live_source.refused.pivot',
+                "SQL on a live source can't be pivoted yet: chart it without pivoting.",
+            );
+        }
+        const { explore } = await this.getExploreForMetricQueryExecution({
+            account,
+            projectUuid,
+            exploreName,
+            organizationUuid,
+            userAttributeOverrides,
+        });
+        const { metricQuery, columns } = compileLiveSql({
+            sql,
+            explore,
+            limit,
+        });
+        const {
+            warehouseCredentials,
+            warehouseConnectionUuid,
+            connectionRoute,
+            aiPlan,
+        } = await this.getWarehouseCredentialsWithConnection({
+            context,
+            projectUuid,
+            binding: { kind: 'explore', exploreName: explore.name },
+            userId: account.user.id,
+            isRegisteredUser: account.isRegisteredUser(),
+            isServiceAccount: account.isServiceAccount(),
+            ...getAccountAgentIdentityFacts(account),
+        });
+        const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
+            account,
+            metricQuery,
+            explore,
+            warehouseSqlBuilder: getSqlBuilderForExplore(
+                explore,
+                warehouseCredentials,
+            ),
+            parameters: {},
+            projectUuid,
+            userAttributeOverrides,
+            columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
+            dataTimezone: warehouseCredentials.dataTimezone,
+        });
+        const queryTags = AsyncQueryService.addUserAttributeQueryTags(
+            withAgentMarkerTag({
+                ...this.getUserQueryTags(account),
+                organization_uuid: organizationUuid,
+                project_uuid: projectUuid,
+                explore_name: explore.name,
+                query_context: context,
+            }),
+            queryComposer.getUserAccessControls(),
+        );
+        const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(
+            {
+                account,
+                projectUuid,
+                organizationUuid,
+                context,
+                querySurface,
+                queryTags,
+                invalidateCache,
+                queryComposer,
+                originalColumns: undefined,
+                warehouseCredentials,
+                agentIdentity: aiPlan?.agentIdentity ?? null,
+                inheritedFromProjectUuid:
+                    aiPlan?.identity === 'ai_service_account'
+                        ? aiPlan.inheritedFromProjectUuid
+                        : null,
+                aiPrincipalUuid: getAiExecutionCredentialUuid(aiPlan ?? null),
+                warehouseConnectionUuid,
+                connectionRoute,
+                routingTarget: 'warehouse',
+                liveSql: { sql, columns },
+            },
+            { sql, limit, invalidateCache, parameters: {}, context },
+        );
+        return {
+            queryUuid,
+            cacheMetadata,
+            parameterReferences: [],
+            usedParametersValues: {},
             resolvedTimezone: null,
         };
     }
@@ -13321,6 +13510,7 @@ export class AsyncQueryService extends ProjectService {
             queryComposer,
             querySurface,
             liveFieldValuesMatch,
+            liveSql,
         } = args;
         const explore = queryComposer.getExplore();
         const { apiSource } = explore;
@@ -13416,6 +13606,8 @@ export class AsyncQueryService extends ProjectService {
                       }
                     : {}),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
+                // The same live query named by other columns stores other rows
+                ...(liveSql ? { liveSqlColumns: liveSql.columns } : {}),
             }),
             context,
             querySurface,
@@ -13423,7 +13615,19 @@ export class AsyncQueryService extends ProjectService {
                 requestParameters.invalidateCache ??
                 args.invalidateCache ??
                 false,
-            history: { fields, requestParameters, metricQuery, explore },
+            // SQL results read like the SQL runner's: fields come from
+            // the result columns
+            history: liveSql
+                ? {
+                      fields: null,
+                      requestParameters,
+                      metricQuery: {
+                          ...metricQuery,
+                          exploreName: SQL_QUERY_MOCK_EXPLORER_NAME,
+                      },
+                      explore: null,
+                  }
+                : { fields, requestParameters, metricQuery, explore },
             toResult: async (result) => {
                 const {
                     label,
@@ -13445,6 +13649,20 @@ export class AsyncQueryService extends ProjectService {
                     label,
                     maxRows,
                 });
+                if (liveSql) {
+                    return {
+                        rows: toLiveSqlRows(shaped.rows, liveSql.columns),
+                        columns: Object.fromEntries(
+                            liveSql.columns.map((column) => [
+                                column.name,
+                                {
+                                    reference: column.name,
+                                    type: shaped.columns[column.source]?.type,
+                                },
+                            ]),
+                        ),
+                    };
+                }
                 return liveFieldValuesMatch
                     ? {
                           ...shaped,

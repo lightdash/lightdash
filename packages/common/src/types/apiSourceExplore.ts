@@ -75,6 +75,11 @@ export type ApiSourceFieldRule = {
      */
     valueLabels?: Record<string, string>;
     /**
+     * The key of the catalog column the field reads, for integrations with
+     * a catalog: SQL over the live source names the field by it.
+     */
+    column?: string;
+    /**
      * For a metric: how its values regroup, from the catalog column it
      * reads, never from its type. Ratio parts are metric names. Absent: the
      * vendor's value, which never regroups.

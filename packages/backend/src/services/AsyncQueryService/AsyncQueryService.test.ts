@@ -2747,6 +2747,142 @@ describe('AsyncQueryService', () => {
         });
     });
 
+    describe('SQL on live source tables', () => {
+        const CONNECTION_UUID = '6b1f0b1e-4c7a-4f0e-9a52-0e8a7b6d5c41';
+        const [postHogExplore] = buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName: 'posthog',
+            name: 'Product',
+            apiSource: { connector: ApiConnectorType.POSTHOG, projectId: '42' },
+        });
+        const [ga4Explore] = buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName: 'ga4',
+            name: 'Marketing site',
+            apiSource: { connector: ApiConnectorType.GA4, propertyId: '123' },
+        });
+        const browser = `${postHogExplore.name}_browser`;
+        const eventCount = `${postHogExplore.name}_event_count`;
+
+        const serviceWith = (explores: Record<string, Explore>) => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(),
+                projectModel: {
+                    findExploresFromCache: vi.fn(
+                        async (_uuid: string, _key: string, names: string[]) =>
+                            Object.fromEntries(
+                                names.flatMap((name) =>
+                                    explores[name]
+                                        ? [[name, explores[name]]]
+                                        : [],
+                                ),
+                            ),
+                    ),
+                } as unknown as ProjectModel,
+            } as never);
+            return (sql: string) =>
+                (service as AnyType).findLiveSqlExplore(projectUuid, sql);
+        };
+
+        test('runs a table of a SQL live source as its live query', async () => {
+            const find = serviceWith({ [postHogExplore.name]: postHogExplore });
+
+            await expect(
+                find('SELECT event, COUNT(*) FROM posthog.events GROUP BY 1'),
+            ).resolves.toBe(postHogExplore);
+            await expect(
+                find(`SELECT event FROM ${postHogExplore.name}`),
+            ).resolves.toBe(postHogExplore);
+        });
+
+        test('sends anything else to the warehouse as written', async () => {
+            const find = serviceWith({ [ga4Explore.name]: ga4Explore });
+
+            // A Reports live source doesn't run SQL
+            await expect(
+                find(`SELECT * FROM ${ga4Explore.name}`),
+            ).resolves.toBeNull();
+            // A warehouse table
+            await expect(
+                find('SELECT * FROM public.orders'),
+            ).resolves.toBeNull();
+            // SQL Postgres's grammar can't parse
+            await expect(
+                find('SELECT * FROM `project.dataset.orders`'),
+            ).resolves.toBeNull();
+        });
+
+        test('names rows and columns as the SQL does, keyed apart in the cache', async () => {
+            const source = {
+                integration: {
+                    label: 'PostHog',
+                    query: { limits: { maxRows: 100000 } },
+                },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(async () => source),
+            } as never);
+            (service as AnyType).assertOrganizationNotBlocked = vi.fn();
+            const submitLiveQuery = vi.fn(async () => ({
+                queryUuid: 'live-sql-uuid',
+                reusable: null,
+            }));
+            (service as AnyType).submitLiveQuery = submitLiveQuery;
+            const metricQuery: MetricQuery = {
+                exploreName: postHogExplore.name,
+                dimensions: [browser],
+                metrics: [eventCount],
+                filters: {},
+                sorts: [],
+                limit: 10,
+                tableCalculations: [],
+            };
+            const columns = [
+                { name: 'properties_browser', source: browser },
+                { name: 'events', source: eventCount },
+            ];
+
+            await (service as AnyType).executePreparedAsyncQuery(
+                {
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    queryComposer: createQueryComposerMock({
+                        explore: postHogExplore,
+                        metricQuery,
+                        fields: getItemMap(postHogExplore),
+                        timezone: 'UTC',
+                    }),
+                    liveSql: { sql: 'SELECT ...', columns },
+                },
+                { sql: 'SELECT ...' },
+                'org-uuid',
+            );
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            expect(JSON.parse(submitted.cacheKeySql).liveSqlColumns).toEqual(
+                columns,
+            );
+            expect(submitted.history).toMatchObject({
+                fields: null,
+                explore: null,
+                metricQuery: { exploreName: SQL_QUERY_MOCK_EXPLORER_NAME },
+            });
+            const shaped = await submitted.toResult({
+                rows: [{ c0: 'Chrome', c1: 3 }],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { properties_browser: 'Chrome', events: 3 },
+            ]);
+            expect(Object.keys(shaped.columns)).toEqual([
+                'properties_browser',
+                'events',
+            ]);
+            expect(shaped.columns.events.reference).toBe('events');
+        });
+    });
+
     describe('compose engine in every edition', () => {
         const composeFlags = {
             get: vi.fn(
