@@ -1,3 +1,15 @@
+# [3.531.0](https://github.com/lightdash/lightdash/compare/3.530.0...3.531.0) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** Studio shows a live field's source like a warehouse column ([#34213](https://github.com/lightdash/lightdash/issues/34213)) ([912ec18](https://github.com/lightdash/lightdash/commit/912ec18aaaf88888d8a0ccfedbaa0788db048ba7))
+
+
+### Features
+
+* **live-sources:** refuse Records queries over the row cap early, naming filters ([#34216](https://github.com/lightdash/lightdash/issues/34216)) ([caffe5f](https://github.com/lightdash/lightdash/commit/caffe5f42ab929a227d9bdb4580d5290b9194a5e))
+
 # [3.530.0](https://github.com/lightdash/lightdash/compare/3.529.0...3.530.0) (2026-12-05)
 
 
