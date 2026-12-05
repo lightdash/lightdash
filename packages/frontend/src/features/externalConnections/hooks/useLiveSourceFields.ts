@@ -208,11 +208,11 @@ export const useRefreshLiveSourceFields = (
             await applyFields(fields);
             const changes = describeLiveSourceRefresh(summary);
             showToastSuccess({
-                title: 'Fields refreshed',
+                title: 'Catalog refreshed',
                 subtitle: changes
                     ? `Found ${changes}.`
                     : summary.changes.length > 0
-                      ? 'Some columns changed upstream.'
+                      ? 'Some columns changed in the catalog.'
                       : 'Nothing changed since the last refresh.',
                 action:
                     onShowChanges && summary.changes.length > 0
@@ -225,7 +225,7 @@ export const useRefreshLiveSourceFields = (
         },
         onError: ({ error }) => {
             showToastApiError({
-                title: 'Failed to refresh fields',
+                title: 'Failed to refresh the catalog',
                 apiError: error,
             });
         },

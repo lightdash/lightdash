@@ -10,9 +10,6 @@ import MantineModal from '../../../components/common/MantineModal';
 import { ChangeDiff } from '../../semanticStudio/ChangeDiff';
 import { ContentList } from './LiveSourceSwitchOffModal';
 
-/** How many columns of a table a change lists before "and N more". */
-const SHOWN_COLUMNS = 12;
-
 const TABLE_KINDS: Record<
     LiveSourceCatalogChangeImpact['kind'],
     { label: string; color: string }
@@ -160,12 +157,11 @@ const ModelYaml: FC<{ model: LiveSourceAffectedModel }> = ({ model }) => {
     );
 };
 
-/** One table changed upstream: its columns, then what each change affects. */
+/** One table changed upstream: its catalog diff, then what each changed column affects. */
 const TableChange: FC<{
     projectUuid: string;
     change: LiveSourceCatalogChangeImpact;
 }> = ({ projectUuid, change }) => {
-    const [showsAll, setShowsAll] = useState(false);
     const status = TABLE_KINDS[change.kind];
     const affected = change.models.flatMap((model) =>
         model.fields.map((field) => ({ model, field })),
@@ -175,13 +171,10 @@ const TableChange: FC<{
     const others = affected.filter(
         ({ field }) => field.column === null || !columnKeys.has(field.column),
     );
-    // Columns that affect something come first, so a long list doesn't hide them
-    const columns = [...change.columns].sort(
-        (a, b) =>
-            Number(affected.some(({ field }) => field.column === b.key)) -
-            Number(affected.some(({ field }) => field.column === a.key)),
+    // The diff shows every column; only those that affect a field are listed again
+    const affectingColumns = change.columns.filter((column) =>
+        affected.some(({ field }) => field.column === column.key),
     );
-    const shown = showsAll ? columns : columns.slice(0, SHOWN_COLUMNS);
     const yamlModels = change.models.filter(
         (model) => !model.saved && model.contentBefore !== model.contentAfter,
     );
@@ -201,35 +194,26 @@ const TableChange: FC<{
                         {status.label}
                     </Badge>
                 </Group>
-                {change.details.length > 0 ? (
-                    <Text fz="xs" c="dimmed">
-                        {change.details.join(', ')}
-                    </Text>
-                ) : null}
-                <Stack gap={6}>
-                    {shown.map((column) => (
-                        <ColumnChange
-                            key={column.key}
-                            projectUuid={projectUuid}
-                            column={column}
-                            affected={affected.filter(
-                                ({ field }) => field.column === column.key,
-                            )}
-                        />
-                    ))}
-                    {columns.length > shown.length ? (
-                        <Anchor
-                            component="button"
-                            type="button"
-                            fz="xs"
-                            onClick={() => setShowsAll(true)}
-                        >
-                            and {columns.length - shown.length} more columns
-                        </Anchor>
-                    ) : null}
-                </Stack>
-                {others.length > 0 ? (
-                    <Stack gap={4}>
+                <ChangeDiff
+                    modelName={change.table}
+                    change={change}
+                    variant="full"
+                />
+                {affectingColumns.length > 0 || others.length > 0 ? (
+                    <Stack gap={6}>
+                        <Text fz="xs" fw={500} c="dimmed">
+                            What it affects
+                        </Text>
+                        {affectingColumns.map((column) => (
+                            <ColumnChange
+                                key={column.key}
+                                projectUuid={projectUuid}
+                                column={column}
+                                affected={affected.filter(
+                                    ({ field }) => field.column === column.key,
+                                )}
+                            />
+                        ))}
                         {others.map((each) => (
                             <TouchedField
                                 key={`${each.model.model}:${each.field.fieldId}`}
@@ -238,7 +222,11 @@ const TableChange: FC<{
                             />
                         ))}
                     </Stack>
-                ) : null}
+                ) : (
+                    <Text fz="xs" c="dimmed">
+                        No saved model or chart reads these columns.
+                    </Text>
+                )}
                 {change.models.some(
                     ({ saved, fields }) => saved && fields.length > 0,
                 ) ? (
@@ -257,10 +245,10 @@ const TableChange: FC<{
 };
 
 /**
- * What a Refresh found changed upstream: the integration's tables and
- * columns new, gone or different, each with the fields that read it and
- * the saved charts and dashboards those fields are used by. A generated
- * model's YAML diff opens on request.
+ * What a Refresh found changed in the catalog: each table's diff, then
+ * the fields that read a changed column and the saved charts and
+ * dashboards those fields are used by. A generated model's YAML diff
+ * opens on request.
  */
 export const LiveSourceRefreshResultsModal: FC<{
     projectUuid: string;
@@ -270,7 +258,7 @@ export const LiveSourceRefreshResultsModal: FC<{
     <MantineModal
         opened
         onClose={onClose}
-        title="What changed upstream"
+        title="What changed in the catalog"
         size="xl"
         cancelLabel="Close"
     >

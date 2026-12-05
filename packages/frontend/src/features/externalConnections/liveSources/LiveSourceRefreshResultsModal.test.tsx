@@ -54,6 +54,10 @@ const changes: LiveSourceCatalogChangeImpact[] = [
         label: 'Deals',
         kind: 'changed',
         details: [],
+        contentBefore:
+            'table: deals\ncolumns:\n  - key: amount\n    type: string\n',
+        contentAfter:
+            'table: deals\ncolumns:\n  - key: amount\n    type: number\n',
         columns: [
             { key: 'priority', label: 'Priority', kind: 'added', details: [] },
             { key: 'source', label: 'Source', kind: 'removed', details: [] },
@@ -92,6 +96,8 @@ const changes: LiveSourceCatalogChangeImpact[] = [
         label: 'Tickets',
         kind: 'changed',
         details: [],
+        contentBefore: 'table: tickets\n',
+        contentAfter: 'table: tickets\n',
         columns: [
             {
                 key: 'priority',
@@ -124,6 +130,8 @@ const changes: LiveSourceCatalogChangeImpact[] = [
         label: 'Companies',
         kind: 'added',
         details: [],
+        contentBefore: null,
+        contentAfter: 'table: companies\n',
         columns: [{ key: 'name', label: 'Name', kind: 'added', details: [] }],
         models: [],
     },
@@ -146,17 +154,19 @@ const tableOf = (label: string) =>
     );
 
 describe('LiveSourceRefreshResultsModal', () => {
-    it('leads with the columns that changed upstream, and lists the charts a removed column breaks under it', () => {
+    it('leads with the catalog diff, then lists the charts a removed column breaks', () => {
         renderModal();
 
         const deals = tableOf('Deals');
         expect(deals.getByText('Changed')).toBeInTheDocument();
-        // The column that breaks a chart comes first
+        const [catalogDiff] = deals.getAllByTestId('diff');
+        expect(catalogDiff).toHaveTextContent('type: string');
+        expect(catalogDiff).toHaveTextContent('type: number');
+        // Only the column that affects a field is listed again
         const keys = deals
             .getAllByText(/^(priority|source|amount)$/)
             .map((element) => element.textContent);
-        expect(keys).toEqual(['source', 'priority', 'amount']);
-        expect(deals.getByText('type: string → number')).toBeInTheDocument();
+        expect(keys).toEqual(['source']);
         expect(
             deals.getByRole('link', { name: 'Deals by source' }),
         ).toHaveAttribute('href', '/projects/project-1/saved/chart-1');
@@ -175,11 +185,13 @@ describe('LiveSourceRefreshResultsModal', () => {
         renderModal();
 
         const deals = tableOf('Deals');
-        expect(deals.queryByTestId('diff')).not.toBeInTheDocument();
+        expect(deals.getAllByTestId('diff')).toHaveLength(1);
         await userEvent.click(
             deals.getByRole('button', { name: 'View deals.yml' }),
         );
-        expect(deals.getByTestId('diff')).toHaveTextContent('name: source');
+        expect(deals.getAllByTestId('diff')[1]).toHaveTextContent(
+            'name: source',
+        );
     });
 
     it('keeps saved YAML as it is and names its fields missing upstream', () => {

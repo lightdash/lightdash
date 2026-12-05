@@ -34,14 +34,14 @@ export const LiveSourceRefreshAction: FC<{
                 label={
                     scannedAt
                         ? dayjs(scannedAt).format('D MMM YYYY, HH:mm')
-                        : 'Fields have not been fetched yet'
+                        : 'The catalog has not been fetched yet'
                 }
                 withinPortal
             >
                 <Text fz="xs" c="dimmed" flex="none">
                     {scannedAt
-                        ? `Fields refreshed ${dayjs(scannedAt).fromNow()}`
-                        : 'Fields never refreshed'}
+                        ? `Catalog refreshed ${dayjs(scannedAt).fromNow()}`
+                        : 'Catalog never refreshed'}
                 </Text>
             </Tooltip>
             <Button
