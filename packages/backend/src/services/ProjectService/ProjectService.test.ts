@@ -468,6 +468,9 @@ const projectModel = {
         dbtSourceUuid: 'primary-source-uuid',
         dbtSourceName: 'dbt_project',
     })),
+    getDeploySourcePresence: vi
+        .fn<ProjectModel['getDeploySourcePresence']>()
+        .mockResolvedValue('first_source_with_dbt_connection'),
     getPrimaryDbtSourceBinding: vi.fn(async (): Promise<string | null> => null),
     getTablesConfiguration: vi.fn(async () => tablesConfiguration),
     updateTablesConfiguration: vi.fn(),
@@ -24402,6 +24405,68 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         expect(persistedManifest).toBeDefined();
     });
 
+    it('rejects Test & deploy publication when its first source is removed during compile', async () => {
+        const projectService = buildCompilationBoundaryService();
+        vi.mocked(projectService.featureFlagModel.get).mockImplementation(
+            async ({ featureFlagId }) => ({
+                id: featureFlagId,
+                enabled:
+                    featureFlagId === FeatureFlags.IndividualDbtSourceCompile,
+            }),
+        );
+        const adapter = {
+            async *prepareExploreStream() {
+                yield validExplore;
+            },
+            getLightdashProjectConfig: vi.fn().mockResolvedValue({}),
+            destroy: vi.fn(),
+        };
+        vi.spyOn(projectService, 'resolveCompileAdapter').mockResolvedValue({
+            adapter: adapter as unknown as ProjectAdapter,
+        });
+        const trx = {} as Parameters<
+            NonNullable<Parameters<ProjectModel['saveExploreStreamToCache']>[2]>
+        >[0];
+        let firstSourcePresent = true;
+        const getDeploySourcePresence = vi.fn<
+            ProjectModel['getDeploySourcePresence']
+        >(async () =>
+            firstSourcePresent
+                ? 'first_source_with_dbt_connection'
+                : 'first_source_without_dbt_connection',
+        );
+        projectModel.getDeploySourcePresence.mockImplementationOnce(
+            getDeploySourcePresence,
+        );
+        const publish = vi.fn();
+        projectModel.saveExploreStreamToCache.mockImplementationOnce(
+            async (_projectUuid, stream, beforeWrite) => {
+                for await (const _explore of stream) {
+                    firstSourcePresent = false;
+                }
+                await beforeWrite?.(trx, 'save');
+                publish();
+                return { cachedExploreUuids: [] };
+            },
+        );
+
+        await expect(
+            projectService.testAndCompileProject(
+                compileUser,
+                'projectUuid',
+                RequestMethod.WEB_APP,
+                'compile-job-uuid',
+                'project_connection_form',
+            ),
+        ).rejects.toThrow('A source was removed while this project compiled');
+        expect(getDeploySourcePresence).toHaveBeenCalledWith(
+            'projectUuid',
+            null,
+            trx,
+        );
+        expect(publish).not.toHaveBeenCalled();
+    });
+
     it('BC-7: test and deploy remains successful and warns when manifest publication fails', async () => {
         const projectService = buildCompilationBoundaryService();
         const warn = vi.spyOn(
@@ -31687,10 +31752,14 @@ describe('per-source compile state', () => {
         const refreshPreview = async ({
             enabled,
             sources,
+            upstreamSources = sources,
+            upstreamExploreToCopy = upstreamExplore,
             upstreamDbtConnectionType = DbtProjectType.NONE,
         }: {
             enabled: boolean;
             sources: ReturnType<typeof boundSource>[];
+            upstreamSources?: ReturnType<typeof boundSource>[];
+            upstreamExploreToCopy?: Explore;
             upstreamDbtConnectionType?: DbtProjectType;
         }) => {
             const additional = sources.filter((source) => !source.isPrimary);
@@ -31702,11 +31771,14 @@ describe('per-source compile state', () => {
                             source.dbtConnection.type !== DbtProjectType.NONE,
                     ),
                 ),
+                getSources: vi.fn(async (projectUuid: string) =>
+                    projectUuid === upstreamUuid ? upstreamSources : additional,
+                ),
                 getAllSourcesWithBindings: vi.fn(async () => sources),
             };
             const getAllExploresFromCache = vi.fn(async (projectUuid: string) =>
                 projectUuid === upstreamUuid
-                    ? { [upstreamExplore.name]: upstreamExplore }
+                    ? { [upstreamExploreToCopy.name]: upstreamExploreToCopy }
                     : {},
             );
             const service = getMockedProjectService(
@@ -31734,6 +31806,12 @@ describe('per-source compile state', () => {
                                       },
                                   },
                         ),
+                        getDbtSourceIdentity: vi.fn(
+                            async (projectUuid: string) => ({
+                                dbtSourceUuid: `${projectUuid}-first`,
+                                dbtSourceName: 'core',
+                            }),
+                        ),
                         getConnectionRoute: vi.fn(async () => 'single'),
                         getAllExploresFromCache,
                     } as unknown as ProjectModel,
@@ -31753,19 +31831,19 @@ describe('per-source compile state', () => {
                 async ({
                     exploreStream,
                 }: {
-                    exploreStream: AsyncIterable<{ name: string }>;
+                    exploreStream: AsyncIterable<Explore | ExploreError>;
                 }) => {
-                    const names: string[] = [];
+                    const explores: (Explore | ExploreError)[] = [];
                     for await (const explore of exploreStream)
-                        names.push(explore.name);
-                    return names;
+                        explores.push(explore);
+                    return explores;
                 },
             );
             const result = (
                 service as unknown as {
                     refreshTablesAndProjectConfig: (
                         ...args: unknown[]
-                    ) => Promise<unknown>;
+                    ) => Promise<(Explore | ExploreError)[]>;
                 }
             ).refreshTablesAndProjectConfig(
                 { userUuid: sessionAccount.user.id },
@@ -31806,7 +31884,7 @@ describe('per-source compile state', () => {
                 const { result, consume, withCompileAdapter } =
                     await refreshPreview({ enabled: false, sources });
 
-                await expect(result).resolves.toEqual([upstreamExplore.name]);
+                await expect(result).resolves.toEqual([upstreamExplore]);
                 expect(consume).toHaveBeenCalledTimes(1);
                 expect(withCompileAdapter).not.toHaveBeenCalled();
             },
@@ -31850,11 +31928,76 @@ describe('per-source compile state', () => {
                     upstreamDbtConnectionType: DbtProjectType.GITHUB,
                 });
 
-            await expect(result).resolves.toEqual([upstreamExplore.name]);
+            await expect(result).resolves.toEqual([upstreamExplore]);
             expect(consume).toHaveBeenCalledTimes(1);
             expect(
                 projectDbtSourcesModel.getAllSourcesWithBindings,
             ).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            {
+                name: 'uses local source IDs',
+                enabled: true,
+                sourceExists: true,
+            },
+            {
+                name: 'omits explores from a removed preview source',
+                enabled: true,
+                sourceExists: false,
+            },
+            {
+                name: 'uses upstream source IDs with the flag off',
+                enabled: false,
+                sourceExists: true,
+            },
+        ])('copying CLI explores $name', async ({ enabled, sourceExists }) => {
+            const upstreamSourceUuid = 'upstream-cli';
+            const localSourceUuid = 'preview-cli';
+            const cliExplore: Explore = {
+                ...validExplore,
+                tables: Object.fromEntries(
+                    Object.entries(validExplore.tables).map(([name, table]) => [
+                        name,
+                        { ...table, dbtSourceUuid: upstreamSourceUuid },
+                    ]),
+                ),
+                dbtModelIdentity: {
+                    sourceUuid: upstreamSourceUuid,
+                    sourceName: cliSource.name,
+                    modelName: validExplore.baseTable,
+                    packageName: 'core',
+                    uniqueId: 'model.core.orders',
+                },
+            };
+            const { result } = await refreshPreview({
+                enabled,
+                sources: sourceExists
+                    ? [{ ...cliSource, projectDbtSourceUuid: localSourceUuid }]
+                    : [],
+                upstreamSources: [
+                    { ...cliSource, projectDbtSourceUuid: upstreamSourceUuid },
+                ],
+                upstreamExploreToCopy: cliExplore,
+            });
+
+            const copies = await result;
+            if (!sourceExists) {
+                expect(copies).toEqual([]);
+                return;
+            }
+
+            const [copied] = copies;
+            const expectedUuid = enabled ? localSourceUuid : upstreamSourceUuid;
+            expect(
+                Object.values(copied.tables ?? {}).map(
+                    ({ dbtSourceUuid }) => dbtSourceUuid,
+                ),
+            ).toEqual(Object.keys(cliExplore.tables).map(() => expectedUuid));
+            expect(copied.dbtModelIdentity?.sourceUuid).toBe(expectedUuid);
+            expect(cliExplore.dbtModelIdentity?.sourceUuid).toBe(
+                upstreamSourceUuid,
+            );
         });
 
         test('compiles its own sources with the flag on when the upstream has no dbt connection', async () => {

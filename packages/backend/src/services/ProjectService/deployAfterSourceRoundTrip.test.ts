@@ -6,6 +6,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { ProjectService } from './ProjectService';
 import { validExplore } from './ProjectService.mock';
 
@@ -20,6 +21,7 @@ const deployedExplore = (name: string): Explore => ({
         [name]: {
             ...validExplore.tables.a,
             name,
+            dbtPackageName: 'core',
         },
     },
 });
@@ -29,6 +31,7 @@ type ProjectState = {
     dbtConnectionType: DbtProjectType;
     connectionRoute?: 'single' | 'multi';
     hasAdditionalSources?: boolean;
+    hasAllocations?: boolean;
     savedModelNames?: ReadonlySet<string> | null;
 };
 
@@ -37,6 +40,7 @@ const setup = ({
     dbtConnectionType,
     connectionRoute = 'single',
     hasAdditionalSources = false,
+    hasAllocations = true,
     savedModelNames = new Set(['orders', 'customers']),
 }: ProjectState) => {
     const projectModel = {
@@ -46,7 +50,19 @@ const setup = ({
             dbtSourceName: 'core',
         }),
         getPrimaryDbtSourceBinding: vi.fn().mockResolvedValue(null),
-        hasExploreNameAllocations: vi.fn().mockResolvedValue(true),
+        hasExploreNameAllocations: vi.fn().mockResolvedValue(hasAllocations),
+        getAllExploresFromCache: vi
+            .fn<ProjectModel['getAllExploresFromCache']>()
+            .mockResolvedValue({}),
+        assertSourceDeployOwnership: vi.fn().mockResolvedValue(undefined),
+        getLegacyPrimaryExploreNames: vi.fn().mockResolvedValue([]),
+        getDeploySourcePresence: vi
+            .fn()
+            .mockResolvedValue(
+                dbtConnectionType === DbtProjectType.NONE
+                    ? 'first_source_without_dbt_connection'
+                    : 'first_source_with_dbt_connection',
+            ),
         getPlainPrimaryExploreModelNames: vi
             .fn()
             .mockResolvedValue(savedModelNames),
@@ -61,7 +77,7 @@ const setup = ({
             dbtConnection: { type: dbtConnectionType },
         }),
         saveExploresToCache: vi
-            .fn()
+            .fn<ProjectModel['saveExploresToCache']>()
             .mockResolvedValue({ cachedExploreUuids: [] }),
     };
     const hasSources = vi.fn().mockResolvedValue(hasAdditionalSources);
@@ -70,7 +86,23 @@ const setup = ({
         projectModel,
         projectDbtSourcesModel: {
             hasSources,
-            getSourcesWithBindings: vi.fn().mockResolvedValue([]),
+            getSourcesWithBindings: vi.fn(async () =>
+                (await hasSources())
+                    ? [
+                          {
+                              projectDbtSourceUuid: 'finance',
+                              name: 'finance',
+                              isPrimary: false,
+                              dbtConnection: { type: DbtProjectType.NONE },
+                              warehouseConnectionUuid: null,
+                              warehouseLocation: {
+                                  database: null,
+                                  schema: null,
+                              },
+                          },
+                      ]
+                    : [],
+            ),
         },
         dbtSourceRefCatalogModel: {
             getProjectNames: vi.fn().mockResolvedValue([]),
@@ -117,6 +149,7 @@ const setup = ({
         complete: boolean | undefined,
         explores: Explore[],
         dbtModelNames?: string[],
+        sourceUuid: string | null = null,
     ) =>
         service.saveDeployExplores({
             userUuid: 'user',
@@ -125,7 +158,7 @@ const setup = ({
             compilationSource: 'cli_deploy',
             complete,
             dbtModelNames,
-            cliDeploy: { sourceUuid: null, target: null },
+            cliDeploy: { sourceUuid, target: null },
         });
     return { deploy, projectModel, prepareSourceDeploy, hasSources };
 };
@@ -150,9 +183,27 @@ describe('a deploy to a project that has one source again after a source was add
 
                 expect(projectModel.saveExploresToCache).toHaveBeenCalledWith(
                     'project',
-                    explores,
+                    [
+                        expect.objectContaining({
+                            tables: expect.objectContaining({
+                                orders: expect.objectContaining({
+                                    dbtSourceUuid: 'first',
+                                }),
+                            }),
+                        }),
+                        expect.objectContaining({
+                            tables: expect.objectContaining({
+                                customers: expect.objectContaining({
+                                    dbtSourceUuid: 'first',
+                                }),
+                            }),
+                        }),
+                    ],
                     undefined,
                     undefined,
+                    ...(dbtConnectionType === DbtProjectType.NONE
+                        ? []
+                        : [undefined, expect.any(Function)]),
                 );
                 expect(prepareSourceDeploy).not.toHaveBeenCalled();
             });
@@ -170,9 +221,20 @@ describe('a deploy to a project that has one source again after a source was add
 
                 expect(projectModel.saveExploresToCache).toHaveBeenCalledWith(
                     'project',
-                    explores,
+                    [
+                        expect.objectContaining({
+                            tables: expect.objectContaining({
+                                orders: expect.objectContaining({
+                                    dbtSourceUuid: 'first',
+                                }),
+                            }),
+                        }),
+                    ],
                     false,
                     ['orders'],
+                    ...(dbtConnectionType === DbtProjectType.NONE
+                        ? []
+                        : [undefined, expect.any(Function)]),
                 );
                 expect(prepareSourceDeploy).not.toHaveBeenCalled();
             });
@@ -281,9 +343,89 @@ describe('a deploy to a project that has one source again after a source was add
 
         expect(projectModel.saveExploresToCache).toHaveBeenCalledWith(
             'project',
-            explores,
+            [
+                expect.objectContaining({
+                    tables: expect.objectContaining({
+                        customers: expect.objectContaining({
+                            dbtSourceUuid: 'first',
+                        }),
+                    }),
+                }),
+            ],
             undefined,
             undefined,
         );
     });
+});
+
+describe('source ownership of partial CLI deploys', () => {
+    test('refuses a named partial deploy before the first allocation', async () => {
+        const { deploy, projectModel } = setup({
+            individualDbtSourceCompile: true,
+            dbtConnectionType: DbtProjectType.NONE,
+            hasAdditionalSources: true,
+            hasAllocations: false,
+        });
+
+        await expect(
+            deploy(false, [deployedExplore('orders')], ['orders'], 'finance'),
+        ).rejects.toThrow(incompleteDeployRefusal);
+        expect(projectModel.saveExploresToCache).not.toHaveBeenCalled();
+    });
+
+    test('refuses an unnamed partial deploy to several sources before the first allocation', async () => {
+        const { deploy, projectModel } = setup({
+            individualDbtSourceCompile: true,
+            dbtConnectionType: DbtProjectType.NONE,
+            hasAdditionalSources: true,
+            hasAllocations: false,
+        });
+
+        await expect(
+            deploy(false, [deployedExplore('orders')], ['orders']),
+        ).rejects.toThrow(incompleteDeployRefusal);
+        expect(projectModel.saveExploresToCache).not.toHaveBeenCalled();
+    });
+
+    test('keeps the legacy response for named partial deploys with the flag off', async () => {
+        const { deploy } = setup({
+            individualDbtSourceCompile: false,
+            dbtConnectionType: DbtProjectType.NONE,
+            hasAdditionalSources: true,
+            hasAllocations: false,
+        });
+
+        await expect(
+            deploy(false, [deployedExplore('orders')], ['orders'], 'finance'),
+        ).resolves.toBe('job');
+    });
+
+    test.each([null, 'first'])(
+        'a later complete deploy with source %s can identify an explore saved by a partial deploy',
+        async (sourceUuid) => {
+            const { deploy, projectModel, hasSources, prepareSourceDeploy } =
+                setup({
+                    individualDbtSourceCompile: true,
+                    dbtConnectionType: DbtProjectType.NONE,
+                });
+            await deploy(false, [deployedExplore('orders')], ['orders']);
+            const saved = projectModel.saveExploresToCache.mock.calls[0][1];
+            projectModel.getAllExploresFromCache.mockResolvedValue({
+                orders: saved[0],
+            });
+            hasSources.mockResolvedValue(true);
+
+            await expect(
+                deploy(
+                    true,
+                    [deployedExplore('orders')],
+                    undefined,
+                    sourceUuid,
+                ),
+            ).resolves.toBe('job');
+            expect(prepareSourceDeploy).toHaveBeenCalledWith(
+                expect.objectContaining({ projectDbtSourceUuid: 'first' }),
+            );
+        },
+    );
 });

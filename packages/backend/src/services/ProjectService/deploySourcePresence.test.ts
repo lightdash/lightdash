@@ -6,6 +6,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { ProjectService } from './ProjectService';
 import { validExplore } from './ProjectService.mock';
 
@@ -36,18 +37,37 @@ const presenceReads = (atStart: string, inTransaction: string) => {
 const setup = ({
     individualDbtSourceCompile,
     sourceUuid,
+    hasAdditionalSources = true,
+    connectionRoute = 'multi',
     atStart,
     inTransaction,
 }: {
     individualDbtSourceCompile: boolean;
-    sourceUuid: string;
+    sourceUuid: string | null;
+    hasAdditionalSources?: boolean;
+    connectionRoute?: 'single' | 'multi';
     atStart: string;
     inTransaction: string;
 }) => {
     const { trx, read } = presenceReads(atStart, inTransaction);
     const published = vi.fn();
     const projectModel = {
-        getConnectionRoute: vi.fn().mockResolvedValue('multi'),
+        getConnectionRoute: vi.fn().mockResolvedValue(connectionRoute),
+        hasExploreNameAllocations: vi.fn().mockResolvedValue(false),
+        saveExploresToCache: vi.fn<ProjectModel['saveExploresToCache']>(
+            async (
+                _projectUuid,
+                explores,
+                _complete,
+                _dbtModelNames,
+                _version,
+                beforeWrite,
+            ) => {
+                await beforeWrite?.(trx as never, explores);
+                published();
+                return { cachedExploreUuids: [] };
+            },
+        ),
         getSummary: vi.fn().mockResolvedValue({
             projectUuid: 'project',
             organizationUuid: 'organization',
@@ -74,7 +94,7 @@ const setup = ({
         lightdashConfig: lightdashConfigMock,
         projectModel,
         projectDbtSourcesModel: {
-            hasSources: vi.fn().mockResolvedValue(true),
+            hasSources: vi.fn().mockResolvedValue(hasAdditionalSources),
             getSourcesWithBindings: vi.fn().mockResolvedValue([
                 {
                     projectDbtSourceUuid: 'finance-source',
@@ -137,7 +157,9 @@ const setup = ({
             userUuid: 'user',
             projectUuid: 'project',
             explores: [
-                deployedExplore(sourceUuid === 'first' ? 'orders' : 'refunds'),
+                deployedExplore(
+                    sourceUuid === 'finance-source' ? 'refunds' : 'orders',
+                ),
             ],
             compilationSource: 'cli_deploy',
             complete: true,
@@ -225,3 +247,22 @@ describe('a deploy whose source is removed while it runs', () => {
         expect(published).toHaveBeenCalledOnce();
     });
 });
+
+describe.each(['single', 'multi'] as const)(
+    'a deploy to its only source on a %s connection route',
+    (connectionRoute) => {
+        test('rejects publication after removal of the only source', async () => {
+            const { deploy, published } = setup({
+                individualDbtSourceCompile: true,
+                sourceUuid: null,
+                hasAdditionalSources: false,
+                connectionRoute,
+                atStart: 'first_source_with_dbt_connection',
+                inTransaction: 'first_source_without_dbt_connection',
+            });
+
+            await expect(deploy()).rejects.toThrow(removedWhileDeploying);
+            expect(published).not.toHaveBeenCalled();
+        });
+    },
+);

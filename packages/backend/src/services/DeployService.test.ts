@@ -180,6 +180,9 @@ describe('DeployService', () => {
                     dbtModelNames,
                     cliDeploy: { sourceUuid: null, target: null },
                 }),
+                expect.objectContaining({
+                    organizationUuid: expect.any(String),
+                }),
             );
         },
     );
@@ -258,6 +261,7 @@ describe('DeployService', () => {
                     target: { database: 'finance' },
                 },
             }),
+            expect.objectContaining({ organizationUuid: expect.any(String) }),
         );
         expect(trackCliSourceDeploy).toHaveBeenCalledExactlyOnceWith(
             {
