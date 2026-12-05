@@ -394,6 +394,104 @@ describe('full SQL on live tables', async () => {
         });
     });
 
+    describe('pushes the WHERE conditions of the SELECT reading it down', () => {
+        it('reads the dates an outer filter on a CTE names, not the default ones', async () => {
+            const { compiled, result } = await runSql(
+                `WITH daily AS (
+                    SELECT posthog_events_date, posthog_events_event_count
+                    FROM live.posthog_events GROUP BY 1
+                 )
+                 SELECT COUNT(*) AS days, SUM(posthog_events_event_count) AS events
+                 FROM daily d
+                 WHERE d.posthog_events_date > DATE '2026-07-31'`,
+                EVENTS,
+                [
+                    {
+                        posthog_events_date: '2026-08-01',
+                        posthog_events_event_count: 3,
+                    },
+                    {
+                        posthog_events_date: '2026-11-20',
+                        posthog_events_event_count: 4,
+                    },
+                ],
+            );
+            expect(compiled.metricQuery.filters.dimensions).toMatchObject({
+                and: [{ target: { fieldId: 'posthog_events_date' } }],
+            });
+            expect(
+                getLiveSqlNotices({
+                    explore: EVENTS,
+                    metricQuery: compiled.metricQuery,
+                    label: 'PostHog',
+                }),
+            ).toEqual([]);
+            expect(result.rows).toEqual([{ days: 2, events: 7 }]);
+        });
+
+        it('filters the dimension a renamed column reads, and keeps conditions on totals in DuckDB', async () => {
+            const { compiled, result } = await runSql(
+                `SELECT * FROM (
+                    SELECT salesforce_opportunities_stage_name AS stage, salesforce_opportunities_count AS deals
+                    FROM live.salesforce_opportunities GROUP BY 1
+                 ) t WHERE t.stage = 'B' AND deals > 1`,
+                OPPORTUNITIES,
+                [
+                    {
+                        salesforce_opportunities_stage_name: 'B',
+                        salesforce_opportunities_count: 9,
+                    },
+                ],
+            );
+            expect(compiled.metricQuery.filters.dimensions).toMatchObject({
+                and: [
+                    {
+                        target: {
+                            fieldId: 'salesforce_opportunities_stage_name',
+                        },
+                        values: ['B'],
+                    },
+                ],
+            });
+            expect(compiled.metricQuery.filters.metrics).toBeUndefined();
+            expect(result.rows).toEqual([{ stage: 'B', deals: 9 }]);
+        });
+
+        it.each([
+            [
+                'limits its rows',
+                'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities GROUP BY 1 ORDER BY 1 LIMIT 2',
+            ],
+            [
+                'windows its rows',
+                'SELECT salesforce_opportunities_stage_name AS stage, ROW_NUMBER() OVER () AS n FROM live.salesforce_opportunities',
+            ],
+        ])(
+            'keeps the conditions in DuckDB when the SELECT %s, which filtering first changes',
+            async (_, inner) => {
+                const { metricQuery } = await compileLiveSql({
+                    sql: `WITH s AS (${inner}) SELECT * FROM s WHERE stage = 'B'`,
+                    explore: OPPORTUNITIES,
+                    limit: undefined,
+                });
+                expect(metricQuery.filters).toEqual({});
+            },
+        );
+
+        it('keeps the conditions in DuckDB when two SELECTs read the CTE', async () => {
+            const { metricQuery } = await compileLiveSql({
+                sql: `WITH s AS (
+                    SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities GROUP BY 1
+                 )
+                 SELECT stage FROM s WHERE stage = 'B'
+                 UNION ALL SELECT stage FROM s`,
+                explore: OPPORTUNITIES,
+                limit: undefined,
+            });
+            expect(metricQuery.filters).toEqual({});
+        });
+    });
+
     it('refuses an outer SUM over a total that doesn’t add up, naming it', async () => {
         const refusal = await refusalOf(() =>
             compileLiveSql({

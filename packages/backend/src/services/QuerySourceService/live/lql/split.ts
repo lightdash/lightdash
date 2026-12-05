@@ -340,6 +340,176 @@ const assertSumsAddUp = ({
 };
 
 /**
+ * The SELECT reading `live.<table>` with the WHERE conditions of the one
+ * SELECT reading it in turn (as a CTE or a subquery) added to its own, when
+ * they filter dimensions it passes through unchanged: filtering its rows
+ * first gives the same rows, and the vendor reads only those. A condition
+ * stays with DuckDB alone when the SELECT limits, windows or qualifies its
+ * rows, when the condition reads anything else, or when no filter says it.
+ */
+const withOuterFilters = ({
+    tree,
+    liveSelect,
+    table,
+    explore,
+    fields,
+}: {
+    tree: unknown;
+    liveSelect: Json;
+    table: Json & LqlBaseTable;
+    explore: Explore;
+    fields: Map<string, Field>;
+}): Json => {
+    const select = liveSelect as Json & LqlSelect;
+    const selectList = liveSelect.select_list as Json[];
+    if (
+        hasLimit(select) ||
+        liveSelect.qualify ||
+        selectList.some((item) => item.class === 'WINDOW')
+    ) {
+        return liveSelect;
+    }
+    // The CTE it is, if any
+    let cteName: string | null = null;
+    walk(tree, (node) => {
+        if (!isObject(node.cte_map) || !Array.isArray(node.cte_map.map)) {
+            return;
+        }
+        node.cte_map.map.forEach((entry) => {
+            if (
+                isObject(entry) &&
+                isObject(entry.value) &&
+                isObject(entry.value.query) &&
+                entry.value.query.node === liveSelect &&
+                typeof entry.key === 'string'
+            ) {
+                cteName = entry.key.toLowerCase();
+            }
+        });
+    });
+    const isCteRef = (node: unknown) =>
+        isObject(node) &&
+        node.type === 'BASE_TABLE' &&
+        !node.schema_name &&
+        cteName !== null &&
+        String(node.table_name).toLowerCase() === cteName;
+    const isItself = (node: unknown) =>
+        isObject(node) &&
+        ((node.type === 'SUBQUERY' &&
+            isObject(node.subquery) &&
+            node.subquery.node === liveSelect) ||
+            isCteRef(node));
+    let references = 0;
+    walk(tree, (node) => {
+        if (isCteRef(node)) references += 1;
+    });
+    const readers: Json[] = [];
+    walk(tree, (node) => {
+        if (node.type === 'SELECT_NODE' && isItself(node.from_table)) {
+            readers.push(node);
+        }
+    });
+    if (readers.length !== 1 || (cteName !== null && references !== 1)) {
+        return liveSelect;
+    }
+    const [reader] = readers;
+    if (!reader.where_clause) return liveSelect;
+    const readerTable = reader.from_table as Json;
+    const qualifiers = new Set(
+        [readerTable.alias, readerTable.table_name, cteName]
+            .filter((name): name is string => typeof name === 'string')
+            .map((name) => name.toLowerCase()),
+    );
+    // What each column it returns reads: a dimension, unchanged
+    const isDimension = (name: string) =>
+        fields.get(name)?.fieldType === 'dimension';
+    const sources = new Map<string, string>();
+    selectList.forEach((item) => {
+        if (item.class === 'STAR' && !liveSelect.group_expressions) {
+            fields.forEach((field, name) => {
+                if (field.fieldType === 'dimension') sources.set(name, name);
+            });
+        }
+        if (item.class !== 'COLUMN_REF') return;
+        const parts = item.column_names as string[];
+        const source = parts[parts.length - 1].toLowerCase();
+        if (!isDimension(source)) return;
+        sources.set((String(item.alias || '') || source).toLowerCase(), source);
+    });
+    const toPushed = (conjunct: LqlExpression): LqlExpression | null => {
+        let pushable = true;
+        walk(conjunct, (node) => {
+            if (
+                node.class === 'SUBQUERY' ||
+                node.class === 'WINDOW' ||
+                node.class === 'STAR'
+            ) {
+                pushable = false;
+            }
+            if (node.class !== 'COLUMN_REF') return;
+            const parts = (node.column_names as string[]).map((part) =>
+                part.toLowerCase(),
+            );
+            const qualified =
+                parts.length === 1 ||
+                (parts.length === 2 && qualifiers.has(parts[0]));
+            if (!qualified || !sources.has(parts[parts.length - 1])) {
+                pushable = false;
+            }
+        });
+        if (!pushable) return null;
+        const rename = (node: unknown): unknown => {
+            if (Array.isArray(node)) return node.map(rename);
+            if (!isObject(node)) return node;
+            if (node.class === 'COLUMN_REF') {
+                const parts = node.column_names as string[];
+                return {
+                    ...node,
+                    column_names: [
+                        sources.get(parts[parts.length - 1].toLowerCase()),
+                    ],
+                };
+            }
+            return Object.fromEntries(
+                Object.entries(node).map(([key, value]) => [
+                    key,
+                    rename(value),
+                ]),
+            );
+        };
+        const pushed = rename(conjunct) as LqlExpression;
+        try {
+            compileLqlWhere(pushed, explore, table);
+            return pushed;
+        } catch (e) {
+            if (e instanceof LqlUnsupportedError) return null;
+            throw e;
+        }
+    };
+    const pushed = getConjuncts(reader.where_clause as LqlExpression)
+        .map(toPushed)
+        .filter((conjunct): conjunct is LqlExpression => conjunct !== null);
+    if (pushed.length === 0) return liveSelect;
+    const conjuncts = [
+        ...(liveSelect.where_clause ? [liveSelect.where_clause] : []),
+        ...pushed,
+    ];
+    return {
+        ...liveSelect,
+        where_clause:
+            conjuncts.length === 1
+                ? conjuncts[0]
+                : {
+                      class: 'CONJUNCTION',
+                      type: 'CONJUNCTION_AND',
+                      alias: '',
+                      query_location: 0,
+                      children: conjuncts,
+                  },
+    };
+};
+
+/**
  * Splits SQL on one live table between the vendor and DuckDB. The SELECT
  * reading `live.<table>` runs as a live query when it is one: fields,
  * WHERE filters, GROUP BY, HAVING, ORDER BY and LIMIT, with totals the
@@ -351,7 +521,7 @@ const assertSumsAddUp = ({
  * the query refuses.
  */
 export const splitLiveSql = async ({
-    tree,
+    tree: input,
     explore,
     label,
     maxRows,
@@ -365,15 +535,28 @@ export const splitLiveSql = async ({
     maxRows: number;
 }): Promise<LiveSqlSplit> => {
     if (
-        !isObject(tree) ||
-        !Array.isArray(tree.statements) ||
-        tree.statements.length !== 1
+        !isObject(input) ||
+        !Array.isArray(input.statements) ||
+        input.statements.length !== 1
     ) {
         throw refuseSql(label, 'run one query at a time');
     }
-    const table = assertReadsOnlyItsTable(tree, label);
+    const table = assertReadsOnlyItsTable(input, label);
     const fields = getVisibleFields(explore);
-    const liveSelect = findLiveSelect(tree, table);
+    const readSelect = findLiveSelect(input, table);
+    const liveSelect =
+        readSelect &&
+        withOuterFilters({
+            tree: input,
+            liveSelect: readSelect,
+            table,
+            explore,
+            fields,
+        });
+    const tree =
+        readSelect && liveSelect !== readSelect
+            ? replaceNode(input, readSelect, liveSelect)
+            : input;
     const pushed = liveSelect && compilePushedSelect(liveSelect, explore);
 
     if (liveSelect && pushed) {
