@@ -7,14 +7,14 @@ import {
 import { GITHUB_TABLES } from './catalog';
 
 const COUNT_AI_HINT =
-    "Comes from GitHub search's total, so it cannot be split by any dimension: use it alone (with filters) or list rows without it.";
+    "Alone, it is GitHub search's total for the filters (one call, any size); split by dimensions, it counts the rows read, at most 1,000.";
 
 const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
     name: 'pull_requests',
     table: 'pull_requests',
     label: 'Pull requests',
     description: 'Pull requests in one GitHub repository.',
-    aiHint: "Read live from GitHub search. Count is GitHub's total for the filters and cannot be split by any dimension: query Count alone with filters, or list rows without Count. Listing reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days.",
+    aiHint: "Read live from GitHub search. Count alone is GitHub's total for the filters; split by dimensions, it counts the pull requests read. A query reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days.",
     dimensions: [
         {
             column: 'number',
@@ -100,7 +100,7 @@ const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
             name: 'count',
             column: 'total_count',
             label: 'Count',
-            type: MetricType.NUMBER,
+            type: MetricType.COUNT,
             description: 'Number of pull requests that match the filters.',
             aiHint: COUNT_AI_HINT,
         },
@@ -113,7 +113,7 @@ const GITHUB_ISSUES_MODEL: LiveDefaultModel = {
     label: 'Issues',
     description:
         'Issues in one GitHub repository, not including pull requests.',
-    aiHint: "Read live from GitHub search. Count is GitHub's total for the filters and cannot be split by any dimension: query Count alone with filters, or list rows without Count. Listing reads at most 1,000 issues. Text filters match whole words. Dates are UTC days.",
+    aiHint: "Read live from GitHub search. Count alone is GitHub's total for the filters; split by dimensions, it counts the issues read. A query reads at most 1,000 issues. Text filters match whole words. Dates are UTC days.",
     dimensions: [
         {
             column: 'number',
@@ -193,7 +193,7 @@ const GITHUB_ISSUES_MODEL: LiveDefaultModel = {
             name: 'count',
             column: 'total_count',
             label: 'Count',
-            type: MetricType.NUMBER,
+            type: MetricType.COUNT,
             description: 'Number of issues that match the filters.',
             aiHint: COUNT_AI_HINT,
         },
