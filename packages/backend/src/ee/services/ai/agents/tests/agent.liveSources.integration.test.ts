@@ -15,6 +15,7 @@ import {
     type IntegrationTestContext,
 } from '../../../../../vitest.setup.integration';
 import { type ExternalConnectionModel } from '../../../../models/ExternalConnectionModel';
+import { type LiveSourceModel } from '../../../../models/LiveSourceModel';
 import { promptAndGetToolCalls } from './utils/testHelpers';
 
 const hasApiKey = !!(
@@ -115,6 +116,7 @@ describeOrSkip('live source selection', () => {
     let context: IntegrationTestContext;
     let agent: AiAgent;
     let connectionModel: ExternalConnectionModel;
+    let liveSourceModel: LiveSourceModel;
     const seededUuids: string[] = [];
 
     const seed = async (source: SeededSource) => {
@@ -141,7 +143,7 @@ describeOrSkip('live source selection', () => {
             config,
         );
         seededUuids.push(externalConnectionUuid);
-        await connectionModel.claimLiveSourceName(
+        await liveSourceModel.claimLiveSourceName(
             SEED_PROJECT.project_uuid,
             externalConnectionUuid,
             [source.prefix],
@@ -178,6 +180,9 @@ describeOrSkip('live source selection', () => {
         connectionModel = context.app
             .getModels()
             .getExternalConnectionModel<ExternalConnectionModel>();
+        liveSourceModel = context.app
+            .getModels()
+            .getLiveSourceModel<LiveSourceModel>();
         agent = await getServices(context.app).aiAgentService.createAgent(
             context.testUser,
             {

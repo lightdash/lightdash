@@ -3,7 +3,7 @@ import {
     type LiveSourceRateLimitSettings,
 } from '@lightdash/common';
 import { type LiveRateLimits } from '../../../services/QuerySourceService/live/spec/types';
-import { type ApiSourceRateUsageSnapshot } from '../../models/ExternalConnectionModel';
+import { type ApiSourceRateUsageSnapshot } from '../../models/LiveSourceModel';
 
 /**
  * Lightdash's usage of each limit in force, from the gate's stored state.

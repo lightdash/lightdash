@@ -5,7 +5,7 @@ import {
 import { fromSession } from '../../../auth/account';
 import { toFailedScan } from '../../../services/QuerySourceService/live/integrations/postHog/catalog';
 import { type UserService } from '../../../services/UserService';
-import { type ExternalConnectionModel } from '../../models/ExternalConnectionModel';
+import { type LiveSourceModel } from '../../models/LiveSourceModel';
 import { type ExternalConnectionService } from '../../services/ExternalConnectionService/ExternalConnectionService';
 
 type Dependencies = {
@@ -14,10 +14,7 @@ type Dependencies = {
         ExternalConnectionService,
         'scanApiSourceSchema'
     >;
-    externalConnectionModel: Pick<
-        ExternalConnectionModel,
-        'setApiSourceSchema'
-    >;
+    liveSourceModel: Pick<LiveSourceModel, 'setApiSourceSchema'>;
 };
 
 /** Scans as the user who saved the connection, so the scan has the same access they do. */
@@ -31,7 +28,7 @@ export const scanApiSourceSchema =
                 payload.organizationUuid,
             );
         } catch (error) {
-            await deps.externalConnectionModel.setApiSourceSchema(
+            await deps.liveSourceModel.setApiSourceSchema(
                 payload.externalConnectionUuid,
                 toFailedScan(error),
             );

@@ -208,11 +208,12 @@ import {
     SecureFetchError,
     type AllowedPrivateHostCidrs,
 } from '../../../utils/secureFetch/secureFetch';
+import { type ExternalConnectionModel } from '../../models/ExternalConnectionModel';
 import {
     type DeletedLiveSource,
-    type ExternalConnectionModel,
     type LiveSourceEdits,
-} from '../../models/ExternalConnectionModel';
+    type LiveSourceModel,
+} from '../../models/LiveSourceModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import { generateExternalConnectionConfigProposal } from '../ai/agents/externalConnectionConfigGenerator';
 import { getModel } from '../ai/models';
@@ -302,6 +303,7 @@ type ExternalConnectionServiceArguments = {
     allowedPrivateHostCidrs: AllowedPrivateHostCidrs;
     analytics: LightdashAnalytics;
     externalConnectionModel: ExternalConnectionModel;
+    liveSourceModel: LiveSourceModel;
     appModel: AppModel;
     appGenerateService: AppGenerateService;
     embedService: EmbedService;
@@ -445,6 +447,8 @@ export class ExternalConnectionService extends BaseService {
 
     private readonly externalConnectionModel: ExternalConnectionModel;
 
+    private readonly liveSourceModel: LiveSourceModel;
+
     private readonly appModel: AppModel;
 
     private readonly appGenerateService: AppGenerateService;
@@ -489,6 +493,7 @@ export class ExternalConnectionService extends BaseService {
         this.allowedPrivateHostCidrs = args.allowedPrivateHostCidrs;
         this.analytics = args.analytics;
         this.externalConnectionModel = args.externalConnectionModel;
+        this.liveSourceModel = args.liveSourceModel;
         this.appModel = args.appModel;
         this.appGenerateService = args.appGenerateService;
         this.embedService = args.embedService;
@@ -501,7 +506,7 @@ export class ExternalConnectionService extends BaseService {
         this.lightdashConfig = args.lightdashConfig;
         this.encryptionUtil = args.encryptionUtil;
         this.apiSourceCallLimiter = new ApiSourceCallLimiter({
-            model: args.externalConnectionModel,
+            model: args.liveSourceModel,
             metrics: args.prometheusMetrics,
         });
         this.orgAiCopilotConfigResolver = args.orgAiCopilotConfigResolver;
@@ -1345,7 +1350,7 @@ export class ExternalConnectionService extends BaseService {
             isLiveSource &&
             isEqual(updated.apiSource, existing.apiSource) &&
             hasLiveRefresh(
-                await this.externalConnectionModel.getLiveSourceFieldState(
+                await this.liveSourceModel.getLiveSourceFieldState(
                     connectionUuid,
                 ),
             );
@@ -1700,7 +1705,7 @@ export class ExternalConnectionService extends BaseService {
         const windowDays =
             this.lightdashConfig.scheduler.queryHistory.cleanup.retentionDays;
         const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
-        const usage = await this.externalConnectionModel.getApiSourceUsage(
+        const usage = await this.liveSourceModel.getApiSourceUsage(
             projectUuid,
             since,
         );
@@ -1869,7 +1874,7 @@ export class ExternalConnectionService extends BaseService {
                 `The freshness window must be a whole number of seconds from ${LIVE_SOURCE_CACHE_TTL_MIN_SECONDS} to ${LIVE_SOURCE_CACHE_TTL_MAX_SECONDS}`,
             );
         }
-        await this.externalConnectionModel.setLiveSourceCacheTtl(
+        await this.liveSourceModel.setLiveSourceCacheTtl(
             connectionUuid,
             ttlSeconds,
         );
@@ -1922,12 +1927,12 @@ export class ExternalConnectionService extends BaseService {
                 settings,
             )
         ) {
-            await this.externalConnectionModel.deleteApiSourceRateBucket(
+            await this.liveSourceModel.deleteApiSourceRateBucket(
                 connectionUuid,
                 LIVE_SOURCE_DAILY_RATE_LIMIT.id,
             );
         }
-        await this.externalConnectionModel.setLiveSourceRateLimits(
+        await this.liveSourceModel.setLiveSourceRateLimits(
             connectionUuid,
             hasRateLimitSettings(settings) ? settings : null,
         );
@@ -2001,7 +2006,7 @@ export class ExternalConnectionService extends BaseService {
             connection.organizationUuid,
             rule,
         );
-        await this.externalConnectionModel.setLiveSourceAccessRule(
+        await this.liveSourceModel.setLiveSourceAccessRule(
             connectionUuid,
             accessRule,
         );
@@ -2015,7 +2020,7 @@ export class ExternalConnectionService extends BaseService {
             }
         } catch (error) {
             // The explores still carry the old rule, so the stored rule goes back to match them.
-            await this.externalConnectionModel.setLiveSourceAccessRule(
+            await this.liveSourceModel.setLiveSourceAccessRule(
                 connectionUuid,
                 connection.accessRule ?? null,
             );
@@ -2087,7 +2092,7 @@ export class ExternalConnectionService extends BaseService {
     private async purgeAfterCredentialChange(
         connectionUuid: string,
     ): Promise<void> {
-        await this.externalConnectionModel.purgeLiveSourceCache(
+        await this.liveSourceModel.purgeLiveSourceCache(
             connectionUuid,
             new Date(),
         );
@@ -2104,7 +2109,7 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             connectionUuid,
         );
-        await this.externalConnectionModel.purgeLiveSourceCache(
+        await this.liveSourceModel.purgeLiveSourceCache(
             connectionUuid,
             new Date(),
         );
@@ -2186,10 +2191,9 @@ export class ExternalConnectionService extends BaseService {
         }
         const { connector } = apiSource;
         const { externalConnectionUuid } = connection;
-        const previous =
-            await this.externalConnectionModel.getLiveSourceFieldState(
-                externalConnectionUuid,
-            );
+        const previous = await this.liveSourceModel.getLiveSourceFieldState(
+            externalConnectionUuid,
+        );
         const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
                 const { integration, settings, runtime } =
@@ -2248,7 +2252,7 @@ export class ExternalConnectionService extends BaseService {
             const at = new Date().toISOString();
             current = {
                 ...previous,
-                ...(await this.externalConnectionModel.updateLiveSourceEdits(
+                ...(await this.liveSourceModel.updateLiveSourceEdits(
                     externalConnectionUuid,
                     (stored) => {
                         const next = {
@@ -2329,10 +2333,9 @@ export class ExternalConnectionService extends BaseService {
             getLiveSourceCatalog(connector, current),
         );
         if (catalogChanges.length === 0) return [];
-        const stored =
-            await this.externalConnectionModel.getLiveSourceStoredModels(
-                externalConnectionUuid,
-            );
+        const stored = await this.liveSourceModel.getLiveSourceStoredModels(
+            externalConnectionUuid,
+        );
         const toFiles = (state: LiveSourceFieldState) => {
             const { generated, toFile } =
                 ExternalConnectionService.toLiveSourceModelFiles({
@@ -2347,13 +2350,12 @@ export class ExternalConnectionService extends BaseService {
             toFiles(previous),
             toFiles(current),
         );
-        const refreshUuid =
-            await this.externalConnectionModel.recordLiveSourceRefresh({
-                externalConnectionUuid,
-                userUuid: account.user.id,
-                changes: catalogChanges,
-            });
-        await this.externalConnectionModel.recordLiveSourceModelChanges({
+        const refreshUuid = await this.liveSourceModel.recordLiveSourceRefresh({
+            externalConnectionUuid,
+            userUuid: account.user.id,
+            changes: catalogChanges,
+        });
+        await this.liveSourceModel.recordLiveSourceModelChanges({
             externalConnectionUuid,
             source: 'refresh',
             userUuid: account.user.id,
@@ -2412,9 +2414,7 @@ export class ExternalConnectionService extends BaseService {
         connectionUuid: string,
     ): Promise<LiveSourceRefresh[]> {
         await this.getOwnedConnection(account, projectUuid, connectionUuid);
-        return this.externalConnectionModel.getLiveSourceRefreshes(
-            connectionUuid,
-        );
+        return this.liveSourceModel.getLiveSourceRefreshes(connectionUuid);
     }
 
     /** Every explore name a source has: its declared explores, and the ones its scan adds. */
@@ -2443,13 +2443,13 @@ export class ExternalConnectionService extends BaseService {
         }: { keepFields?: boolean; trx?: Knex.Transaction } = {},
     ): Promise<Explore[]> {
         const { externalConnectionUuid, projectUuid } = connection;
-        return this.externalConnectionModel.withLiveSourceBuildLock(
+        return this.liveSourceModel.withLiveSourceBuildLock(
             externalConnectionUuid,
             async (lockTrx) => {
                 const [sourceName, loaded, stored, storedModels] =
                     await Promise.all([
                         this.resolveLiveSourceName(connection, apiSource),
-                        this.externalConnectionModel.getLiveSourceFieldState(
+                        this.liveSourceModel.getLiveSourceFieldState(
                             externalConnectionUuid,
                             lockTrx,
                         ),
@@ -2457,7 +2457,7 @@ export class ExternalConnectionService extends BaseService {
                         this.externalConnectionModel.findByUuid(
                             externalConnectionUuid,
                         ),
-                        this.externalConnectionModel.getLiveSourceStoredModels(
+                        this.liveSourceModel.getLiveSourceStoredModels(
                             externalConnectionUuid,
                             lockTrx,
                         ),
@@ -2491,7 +2491,7 @@ export class ExternalConnectionService extends BaseService {
                     !isEqual(kept.fields, loaded.fields) ||
                     !isEqual(kept.explores, loaded.explores);
                 if (isPinned) {
-                    await this.externalConnectionModel.updateLiveSourceEdits(
+                    await this.liveSourceModel.updateLiveSourceEdits(
                         externalConnectionUuid,
                         (current) => ({
                             scan: current.scan,
@@ -2587,7 +2587,7 @@ export class ExternalConnectionService extends BaseService {
         rebuilt: number;
         failed: number;
     }> {
-        const sources = await this.externalConnectionModel.listLiveSourceRefs();
+        const sources = await this.liveSourceModel.listLiveSourceRefs();
         const stored = groupBy(
             await this.projectModel.listApiSourceExploreHashes([
                 ...new Set(sources.map(({ projectUuid }) => projectUuid)),
@@ -2670,10 +2670,10 @@ export class ExternalConnectionService extends BaseService {
             ExternalConnectionService.getLiveSourceSettings(connection);
         const [sourceName, state, stored] = await Promise.all([
             this.resolveLiveSourceName(connection, apiSource),
-            this.externalConnectionModel.getLiveSourceFieldState(
+            this.liveSourceModel.getLiveSourceFieldState(
                 connection.externalConnectionUuid,
             ),
-            this.externalConnectionModel.getLiveSourceStoredModels(
+            this.liveSourceModel.getLiveSourceStoredModels(
                 connection.externalConnectionUuid,
             ),
         ]);
@@ -2942,7 +2942,7 @@ export class ExternalConnectionService extends BaseService {
             { yaml, lastEdit },
             file.exploreName,
         );
-        await this.externalConnectionModel.recordLiveSourceModelChanges({
+        await this.liveSourceModel.recordLiveSourceModelChanges({
             externalConnectionUuid: connectionUuid,
             source,
             userUuid: account.user.id,
@@ -2975,9 +2975,7 @@ export class ExternalConnectionService extends BaseService {
             connectionUuid,
         );
         const saved = (
-            await this.externalConnectionModel.getLiveSourceStoredModels(
-                connectionUuid,
-            )
+            await this.liveSourceModel.getLiveSourceStoredModels(connectionUuid)
         )[model];
         await this.saveLiveSourceModelAndRebuild(connection, model, null);
         if (!saved) return;
@@ -2988,7 +2986,7 @@ export class ExternalConnectionService extends BaseService {
             )
             .catch(() => undefined);
         if (generated) {
-            await this.externalConnectionModel.recordLiveSourceModelChanges({
+            await this.liveSourceModel.recordLiveSourceModelChanges({
                 externalConnectionUuid: connectionUuid,
                 source: 'reset',
                 userUuid: account.user.id,
@@ -3016,10 +3014,10 @@ export class ExternalConnectionService extends BaseService {
     ): Promise<void> {
         const apiSource =
             ExternalConnectionService.getLiveSourceSettings(connection);
-        await this.externalConnectionModel.withLiveSourceBuildLock(
+        await this.liveSourceModel.withLiveSourceBuildLock(
             connection.externalConnectionUuid,
             async (trx) => {
-                await this.externalConnectionModel.saveLiveSourceStoredModel(
+                await this.liveSourceModel.saveLiveSourceStoredModel(
                     connection.externalConnectionUuid,
                     model,
                     stored,
@@ -3047,7 +3045,7 @@ export class ExternalConnectionService extends BaseService {
         model: string,
     ): Promise<LiveSourceModelChange[]> {
         await this.getOwnedConnection(account, projectUuid, connectionUuid);
-        return this.externalConnectionModel.getLiveSourceModelHistory(
+        return this.liveSourceModel.getLiveSourceModelHistory(
             connectionUuid,
             model,
         );
@@ -3077,9 +3075,7 @@ export class ExternalConnectionService extends BaseService {
         }
         const [sourceName, state] = await Promise.all([
             this.resolveLiveSourceName(connection, apiSource),
-            this.externalConnectionModel.getLiveSourceFieldState(
-                connectionUuid,
-            ),
+            this.liveSourceModel.getLiveSourceFieldState(connectionUuid),
         ]);
         const models = getLiveSourceModels(apiSource.connector, state);
         const toModel = (
@@ -3138,10 +3134,10 @@ export class ExternalConnectionService extends BaseService {
             at: new Date().toISOString(),
         };
         // Edits and the rebuild commit together, so a failed rebuild never leaves edits its explores lack
-        await this.externalConnectionModel.withLiveSourceBuildLock(
+        await this.liveSourceModel.withLiveSourceBuildLock(
             connectionUuid,
             async (trx) => {
-                await this.externalConnectionModel.updateLiveSourceEdits(
+                await this.liveSourceModel.updateLiveSourceEdits(
                     connectionUuid,
                     (current) => ({
                         ...current,
@@ -3206,9 +3202,7 @@ export class ExternalConnectionService extends BaseService {
             ExternalConnectionService.getLiveSourceSettings(connection);
         const [sourceName, state] = await Promise.all([
             this.resolveLiveSourceName(connection, apiSource),
-            this.externalConnectionModel.getLiveSourceFieldState(
-                connectionUuid,
-            ),
+            this.liveSourceModel.getLiveSourceFieldState(connectionUuid),
         ]);
         if (
             !ExternalConnectionService.getLiveSourceExploreNames(
@@ -3294,7 +3288,7 @@ export class ExternalConnectionService extends BaseService {
         const { externalConnectionUuid, projectUuid } = connection;
         const [sourceName, state] = await Promise.all([
             this.resolveLiveSourceName(connection, apiSource),
-            this.externalConnectionModel.getLiveSourceFieldState(
+            this.liveSourceModel.getLiveSourceFieldState(
                 externalConnectionUuid,
             ),
         ]);
@@ -3398,7 +3392,7 @@ export class ExternalConnectionService extends BaseService {
             externalConnectionUuid,
         );
         const claim = async (candidates: string[]) =>
-            (await this.externalConnectionModel.claimLiveSourceName(
+            (await this.liveSourceModel.claimLiveSourceName(
                 projectUuid,
                 externalConnectionUuid,
                 candidates,
@@ -3439,7 +3433,7 @@ export class ExternalConnectionService extends BaseService {
         const getNames = (prefix: string) =>
             getLiveExploreNames(connector, prefix);
         const [held, taken] = await Promise.all([
-            this.externalConnectionModel.listHeldLiveSourceNames(
+            this.liveSourceModel.listHeldLiveSourceNames(
                 projectUuid,
                 connectionUuid,
             ),
@@ -3564,12 +3558,11 @@ export class ExternalConnectionService extends BaseService {
             return connection;
         }
         const { projectUuid, externalConnectionUuid } = connection;
-        const liveSourceName =
-            await this.externalConnectionModel.claimLiveSourceName(
-                projectUuid,
-                externalConnectionUuid,
-                [explorePrefix],
-            );
+        const liveSourceName = await this.liveSourceModel.claimLiveSourceName(
+            projectUuid,
+            externalConnectionUuid,
+            [explorePrefix],
+        );
         if (liveSourceName !== explorePrefix) {
             await this.externalConnectionModel.softDelete(
                 externalConnectionUuid,
@@ -3599,7 +3592,7 @@ export class ExternalConnectionService extends BaseService {
     ): Promise<(DeletedLiveSource & { explorePrefix: string })[]> {
         const { projectUuid, organizationUuid } = connection;
         const [deleted, active] = await Promise.all([
-            this.externalConnectionModel.listDeletedLiveSources(projectUuid),
+            this.liveSourceModel.listDeletedLiveSources(projectUuid),
             this.externalConnectionModel.list(projectUuid, organizationUuid, {
                 kind: 'live_source',
             }),
@@ -3726,7 +3719,7 @@ export class ExternalConnectionService extends BaseService {
             ExternalConnectionService.getLiveSourceExploreNames(
                 connector,
                 currentPrefix,
-                await this.externalConnectionModel.getLiveSourceFieldState(
+                await this.liveSourceModel.getLiveSourceFieldState(
                     connectionUuid,
                 ),
             ),
@@ -3749,20 +3742,19 @@ export class ExternalConnectionService extends BaseService {
         if (clash) {
             throw new AlreadyExistsError(`Explore "${clash}" already exists`);
         }
-        const isReattached =
-            await this.externalConnectionModel.reattachLiveSourceName(
-                projectUuid,
-                connectionUuid,
-                explorePrefix,
-                deleted.fieldEdits,
-                deleted.exploreEdits,
-            );
+        const isReattached = await this.liveSourceModel.reattachLiveSourceName(
+            projectUuid,
+            connectionUuid,
+            explorePrefix,
+            deleted.fieldEdits,
+            deleted.exploreEdits,
+        );
         if (!isReattached) {
             throw new AlreadyExistsError(
                 `"${explorePrefix}" is already used by another source`,
             );
         }
-        await this.externalConnectionModel.restoreLiveSourceDetails(
+        await this.liveSourceModel.restoreLiveSourceDetails(
             connectionUuid,
             deleted,
         );
@@ -3839,7 +3831,7 @@ export class ExternalConnectionService extends BaseService {
             usage: () => ({ ...usage }),
             logCall: async (call) => {
                 try {
-                    await this.externalConnectionModel.insertApiSourceCall({
+                    await this.liveSourceModel.insertApiSourceCall({
                         external_connection_uuid:
                             connection.externalConnectionUuid,
                         project_uuid: projectUuid,
@@ -3903,7 +3895,7 @@ export class ExternalConnectionService extends BaseService {
             return;
         }
         try {
-            await this.externalConnectionModel.setApiSourceSchema(
+            await this.liveSourceModel.setApiSourceSchema(
                 connection.externalConnectionUuid,
                 { status: 'pending', requestedAt: new Date() },
             );
@@ -3917,7 +3909,7 @@ export class ExternalConnectionService extends BaseService {
             this.logger.error(
                 `Failed to queue a schema scan for connection ${connection.externalConnectionUuid}: ${getErrorMessage(error)}`,
             );
-            await this.externalConnectionModel
+            await this.liveSourceModel
                 .setApiSourceSchema(connection.externalConnectionUuid, {
                     status: 'failed',
                     scannedAt: new Date(),
@@ -3955,10 +3947,7 @@ export class ExternalConnectionService extends BaseService {
         } catch (error) {
             scan = toFailedScan(error);
         }
-        await this.externalConnectionModel.setApiSourceSchema(
-            connectionUuid,
-            scan,
-        );
+        await this.liveSourceModel.setApiSourceSchema(connectionUuid, scan);
         return scan;
     }
 
@@ -3968,7 +3957,7 @@ export class ExternalConnectionService extends BaseService {
         connectionUuid: string,
     ): Promise<ApiSourceSchemaScan | null> {
         await this.getViewableConnection(account, projectUuid, connectionUuid);
-        const scans = await this.externalConnectionModel.getApiSourceSchemas([
+        const scans = await this.liveSourceModel.getApiSourceSchemas([
             connectionUuid,
         ]);
         return scans.get(connectionUuid) ?? null;
@@ -3992,10 +3981,9 @@ export class ExternalConnectionService extends BaseService {
             connection,
             connection.apiSource,
         );
-        const snapshot =
-            await this.externalConnectionModel.getApiSourceRateUsage(
-                target.limitKey,
-            );
+        const snapshot = await this.liveSourceModel.getApiSourceRateUsage(
+            target.limitKey,
+        );
         return toRateLimitUsage({
             integrationLabel: target.label,
             rateLimits: target.rateLimits,
@@ -4018,7 +4006,7 @@ export class ExternalConnectionService extends BaseService {
             account,
             projectUuid,
         );
-        const scans = await this.externalConnectionModel.getApiSourceSchemas(
+        const scans = await this.liveSourceModel.getApiSourceSchemas(
             connections.map(
                 ({ externalConnectionUuid }) => externalConnectionUuid,
             ),
@@ -4122,7 +4110,7 @@ export class ExternalConnectionService extends BaseService {
         const state =
             externalConnectionUuid === UNSAVED_CONNECTION_UUID
                 ? { scan: null }
-                : await this.externalConnectionModel.getLiveSourceFieldState(
+                : await this.liveSourceModel.getLiveSourceFieldState(
                       externalConnectionUuid,
                   );
         return integration.connection.access(apiSource, [
@@ -4588,7 +4576,7 @@ export class ExternalConnectionService extends BaseService {
                 },
             });
             if (targetLabel) {
-                await this.externalConnectionModel.saveLiveSourceTargetLabel(
+                await this.liveSourceModel.saveLiveSourceTargetLabel(
                     existing.externalConnectionUuid,
                     targetLabel,
                 );
@@ -4627,7 +4615,7 @@ export class ExternalConnectionService extends BaseService {
             },
         });
         if (targetLabel) {
-            await this.externalConnectionModel.saveLiveSourceTargetLabel(
+            await this.liveSourceModel.saveLiveSourceTargetLabel(
                 connection.externalConnectionUuid,
                 targetLabel,
             );

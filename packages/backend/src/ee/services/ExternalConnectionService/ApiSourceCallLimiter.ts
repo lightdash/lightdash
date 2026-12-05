@@ -10,12 +10,12 @@ import type {
 } from '../../../services/QuerySourceService/live/spec/types';
 import type {
     ApiSourceRateChargedWindow,
-    ExternalConnectionModel,
-} from '../../models/ExternalConnectionModel';
+    LiveSourceModel,
+} from '../../models/LiveSourceModel';
 import type { AdminSetLimits } from './rateLimitSettings';
 
 type RateGateModel = Pick<
-    ExternalConnectionModel,
+    LiveSourceModel,
     | 'chargeApiSourceRateBuckets'
     | 'refundApiSourceRateBuckets'
     | 'holdApiSourceRateBuckets'

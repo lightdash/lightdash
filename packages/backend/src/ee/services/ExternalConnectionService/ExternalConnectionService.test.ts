@@ -203,6 +203,7 @@ function buildService(opts: {
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel: model as never,
+        liveSourceModel: {} as never,
         appModel: {} as never,
         appGenerateService: {} as never,
         embedService: {} as never,
