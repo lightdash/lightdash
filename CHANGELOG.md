@@ -1,3 +1,10 @@
+# [3.540.0](https://github.com/lightdash/lightdash/compare/3.539.0...3.540.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** fire live_source lifecycle events ([#34299](https://github.com/lightdash/lightdash/issues/34299)) ([7773796](https://github.com/lightdash/lightdash/commit/7773796a40c2eb2437abb5ad8c220a0f4deb76c6))
+
 # [3.539.0](https://github.com/lightdash/lightdash/compare/3.538.0...3.539.0) (2026-12-05)
 
 
