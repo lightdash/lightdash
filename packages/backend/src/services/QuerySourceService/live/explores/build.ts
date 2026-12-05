@@ -535,6 +535,7 @@ export const compileLiveMetricQuery = ({
     timezone,
     now,
     readsEveryRow,
+    listsRecords,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
@@ -542,6 +543,8 @@ export const compileLiveMetricQuery = ({
     now: Date;
     /** See `LiveCompileArgs.readsEveryRow`. */
     readsEveryRow?: boolean;
+    /** See `LiveCompileArgs.listsRecords`. */
+    listsRecords?: boolean;
 }): CompiledLiveQuery => {
     const { apiSource } = explore;
     if (!apiSource) {
@@ -568,6 +571,7 @@ export const compileLiveMetricQuery = ({
         timezone,
         now,
         ...(readsEveryRow ? { readsEveryRow } : {}),
+        ...(listsRecords ? { listsRecords } : {}),
     });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(

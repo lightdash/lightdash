@@ -286,7 +286,7 @@ type SalesforceLookup = {
 /**
  * How SOQL reads a joined table: through the lookup the join matches to
  * the joined record's Id, a many-to-one join. Anything else refuses, naming
- * the joined table: Salesforce has no local step to join it.
+ * the joined table: the local step doesn't join Salesforce tables.
  */
 const toSalesforceLookup = (
     explore: Explore,
@@ -403,8 +403,8 @@ const toLookupExpression = (
  * A field's SOQL expression. A field stored YAML composes from other fields
  * runs in SOQL when SOQL can say it: a dimension naming another dimension,
  * a total (SUM, COUNT, COUNT_DISTINCT, AVG, MIN, MAX) of one field, or a
- * metric naming another metric. Anything else refuses, naming the field:
- * Salesforce has no local step to compute it.
+ * metric naming another metric. Anything else refuses, naming the field;
+ * the planner computes those in the local step instead.
  */
 const toSoqlExpression = (
     explore: Explore,
@@ -470,6 +470,29 @@ const toSoqlExpression = (
     return inner;
 };
 
+/** The record field a SOQL total reads: Amount for SUM(Amount). */
+export const getSalesforceTotalField = (apiName: string) => {
+    const expression = parseSalesforceExpression(apiName);
+    return expression?.kind === 'aggregate' ? expression.field : undefined;
+};
+
+/**
+ * Whether SOQL computes a field stored YAML composes; the local step
+ * computes the rest.
+ */
+export const salesforceExpresses = (
+    explore: Explore,
+    fieldId: string,
+): boolean => {
+    try {
+        toSoqlExpression(explore, fieldId, new Map());
+        return true;
+    } catch (error) {
+        if (error instanceof ParameterError) return false;
+        throw error;
+    }
+};
+
 const isActive = (rule: FilterRule) =>
     !rule.disabled &&
     (rule.operator === FilterOperator.NULL ||
@@ -505,17 +528,20 @@ const toGroupFilter = (
 /**
  * Compiles a metric query on a Salesforce explore into one SOQL request:
  * with metrics, an aggregate query Salesforce groups, totals, filters
- * (HAVING), sorts and limits itself; without, a list of records. `today`
- * is in UTC.
+ * (HAVING), sorts and limits itself; without, or when the local step totals
+ * them (`listsRecords`), a list of records. `today` is in UTC.
  */
 export const compileSalesforceQuery = ({
     explore,
     metricQuery,
     today,
+    listsRecords = false,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     today: string;
+    /** See `LiveCompileArgs.listsRecords`. */
+    listsRecords?: boolean;
 }): LiveCompiledRequest => {
     const itemsMap = getItemMap(explore);
     // The joined tables the query reads, each through its lookup
@@ -528,7 +554,7 @@ export const compileSalesforceQuery = ({
     };
     const typeOf = (fieldId: string): DimensionType =>
         dimensionOf(fieldId)?.type ?? DimensionType.STRING;
-    const isAggregate = metricQuery.metrics.length > 0;
+    const isAggregate = metricQuery.metrics.length > 0 && !listsRecords;
 
     if (isAggregate) {
         const timestamps = metricQuery.dimensions.filter(
@@ -592,15 +618,29 @@ export const compileSalesforceQuery = ({
           )
         : null;
 
+    /**
+     * A metric's column: its total, or on listed records the field it
+     * totals, a number unless counted.
+     */
+    const toMetricColumn = (fieldId: string) => {
+        const name = apiName(fieldId);
+        const expression = parseSalesforceExpression(name);
+        if (isAggregate || expression?.kind !== 'aggregate') {
+            return { name, type: 'number' as const };
+        }
+        return {
+            name: expression.field,
+            type: expression.fn.startsWith('COUNT')
+                ? ('string' as const)
+                : ('number' as const),
+        };
+    };
     const columns = [
         ...metricQuery.dimensions.map((fieldId) => ({
             name: apiName(fieldId),
             type: COLUMN_TYPE[typeOf(fieldId)] ?? ('string' as const),
         })),
-        ...metricQuery.metrics.map((fieldId) => ({
-            name: apiName(fieldId),
-            type: 'number' as const,
-        })),
+        ...metricQuery.metrics.map(toMetricColumn),
     ];
     const sorts = metricQuery.sorts.map(({ fieldId, descending }) => ({
         name: apiName(fieldId),
@@ -637,8 +677,16 @@ export const compileSalesforceQuery = ({
     };
     // A column per selected field, which SOQL names by its expression
     const fieldIdsByColumn: Record<string, string> = {};
-    [...metricQuery.dimensions, ...metricQuery.metrics].forEach((fieldId) => {
-        const column = apiName(fieldId);
+    [
+        ...metricQuery.dimensions.map((fieldId) => ({
+            fieldId,
+            column: apiName(fieldId),
+        })),
+        ...metricQuery.metrics.map((fieldId) => ({
+            fieldId,
+            column: toMetricColumn(fieldId).name,
+        })),
+    ].forEach(({ fieldId, column }) => {
         const other = fieldIdsByColumn[column];
         if (other !== undefined) {
             const labelOf = (id: string) =>

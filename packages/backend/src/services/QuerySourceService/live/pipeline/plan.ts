@@ -1165,15 +1165,60 @@ const getLocalSql = (explore: Explore, fieldId: FieldId) => {
         : undefined;
 };
 
-/** Whether the query reads a field stored YAML computes from other fields. */
-const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
+/** The SQL the local step runs for a field; undefined for the vendor's fields. */
+type LocalSqlOf = (fieldId: FieldId) => string | undefined;
+
+/** Whether the query reads a field the local step computes. */
+const readsLocalFields = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+    localSqlOf: LocalSqlOf,
+) =>
     [
         ...metricQuery.dimensions,
         ...metricQuery.metrics,
         ...getApiSourceLocalBins(getLiveExplore(explore), metricQuery).map(
             ({ dimensionId }) => dimensionId,
         ),
-    ].some((fieldId) => getLocalSql(explore, fieldId) !== undefined);
+    ].some((fieldId) => localSqlOf(fieldId) !== undefined);
+
+/**
+ * Whether a vendor that totals records itself must list them for the local
+ * step: for a composed dimension, a bin, or a total of composed SQL. Metrics
+ * of metrics compute from the totals the vendor returns.
+ */
+const readsRecords = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+    localSqlOf: LocalSqlOf,
+): boolean => {
+    if (getApiSourceLocalBins(getLiveExplore(explore), metricQuery).length) {
+        return true;
+    }
+    const itemsMap = getItemMap(explore);
+    const needsRecords = (fieldId: FieldId, seen: FieldId[]): boolean => {
+        const sql = localSqlOf(fieldId);
+        if (sql === undefined) return false;
+        const item = itemsMap[fieldId];
+        if (!item || !isMetric(item) || ROW_AGGREGATES[item.type]) return true;
+        // A metric reading itself is refused when the local step is planned
+        if (seen.includes(fieldId)) return false;
+        const table = explore.tables[item.table];
+        return [...sql.matchAll(FIELD_REF)].some(([, name]) => {
+            const metric =
+                table && Object.hasOwn(table.metrics, name)
+                    ? table.metrics[name]
+                    : undefined;
+            return (
+                metric !== undefined &&
+                needsRecords(getItemId(metric), [...seen, fieldId])
+            );
+        });
+    };
+    return [...metricQuery.dimensions, ...metricQuery.metrics].some((fieldId) =>
+        needsRecords(fieldId, []),
+    );
+};
 
 /**
  * A query reading fields stored YAML computes from other fields. The
@@ -1191,17 +1236,27 @@ const planLocalFields = ({
     joins: queried,
     timezone,
     now,
+    localSqlOf = (fieldId) => getLocalSql(explore, fieldId),
+    listsRecords = false,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     joins: CompiledExploreJoin[];
     timezone: string;
     now: Date;
+    /** Defaults to every field stored YAML composes. */
+    localSqlOf?: LocalSqlOf;
+    /**
+     * A vendor that totals records itself lists them instead, one row each,
+     * each total read as the field it totals.
+     */
+    listsRecords?: boolean;
 }): LivePipeline => {
     const apiSource = getLiveExplore(explore);
     const integration = getLiveIntegration(apiSource.integration);
     const joins = toLivePlannedJoins(explore, queried);
-    const isRecords = integration.model.catalog.kind === 'records';
+    const isRecords =
+        listsRecords || integration.model.catalog.kind === 'records';
     const itemsMap = getItemMap(explore);
     const labelOf = (fieldId: FieldId) =>
         itemsMap[fieldId]
@@ -1263,7 +1318,7 @@ const planLocalFields = ({
             if (seen.includes(fieldId)) {
                 throw refuse(owner, `it reads itself through "${name}"`);
             }
-            const localSql = getLocalSql(explore, fieldId);
+            const localSql = localSqlOf(fieldId);
             if (!isMetric(field)) {
                 if (localSql === undefined) {
                     vendorDimensions.add(fieldId);
@@ -1282,7 +1337,7 @@ const planLocalFields = ({
         });
 
     const deriveDimension = (fieldId: FieldId, seen: FieldId[] = []) => {
-        const sql = getLocalSql(explore, fieldId);
+        const sql = localSqlOf(fieldId);
         if (sql === undefined || derive.has(fieldId)) return;
         derive.set(fieldId, {
             fieldId,
@@ -1298,7 +1353,7 @@ const planLocalFields = ({
                 `Live explore "${explore.name}" has no metric "${fieldId}"`,
             );
         }
-        const sql = getLocalSql(explore, fieldId);
+        const sql = localSqlOf(fieldId);
         if (sql === undefined) {
             vendorMetrics.add(fieldId);
             return;
@@ -1347,7 +1402,7 @@ const planLocalFields = ({
                             `it reads ${field.label}, which the query doesn't group by`,
                         );
                     }
-                    return getLocalSql(explore, refId) === undefined
+                    return localSqlOf(refId) === undefined
                         ? toTypedRef(field)
                         : toLiveSqlColumnRef(refId);
                 }
@@ -1357,7 +1412,7 @@ const planLocalFields = ({
                         `it reads itself through ${field.label}`,
                     );
                 }
-                const refSql = getLocalSql(explore, refId);
+                const refSql = localSqlOf(refId);
                 if (refSql !== undefined && !ROW_AGGREGATES[field.type]) {
                     return `(${groupSql(owner, refSql, [...path, refId])})`;
                 }
@@ -1385,6 +1440,52 @@ const planLocalFields = ({
         ...vendorDimensions,
     ]);
     const vendorMetricIds = [...vendorMetrics];
+    // On listed records, the metric whose column lists each total's field
+    const listedFields = new Map<string, FieldId>();
+    /**
+     * A total the vendor would compute, from listed records: reading a
+     * dimension over the field it totals, or the total's own column, which
+     * lists that field, once per field.
+     */
+    const toListedTotal = (
+        metric: Metric,
+        aggregate: LiveRowAggregate,
+    ): LiveRegroupMetric => {
+        const fieldId = getItemId(metric);
+        const apiNameOf = (id: FieldId) => apiSource.fields[id]?.apiName;
+        const totalApiName = apiNameOf(fieldId);
+        const recordField =
+            totalApiName === undefined
+                ? undefined
+                : integration.query.totalsRecords?.reads(totalApiName);
+        if (recordField === undefined) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" can't list the field "${fieldId}" totals`,
+            );
+        }
+        const dimension = Object.values(
+            explore.tables[metric.table]?.dimensions ?? {},
+        ).find(
+            (item) =>
+                !item.timeInterval &&
+                apiNameOf(getItemId(item)) === recordField,
+        );
+        const reads =
+            (dimension && getItemId(dimension)) ??
+            listedFields.get(recordField) ??
+            fieldId;
+        listedFields.set(recordField, reads);
+        return {
+            fieldId,
+            combine: 'aggregate',
+            aggregate,
+            reads,
+            type:
+                dimension && (aggregate === 'min' || aggregate === 'max')
+                    ? dimension.type
+                    : DimensionType.NUMBER,
+        };
+    };
     let vendorRegroup: LiveRegroupMetric[];
     if (isRecords) {
         vendorRegroup = vendorMetricIds.map((fieldId) => {
@@ -1396,7 +1497,9 @@ const planLocalFields = ({
                     `${metric.label} can't be queried with custom fields. Query them separately.`,
                 );
             }
-            return toLiveRowMetric(explore, metric, aggregate);
+            return listsRecords
+                ? toListedTotal(metric, aggregate)
+                : toLiveRowMetric(explore, metric, aggregate);
         });
     } else {
         // Dimensions fetched only for what custom fields read regroup away
@@ -1458,15 +1561,21 @@ const planLocalFields = ({
             local,
         };
     }
+    // Listed records read a total's field through the total itself
+    const vendorParts = getLiveRegroupParts(vendorRegroup);
+    const isListedTotal = (fieldId: FieldId) =>
+        listsRecords && isMetric(itemsMap[fieldId]);
     const fetchQuery: MetricQuery = {
         ...metricQuery,
         dimensions: unique([
             ...fetchedDimensions,
-            ...(isRecords ? getLiveRegroupParts(vendorRegroup) : []),
+            ...(isRecords
+                ? vendorParts.filter((fieldId) => !isListedTotal(fieldId))
+                : []),
             ...where.map(({ fieldId }) => fieldId),
         ]),
         metrics: isRecords
-            ? []
+            ? unique(vendorParts.filter(isListedTotal))
             : unique([
                   ...vendorRegroup
                       .filter(({ combine }) => combine !== 'ratio')
@@ -1495,8 +1604,18 @@ const planLocalFields = ({
                     metricQuery: fetchQuery,
                     timezone,
                     now,
+                    ...(listsRecords ? { listsRecords } : {}),
                 }),
                 needsEveryRow: true,
+                ...(listsRecords
+                    ? {
+                          narrowBy: getNarrowingFields(
+                              explore,
+                              explore.baseTable,
+                              metricQuery.dimensions,
+                          ),
+                      }
+                    : {}),
             }),
         ],
         local,
@@ -1635,10 +1754,11 @@ const withFetchFilters = (
  * step. On a Records source, metrics typed as SQL functions are computed in
  * the local step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
- * can't group by are regrouped in the local step. An integration that
- * runs the whole query (`wholeQuery`) always gets one fetch, passed
- * through; its compile refuses what the vendor can't run. Refusals come
- * first, from the shared check (`getApiSourceQueryIssues`).
+ * can't group by are regrouped in the local step. A vendor that totals
+ * records itself (`totalsRecords`) answers in one fetch what it can say whole,
+ * joined tables included; the rest computes in the local step from its
+ * totals, or from the records it lists, joined fields among them. Refusals
+ * come first, from the shared check (`getApiSourceQueryIssues`).
  */
 const planQuery = ({
     explore,
@@ -1653,12 +1773,42 @@ const planQuery = ({
 }): LivePipeline => {
     const joins = getQueriedJoins(explore, metricQuery);
     const integration = getLiveIntegration(getLiveExplore(explore).integration);
-    if (integration.query.wholeQuery) {
-        // Nothing runs in the local step: the vendor answers all of it,
-        // joins included, or its compile refuses
-        return planPassThrough({ explore, metricQuery, timezone, now });
+    const { totalsRecords } = integration.query;
+    if (totalsRecords) {
+        const localSqlOf: LocalSqlOf = (fieldId) =>
+            totalsRecords.expresses(explore, fieldId)
+                ? undefined
+                : getLocalSql(explore, fieldId);
+        // The vendor answers what it can say whole
+        if (!readsLocalFields(explore, metricQuery, localSqlOf)) {
+            return planPassThrough({ explore, metricQuery, timezone, now });
+        }
+        // Its one request follows the joins too, reading joined fields
+        // through lookups as its own, so the local step joins nothing; its
+        // compile refuses a join it can't follow
+        return readsRecords(explore, metricQuery, localSqlOf)
+            ? planLocalFields({
+                  explore,
+                  metricQuery,
+                  joins: [],
+                  timezone,
+                  now,
+                  listsRecords: true,
+              })
+            : planLocalFields({
+                  explore,
+                  metricQuery,
+                  joins: [],
+                  timezone,
+                  now,
+                  localSqlOf,
+              });
     }
-    if (readsLocalFields(explore, metricQuery)) {
+    if (
+        readsLocalFields(explore, metricQuery, (fieldId) =>
+            getLocalSql(explore, fieldId),
+        )
+    ) {
         return planLocalFields({ explore, metricQuery, joins, timezone, now });
     }
     if (joins.length > 0) {
