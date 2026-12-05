@@ -42,6 +42,16 @@ export type SecureFetchOptions = {
     maxTimeoutMs?: number;
     maxResponseBytes: number;
     allowedContentTypes: string[];
+    /**
+     * Read the body as bytes (`bodyBytes`), for file downloads; the
+     * content type isn't checked.
+     */
+    binary?: boolean;
+    /**
+     * Follow one redirect to a pre-signed download URL, sending none of
+     * this request's headers there; the target is validated like any URL.
+     */
+    followSignedRedirect?: boolean;
     // Operator-approved exceptions to private/internal address blocking.
     allowedPrivateHostCidrs?: AllowedPrivateHostCidrs;
 };
@@ -55,6 +65,8 @@ export type SecureFetchResult = {
      *  still apply their own exposure policy before returning these to users. */
     headers: Record<string, string>;
     bodyText: string;
+    /** The body, for a `binary` request that succeeded. */
+    bodyBytes?: Buffer;
 };
 
 const parseHttpsUrl = (rawUrl: string): URL => {
@@ -254,7 +266,23 @@ export async function secureFetch(
         }
 
         // Validation only covered the initial URL; any redirect target is
-        // unvalidated, so the chain ends here.
+        // unvalidated, so the chain ends here, unless the caller follows
+        // one to a signed download URL, validated afresh and sent no
+        // credentials.
+        const location = response.headers.get('location');
+        if (
+            options.followSignedRedirect &&
+            location &&
+            [301, 302, 303, 307, 308].includes(response.status)
+        ) {
+            return await secureFetch(new URL(location, rawUrl).toString(), {
+                ...options,
+                method: 'GET',
+                body: undefined,
+                headers: {},
+                followSignedRedirect: false,
+            });
+        }
         if (response.status >= 300 && response.status < 400) {
             throw new SecureFetchError(
                 'redirect',
@@ -280,6 +308,7 @@ export async function secureFetch(
         // bodies are often text/html (gateway 502 pages) and must survive.
         if (
             response.ok &&
+            !options.binary &&
             !isAllowedContentType(contentType, options.allowedContentTypes)
         ) {
             throw new SecureFetchError(
@@ -288,9 +317,14 @@ export async function secureFetch(
             );
         }
 
-        let bodyText: string;
+        let bodyText = '';
+        let bodyBytes: Buffer | undefined;
         try {
-            bodyText = await response.text();
+            if (options.binary && response.ok) {
+                bodyBytes = Buffer.from(await response.arrayBuffer());
+            } else {
+                bodyText = await response.text();
+            }
         } catch (error) {
             // node-fetch's `size` option throws FetchError type 'max-size' when the
             // streamed body exceeds the limit.
@@ -319,6 +353,7 @@ export async function secureFetch(
             contentType,
             headers,
             bodyText,
+            ...(bodyBytes && { bodyBytes }),
         };
     } finally {
         clearTimeout(timer);

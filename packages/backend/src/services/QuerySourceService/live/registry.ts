@@ -8,6 +8,7 @@ import { airtableIntegration } from './integrations/airtable';
 import { amplitudeIntegration } from './integrations/amplitude';
 import { attioIntegration } from './integrations/attio';
 import { ga4Integration } from './integrations/ga4';
+import { gdriveIntegration } from './integrations/gdrive';
 import { githubIntegration } from './integrations/github';
 import { googleAdsIntegration } from './integrations/googleAds';
 import { hubspotIntegration } from './integrations/hubspot';
@@ -48,6 +49,7 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.SENTRY]: sentryIntegration,
     [ApiConnectorType.AIRTABLE]: airtableIntegration,
     [ApiConnectorType.STATSIG]: statsigIntegration,
+    [ApiConnectorType.GDRIVE]: gdriveIntegration,
 };
 
 /** Whether the connector is one this server has an integration for. */

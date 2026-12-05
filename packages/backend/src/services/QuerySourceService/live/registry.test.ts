@@ -30,6 +30,27 @@ const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
             },
         },
     },
+    [ApiConnectorType.GDRIVE]: {
+        files: [
+            {
+                id: 'file-1',
+                name: 'plan.xlsx',
+                parentId: null,
+                version: 'rev-1',
+                tables: [
+                    {
+                        sheetId: '1',
+                        sheetName: 'Budget',
+                        columns: [
+                            { name: 'Region', type: 'string' },
+                            { name: 'Amount', type: 'number' },
+                        ],
+                    },
+                ],
+            },
+        ],
+        skipped: [],
+    },
     [ApiConnectorType.AIRTABLE]: {
         tables: [
             {
@@ -73,6 +94,12 @@ const SAMPLE_SETTINGS: {
     [ApiConnectorType.GA4]: {
         connector: ApiConnectorType.GA4,
         propertyId: '123',
+    },
+    [ApiConnectorType.GDRIVE]: {
+        connector: ApiConnectorType.GDRIVE,
+        selection: {
+            items: [{ id: 'file-1', kind: 'file', name: 'plan.xlsx' }],
+        },
     },
     [ApiConnectorType.SEARCH_CONSOLE]: {
         connector: ApiConnectorType.SEARCH_CONSOLE,
@@ -306,7 +333,11 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
             });
             await expect(run).rejects.toThrow();
             await expect(run).rejects.not.toBeInstanceOf(ParameterError);
-            expect(send).toHaveBeenCalled();
+            // A storage integration reads files through the storage
+            // runtime, which `storage/runtime.test.ts` covers
+            if (!integration.storage) {
+                expect(send).toHaveBeenCalled();
+            }
             // Every call it makes is one its access rules allow
             const { rules } = integration.connection.access(settings, [
                 ...integration.model.explores,

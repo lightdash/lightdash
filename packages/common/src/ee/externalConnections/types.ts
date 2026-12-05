@@ -2,6 +2,7 @@ import { type UUID } from '../../types/api/uuid';
 import { type ApiConnectorType } from '../../types/querySources';
 import { type LiveSourceAccessRule } from './liveSourceAccess';
 import { type LiveSourceRateLimitSettings } from './liveSourceRateLimits';
+import { type LiveStorageSelection } from './liveSourceStorage';
 
 export type ExternalConnectionAuthType =
     | 'none'
@@ -105,6 +106,16 @@ export type AirtableApiSource = {
     connector: ApiConnectorType.AIRTABLE;
     /** The base id, app followed by 14 characters. */
     baseId: string;
+};
+
+/**
+ * Files on Google Drive, read with the `drive.file` scope: Google Sheets,
+ * xlsx and CSV files the admin picked with the Google Picker.
+ */
+export type GdriveApiSource = {
+    connector: ApiConnectorType.GDRIVE;
+    /** The picked files, each read as one table per sheet. */
+    selection: LiveStorageSelection;
 };
 
 /**
@@ -249,7 +260,8 @@ export type ExternalConnectionApiSource =
     | SupabaseApiSource
     | SentryApiSource
     | AirtableApiSource
-    | StatsigApiSource;
+    | StatsigApiSource
+    | GdriveApiSource;
 
 /** The settings of one integration's sources. */
 export type ApiSourceOf<C extends ApiConnectorType> = Extract<
@@ -288,6 +300,10 @@ export const getMetaAdsInsightsPath = (adAccountId: string) =>
     `/${META_ADS_API_VERSION}/act_${adAccountId}/insights`;
 
 export const GITHUB_ORIGIN = 'https://api.github.com';
+
+export const GDRIVE_ORIGIN = 'https://www.googleapis.com';
+/** The only Drive scope storage sources ask for: files the admin picked. */
+export const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const GITHUB_SEARCH_PATH = '/search/issues';
 
 export const getGithubContributorsPath = (owner: string, repo: string) =>

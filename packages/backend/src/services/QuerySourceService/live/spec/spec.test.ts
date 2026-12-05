@@ -75,6 +75,10 @@ describe('live integration specs', () => {
               "rating": "medium",
               "score": 5,
             },
+            "gdrive": {
+              "rating": "easy",
+              "score": 6,
+            },
             "github": {
               "rating": "easy",
               "score": 6,

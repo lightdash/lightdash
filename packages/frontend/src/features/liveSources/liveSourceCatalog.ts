@@ -13,6 +13,7 @@ import { HUBSPOT_TOKEN_FORM } from './hubspotConnection';
 import airtableIcon from './icons/airtable.svg';
 import amplitudeIcon from './icons/amplitude.svg';
 import attioIcon from './icons/attio.svg';
+import gdriveIcon from './icons/gdrive.svg';
 import githubIcon from './icons/github.svg';
 import googleAdsIcon from './icons/google-ads.svg';
 import googleAnalyticsIcon from './icons/google-analytics.svg';
@@ -93,6 +94,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.SENTRY]: sentryIcon,
     [ApiConnectorType.AIRTABLE]: airtableIcon,
     [ApiConnectorType.STATSIG]: statsigIcon,
+    [ApiConnectorType.GDRIVE]: gdriveIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -130,6 +132,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.SENTRY,
     ApiConnectorType.AIRTABLE,
     ApiConnectorType.STATSIG,
+    ApiConnectorType.GDRIVE,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */

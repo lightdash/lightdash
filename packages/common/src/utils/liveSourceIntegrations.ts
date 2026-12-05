@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type LiveStorageSelection } from '../ee/externalConnections/liveSourceStorage';
 import {
     AIRTABLE_BASE_ID,
     AMPLITUDE_AUTH_HEADER,
@@ -16,8 +17,33 @@ import {
     type ApiSourceOf,
     type ExternalConnectionApiSource,
 } from '../ee/externalConnections/types';
-import { type FeatureFlags } from '../types/featureFlags';
+import { FeatureFlags } from '../types/featureFlags';
 import { ApiConnectorType } from '../types/querySources';
+
+/** At most this many files and folders in one storage source. */
+export const LIVE_STORAGE_MAX_SELECTION = 200;
+
+const liveStorageSelectionSchema = z.object({
+    items: z
+        .array(
+            z.object({
+                id: z.string().min(1),
+                kind: z.enum(['folder', 'file']),
+                name: z.string(),
+            }),
+        )
+        .max(LIVE_STORAGE_MAX_SELECTION),
+});
+
+/** What a storage source covers, shown wherever it is listed. */
+export const describeLiveStorageSelection = ({
+    items,
+}: LiveStorageSelection): string => {
+    if (items.length === 0) return 'No files picked yet';
+    const [first, ...rest] = items;
+    const name = first.kind === 'folder' ? `${first.name}/` : first.name;
+    return rest.length === 0 ? name : `${name} and ${rest.length} more`;
+};
 
 /** How an admin connects a source, which decides the dialog it opens. */
 export type LiveSourceSetupKind =
@@ -395,6 +421,21 @@ export const LIVE_INTEGRATION_CATALOG: {
             connector: z.literal(ApiConnectorType.STATSIG),
         }),
         getTarget: () => 'Statsig project',
+    },
+    [ApiConnectorType.GDRIVE]: {
+        id: 'gdrive',
+        label: 'Google Drive',
+        defaultName: 'Google Drive',
+        messageLabel: 'Google Drive',
+        agentLabel: 'Google Drive',
+        description: 'Google Sheets, Excel and CSV files',
+        setup: 'google',
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.GDRIVE),
+            selection: liveStorageSelectionSchema,
+        }),
+        getTarget: ({ selection }) => describeLiveStorageSelection(selection),
+        featureFlag: FeatureFlags.LiveSourceGdrive,
     },
 };
 
