@@ -109,3 +109,28 @@ export type { LiveQueryResult } from './query/run';
 // SQL integrations reuse the warehouse query builder
 export { compileMetricQuery } from '../../../queryCompiler';
 export { MetricQueryBuilder } from '../../../utils/QueryBuilder/MetricQueryBuilder';
+
+// Storage: integrations that read files
+export {
+    defineStorageCatalog,
+    readStorageTableApiName,
+    STORAGE_FILTERS_BY_TYPE,
+    toStorageTableKey,
+    type StorageMetadata,
+} from './storage/catalog';
+export {
+    findStorageFormat,
+    type StorageColumn,
+    type StorageFileRead,
+    type StorageFileTable,
+    type StorageFormat,
+} from './storage/formats/format';
+export {
+    browseAll,
+    type StorageClient,
+    type StorageFile,
+    type StorageItem,
+    type StoragePage,
+    type StorageSelection,
+    type StorageSystem,
+} from './storage/system';
