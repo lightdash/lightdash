@@ -217,6 +217,24 @@ const createPinnedHttpsAgent = (
     return new https.Agent({ lookup } as https.AgentOptions);
 };
 
+/**
+ * An https agent pinned to the address `rawUrl`'s host resolves to, checked
+ * as `secureFetch` checks it, for clients that make their own requests,
+ * such as the AWS SDK. Throws `SecureFetchError` for a URL `secureFetch`
+ * would refuse.
+ */
+export const createSecureHttpsAgent = async (
+    rawUrl: string,
+    allowedPrivateHostCidrs?: AllowedPrivateHostCidrs,
+): Promise<https.Agent> => {
+    const parsedUrl = parseHttpsUrl(rawUrl);
+    const { address, family } = await resolveAndValidateHost(
+        parsedUrl.hostname,
+        allowedPrivateHostCidrs,
+    );
+    return createPinnedHttpsAgent(address, family);
+};
+
 export async function secureFetch(
     rawUrl: string,
     options: SecureFetchOptions,

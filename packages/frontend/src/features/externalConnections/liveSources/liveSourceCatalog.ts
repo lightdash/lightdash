@@ -7,10 +7,12 @@ import {
 } from '@lightdash/common';
 import { startCase } from 'es-toolkit/compat';
 import { AIRTABLE_TOKEN_FORM } from './airtableConnection';
+import { AMAZON_S3_TOKEN_FORM } from './amazonS3Connection';
 import { ATTIO_TOKEN_FORM } from './attioConnection';
 import { GITHUB_TOKEN_FORM } from './githubConnection';
 import { HUBSPOT_TOKEN_FORM } from './hubspotConnection';
 import airtableIcon from './icons/airtable.svg';
+import amazonS3Icon from './icons/amazon-s3.svg';
 import amplitudeIcon from './icons/amplitude.svg';
 import attioIcon from './icons/attio.svg';
 import githubIcon from './icons/github.svg';
@@ -95,6 +97,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.AIRTABLE]: airtableIcon,
     [ApiConnectorType.STATSIG]: statsigIcon,
     [ApiConnectorType.GOOGLE_DRIVE]: googleDriveIcon,
+    [ApiConnectorType.AMAZON_S3]: amazonS3Icon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -133,6 +136,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.AIRTABLE,
     ApiConnectorType.STATSIG,
     ApiConnectorType.GOOGLE_DRIVE,
+    ApiConnectorType.AMAZON_S3,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */
@@ -146,6 +150,7 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.SENTRY]: SENTRY_TOKEN_FORM,
     [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
     [ApiConnectorType.STATSIG]: STATSIG_TOKEN_FORM,
+    [ApiConnectorType.AMAZON_S3]: AMAZON_S3_TOKEN_FORM,
 };
 
 const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {
