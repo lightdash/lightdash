@@ -55,7 +55,10 @@ export type LiveDependentFetchNode = {
     connectionUuid: string;
     /** The explore of the one table the fetch reads. */
     explore: Explore;
-    /** The fetch's query before the key filter: no metrics, no sorts. */
+    /**
+     * The fetch's query before the key filter, with no sorts: no metrics on
+     * a Records table; a report's metrics at the query's grain.
+     */
     metricQuery: MetricQuery;
     key: { reads: QueryNodeId; from: FieldId; to: FieldId };
     timezone: string;
@@ -132,7 +135,7 @@ export const toLiveFetchNode = ({
 });
 
 /** "A", "A or B", "A, B or C". */
-const toOrList = (items: string[]) =>
+export const toOrList = (items: string[]) =>
     items.length > 1
         ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`
         : (items[0] ?? '');

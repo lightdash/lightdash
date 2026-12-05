@@ -34,6 +34,7 @@ import { isLiveRowFilterOperator, type LiveRowFilter } from './filter';
 import type { LiveJoin } from './join';
 import {
     toLiveFetchNode,
+    toOrList,
     type LiveFetchNode,
     type LiveLocalStep,
     type LivePipeline,
@@ -867,6 +868,294 @@ const planRecordsJoins = ({
     };
 };
 
+/**
+ * A joined report's explore, as its fetch compiles: when it reads the same
+ * date column as the base report, it covers the same dates, by default and
+ * by the base report's date filters, so the reports line up.
+ */
+const toJoinedReportExplore = (
+    explore: Explore,
+    table: string,
+    baseFilters: FilterGroup | undefined,
+): { explore: Explore; dateRules: FilterRule[] } => {
+    const tableExplore = toTableExplore(explore, table);
+    const apiSource = getLiveExplore(explore);
+    const { dateRange } = apiSource;
+    const dateColumn = dateRange
+        ? apiSource.fields[dateRange.fieldId]?.apiName
+        : undefined;
+    const date = Object.values(explore.tables[table]?.dimensions ?? {}).find(
+        (dimension) =>
+            !dimension.timeIntervalBaseDimensionName &&
+            dateColumn !== undefined &&
+            apiSource.fields[getItemId(dimension)]?.apiName === dateColumn,
+    );
+    if (!dateRange || !date) return { explore: tableExplore, dateRules: [] };
+    const dateFieldId = getItemId(date);
+    const dateRules =
+        baseFilters && isAndFilterGroup(baseFilters)
+            ? baseFilters.and.flatMap((item) =>
+                  isFilterRule(item) &&
+                  !item.disabled &&
+                  item.target.fieldId === dateRange.fieldId
+                      ? [
+                            {
+                                ...item,
+                                id: `${item.id}_${table}`,
+                                target: { fieldId: dateFieldId },
+                            },
+                        ]
+                      : [],
+              )
+            : [];
+    return {
+        explore: {
+            ...tableExplore,
+            apiSource: {
+                ...getLiveExplore(tableExplore),
+                dateRange: { ...dateRange, fieldId: dateFieldId },
+            },
+        },
+        dateRules,
+    };
+};
+
+/**
+ * Splits the dimension filters of a joined Reports query by the table whose
+ * fields each top-level rule reads: each report's fetch applies its own.
+ * Rules on both tables at once refuse, as do "is null" rules on the joined
+ * table, which its fetch can't tell from a row without a match.
+ */
+const splitReportFilters = (
+    explore: Explore,
+    group: FilterGroup | undefined,
+): { base: FilterGroup | undefined; joined: FilterRule[] } => {
+    const itemsMap = getItemMap(explore);
+    const isJoined = (fieldId: FieldId) => {
+        const item = itemsMap[fieldId];
+        return !!item && 'table' in item && item.table !== explore.baseTable;
+    };
+    if (!group || !getFilterFieldIds(group).some(isJoined)) {
+        return { base: group, joined: [] };
+    }
+    const refuse = (message: string) =>
+        refuseLiveQuery('live_source.refused.join', message);
+    const refuseCombined = () =>
+        refuse(
+            'Filters on joined tables can only be combined with "and". Change the filters.',
+        );
+    if (!isAndFilterGroup(group)) throw refuseCombined();
+    const joined: FilterRule[] = [];
+    const base = group.and.filter((item) => {
+        if (!isFilterRule(item)) {
+            if (getFilterFieldIds(item).some(isJoined)) throw refuseCombined();
+            return true;
+        }
+        if (!isJoined(item.target.fieldId)) return true;
+        if (item.disabled) return false;
+        if (
+            item.operator === FilterOperator.NULL ||
+            item.operator === FilterOperator.NOT_NULL
+        ) {
+            const field = itemsMap[item.target.fieldId];
+            throw refuse(
+                `${getItemLabelWithoutTableName(field)} can't be filtered by "is null" or "is not null" on a joined table. Change or remove the filter.`,
+            );
+        }
+        joined.push(item);
+        return false;
+    });
+    return { base: { ...group, and: base }, joined };
+};
+
+/**
+ * A Reports query that reads a joined report: each report is fetched at the
+ * query's grain plus the join key, with every row, the joined one for the
+ * keys the base report's rows hold. The composer step joins them and
+ * regroups by the query's dimensions, each metric by its additivity: one
+ * the query doesn't group by the join key for is combined across the key,
+ * and refuses when it can't be. Metric filters, sorts and the limit apply
+ * to the regrouped rows.
+ */
+const planReportsJoins = ({
+    explore,
+    metricQuery,
+    joins: queried,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    joins: CompiledExploreJoin[];
+    timezone: string;
+    now: Date;
+}): LivePipeline => {
+    const apiSource = getLiveExplore(explore);
+    const integration = getLiveIntegration(apiSource.integration);
+    const refuse = (message: string) =>
+        refuseLiveQuery('live_source.refused.join', message);
+    if (queried.length > 1) {
+        throw refuse(
+            `Only one joined table can be queried at a time on this live source. Remove the fields of ${toOrList(
+                queried
+                    .slice(1)
+                    .map(({ table }) => getTableLabel(explore, table)),
+            )}.`,
+        );
+    }
+    const {
+        table: joinedTable,
+        nodeId,
+        join,
+    } = toLivePlannedJoin(explore, queried[0]);
+    if (getApiSourceLocalBins(apiSource, metricQuery).length > 0) {
+        throw refuse(
+            "Custom dimensions can't be queried with joined tables yet. Remove the custom dimension or the joined table's fields.",
+        );
+    }
+    const itemsMap = getItemMap(explore);
+    const tableOf = (fieldId: FieldId) => {
+        const item = itemsMap[fieldId];
+        return item && 'table' in item ? item.table : undefined;
+    };
+    const labelOf = (fieldId: FieldId) =>
+        itemsMap[fieldId]
+            ? getItemLabelWithoutTableName(itemsMap[fieldId])
+            : fieldId;
+    const having = toHavingFilters(explore, metricQuery.filters.metrics);
+    const metricIds = unique([
+        ...metricQuery.metrics,
+        ...having.map(({ fieldId }) => fieldId),
+    ]);
+    const { base: baseFilters, joined: joinedRules } = splitReportFilters(
+        explore,
+        metricQuery.filters.dimensions,
+    );
+    const joinedReport = toJoinedReportExplore(
+        explore,
+        joinedTable,
+        baseFilters,
+    );
+    // A filtered joined report drops rows without a match, as SQL's WHERE
+    const type = joinedRules.length > 0 ? 'inner' : join.type;
+    // Grouped by the key, each group joins one row of each report
+    const keyGrouped =
+        metricQuery.dimensions.includes(join.on.left) ||
+        (type === 'inner' && metricQuery.dimensions.includes(join.on.right));
+    const { maxRows } = integration.query.limits;
+    const sides = [
+        {
+            table: explore.baseTable,
+            explore: toTableExplore(explore, explore.baseTable),
+            key: join.on.left,
+            filters: baseFilters,
+        },
+        {
+            table: joinedTable,
+            explore: joinedReport.explore,
+            key: join.on.right,
+            filters:
+                joinedRules.length + joinedReport.dateRules.length > 0
+                    ? {
+                          id: `${nodeId}_filters`,
+                          and: [...joinedReport.dateRules, ...joinedRules],
+                      }
+                    : undefined,
+        },
+    ].map((side) => {
+        const metrics = toLiveRegroupMetrics({
+            explore: side.explore,
+            metricIds: metricIds.filter(
+                (fieldId) => tableOf(fieldId) === side.table,
+            ),
+            across: keyGrouped ? null : labelOf(side.key),
+        });
+        // Every row at the query's grain and the key: composer sorts and limits
+        const fetchQuery: MetricQuery = {
+            ...metricQuery,
+            exploreName: explore.name,
+            dimensions: unique([
+                ...metricQuery.dimensions.filter(
+                    (fieldId) => tableOf(fieldId) === side.table,
+                ),
+                side.key,
+            ]),
+            metrics: unique([
+                ...metrics
+                    .filter(({ combine }) => combine !== 'ratio')
+                    .map(({ fieldId }) => fieldId),
+                ...getLiveRegroupParts(metrics),
+            ]),
+            filters: side.filters ? { dimensions: side.filters } : {},
+            customDimensions: [],
+            tableCalculations: [],
+            additionalMetrics: [],
+            sorts: [],
+            limit: maxRows,
+        };
+        // What each report is asked must be something it can answer
+        assertLiveQuery(side.explore, fetchQuery);
+        return { ...side, metrics, fetchQuery };
+    });
+    const [base, joined] = sides;
+    return {
+        fetches: [
+            toLiveFetchNode({
+                nodeId: VENDOR_NODE_ID,
+                title: getTableLabel(explore, base.table),
+                connectionUuid: apiSource.connectionUuid,
+                compiled: compileLiveMetricQuery({
+                    explore: base.explore,
+                    metricQuery: base.fetchQuery,
+                    timezone,
+                    now,
+                    readsEveryRow: true,
+                }),
+                needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    base.table,
+                    metricQuery.dimensions,
+                ),
+            }),
+        ],
+        dependentFetches: [
+            {
+                nodeId,
+                title: getTableLabel(explore, joined.table),
+                connectionUuid: apiSource.connectionUuid,
+                explore: joined.explore,
+                metricQuery: joined.fetchQuery,
+                key: {
+                    reads: VENDOR_NODE_ID,
+                    from: join.on.left,
+                    to: join.on.right,
+                },
+                timezone,
+                now,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    joined.table,
+                    metricQuery.dimensions,
+                ),
+            },
+        ],
+        compose: {
+            kind: 'regroup',
+            nodeId: COMPOSER_NODE_ID,
+            reads: VENDOR_NODE_ID,
+            joins: [{ ...join, type }],
+            groupBy: metricQuery.dimensions,
+            bins: [],
+            metrics: [...base.metrics, ...joined.metrics],
+            ...(having.length > 0 ? { having } : {}),
+            sorts: metricQuery.sorts,
+            limit: metricQuery.limit,
+            output: [...metricQuery.dimensions, ...metricQuery.metrics],
+        },
+    };
+};
+
 const FIELD_REF = /\$\{\s*([A-Za-z0-9_]+)\s*\}/g;
 
 const getLocalSql = (explore: Explore, fieldId: FieldId) => {
@@ -1373,7 +1662,11 @@ const planQuery = ({
         return planLocalFields({ explore, metricQuery, joins, timezone, now });
     }
     if (joins.length > 0) {
-        return planRecordsJoins({ explore, metricQuery, joins, timezone, now });
+        const { kind } = getLiveIntegration(getLiveExplore(explore).integration)
+            .model.catalog;
+        return kind === 'reports'
+            ? planReportsJoins({ explore, metricQuery, joins, timezone, now })
+            : planRecordsJoins({ explore, metricQuery, joins, timezone, now });
     }
     const rowMetrics = getLiveRowMetrics(explore, metricQuery);
     if (rowMetrics) {
