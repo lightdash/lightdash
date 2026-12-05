@@ -338,7 +338,10 @@ import type {
     LinearProject,
     LinearTeam,
 } from './linear';
-import { type LiveResultNotice } from './liveResultNotices';
+import {
+    type LiveDefaultDateRangeNotice,
+    type LiveTruncatedNotice,
+} from './liveResultNotices';
 import {
     type ApiCompiledMergeQueryResults,
     type MergeFieldOrigins,
@@ -1317,7 +1320,9 @@ export type QueryResultsMetadata = {
      * What a live source result leaves out, such as rows past the
      * integration's cap; absent for other queries.
      */
-    liveResultNotices?: LiveResultNotice[];
+    liveResultNotices?: LiveTruncatedNotice[];
+    /** The dates a live source read by default, when the query named none. */
+    liveDefaultDateRange?: LiveDefaultDateRangeNotice;
 };
 
 export type ReadyQueryResultsPage = ResultsPaginationMetadata<ResultRow> & {

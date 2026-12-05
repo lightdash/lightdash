@@ -12,6 +12,7 @@ import {
     QueryExecutionContext,
     QueryHistoryStatus,
     QuerySourceType,
+    toLiveResultNoticesMetadata,
     UnexpectedServerError,
     type Account,
     type ApiExecuteSourceQueriesResults,
@@ -799,9 +800,10 @@ export class QuerySourceService extends BaseService {
                         queryHistory.status === QueryHistoryStatus.READY
                             ? queryHistory.columns
                             : null,
-                    ...(queryHistory.status === QueryHistoryStatus.READY &&
-                    queryHistory.liveResultNotices
-                        ? { liveResultNotices: queryHistory.liveResultNotices }
+                    ...(queryHistory.status === QueryHistoryStatus.READY
+                        ? toLiveResultNoticesMetadata(
+                              queryHistory.liveResultNotices,
+                          )
                         : {}),
                 };
                 return status;

@@ -809,6 +809,8 @@ export type SqlQueryRows = {
     columns: string[];
     rowCount: number;
     executionStats: WarehouseExecutionStats | null;
+    /** What a live source result says besides its rows, such as the dates it read. */
+    liveResultNotices?: LiveResultNotice[];
 };
 
 export type RunSqlJobFn = (args: {

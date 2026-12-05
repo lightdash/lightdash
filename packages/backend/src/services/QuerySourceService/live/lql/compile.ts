@@ -6,6 +6,8 @@ import {
     getDimensions,
     getItemId,
     getMetrics,
+    isAndFilterGroup,
+    isFilterRule,
     MetricType,
     timeFrameConfigs,
     TimeFrames,
@@ -729,21 +731,13 @@ const resolveListItem = (
     return column;
 };
 
-/**
- * A validated LQL SELECT on one live table as a metric query over the
- * explore as the user may see it: a column is a visible field, by field
- * id. Grouping is always by every selected dimension; on a Reports table
- * (`reports`) that sets the grain the vendor is asked for. Throws
- * `LqlUnsupportedError` naming the first part a metric query can't hold.
- */
-export const compileLqlToMetricQuery = (
-    select: LqlSelect,
+const toContext = (
     explore: Explore,
+    from: LqlSelect['from_table'],
     reports?: LqlReports,
-): MetricQuery => {
-    const from = select.from_table;
+): Context => {
     let filterId = 0;
-    const ctx: Context = {
+    return {
         explore,
         fields: getFields(explore),
         tableNames: new Set(
@@ -759,6 +753,39 @@ export const compileLqlToMetricQuery = (
         },
         reports,
     };
+};
+
+/**
+ * One condition of a WHERE clause on a live table as a filter on its
+ * dimensions. Throws `LqlUnsupportedError` when no filter says the same.
+ */
+export const compileLqlWhere = (
+    node: LqlExpression,
+    explore: Explore,
+    from: LqlSelect['from_table'],
+): FilterGroupItem => compileFilter(toContext(explore, from), node, 'WHERE');
+
+/** A compiled SELECT: its metric query, and the column each item of its SELECT list is. */
+export type LqlCompiledSelect = {
+    metricQuery: MetricQuery;
+    /** The result's columns in order: the field each reads, and its name in SQL. */
+    columns: { fieldId: string; name: string }[];
+};
+
+/**
+ * A validated LQL SELECT on one live table as a metric query over the
+ * explore as the user may see it, with the columns it returns: a column is a
+ * visible field, by field id. Grouping is always by every selected
+ * dimension; on a Reports table (`reports`) that sets the grain the vendor
+ * is asked for. Throws `LqlUnsupportedError` naming the first part a metric
+ * query can't hold.
+ */
+export const compileLqlSelect = (
+    select: LqlSelect,
+    explore: Explore,
+    reports?: LqlReports,
+): LqlCompiledSelect => {
+    const ctx = toContext(explore, select.from_table, reports);
     const columns = compileSelectList(ctx, select);
     const duplicate = columns.find(
         ({ fieldId }, index) =>
@@ -810,19 +837,115 @@ export const compileLqlToMetricQuery = (
     const dimensionFilters = toFilterGroup(ctx, select.where_clause, 'WHERE');
     const metricFilters = toFilterGroup(ctx, select.having, 'HAVING');
     return {
-        exploreName: explore.name,
-        dimensions,
-        metrics,
-        filters: {
-            ...(dimensionFilters ? { dimensions: dimensionFilters } : {}),
-            ...(metricFilters ? { metrics: metricFilters } : {}),
+        metricQuery: {
+            exploreName: explore.name,
+            dimensions,
+            metrics,
+            filters: {
+                ...(dimensionFilters ? { dimensions: dimensionFilters } : {}),
+                ...(metricFilters ? { metrics: metricFilters } : {}),
+            },
+            sorts,
+            limit,
+            tableCalculations: [],
+            additionalMetrics: ctx.additionalMetrics,
+            ...(ctx.customDimensions.length > 0
+                ? { customDimensions: ctx.customDimensions }
+                : {}),
         },
-        sorts,
-        limit,
-        tableCalculations: [],
-        additionalMetrics: ctx.additionalMetrics,
-        ...(ctx.customDimensions.length > 0
-            ? { customDimensions: ctx.customDimensions }
-            : {}),
+        columns: columns.map(({ fieldId, name }) => ({ fieldId, name })),
     };
+};
+
+/** `compileLqlSelect`'s metric query. */
+export const compileLqlToMetricQuery = (
+    select: LqlSelect,
+    explore: Explore,
+): MetricQuery => compileLqlSelect(select, explore).metricQuery;
+
+/** What SQL compiles `COUNT(*)` to: an ad-hoc count of rows. */
+const isRowCount = (metric: AdditionalMetric) =>
+    metric.name === LQL_ROW_COUNT_METRIC &&
+    metric.type === MetricType.COUNT &&
+    metric.sql === '*';
+
+const renameFilterTargets = (
+    group: FilterGroup,
+    rename: (fieldId: string) => string,
+): FilterGroup => {
+    const renameItem = (item: FilterGroupItem): FilterGroupItem =>
+        isFilterRule(item)
+            ? { ...item, target: { fieldId: rename(item.target.fieldId) } }
+            : renameFilterTargets(item, rename);
+    return isAndFilterGroup(group)
+        ? { ...group, and: group.and.map(renameItem) }
+        : { ...group, or: group.or.map(renameItem) };
+};
+
+/**
+ * `COUNT(*)` reads as the table's own Count, which every live source
+ * answers, rather than an ad-hoc metric most can't run. Tables without a
+ * Count keep the ad-hoc one.
+ */
+export const toLqlTableCount = (
+    explore: Explore,
+    { metricQuery, columns }: LqlCompiledSelect,
+): LqlCompiledSelect => {
+    const rowCount = metricQuery.additionalMetrics?.find(isRowCount);
+    const count = Object.values(
+        explore.tables[explore.baseTable]?.metrics ?? {},
+    ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
+    if (!rowCount || !count) return { metricQuery, columns };
+    const from = getItemId(rowCount);
+    const to = getItemId(count);
+    const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
+    return {
+        columns: columns.map((column) => ({
+            ...column,
+            fieldId: rename(column.fieldId),
+        })),
+        metricQuery: {
+            ...metricQuery,
+            metrics: [...new Set(metricQuery.metrics.map(rename))],
+            sorts: metricQuery.sorts.map((sort) => ({
+                ...sort,
+                fieldId: rename(sort.fieldId),
+            })),
+            filters: {
+                ...metricQuery.filters,
+                ...(metricQuery.filters.metrics
+                    ? {
+                          metrics: renameFilterTargets(
+                              metricQuery.filters.metrics,
+                              rename,
+                          ),
+                      }
+                    : {}),
+            },
+            additionalMetrics: metricQuery.additionalMetrics?.filter(
+                (metric) => metric !== rowCount,
+            ),
+        },
+    };
+};
+
+/**
+ * The first total a metric query computes ad hoc that its source can't
+ * compute itself, as SQL wrote it; null when it has none.
+ */
+export const getLqlLocalAggregate = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): string | null => {
+    const [aggregate] = metricQuery.additionalMetrics ?? [];
+    if (
+        !aggregate ||
+        explore.apiSource?.capabilities?.pushdown.customMetrics === 'native'
+    ) {
+        return null;
+    }
+    if (isRowCount(aggregate)) return 'COUNT(*)';
+    return aggregate.baseDimensionName
+        ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
+        : aggregate.name;
 };

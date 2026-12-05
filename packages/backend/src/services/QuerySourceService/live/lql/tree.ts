@@ -572,6 +572,16 @@ export const validateLqlStatement = (tree: unknown): LqlSelect => {
     return node as LqlSelect;
 };
 
+/**
+ * One SELECT node anywhere in a parsed query, such as a CTE's, checked
+ * against the subset above. Throws `LqlUnsupportedError` naming the first
+ * part it doesn't allow.
+ */
+export const validateLqlSelect = (node: unknown, path: string): LqlSelect => {
+    checkSelect(node, path);
+    return node as LqlSelect;
+};
+
 /** A constant's value as JavaScript, or undefined when Lightdash can't read it. */
 export const getLqlConstantValue = (
     node: LqlConstant,

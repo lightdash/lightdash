@@ -40,11 +40,12 @@ const NOW = new Date('2026-11-23T12:00:00Z');
 
 /** What the vendor is sent for a live SQL query. */
 const toVendorQuery = async (sql: string, explore: Explore) => {
-    const metricQuery = await compileLiveSql({
+    const { metricQuery, local } = await compileLiveSql({
         sql,
         explore,
         limit: undefined,
     });
+    expect(local).toBeNull();
     assertLiveQuery(explore, metricQuery);
     const pipeline = planLiveQuery({
         explore,

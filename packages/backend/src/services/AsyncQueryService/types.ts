@@ -59,6 +59,7 @@ import type {
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { DocumentQueryContext } from '../DocumentService/DocumentQueryContext';
 import type { MeteredLiveSource } from '../QuerySourceService/live/calls';
+import type { LiveSqlRun } from '../QuerySourceService/live/sqlRunner';
 import type { UserAccessControlOverrides } from '../UserAttributesService/UserAttributeUtils';
 import type { MergedChartRun } from './MergedChartRun';
 import type { QueryPollingSource } from './queryPollingSource';
@@ -176,6 +177,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
     /** Absent means the caller's own query, under every write gate. */
     authority?: QueryRunAuthority;
     metricQuery: MetricQuery;
+    /** SQL on a live table, which this live query answers (`compileLiveSql`). */
+    liveSql?: LiveSqlRun;
     limit?: number | null | undefined;
     dataAppPreviewToken?: string;
     customSqlProvenanceChartUuid?: UUID;

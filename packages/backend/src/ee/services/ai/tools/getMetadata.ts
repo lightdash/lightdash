@@ -17,6 +17,7 @@ import {
 } from '@lightdash/common';
 import { tool } from 'ai';
 import {
+    getLiveSqlLimits,
     isReportsLiveExplore,
     isSqlLiveExplore,
     LIVE_SQL_SCHEMA,
@@ -182,8 +183,8 @@ const getWarehouseTables = (explore: Explore) =>
 const CUSTOM_SQL_SOURCE = 'custom SQL source';
 const LIVE_SOURCE_WITHOUT_SQL =
     'live source without SQL, query it as a metric query';
-const LIVE_SQL_HINT = `SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions`;
-const LIVE_REPORTS_SQL_HINT = `a Reports table: GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM, MIN and MAX aggregate only additive columns; COUNT(*), AVG and COUNT(DISTINCT) refuse`;
+const LIVE_SQL_HINT = `DuckDB SQL whose columns are this table's field ids. The SELECT reading it runs as a live query when it only selects fields and metrics, filters, groups and sorts; CTEs, subqueries, window functions, CASE and arithmetic run in DuckDB over its rows. Read it once, joined with nothing but its own CTEs`;
+const LIVE_REPORTS_SQL_HINT = `a Reports table: one SELECT of its field ids as columns FROM this one table, with no CTEs, subqueries or window functions; GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM, MIN and MAX aggregate only additive columns; COUNT(*), AVG and COUNT(DISTINCT) refuse`;
 
 const renderExplore = (
     explore: Explore,
@@ -208,11 +209,12 @@ const renderExplore = (
     );
     if (explore.apiSource && base.warehouseTable) {
         lines.push(
-            `  live SQL: ${LIVE_SQL_HINT}${
+            `  live SQL: ${
                 isReportsLiveExplore(explore)
-                    ? `; ${LIVE_REPORTS_SQL_HINT}`
-                    : ''
+                    ? LIVE_REPORTS_SQL_HINT
+                    : LIVE_SQL_HINT
             }`,
+            ...getLiveSqlLimits(explore).map((line) => `  live SQL ${line}`),
         );
     }
     if (joined.length > 0) {

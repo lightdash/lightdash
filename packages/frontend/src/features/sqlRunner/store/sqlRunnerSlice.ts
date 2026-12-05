@@ -1,6 +1,7 @@
 import {
     ChartKind,
     type ApiErrorDetail,
+    type LiveResultNotice,
     type ParametersValuesMap,
     type ParameterValue,
     type RawResultRow,
@@ -101,6 +102,7 @@ export interface SqlRunnerState {
     sqlColumns: VizColumn[] | undefined;
     sqlRows: RawResultRow[] | undefined;
     sqlDurationMs: number | null;
+    sqlLiveResultNotices: LiveResultNotice[] | null;
     activeConfigs: ChartKind[];
     fetchResultsOnLoad: boolean;
     mode: 'default' | 'virtualView';
@@ -163,6 +165,7 @@ export const initialState: SqlRunnerState = {
     sqlColumns: undefined,
     sqlRows: undefined,
     sqlDurationMs: null,
+    sqlLiveResultNotices: null,
     activeConfigs: [ChartKind.TABLE, ChartKind.VERTICAL_BAR],
     fetchResultsOnLoad: false,
     queryIsLoading: false,
@@ -384,6 +387,7 @@ export const sqlRunnerSlice = createSlice({
                 state.sqlColumns = undefined;
                 state.sqlRows = undefined;
                 state.sqlDurationMs = null;
+                state.sqlLiveResultNotices = null;
                 state.queryUuid = undefined;
                 state.fileUrl = undefined;
             }
@@ -407,6 +411,8 @@ export const sqlRunnerSlice = createSlice({
                 state.sqlColumns = action.payload.columns;
                 state.sqlRows = action.payload.results;
                 state.sqlDurationMs = action.payload.durationMs;
+                state.sqlLiveResultNotices =
+                    action.payload.liveResultNotices ?? null;
                 state.queryUuid = action.payload.queryUuid;
                 state.fileUrl = action.payload.fileUrl;
                 state.editorHighlightError = undefined;
