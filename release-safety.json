@@ -1,30 +1,14 @@
 {
   "schemaVersion": "2",
-  "version": "3.530.0",
-  "previousVersion": "3.529.0",
-  "releaseDate": "2026-12-05T01:12:36.797Z",
+  "version": "3.531.0",
+  "previousVersion": "3.530.0",
+  "releaseDate": "2026-12-05T01:20:40.759Z",
   "migrations": {
-    "present": true,
-    "count": 1,
+    "present": false,
+    "count": 0,
     "coreCount": 0,
-    "eeCount": 1,
-    "files": [
-      {
-        "name": "20261204180000_create_live_source_model_changes.ts",
-        "edition": "ee",
-        "tables": [
-          "external_connections",
-          "live_source_model_changes",
-          "live_source_refreshes",
-          "users"
-        ],
-        "heaviness": {
-          "locksTable": true,
-          "rewritesTable": false,
-          "scansTable": true
-        }
-      }
-    ]
+    "eeCount": 0,
+    "files": []
   },
   "compatibility": {
     "rollingUpdateSafe": true,

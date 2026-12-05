@@ -19066,9 +19066,9 @@
                         "type": "string",
                         "enum": ["dimension", "metric"]
                     },
-                    "apiName": {
+                    "column": {
                         "type": "string",
-                        "description": "What the integration calls the field, shown as \"Source\"."
+                        "description": "The catalog column the field reads, as model YAML names it; shown as \"Source\"."
                     },
                     "name": {
                         "type": "string",
@@ -19088,7 +19088,7 @@
                     "label",
                     "type",
                     "kind",
-                    "apiName",
+                    "column",
                     "name"
                 ],
                 "type": "object",
@@ -83305,7 +83305,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.530.0",
+        "version": "3.531.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
