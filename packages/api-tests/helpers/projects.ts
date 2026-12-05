@@ -3,6 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import { ApiClient, Body } from './api-client';
 
+/**
+ * The remote warehouse configs below point at shared schemas that hold the
+ * jaffle demo project. `scripts/ci-warehouses/seed.sh --live` rebuilds them
+ * from `examples/full-jaffle-shop-demo/dbt`; run it after changing a seed or
+ * model that these suites read.
+ */
 export const BIGQUERY_CREDENTIALS_PATH = path.resolve(
     __dirname,
     '../../e2e/fixtures/credentials.json',
