@@ -20,9 +20,9 @@ import {
     getReportSources,
     getSkippedReason,
     getSourceExploresLabel,
+    getSourceResultLabel,
     getWarningCountLabel,
     NOT_READ_REASON,
-    SOURCE_RESULT_LABELS,
     WARNING_EXPLORES_SHOWN,
 } from './compilationSources';
 import classes from './CompilationSourcesPanel.module.css';
@@ -73,7 +73,7 @@ const SourceReason: FC<{
     if (source.status === 'skipped') {
         const reason = getSkippedReason(report, source.sourceName);
         return reason ? (
-            <ScrollArea.Autosize mah={160} type="auto">
+            <ScrollArea.Autosize mah={160} type="auto" offsetScrollbars="y">
                 <Text
                     fz="xs"
                     c="dimmed"
@@ -169,9 +169,7 @@ export const CompilationSourcesPanel: FC<CompilationSourcesPanelProps> = ({
                                     </Text>
                                 </Group>
                             </Table.Td>
-                            <Table.Td>
-                                {SOURCE_RESULT_LABELS[source.status]}
-                            </Table.Td>
+                            <Table.Td>{getSourceResultLabel(source)}</Table.Td>
                             <Table.Td>
                                 {getSourceExploresLabel(source)}
                             </Table.Td>

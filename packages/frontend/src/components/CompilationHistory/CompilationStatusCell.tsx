@@ -10,6 +10,8 @@ import {
 } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../common/MantineIcon';
+import { getWarningCountLabel } from './compilationSources';
+import classes from './CompilationStatusCell.module.css';
 
 type CompilationStatusCellProps = {
     report: CompilationHistoryReport;
@@ -77,9 +79,14 @@ const StatusDetails: FC<{
     errorLines: string[];
     skippedSources: CompileJobSkippedSource[];
     otherWarnings: string[];
-}> = ({ errorLines, skippedSources, otherWarnings }) => (
-    <ScrollArea.Autosize mah={320} type="auto">
-        <Stack gap="xs" data-testid="compilation-status-details">
+    warningExploreCount: number;
+}> = ({ errorLines, skippedSources, otherWarnings, warningExploreCount }) => (
+    <ScrollArea.Autosize mah={320} type="auto" offsetScrollbars="y">
+        <Stack
+            gap="xs"
+            className={classes.details}
+            data-testid="compilation-status-details"
+        >
             {errorLines.length > 0 && <Lines lines={errorLines} />}
             {skippedSources.length > 0 && (
                 <Text fz="xs" fw={600}>
@@ -92,6 +99,11 @@ const StatusDetails: FC<{
                 <Lines key={key} lines={line.split('\n')} />
             ))}
             {otherWarnings.length > 0 && <Lines lines={otherWarnings} />}
+            {warningExploreCount > 0 && (
+                <Text fz="xs" fw={600}>
+                    {getWarningCountLabel(warningExploreCount)}
+                </Text>
+            )}
         </Stack>
     </ScrollArea.Autosize>
 );
@@ -102,7 +114,11 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
     const skippedSources = report.skippedSources ?? [];
     const otherWarnings = getOtherWarnings(report, skippedSources);
     const hasErrors = report.errorExploresCount > 0;
-    const hasWarnings = skippedSources.length > 0 || otherWarnings.length > 0;
+    const warningExploreCount = report.warningExploreCount ?? 0;
+    const hasWarnings =
+        skippedSources.length > 0 ||
+        otherWarnings.length > 0 ||
+        warningExploreCount > 0;
     const errorLines = hasErrors ? getExploreErrorLines(report) : [];
 
     const { color, icon, status } = hasErrors
@@ -139,6 +155,7 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
                     errorLines={errorLines}
                     skippedSources={skippedSources}
                     otherWarnings={otherWarnings}
+                    warningExploreCount={warningExploreCount}
                 />
             }
             multiline

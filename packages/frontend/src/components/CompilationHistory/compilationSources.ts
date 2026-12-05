@@ -28,11 +28,19 @@ export const getExploreTotals = (sources: CompiledSourceReport[]) =>
         { updated: 0, kept: 0 },
     );
 
-export const SOURCE_RESULT_LABELS: Record<CompiledSourceStatus, string> = {
+const SOURCE_RESULT_LABELS: Record<CompiledSourceStatus, string> = {
     compiled: 'Updated',
     skipped: 'Skipped',
     not_read: 'Not read',
 };
+
+const isOnlyKept = (source: CompiledSourceReport) =>
+    source.status === 'compiled' &&
+    source.exploreCount === 0 &&
+    source.keptExploreCount > 0;
+
+export const getSourceResultLabel = (source: CompiledSourceReport) =>
+    isOnlyKept(source) ? 'Kept' : SOURCE_RESULT_LABELS[source.status];
 
 export const NOT_READ_REASON =
     'A refresh does not read this source. The CLI deploys its explores.';
@@ -42,7 +50,8 @@ export const getSourceExploresLabel = (source: CompiledSourceReport) => {
         return String(source.exploreCount + source.keptExploreCount);
     }
     const parts = [
-        ...(source.status === 'compiled' || source.exploreCount > 0
+        ...((source.status === 'compiled' && !isOnlyKept(source)) ||
+        source.exploreCount > 0
             ? [`${source.exploreCount} updated`]
             : []),
         ...(source.keptExploreCount > 0

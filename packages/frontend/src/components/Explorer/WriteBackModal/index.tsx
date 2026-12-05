@@ -60,10 +60,12 @@ const getPrDisabledMessage = (target: CustomFieldWriteBackTarget) =>
           ? sourcePrDisabledMessage
           : prDisabledMessage;
 
-const getRepositoryLabel = (target: CustomFieldWriteBackTarget) =>
-    target.source
+const getRepositoryLabel = (target: CustomFieldWriteBackTarget) => {
+    if (target.mixesSources) return 'the repository of one source';
+    return target.source
         ? describeWriteBackSource(target.source)
         : "your project's git repository";
+};
 const texts = {
     customDimension: {
         name: 'custom dimension',

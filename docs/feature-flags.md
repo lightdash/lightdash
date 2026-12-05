@@ -860,8 +860,10 @@ with no `skippedSources` shows as before.
 
 The icon is also yellow when the report has connection warnings other than the
 skipped sources, for example a config key conflict. The tooltip lists them. The
-tooltip shows each line of an error or a message on its own line. It has a
-maximum height and scrolls.
+icon is also yellow when the report has `warningExploreCount`, and the tooltip
+gives the number of explores with warnings. The tooltip shows each line of an
+error or a message on its own line. A long word, such as a path or a URL, wraps
+inside the tooltip. It has a maximum height and scrolls.
 
 The compile log report also records what the compile did to each source. Each
 of these fields is optional, so old reports still read:
@@ -901,8 +903,10 @@ The compilation history page reads these fields, with the flag on and off:
   the explore count as before.
 - **A row that opens.** A row whose report has `sources` has a button at its
   start. The button opens one line for each source, under the row: the name,
-  the result ("Updated", "Skipped" or "Not read"), the explores and why. For a
-  skipped source, the why is its message from `skippedSources`, in full. For a
+  the result ("Updated", "Kept", "Skipped" or "Not read"), the explores and
+  why. A source that compiled but whose explores were all kept for a join shows
+  "Kept" and only the kept count, for example "2 kept". For a skipped source,
+  the why is its message from `skippedSources`, in full; a long word wraps. For a
   source that keeps explores for a join, the why names them from
   `keptExplores` and says how many more the list leaves out. When more than
   one source keeps explores for a join, the report does not say which explore
@@ -910,6 +914,9 @@ The compilation history page reads these fields, with the flag on and off:
   list under the lines. When the report has `warningExploreCount`, the open row
   also gives the number of explores with warnings and the first three with
   their messages. A row without `sources` has no button.
+- **Columns.** The table has the columns Timestamp, Source, Triggered by user,
+  Explores, Metrics and Status. It fits a 1280 px window with the settings
+  sidebar open. The log drawer still gives `dimensionsCount`.
 - **CLI deploy.** When the report has `deploy.sourceName`, the row says "to"
   and the source name next to the "CLI Deploy" badge. Its tooltip says whether
   the deploy named the source or the server chose it, and gives `cliVersion`.

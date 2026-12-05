@@ -129,7 +129,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'createdAt',
                 header: 'Timestamp',
                 enableSorting: true,
-                size: 180,
+                size: 150,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconClock} color="dimmed" />
@@ -162,7 +162,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'userName',
                 header: 'Triggered by user',
                 enableSorting: false,
-                size: 200,
+                size: 150,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconUser} color="dimmed" />
@@ -175,7 +175,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'report',
                 header: 'Explores',
                 enableSorting: false,
-                size: 150,
+                size: 140,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconHash} color="dimmed" />
@@ -190,7 +190,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'report.metricsCount',
                 header: 'Metrics',
                 enableSorting: false,
-                size: 100,
+                size: 95,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconHash} color="dimmed" />
@@ -200,23 +200,10 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 Cell: ({ row }) => row.original.report.metricsCount ?? 0,
             },
             {
-                accessorKey: 'report.dimensionsCount',
-                header: 'Dimensions',
-                enableSorting: false,
-                size: 120,
-                Header: ({ column }) => (
-                    <Group gap="two" align="flex-start">
-                        <MantineIcon icon={IconHash} color="dimmed" />
-                        {column.columnDef.header}
-                    </Group>
-                ),
-                Cell: ({ row }) => row.original.report.dimensionsCount ?? 0,
-            },
-            {
                 accessorKey: 'compilationStatus',
                 header: 'Status',
                 enableSorting: false,
-                size: 100,
+                size: 90,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconProgress} color="dimmed" />
