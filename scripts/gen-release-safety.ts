@@ -21,6 +21,10 @@ import { diffMcpTools } from './mcp-tools-diff';
 import { uncoveredFindings } from './release-safety-advisories';
 import type { ConfigSurface } from './release-safety-config-diff';
 import { diffConfigBetweenRefs } from './release-safety-config-diff';
+import {
+    diffScopesBetweenRefs,
+    withScopeRemovals,
+} from './release-safety-scope-diff';
 import type {
     ApiSurface,
     ReleaseSafetyMarker,
@@ -722,6 +726,17 @@ export async function generateReleaseSafety(
     } else {
         console.warn(
             '[release-safety] no REST spec source given; api.rest stays unchecked',
+        );
+    }
+    if (restApi?.checked && args.lastTag) {
+        restApi = withScopeRemovals(
+            restApi,
+            diffScopesBetweenRefs({
+                fromRef: args.lastTag,
+                toRef: args.toRef,
+                baseSpecPath: args.restBaseSpec,
+                log: (m) => console.warn(`[scope-diff] ${m}`),
+            }),
         );
     }
 
