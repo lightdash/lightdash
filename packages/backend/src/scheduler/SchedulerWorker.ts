@@ -620,7 +620,7 @@ export class SchedulerWorker extends SchedulerTask {
         }
         if (this.workerHealth?.isPoolDead()) {
             await this.stopManagedRunnersForRetry(
-                'Scheduler worker stopping with dead pool',
+                SchedulerClient.INTERRUPTION_REASONS.deadPool,
             );
             return;
         }
@@ -654,7 +654,7 @@ export class SchedulerWorker extends SchedulerTask {
             await Promise.all(
                 managedRunners.map(({ workerPool }) =>
                     workerPool?.gracefulShutdown(
-                        'Scheduler shutdown deadline exceeded',
+                        SchedulerClient.INTERRUPTION_REASONS.drainDeadline,
                     ),
                 ),
             );

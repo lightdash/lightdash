@@ -1,4 +1,5 @@
 import {
+    SCHEDULER_TASKS,
     SchedulerFormat,
     SchedulerJobStatus,
     ThresholdOperator,
@@ -6,12 +7,14 @@ import {
     type ChartScheduler,
     type DashboardScheduler,
     type SchedulerAndTargets,
+    type SchedulerRunLog,
     type SqlChartScheduler,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     getItemLink,
     getJobStatusMessage,
+    getLatestJobLog,
     getSchedulerLink,
 } from './SchedulersViewUtils';
 
@@ -173,5 +176,34 @@ describe('getJobStatusMessage', () => {
             label: message,
             color: 'orange.7',
         });
+    });
+});
+
+describe('getLatestJobLog', () => {
+    it('uses the batch outcome even after an individual recipient finishes', () => {
+        const batch: SchedulerRunLog = {
+            jobId: '2',
+            jobGroup: '1',
+            task: SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION,
+            status: SchedulerJobStatus.STARTED,
+            isParent: false,
+            target: null,
+            targetType: 'email',
+            createdAt: new Date(),
+            scheduledTime: new Date(),
+            details: null,
+        };
+        const recipient = {
+            ...batch,
+            task: SCHEDULER_TASKS.SEND_EMAIL_NOTIFICATION,
+            status: SchedulerJobStatus.COMPLETED,
+        };
+        const interrupted = { ...batch, status: SchedulerJobStatus.ERROR };
+        expect(getLatestJobLog([batch, recipient])).toBe(batch);
+        expect(getLatestJobLog([batch, recipient, interrupted])).toBe(
+            interrupted,
+        );
+        expect(getLatestJobLog([recipient])).toBe(recipient);
+        expect(getLatestJobLog([interrupted, batch])).toBe(batch);
     });
 });

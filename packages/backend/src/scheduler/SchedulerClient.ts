@@ -158,6 +158,12 @@ export class SchedulerClient {
     // Graphile's job_expiry: get_job already treats older job and queue locks as abandoned.
     static readonly DEAD_LOCK_AFTER_HOURS = 4;
 
+    static readonly INTERRUPTION_REASONS = {
+        drainDeadline: 'Scheduler shutdown deadline exceeded',
+        deadPool: 'Scheduler worker stopping with dead pool',
+        abandonedLock: `Released by the stuck job check: locked for over ${SchedulerClient.DEAD_LOCK_AFTER_HOURS} hours by a worker that stopped responding`,
+    } as const;
+
     constructor({
         lightdashConfig,
         analytics,
