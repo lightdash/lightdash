@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { defineStorageCatalog } from './catalog';
 import { type StorageFormat } from './formats/format';
+import { toStorageStartingModel } from './model';
 import { defineStorageQuery } from './query';
 import { type StorageSelection, type StorageSystem } from './system';
 
@@ -41,7 +42,10 @@ export const defineStorageIntegration = <C extends ApiConnectorType>({
         label,
         connection,
         catalog: defineStorageCatalog({ system, formats, selectionOf }),
-        models,
+        models: {
+            ...models,
+            startingModel: models.startingModel ?? toStorageStartingModel,
+        },
         query: defineStorageQuery<C>(label),
         spec,
         storage: { system, formats },
