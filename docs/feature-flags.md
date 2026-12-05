@@ -864,8 +864,7 @@ tooltip shows each line of an error or a message on its own line. It has a
 maximum height and scrolls.
 
 The compile log report also records what the compile did to each source. Each
-of these fields is optional, so old reports still read, and the page does not
-show them yet:
+of these fields is optional, so old reports still read:
 
 - `sources`: one entry for each source of the project at this compile. Each
   entry has `sourceUuid`, `sourceName` and a `status`: `compiled`, `skipped`,
@@ -892,6 +891,28 @@ show them yet:
 With the flag off the report gets the same fields when the compile already
 knows them. No field adds a query. `keptExplores` is absent, because a compile
 with the flag off keeps no explore for a join.
+
+The compilation history page reads these fields, with the flag on and off:
+
+- **Explores.** For a report with `sources`, the "Explores" cell gives the
+  explores that the run updated and the explores kept from an earlier refresh,
+  for example "2 updated · 2 kept". The kept part is yellow. It does not count
+  the explores of a source that is not read. A report without `sources` shows
+  the explore count as before.
+- **A row that opens.** A row whose report has `sources` has a button at its
+  start. The button opens one line for each source, under the row: the name,
+  the result ("Updated", "Skipped" or "Not read"), the explores and why. For a
+  skipped source, the why is its message from `skippedSources`, in full. For a
+  source that keeps explores for a join, the why names them from
+  `keptExplores` and says how many more the list leaves out. When more than
+  one source keeps explores for a join, the report does not say which explore
+  belongs to which source, so each line gives the count and the names go in a
+  list under the lines. When the report has `warningExploreCount`, the open row
+  also gives the number of explores with warnings and the first three with
+  their messages. A row without `sources` has no button.
+- **CLI deploy.** When the report has `deploy.sourceName`, the row says "to"
+  and the source name next to the "CLI Deploy" badge. Its tooltip says whether
+  the deploy named the source or the server chose it, and gives `cliVersion`.
 
 The `project.compiled` event gives `skippedSourceCount` and
 `keptExploresCount`. The `compile.completed` log line does not count kept
