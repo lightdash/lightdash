@@ -1,3 +1,10 @@
+# [3.533.0](https://github.com/lightdash/lightdash/compare/3.532.0...3.533.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** run the live query's local step as one DuckDB query ([#34221](https://github.com/lightdash/lightdash/issues/34221)) ([0314822](https://github.com/lightdash/lightdash/commit/0314822a0677fc608ec5de079cc0483ce6bb6ef1))
+
 # [3.532.0](https://github.com/lightdash/lightdash/compare/3.531.1...3.532.0) (2026-12-05)
 
 
