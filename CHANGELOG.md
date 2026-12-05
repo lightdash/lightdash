@@ -1,3 +1,10 @@
+# [3.539.0](https://github.com/lightdash/lightdash/compare/3.538.0...3.539.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** run full SQL on live tables, with DuckDB for what the vendor can't ([#34254](https://github.com/lightdash/lightdash/issues/34254)) ([18a3ad3](https://github.com/lightdash/lightdash/commit/18a3ad330c08e937a978a25ec4958239884ce542)), closes [#34256](https://github.com/lightdash/lightdash/issues/34256)
+
 # [3.538.0](https://github.com/lightdash/lightdash/compare/3.537.0...3.538.0) (2026-12-05)
 
 

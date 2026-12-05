@@ -34425,7 +34425,7 @@
                 "required": ["fallbackReason", "execution"],
                 "type": "object"
             },
-            "LiveResultNotice": {
+            "LiveTruncatedNotice": {
                 "properties": {
                     "message": {
                         "type": "string"
@@ -34443,19 +34443,42 @@
                     "type": {
                         "type": "string",
                         "enum": ["truncated"],
-                        "nullable": false,
-                        "description": "The integration had rows past the ones returned."
+                        "nullable": false
                     }
                 },
                 "required": ["message", "maxRows", "rowCount", "type"],
                 "type": "object",
-                "description": "Something a live source result leaves out, which the rows alone don't\nshow. The results panel, dashboard tiles and the AI agent show `message`\nas written, so they all say the same thing."
+                "description": "The integration had rows past the ones returned."
+            },
+            "LiveDefaultDateRangeNotice": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "days": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Days the source read, up to today."
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["default_date_range"],
+                        "nullable": false
+                    }
+                },
+                "required": ["message", "days", "type"],
+                "type": "object",
+                "description": "The query had no date filter, so the source read its default date\nrange, such as PostHog's last 30 days of events."
             },
             "QueryResultsMetadata": {
                 "properties": {
+                    "liveDefaultDateRange": {
+                        "$ref": "#/components/schemas/LiveDefaultDateRangeNotice",
+                        "description": "The dates a live source read by default, when the query named none."
+                    },
                     "liveResultNotices": {
                         "items": {
-                            "$ref": "#/components/schemas/LiveResultNotice"
+                            "$ref": "#/components/schemas/LiveTruncatedNotice"
                         },
                         "type": "array",
                         "description": "What a live source result leaves out, such as rows past the\nintegration's cap; absent for other queries."
@@ -78932,9 +78955,13 @@
             },
             "SourceQueryStatus": {
                 "properties": {
+                    "liveDefaultDateRange": {
+                        "$ref": "#/components/schemas/LiveDefaultDateRangeNotice",
+                        "description": "The dates a ready live source result read by default, when the query named none."
+                    },
                     "liveResultNotices": {
                         "items": {
-                            "$ref": "#/components/schemas/LiveResultNotice"
+                            "$ref": "#/components/schemas/LiveTruncatedNotice"
                         },
                         "type": "array",
                         "description": "What a ready live source result leaves out, e.g. rows past its cap."
@@ -83323,7 +83350,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.538.0",
+        "version": "3.539.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

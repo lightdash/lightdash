@@ -32420,7 +32420,7 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    LiveResultNotice: {
+    LiveTruncatedNotice: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
@@ -32438,14 +32438,32 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    LiveDefaultDateRangeNotice: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                message: { dataType: 'string', required: true },
+                days: { dataType: 'double', required: true },
+                type: {
+                    dataType: 'enum',
+                    enums: ['default_date_range'],
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     QueryResultsMetadata: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveDefaultDateRange: { ref: 'LiveDefaultDateRangeNotice' },
                 liveResultNotices: {
                     dataType: 'array',
-                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                    array: { dataType: 'refAlias', ref: 'LiveTruncatedNotice' },
                 },
                 preAggregate: {
                     dataType: 'union',
@@ -84221,9 +84239,10 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveDefaultDateRange: { ref: 'LiveDefaultDateRangeNotice' },
                 liveResultNotices: {
                     dataType: 'array',
-                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                    array: { dataType: 'refAlias', ref: 'LiveTruncatedNotice' },
                 },
                 columns: {
                     dataType: 'union',
