@@ -1,56 +1,58 @@
 import {
     getItemId,
     getLiveIntegrationCatalogEntry,
+    isAndFilterGroup,
+    isFilterRule,
     MetricType,
     type AdditionalMetric,
     type Explore,
+    type FilterGroup,
+    type FilterGroupItem,
     type MetricQuery,
 } from '@lightdash/common';
-import { astVisitor, parse, type Statement } from 'pgsql-ast-parser';
-import { toPgWireTable } from '../../../ee/postgresWire/exploreTable';
+import { getLqlReads, governLiveQuery } from './governance';
 import {
-    compileSqlToMetricQuery,
-    SqlCompileError,
-} from '../../../ee/postgresWire/sqlToMetricQuery';
+    compileLqlToMetricQuery,
+    LIVE_SQL_SCHEMA,
+    LQL_ROW_COUNT_METRIC,
+} from './lql/compile';
+import { LqlSyntaxError, parseLql } from './lql/parse';
+import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
 import { refuseLiveQuery } from './query/refuse';
 import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 
-/** The schema SQL reads live source tables from: `SELECT ... FROM live.<table>`. */
-export const LIVE_SQL_SCHEMA = 'live';
+export { LIVE_SQL_SCHEMA };
 
-const parseOrNull = (sql: string): Statement[] | null => {
-    try {
-        return parse(sql);
-    } catch {
-        return null;
-    }
-};
+/** Whether SQL could name a live table at all, before parsing it. */
+const LIVE_SCHEMA_PATTERN = new RegExp(
+    `\\b${LIVE_SQL_SCHEMA}\\b"?\\s*\\.`,
+    'i',
+);
 
-/** The names a query's SELECT list gives its columns with AS. */
-const getSelectAliases = (sql: string): Set<string> => {
-    const [statement] = parseOrNull(sql) ?? [];
-    if (statement?.type !== 'select') return new Set();
-    return new Set(
-        (statement.columns ?? []).flatMap((column) =>
-            column.alias ? [column.alias.name] : [],
-        ),
-    );
+/** Every `live.<table>` a parse tree names, wherever it sits (joins, subqueries). */
+const findLiveTables = (node: unknown): string[] => {
+    if (Array.isArray(node)) return node.flatMap(findLiveTables);
+    if (typeof node !== 'object' || node === null) return [];
+    const record = node as Record<string, unknown>;
+    const own =
+        record.type === 'BASE_TABLE' &&
+        typeof record.schema_name === 'string' &&
+        record.schema_name.toLowerCase() === LIVE_SQL_SCHEMA &&
+        typeof record.table_name === 'string'
+            ? [record.table_name]
+            : [];
+    return [...own, ...Object.values(record).flatMap(findLiveTables)];
 };
 
 /** The `live.<table>` names a SQL query reads; none when it reads none or doesn't parse. */
-export const getLiveSqlTables = (sql: string): string[] => {
-    const statements = parseOrNull(sql);
-    if (!statements) return [];
-    const names = new Set<string>();
-    const visitor = astVisitor(() => ({
-        tableRef: (table) => {
-            if (table.schema?.toLowerCase() === LIVE_SQL_SCHEMA) {
-                names.add(table.name);
-            }
-        },
-    }));
-    statements.forEach((statement) => visitor.statement(statement));
-    return [...names];
+export const getLiveSqlTables = async (sql: string): Promise<string[]> => {
+    if (!LIVE_SCHEMA_PATTERN.test(sql)) return [];
+    try {
+        return [...new Set(findLiveTables(await parseLql(sql)))];
+    } catch (e) {
+        if (e instanceof LqlSyntaxError) return [];
+        throw e;
+    }
 };
 
 /**
@@ -64,9 +66,24 @@ export const isSqlLiveExplore = (explore: Explore): boolean =>
     getLiveIntegration(explore.apiSource.integration).catalog.kind !==
         'reports';
 
-/** What pgwire compiles `COUNT(*)` to: an ad-hoc count of rows. */
+/** What SQL compiles `COUNT(*)` to: an ad-hoc count of rows. */
 const isRowCount = (metric: AdditionalMetric) =>
-    metric.type === MetricType.COUNT && metric.sql === '*';
+    metric.name === LQL_ROW_COUNT_METRIC &&
+    metric.type === MetricType.COUNT &&
+    metric.sql === '*';
+
+const renameFilterTargets = (
+    group: FilterGroup,
+    rename: (fieldId: string) => string,
+): FilterGroup => {
+    const renameItem = (item: FilterGroupItem): FilterGroupItem =>
+        isFilterRule(item)
+            ? { ...item, target: { fieldId: rename(item.target.fieldId) } }
+            : renameFilterTargets(item, rename);
+    return isAndFilterGroup(group)
+        ? { ...group, and: group.and.map(renameItem) }
+        : { ...group, or: group.or.map(renameItem) };
+};
 
 /**
  * `COUNT(*)` reads as the table's own Count, which every live source
@@ -82,7 +99,6 @@ const toTableCount = (
         explore.tables[explore.baseTable]?.metrics ?? {},
     ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
     if (!rowCount || !count) return metricQuery;
-    // HAVING can't name COUNT(*) on a live table (only an alias, which refuses), so selection and sorts do
     const from = getItemId(rowCount);
     const to = getItemId(count);
     const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
@@ -93,6 +109,17 @@ const toTableCount = (
             ...sort,
             fieldId: rename(sort.fieldId),
         })),
+        filters: {
+            ...metricQuery.filters,
+            ...(metricQuery.filters.metrics
+                ? {
+                      metrics: renameFilterTargets(
+                          metricQuery.filters.metrics,
+                          rename,
+                      ),
+                  }
+                : {}),
+        },
         additionalMetrics: metricQuery.additionalMetrics?.filter(
             (metric) => metric !== rowCount,
         ),
@@ -103,11 +130,14 @@ const refuseSql = (message: string) =>
     refuseLiveQuery('live_source.refused.sql', message);
 
 /**
- * A SQL query on one live table as the live query its source runs. Only a
- * metric query's shape compiles: one table, WHERE, GROUP BY, HAVING,
- * ORDER BY and LIMIT. Anything else refuses, naming the part.
+ * A SQL query on one live table as the live query its source runs. DuckDB
+ * parses it (LQL), the validator keeps the tree to the shapes Lightdash
+ * reads, the governance step checks what it reads against what the user
+ * may see, and only a metric query's shape compiles: one table, WHERE,
+ * GROUP BY, HAVING, ORDER BY and LIMIT. Anything else refuses, naming the
+ * part.
  */
-export const compileLiveSql = ({
+export const compileLiveSql = async ({
     sql,
     explore,
     limit,
@@ -115,7 +145,7 @@ export const compileLiveSql = ({
     sql: string;
     explore: Explore;
     limit: number | undefined;
-}): MetricQuery => {
+}): Promise<MetricQuery> => {
     const label = explore.apiSource
         ? getLiveIntegrationCatalogEntry(explore.apiSource.integration)
               .messageLabel
@@ -125,64 +155,43 @@ export const compileLiveSql = ({
             `${label} tables can't be queried in SQL yet. Query ${explore.label} from the explorer.`,
         );
     }
-    const compiled = (() => {
+    const compiled = await (async () => {
         try {
-            return compileSqlToMetricQuery(sql, [toPgWireTable(explore)]);
+            const select = validateLqlStatement(await parseLql(sql));
+            governLiveQuery({ explore, reads: getLqlReads(select) });
+            return compileLqlToMetricQuery(select, explore);
         } catch (e) {
-            if (e instanceof SqlCompileError) {
+            if (e instanceof LqlSyntaxError) {
                 throw refuseSql(
-                    `Can't run this SQL on ${label}: ${e.message}${
-                        e.hint ? `. ${e.hint}` : ''
-                    }.`,
+                    `Can't run this SQL on ${label}: it doesn't parse: ${e.message}.`,
+                );
+            }
+            if (e instanceof LqlUnsupportedError) {
+                throw refuseSql(
+                    `Can't run this SQL on ${label}: ${e.message}.`,
                 );
             }
             throw e;
         }
     })();
-    const [calculation] = compiled.metricQuery.tableCalculations;
-    if (calculation) {
-        throw refuseSql(
-            `Can't run this SQL on ${label}: "${calculation.name}" isn't a column of ${explore.label}. Window functions and expressions over columns aren't supported on live tables.`,
-        );
-    }
-    // Rows come back under each column's key, so a name given with AS would be lost
-    const aliases = getSelectAliases(sql);
-    const renamed = compiled.columns.find(
-        (column) => column.name !== column.source && aliases.has(column.name),
-    );
-    if (renamed) {
-        throw refuseSql(
-            `Can't run this SQL on ${label}: "${renamed.name}" renames ${renamed.source}. Live tables return each column under its column key, so select it without AS.`,
-        );
-    }
-    const duplicate = compiled.columns.find(
-        ({ source }, index) =>
-            compiled.columns.findIndex((column) => column.source === source) !==
-            index,
-    );
-    if (duplicate) {
-        throw refuseSql(
-            `Can't run this SQL on ${label}: it selects ${duplicate.source} twice. Select each column once.`,
-        );
-    }
-    const metricQuery = toTableCount(explore, compiled.metricQuery);
+    const metricQuery = toTableCount(explore, compiled);
     const [aggregate] = metricQuery.additionalMetrics ?? [];
     if (
         aggregate &&
         explore.apiSource?.capabilities?.pushdown.customMetrics !== 'native'
     ) {
-        const expression = aggregate.baseDimensionName
-            ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
-            : aggregate.name;
+        // eslint-disable-next-line no-nested-ternary
+        const expression = isRowCount(aggregate)
+            ? 'COUNT(*)'
+            : aggregate.baseDimensionName
+              ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
+              : aggregate.name;
         throw refuseSql(
             `Can't run this SQL on ${label}: ${expression} isn't a metric of ${explore.label}, and ${label} can't compute it in SQL. Select one of its metrics, or add ${expression} to its model as a metric.`,
         );
     }
     return {
         ...metricQuery,
-        limit: Math.min(
-            compiled.metricQuery.limit,
-            limit ?? compiled.metricQuery.limit,
-        ),
+        limit: Math.min(metricQuery.limit, limit ?? metricQuery.limit),
     };
 };
