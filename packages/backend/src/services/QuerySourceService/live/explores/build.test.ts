@@ -496,10 +496,11 @@ describe('toLiveResult', () => {
             sessionDefaultChannelGroup: channel,
             sessions,
         },
-        localSorts: [{ fieldId: sessions, descending: true }],
+        localSorts: [],
+        localFilters: [],
     };
 
-    test('keys rows by field id, sorts them locally with missing values last and applies the limit', () => {
+    test('keys rows by field id and applies the limit, in the order the API sent them', () => {
         const result = toLiveResult({
             compiled,
             rows: [
@@ -514,8 +515,8 @@ describe('toLiveResult', () => {
             fields,
         });
         expect(result.rows).toEqual([
-            { [channel]: 'Organic Search', [sessions]: 9 },
             { [channel]: 'Direct', [sessions]: 5 },
+            { [channel]: 'Email', [sessions]: null },
         ]);
         expect(result.columns).toEqual({
             [channel]: { reference: channel, type: DimensionType.STRING },
@@ -525,7 +526,7 @@ describe('toLiveResult', () => {
 
     test('fills columns the integration left out with null', () => {
         const { rows } = toLiveResult({
-            compiled: { ...compiled, localSorts: [] },
+            compiled,
             rows: [{ sessionDefaultChannelGroup: 'Direct' }],
             fields,
         });
@@ -539,6 +540,7 @@ describe('toLiveResult', () => {
                 ...compiled,
                 fieldIdsByColumn: { yearMonth: month, sessions },
                 localSorts: [],
+                localFilters: [],
                 periodColumns: { yearMonth: 'year_month' },
             },
             rows: [{ yearMonth: '202610', sessions: 3 }],
@@ -576,6 +578,7 @@ describe('toLiveResult metric types', () => {
                     sessions: `${explore.name}_sessions`,
                 },
                 localSorts: [],
+                localFilters: [],
             },
             rows: [{ latest: '2026-11-01', sessions: 3 }],
             fields,
@@ -608,6 +611,7 @@ describe('toLiveResult metric types', () => {
                 limit: 10,
                 fieldIdsByColumn: { lastSeen },
                 localSorts: [],
+                localFilters: [],
             },
             rows: [{ lastSeen: '2026-11-01T10:00:00Z' }],
             fields,

@@ -62,6 +62,12 @@ export type LiveRegroup = {
     sorts: SortField[];
     limit: number;
     /**
+     * Every fetched row stays one row: nothing groups, and each metric is
+     * the fetch's own value. For a vendor's rows the local step only
+     * filters, sorts and limits.
+     */
+    keepsRows?: boolean;
+    /**
      * The fields the query returns, in order: `groupBy` then `metrics`
      * when absent. Metrics only another field reads are left out.
      */

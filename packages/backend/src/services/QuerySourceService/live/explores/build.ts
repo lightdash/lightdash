@@ -18,13 +18,11 @@ import {
     type LiveSourceAccessRule,
     type MetricQuery,
     type ResultColumns,
-    type SortField,
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { isPlainObject, memoize } from 'es-toolkit/compat';
 import { type LiveCatalog } from '../catalog/catalog';
-import { tooManyRowsError } from '../query/rows';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveCapabilities } from '../types';
 import {
@@ -546,6 +544,7 @@ export const compileLiveMetricQuery = ({
     const {
         query,
         localSorts = [],
+        localFilters = [],
         fieldIdsByColumn = Object.fromEntries(
             [...metricQuery.dimensions, ...metricQuery.metrics].map(
                 (fieldId) => [getApiName(apiSource, fieldId), fieldId],
@@ -581,57 +580,21 @@ export const compileLiveMetricQuery = ({
     };
     return {
         query,
+        // Rows filtered on our side are read up to the cap, as sorted ones are
         requestLimit: getLiveRequestLimit(
             metricQuery.limit,
-            localSorts,
+            localFilters.length > 0 ? localFilters : localSorts,
             limits.maxRows,
         ),
         limit: metricQuery.limit,
         fieldIdsByColumn,
         localSorts,
+        localFilters,
         ...(periodFormats
             ? { periodColumns: getPeriodColumns(periodFormats) }
             : {}),
     };
 };
-
-/** Orders two values: numbers numerically, others as text, missing ones last. */
-export const compareValues = (left: unknown, right: unknown): number => {
-    if (left === right) {
-        return 0;
-    }
-    if (left === null || left === undefined) {
-        return 1;
-    }
-    if (right === null || right === undefined) {
-        return -1;
-    }
-    if (typeof left === 'number' && typeof right === 'number') {
-        return left - right;
-    }
-    return String(left).localeCompare(String(right));
-};
-
-export const sortRows = (rows: Record<string, unknown>[], sorts: SortField[]) =>
-    sorts.length === 0
-        ? rows
-        : [...rows].sort((left, right) => {
-              const order = sorts
-                  .map(({ fieldId, descending }) => {
-                      const comparison = compareValues(
-                          left[fieldId],
-                          right[fieldId],
-                      );
-                      // Missing values stay last in either direction
-                      const isMissing =
-                          left[fieldId] == null || right[fieldId] == null;
-                      return descending && !isMissing
-                          ? -comparison
-                          : comparison;
-                  })
-                  .find((comparison) => comparison !== 0);
-              return order ?? 0;
-          });
 
 const DAY_MS = 86_400_000;
 
@@ -670,27 +633,6 @@ export const toPeriodStart = (
 };
 
 /**
- * Refuses a result sorted on our side when the API kept rows back: the sort
- * would rank only the rows read, so the top rows shown could be the wrong
- * ones. A result in the API's own order only loses rows past its limit.
- */
-export const assertLiveResultComplete = ({
-    compiled,
-    hasMoreRows,
-    label,
-    maxRows,
-}: {
-    compiled: Pick<CompiledLiveQuery, 'localSorts'>;
-    hasMoreRows: boolean;
-    label: string;
-    maxRows: number;
-}): void => {
-    if (hasMoreRows && compiled.localSorts.length > 0) {
-        throw tooManyRowsError({ label, maxRows });
-    }
-};
-
-/**
  * A result column's type: a dimension's own, or a metric's, where a minimum
  * or maximum of a date stays a date.
  */
@@ -710,7 +652,7 @@ export const toResultColumnType = (
         : DimensionType.NUMBER;
 };
 
-/** The connector's rows as result rows keyed by field id, sorted and limited. */
+/** The connector's rows as result rows keyed by field id, limited. */
 export const toLiveResult = ({
     compiled,
     rows,
@@ -746,10 +688,7 @@ export const toLiveResult = ({
         }),
     );
     return {
-        rows: sortRows(resultRows, compiled.localSorts).slice(
-            0,
-            compiled.limit,
-        ),
+        rows: resultRows.slice(0, compiled.limit),
         columns,
     };
 };
