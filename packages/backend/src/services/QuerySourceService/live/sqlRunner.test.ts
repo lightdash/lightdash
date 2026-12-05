@@ -58,7 +58,6 @@ describe('SQL on SQL-kind live tables', async () => {
     );
     const salesforce = await buildFixtureExplores('Salesforce');
     const OPPORTUNITIES = findExplore(salesforce, 'salesforce_opportunities');
-    const [REPORT] = await buildFixtureExplores('Google Analytics');
 
     it('runs a grouped PostHog query as HogQL', async () => {
         const { metricQuery, compiled } = await toVendorQuery(
@@ -315,22 +314,6 @@ describe('SQL on SQL-kind live tables', async () => {
         expect(refusal.message).toBe(message);
     });
 
-    it('refuses a Reports table, whose grain comes from the report', async () => {
-        expect(
-            (
-                await refusalOf(() =>
-                    compileLiveSql({
-                        sql: `SELECT ${REPORT.name}_sessions FROM live.${REPORT.name}`,
-                        explore: REPORT,
-                        limit: undefined,
-                    }),
-                )
-            ).message,
-        ).toBe(
-            `Google Analytics tables can't be queried in SQL yet. Query ${REPORT.label} from the explorer.`,
-        );
-    });
-
     it('reads COUNT(*) as the table Count', async () => {
         const { metricQuery, compiled } = await toVendorQuery(
             `SELECT salesforce_opportunities_stage_name, COUNT(*)
@@ -445,6 +428,114 @@ describe('SQL on Records live tables', async () => {
         });
         expect(refusal.message).toBe(
             "Can't run this SQL on HubSpot: SUM(amount) isn't a metric of Deals, and HubSpot can't compute it in SQL. Select one of its metrics, or add SUM(amount) to its model as a metric.",
+        );
+    });
+});
+
+describe('SQL on Reports live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const table = `live.${PERFORMANCE.name}`;
+    const field = (name: string) => `${PERFORMANCE.name}_${name}`;
+
+    const compile = (sql: string) =>
+        compileLiveSql({ sql, explore: PERFORMANCE, limit: undefined });
+
+    it('asks the vendor for the GROUP BY grain, reading SUM over an additive column as the column', async () => {
+        const { metricQuery, compiled } = await toVendorQuery(
+            `SELECT ${field('date')}, SUM(${field('clicks')})
+             FROM ${table}
+             GROUP BY 1`,
+            PERFORMANCE,
+        );
+
+        expect(metricQuery).toMatchObject({
+            dimensions: [field('date')],
+            metrics: [field('clicks')],
+            additionalMetrics: [],
+        });
+        const request = JSON.parse(String(compiled.query));
+        expect(request.dimensions).toEqual(['date']);
+        expect(Object.values(compiled.fieldIdsByColumn)).toEqual([
+            field('date'),
+            field('clicks'),
+        ]);
+    });
+
+    it.each(['MIN', 'MAX', 'SUM'])(
+        'reads %s over an additive column as its value at the grain',
+        async (aggregate) => {
+            const metricQuery = await compile(
+                `SELECT ${field('country')}, ${aggregate}(${field('impressions')})
+                 FROM ${table}
+                 GROUP BY ${field('country')}
+                 HAVING ${aggregate}(${field('impressions')}) > 10
+                 ORDER BY 2 DESC`,
+            );
+
+            expect(metricQuery).toMatchObject({
+                dimensions: [field('country')],
+                metrics: [field('impressions')],
+                sorts: [{ fieldId: field('impressions'), descending: true }],
+                additionalMetrics: [],
+            });
+            expect(metricQuery.filters.metrics).toMatchObject({
+                and: [{ target: { fieldId: field('impressions') } }],
+            });
+        },
+    );
+
+    it("reads a bare non-additive column under GROUP BY as the vendor's value at that grain", async () => {
+        const { metricQuery } = await toVendorQuery(
+            `SELECT ${field('device')}, ${field('ctr')}, ${field('position')}
+             FROM ${table}
+             GROUP BY ${field('device')}`,
+            PERFORMANCE,
+        );
+
+        expect(metricQuery).toMatchObject({
+            dimensions: [field('device')],
+            metrics: [field('ctr'), field('position')],
+            additionalMetrics: [],
+        });
+    });
+
+    it.each<[string, string, string]>([
+        [
+            'COUNT(*), which has no rows to count',
+            `SELECT ${field('date')}, COUNT(*) FROM ${table} GROUP BY 1`,
+            "COUNT(*) has no rows to count on {label}: each row is the vendor's total at the GROUP BY grain. Select one of its columns, such as a count the vendor reports",
+        ],
+        [
+            'SUM over a non-additive column',
+            `SELECT ${field('date')}, SUM(${field('ctr')}) FROM ${table} GROUP BY 1`,
+            `SUM(${field('ctr')}) can't run on {label}: ${field('ctr')} isn't additive, so its values don't add up across rows. Select ${field('ctr')} without an aggregate for the vendor's value at the GROUP BY grain`,
+        ],
+        [
+            'MAX over a non-additive column in HAVING',
+            `SELECT ${field('date')}, ${field('position')} FROM ${table} GROUP BY 1 HAVING MAX(${field('position')}) < 3`,
+            `MAX(${field('position')}) can't run on {label}: ${field('position')} isn't additive, so its values don't add up across rows. Select ${field('position')} without an aggregate for the vendor's value at the GROUP BY grain`,
+        ],
+        [
+            'AVG',
+            `SELECT ${field('date')}, AVG(${field('clicks')}) FROM ${table} GROUP BY 1`,
+            `AVG(${field('clicks')}) can't run on {label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
+        ],
+        [
+            'COUNT(DISTINCT)',
+            `SELECT ${field('date')}, COUNT(DISTINCT ${field('query')}) FROM ${table} GROUP BY 1`,
+            `COUNT(DISTINCT ${field('query')}) can't run on {label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+        ],
+        [
+            'SUM over a dimension',
+            `SELECT SUM(${field('country')}) FROM ${table}`,
+            `SUM(${field('country')}) aggregates ${field('country')}, which isn't a vendor total. Group by ${field('country')} instead`,
+        ],
+    ])('refuses %s', async (_, sql, message) => {
+        expect((await refusalOf(() => compile(sql))).message).toBe(
+            `Can't run this SQL on Search Console: ${message.replace(
+                '{label}',
+                PERFORMANCE.label,
+            )}.`,
         );
     });
 });

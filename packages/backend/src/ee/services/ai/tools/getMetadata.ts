@@ -17,6 +17,7 @@ import {
 } from '@lightdash/common';
 import { tool } from 'ai';
 import {
+    isReportsLiveExplore,
     isSqlLiveExplore,
     LIVE_SQL_SCHEMA,
 } from '../../../../services/QuerySourceService/live/sqlRunner';
@@ -182,6 +183,7 @@ const CUSTOM_SQL_SOURCE = 'custom SQL source';
 const LIVE_SOURCE_WITHOUT_SQL =
     'live source without SQL, query it as a metric query';
 const LIVE_SQL_HINT = `SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions`;
+const LIVE_REPORTS_SQL_HINT = `a Reports table: GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM, MIN and MAX aggregate only additive columns; COUNT(*), AVG and COUNT(DISTINCT) refuse`;
 
 const renderExplore = (
     explore: Explore,
@@ -205,7 +207,13 @@ const renderExplore = (
         }`,
     );
     if (explore.apiSource && base.warehouseTable) {
-        lines.push(`  live SQL: ${LIVE_SQL_HINT}`);
+        lines.push(
+            `  live SQL: ${LIVE_SQL_HINT}${
+                isReportsLiveExplore(explore)
+                    ? `; ${LIVE_REPORTS_SQL_HINT}`
+                    : ''
+            }`,
+        );
     }
     if (joined.length > 0) {
         lines.push(

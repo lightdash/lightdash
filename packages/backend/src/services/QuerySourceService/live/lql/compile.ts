@@ -54,7 +54,23 @@ type Context = {
     additionalMetrics: AdditionalMetric[];
     customDimensions: CustomSqlDimension[];
     nextFilterId: () => string;
+    /** Set on a Reports table, whose rows are the vendor's totals at the GROUP BY grain. */
+    reports: LqlReports | undefined;
 };
+
+/**
+ * A Reports table in SQL: GROUP BY sets the grain the vendor is asked for,
+ * so each group is one of the vendor's rows and a bare column is its value
+ * at that grain. SUM, MIN and MAX over an additive column read that same
+ * value (the regroup step sums it when the vendor can't serve the grain
+ * itself); any other aggregate would combine values that don't combine.
+ */
+export type LqlReports = {
+    isAdditive: (metric: CompiledMetric) => boolean;
+};
+
+/** Aggregates a Reports table runs: one value per group, so each is the column itself. */
+const REPORTS_AGGREGATES = new Set(['sum', 'min', 'max']);
 
 const refuse = (message: string): never => {
     throw new LqlUnsupportedError(message);
@@ -276,6 +292,54 @@ const resolveDatePart = (ctx: Context, node: LqlFunction): Column | null => {
     return { fieldId: dimension.id, kind: 'dimension', name };
 };
 
+/** An aggregate on a Reports table, as the vendor column it reads; null when it isn't one. */
+const resolveReportsAggregate = (
+    ctx: Context,
+    reports: LqlReports,
+    node: LqlFunction,
+): Column | null => {
+    const { label } = ctx.explore;
+    if (isCountStar(node)) {
+        return refuse(
+            `COUNT(*) has no rows to count on ${label}: each row is the vendor's total at the GROUP BY grain. Select one of its columns, such as a count the vendor reports`,
+        );
+    }
+    const name = node.function_name.toLowerCase();
+    if (!(name in DIMENSION_AGGREGATES) || node.children.length !== 1) {
+        return null;
+    }
+    const [argument] = node.children;
+    const expression = (column: string) =>
+        `${name.toUpperCase()}(${node.distinct ? 'DISTINCT ' : ''}${column})`;
+    if (argument.class !== 'COLUMN_REF') {
+        return refuse(
+            `${expression(describe(argument))} isn't supported on live tables. Aggregate one column`,
+        );
+    }
+    const column = argument.column_names.join('.');
+    const resolved = resolveColumn(ctx, argument);
+    if (node.distinct || !REPORTS_AGGREGATES.has(name)) {
+        return refuse(
+            `${expression(column)} can't run on ${label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${column} under GROUP BY for the vendor's value`,
+        );
+    }
+    if (resolved.kind === 'dimension') {
+        return refuse(
+            `${expression(column)} aggregates ${column}, which isn't a vendor total. Group by ${column} instead`,
+        );
+    }
+    if (!reports.isAdditive(resolved.field)) {
+        return refuse(
+            `${expression(column)} can't run on ${label}: ${column} isn't additive, so its values don't add up across rows. Select ${column} without an aggregate for the vendor's value at the GROUP BY grain`,
+        );
+    }
+    return {
+        fieldId: getFieldId(resolved),
+        kind: 'metric',
+        name: getFieldId(resolved),
+    };
+};
+
 /** An aggregate expression or a field, as a result column; null when it is neither. */
 const resolveColumnExpression = (
     ctx: Context,
@@ -290,6 +354,10 @@ const resolveColumnExpression = (
         };
     }
     if (node.class !== 'FUNCTION' || node.is_operator) return null;
+    if (ctx.reports) {
+        const reportsColumn = resolveReportsAggregate(ctx, ctx.reports, node);
+        if (reportsColumn) return reportsColumn;
+    }
     if (isCountStar(node)) return addRowCount(ctx);
     const name = node.function_name.toLowerCase();
     if (name in DIMENSION_AGGREGATES && node.children.length === 1) {
@@ -664,12 +732,14 @@ const resolveListItem = (
 /**
  * A validated LQL SELECT on one live table as a metric query over the
  * explore as the user may see it: a column is a visible field, by field
- * id. Grouping is always by every selected dimension. Throws
+ * id. Grouping is always by every selected dimension; on a Reports table
+ * (`reports`) that sets the grain the vendor is asked for. Throws
  * `LqlUnsupportedError` naming the first part a metric query can't hold.
  */
 export const compileLqlToMetricQuery = (
     select: LqlSelect,
     explore: Explore,
+    reports?: LqlReports,
 ): MetricQuery => {
     const from = select.from_table;
     let filterId = 0;
@@ -687,6 +757,7 @@ export const compileLqlToMetricQuery = (
             filterId += 1;
             return `lql_${filterId}`;
         },
+        reports,
     };
     const columns = compileSelectList(ctx, select);
     const duplicate = columns.find(

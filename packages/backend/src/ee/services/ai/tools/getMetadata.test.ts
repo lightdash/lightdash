@@ -695,20 +695,19 @@ describe('getMetadata live source tables', () => {
         });
     });
 
-    it('says a live source without SQL is queried as a metric query', async () => {
+    it('gives a Reports live source its live table, with how GROUP BY sets the grain', async () => {
         const output = await execute(liveExplore(ApiConnectorType.GA4), [
             { type: 'explore', exploreIds: ['sales'] },
         ]);
 
         expect(output.result).toContain(
-            '  warehouse table: none (live source without SQL, query it as a metric query)\n',
+            "  warehouse table: live.sales\n  live SQL: SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions; a Reports table: GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM, MIN and MAX aggregate only additive columns; COUNT(*), AVG and COUNT(DISTINCT) refuse\n",
         );
-        expect(output.result).not.toContain('live SQL:');
         expect(output.structuredContent).toMatchObject({
             explores: [
                 {
                     warehouseTables: [
-                        { table: 'orders', warehouseTable: null },
+                        { table: 'orders', warehouseTable: 'live.sales' },
                     ],
                 },
             ],
