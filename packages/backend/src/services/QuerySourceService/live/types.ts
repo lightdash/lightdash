@@ -320,6 +320,12 @@ export type LiveQuery<
      * records.
      */
     recordCount?: { column: string; reads: string };
+    /**
+     * The vendor runs the whole live query or refuses it, with nothing left
+     * for the local step: fields stored YAML composes compile into the
+     * request, or the query refuses naming what the vendor can't run.
+     */
+    wholeQuery?: true;
 };
 
 /**

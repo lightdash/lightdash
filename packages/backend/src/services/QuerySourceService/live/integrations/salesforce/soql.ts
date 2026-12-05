@@ -15,7 +15,7 @@ const DATE_FUNCTION = new RegExp(
     `^(DAY_ONLY|CALENDAR_MONTH|CALENDAR_QUARTER|CALENDAR_YEAR)\\((${PATH})\\)$`,
 );
 const AGGREGATE_FUNCTION = new RegExp(
-    `^(COUNT|SUM|AVG|MIN|MAX)\\((${PATH})\\)$`,
+    `^(COUNT_DISTINCT|COUNT|SUM|AVG|MIN|MAX)\\((${PATH})\\)$`,
 );
 
 export type SalesforceDateFunction =

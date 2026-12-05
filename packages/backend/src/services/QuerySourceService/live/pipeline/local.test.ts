@@ -16,6 +16,10 @@ import {
 import { answerBy, LIVE_SOURCES } from '../explores/liveSources.fixtures';
 import { getLiveSourceModels } from '../explores/source';
 import { renderLiveSourceModels } from '../explores/yaml';
+import {
+    salesforceRequestSchema,
+    toSoql,
+} from '../integrations/salesforce/soql';
 import { stripeIntegration } from '../integrations/stripe';
 import { STRIPE_MAX_ROWS } from '../integrations/stripe/api';
 import { connectLiveSource } from '../liveSource.mock';
@@ -620,5 +624,174 @@ describe('custom fields from stored YAML on a SQL source', async () => {
         expect(
             explore.apiSource?.fields[`${explore.name}_events_plus_one`]?.local,
         ).toEqual({ sql: '${event_count} + 1' });
+    });
+});
+
+describe('custom fields from stored YAML on a source with no local step', async () => {
+    const source = LIVE_SOURCES.find(({ name }) => name === 'Salesforce');
+    if (!source) throw new Error('No Salesforce fixture');
+    const { connector } = source.apiSource;
+    const sourceName = getDefaultExplorePrefix(connector, source.name);
+    const metadata = await connectLiveSource(
+        getLiveIntegration(connector),
+        source.apiSource,
+        answerBy(source.answers),
+    ).scan();
+    const scan = { at: '2026-01-01T00:00:00Z', metadata };
+    const fields: LiveSourceFieldEdits = Object.fromEntries(
+        getLiveSourceModels(connector, { scan }).flatMap(
+            ({ editModel, definition }) =>
+                [...definition.dimensions, ...definition.metrics].map(
+                    (each) => [
+                        getLiveFieldEditKey(editModel, each.name),
+                        { inUse: true, lastEdit: null },
+                    ],
+                ),
+        ),
+    );
+    const state = { scan, fields, explores: {}, aiHint: null };
+    const files = renderLiveSourceModels({ connector, sourceName, state });
+    const opportunities = files.find(({ model }) => model === 'opportunities');
+    if (!opportunities) throw new Error('No opportunities model');
+    const build = (yaml: string) =>
+        buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName,
+            name: source.name,
+            apiSource: source.apiSource,
+            state,
+            storedModels: {
+                [opportunities.model]: { lastEdit: null, yaml },
+            },
+        }).find(({ name }) => name === `${sourceName}_opportunities`)!;
+    const DEALS = build(
+        addFields(opportunities.yaml, {
+            dimensions: [
+                '  - name: deal_stage',
+                '    type: string',
+                '    sql: ${TABLE}.stage_name',
+                '  - name: stage_band',
+                '    type: string',
+                "    sql: CASE WHEN ${TABLE}.stage_name LIKE 'Closed%' THEN 'closed' ELSE 'open' END",
+                '',
+            ].join('\n'),
+            metrics: [
+                '  accounts:',
+                '    type: count_distinct',
+                '    sql: ${TABLE}.account_id',
+                '  deals:',
+                '    type: number',
+                '    sql: ${count}',
+                '  deal_size:',
+                '    type: number',
+                '    sql: ${sum_amount} / NULLIF(${count}, 0)',
+                '',
+            ].join('\n'),
+        }),
+    );
+    const field = (name: string) => `${DEALS.name}_${name}`;
+    const compileRequest = (metricQuery: MetricQuery) => {
+        assertLiveQuery(DEALS, metricQuery);
+        const pipeline = plan(DEALS, metricQuery);
+        const { compiled } = getSingleLiveFetch(pipeline);
+        return {
+            pipeline,
+            compiled,
+            request: JSON.parse(String(compiled.query)),
+        };
+    };
+
+    it('runs fields SOQL can express in one SOQL request, with no local step', () => {
+        const { pipeline, compiled, request } = compileRequest(
+            query(DEALS, {
+                dimensions: [field('deal_stage')],
+                metrics: [field('accounts'), field('deals')],
+                sorts: [{ fieldId: field('accounts'), descending: true }],
+            }),
+        );
+
+        expect(pipeline.local.kind).toBe('pass_through');
+        expect(request).toMatchObject({
+            object: 'Opportunity',
+            kind: 'aggregate',
+            columns: [
+                { name: 'StageName', type: 'string' },
+                { name: 'COUNT_DISTINCT(AccountId)', type: 'number' },
+                { name: 'COUNT(Id)', type: 'number' },
+            ],
+            sorts: [{ name: 'COUNT_DISTINCT(AccountId)', descending: true }],
+        });
+        expect(compiled.fieldIdsByColumn).toEqual({
+            StageName: field('deal_stage'),
+            'COUNT_DISTINCT(AccountId)': field('accounts'),
+            'COUNT(Id)': field('deals'),
+        });
+        expect(
+            toSoql(salesforceRequestSchema.parse(request), 'Opportunity', 2000)
+                .soql,
+        ).toBe(
+            'SELECT StageName c0, COUNT_DISTINCT(AccountId) c1, COUNT(Id) c2 FROM Opportunity GROUP BY StageName ORDER BY COUNT_DISTINCT(AccountId) DESC NULLS LAST LIMIT 2000',
+        );
+    });
+
+    it.each([
+        [
+            'stage_band',
+            'dimensions',
+            "Stage band can't run on Salesforce: SOQL can't compute CASE WHEN ${stage_name} LIKE 'Closed%' THEN 'closed' ELSE 'open' END. SOQL runs a field, a date grain, or a total of one field.",
+        ],
+        [
+            'deal_size',
+            'metrics',
+            "Deal size can't run on Salesforce: SOQL can't compute ${sum_amount} / NULLIF(${count}, 0). SOQL runs a field, a date grain, or a total of one field.",
+        ],
+    ] as const)(
+        "refuses %s, naming the part SOQL can't run",
+        (name, kind, message) => {
+            expect(() =>
+                compileRequest(
+                    query(DEALS, {
+                        [kind]: [field(name)],
+                        ...(kind === 'dimensions'
+                            ? { metrics: [field('count')] }
+                            : {}),
+                    }),
+                ),
+            ).toThrow(message);
+        },
+    );
+
+    it('refuses two fields that read the same SOQL column', () => {
+        expect(() =>
+            compileRequest(
+                query(DEALS, {
+                    dimensions: [field('stage_name'), field('deal_stage')],
+                    metrics: [field('count')],
+                }),
+            ),
+        ).toThrow(
+            'Stage and Deal stage both read StageName on Salesforce. Query one of them.',
+        );
+    });
+
+    it('refuses a join instead of joining in the local step', () => {
+        const joined = build(
+            `${opportunities.yaml}joins:\n  - join: ${sourceName}_leads\n    sql_on: \${${sourceName}_opportunities.account_name} = \${${sourceName}_leads.company}\n    relationship: many-to-one\n`,
+        );
+        const leadField = Object.keys(
+            joined.tables[`${sourceName}_leads`]?.dimensions ?? {},
+        )[0];
+        expect(leadField).toBeDefined();
+        expect(() =>
+            plan(
+                joined,
+                query(joined, {
+                    dimensions: [`${sourceName}_leads_${leadField}`],
+                    metrics: [`${joined.name}_count`],
+                }),
+            ),
+        ).toThrow(
+            "Salesforce can't join Leads to Opportunities in one query. Query them separately.",
+        );
     });
 });

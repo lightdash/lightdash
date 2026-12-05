@@ -1277,6 +1277,39 @@ const planLocalRows = ({
     };
 };
 
+/** One vendor fetch answering the whole query, returned as the vendor sent it. */
+const planPassThrough = ({
+    explore,
+    metricQuery,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => ({
+    fetches: [
+        toLiveFetchNode({
+            nodeId: VENDOR_NODE_ID,
+            title: explore.label,
+            connectionUuid: getLiveExplore(explore).connectionUuid,
+            compiled: compileLiveMetricQuery({
+                explore,
+                metricQuery,
+                timezone,
+                now,
+            }),
+            needsEveryRow: false,
+        }),
+    ],
+    local: {
+        kind: 'pass_through',
+        nodeId: LOCAL_STEP_ID,
+        reads: VENDOR_NODE_ID,
+    },
+});
+
 /**
  * Adds the filters the fetch a regroup reads couldn't apply, such as
  * Pylon's first response, to the rows the local step reads, whatever
@@ -1313,8 +1346,10 @@ const withFetchFilters = (
  * step. On a Records source, metrics typed as SQL functions are computed in
  * the local step from the records one fetch reads. Otherwise the vendor
  * answers what it can group by itself in one fetch, passed through; bins it
- * can't group by are regrouped in the local step. Refusals come first,
- * from the shared check (`getApiSourceQueryIssues`).
+ * can't group by are regrouped in the local step. An integration that
+ * runs the whole query (`wholeQuery`) always gets one fetch, passed
+ * through; its compile refuses what the vendor can't run. Refusals come
+ * first, from the shared check (`getApiSourceQueryIssues`).
  */
 const planQuery = ({
     explore,
@@ -1328,6 +1363,21 @@ const planQuery = ({
     now: Date;
 }): LivePipeline => {
     const joins = getQueriedJoins(explore, metricQuery);
+    const integration = getLiveIntegration(getLiveExplore(explore).integration);
+    if (integration.query.wholeQuery) {
+        // Nothing runs in the local step: the vendor answers all of it
+        if (joins.length > 0) {
+            throw refuseLiveQuery(
+                'live_source.refused.join',
+                `${integration.label} can't join ${joins
+                    .map(({ table }) => explore.tables[table]?.label ?? table)
+                    .join(
+                        ' and ',
+                    )} to ${explore.label} in one query. Query them separately.`,
+            );
+        }
+        return planPassThrough({ explore, metricQuery, timezone, now });
+    }
     if (readsLocalFields(explore, metricQuery)) {
         return planLocalFields({ explore, metricQuery, joins, timezone, now });
     }
