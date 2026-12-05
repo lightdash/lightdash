@@ -77,8 +77,14 @@ describe('Salesforce joins along lookups', async () => {
      * Opportunities joined to accounts by the YAML join given, with any
      * `dimensions` and `metrics` YAML added to opportunities.
      */
-    const joined = (join: string, dimensions = '', metrics = ''): Explore => {
+    const joined = (
+        join: string,
+        dimensions = '',
+        metrics = '',
+        accountDimensions = '',
+    ): Explore => {
         const opportunities = yamlOf('opportunities');
+        const accounts = yamlOf('accounts');
         const yaml = opportunities.yaml
             .replace(/\ndimensions:\n/, `\ndimensions:\n${dimensions}`)
             .replace(/\nmetrics:\n/, `\nmetrics:\n${metrics}`);
@@ -93,6 +99,17 @@ describe('Salesforce joins along lookups', async () => {
                     lastEdit: null,
                     yaml: `${yaml}joins:\n  - join: ${ACCOUNTS}\n${join}`,
                 },
+                ...(accountDimensions
+                    ? {
+                          [accounts.model]: {
+                              lastEdit: null,
+                              yaml: accounts.yaml.replace(
+                                  /\ndimensions:\n/,
+                                  `\ndimensions:\n${accountDimensions}`,
+                              ),
+                          },
+                      }
+                    : {}),
             },
         }).find(({ name }) => name === OPPORTUNITIES);
         if (!explore) throw new Error('No opportunities explore');
@@ -434,6 +451,56 @@ describe('Salesforce joins along lookups', async () => {
                 {
                     [field(ACCOUNTS, 'industry')]: 'Tech',
                     [field(OPPORTUNITIES, 'deal_size')]: 300,
+                },
+            ]);
+        });
+
+        it('computes a CASE field of the joined table from its lookup fields', async () => {
+            const explore = joined(
+                BY_ACCOUNT,
+                '',
+                '',
+                [
+                    '  - name: sector',
+                    '    type: string',
+                    "    sql: CASE WHEN ${TABLE}.industry = 'Tech' THEN 'tech' ELSE 'other' END",
+                    '',
+                ].join('\n'),
+            );
+            const { soql, result } = await runOn(
+                explore,
+                query(explore, {
+                    dimensions: [field(ACCOUNTS, 'sector')],
+                    metrics: [field(OPPORTUNITIES, 'count')],
+                    sorts: [
+                        {
+                            fieldId: field(ACCOUNTS, 'sector'),
+                            descending: false,
+                        },
+                    ],
+                }),
+                {
+                    totalSize: 3,
+                    done: true,
+                    records: [
+                        deal('Prospecting', 'Tech', 10),
+                        deal('Prospecting', 'Energy', 20),
+                        deal('Prospecting', null, 30),
+                    ],
+                },
+            );
+
+            expect(soql).toBe(
+                'SELECT Account.Industry, Id FROM Opportunity LIMIT 10000',
+            );
+            expect(result.rows).toEqual([
+                {
+                    [field(ACCOUNTS, 'sector')]: 'other',
+                    [field(OPPORTUNITIES, 'count')]: 2,
+                },
+                {
+                    [field(ACCOUNTS, 'sector')]: 'tech',
+                    [field(OPPORTUNITIES, 'count')]: 1,
                 },
             ]);
         });
