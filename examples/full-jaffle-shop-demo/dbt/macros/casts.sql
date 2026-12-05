@@ -284,6 +284,9 @@
 {# Models pass a bare current_date, which Fabric Warehouse does not accept. #}
 {% macro fabric_current_date(expression) %}{{ 'CAST(GETDATE() AS DATE)' if expression | lower | trim == 'current_date' else expression }}{% endmacro %}
 
+{# Boolean column as a predicate; T-SQL bit columns need an explicit comparison. #}
+{% macro is_true(column) %}{{ column ~ ' = 1' if target.type == 'fabric' else column }}{% endmacro %}
+
 {# Unsupported feature placeholder #}
 {% macro unsupported(feature_name) %}
   {% if target.type == 'trino' or target.type == 'athena' %}

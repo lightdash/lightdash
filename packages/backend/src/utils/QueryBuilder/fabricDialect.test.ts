@@ -1,6 +1,12 @@
-import { SupportedDbtAdapter } from '@lightdash/common';
+import {
+    SortByDirection,
+    SupportedDbtAdapter,
+    VizAggregationOptions,
+    VizIndexType,
+} from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { EXPLORE, QUERY_BUILDER_UTC_TIMEZONE } from './MetricQueryBuilder.mock';
+import { PivotQueryBuilder } from './PivotQueryBuilder';
 import { QueryComposer } from './QueryComposer';
 import { applyLimitToSqlQuery } from './utils';
 
@@ -110,5 +116,53 @@ describe('metric query on Fabric', () => {
     test('limits with OFFSET/FETCH', () => {
         expect(sql).toMatch(/OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY$/);
         expect(sql).not.toMatch(/\bLIMIT\b/);
+    });
+});
+
+describe('pivot query on Fabric', () => {
+    const pivotSql = (nullsFirst: boolean | undefined) =>
+        new PivotQueryBuilder(
+            'SELECT * FROM events',
+            {
+                indexColumn: [{ reference: 'date', type: VizIndexType.TIME }],
+                valuesColumns: [
+                    {
+                        reference: 'event_id',
+                        aggregation: VizAggregationOptions.SUM,
+                    },
+                ],
+                groupByColumns: [{ reference: 'event_type' }],
+                sortBy: [
+                    {
+                        reference: 'date',
+                        direction: SortByDirection.DESC,
+                        nullsFirst,
+                    },
+                    {
+                        reference: 'event_id',
+                        direction: SortByDirection.ASC,
+                        nullsFirst,
+                    },
+                ],
+            },
+            warehouseSqlBuilderFromType(FABRIC),
+            500,
+        ).toSql();
+
+    test.each([true, false, undefined])(
+        'writes no LIMIT, NULLS or positional GROUP BY (nullsFirst: %s)',
+        (nullsFirst) => {
+            const sql = pivotSql(nullsFirst);
+            expect(sql).not.toMatch(/\bLIMIT\b/);
+            expect(sql).not.toMatch(/NULLS (FIRST|LAST)/);
+            expect(sql).not.toMatch(/GROUP BY\s+\d/);
+            expect(sql).toMatch(/FETCH NEXT \d+ ROWS ONLY/);
+        },
+    );
+
+    test('places nulls with a CASE sort key', () => {
+        expect(pivotSql(false)).toContain(
+            'CASE WHEN g."date" IS NULL THEN 1 ELSE 0 END, g."date" DESC',
+        );
     });
 });

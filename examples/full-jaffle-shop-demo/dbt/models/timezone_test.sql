@@ -27,3 +27,4 @@ select
     event_timestamp_raw_utc,
     category
 from {{ ref('raw_timezone_test') }}
+{%- endif %}

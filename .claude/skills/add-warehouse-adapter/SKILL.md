@@ -137,11 +137,12 @@ Files that write these clauses directly:
 
 - `packages/backend/src/utils/QueryBuilder/MetricQueryBuilder.ts`
 - `packages/backend/src/utils/QueryBuilder/PivotQueryBuilder.ts`
-- `packages/backend/src/utils/QueryBuilder/MergeQueryBuilder.ts`
 - `packages/backend/src/utils/QueryBuilder/SqlQueryBuilder.ts`
 - `packages/backend/src/utils/QueryBuilder/utils.ts` (`applyLimitToSqlQuery`)
-- `packages/backend/src/ee/services/ai/utils/getPivotedResults.ts`
 - Pre-aggregate and funnel services
+
+`MergeQueryBuilder.ts` and `ee/services/ai/utils/getPivotedResults.ts` also
+write these clauses, but their SQL runs on DuckDB, not on the warehouse.
 
 The snapshot suites under
 `packages/backend/src/utils/QueryBuilder/metricQueryBuilderSnapshots/` run
