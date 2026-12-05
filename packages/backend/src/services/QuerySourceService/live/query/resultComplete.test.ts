@@ -1,14 +1,13 @@
 import {
     ApiConnectorType,
+    getItemMap,
     getLegacyLiveSourceName,
     type Explore,
     type MetricQuery,
 } from '@lightdash/common';
-import {
-    assertLiveResultComplete,
-    buildLiveExplores,
-    compileLiveMetricQuery,
-} from '../explores/build';
+import { buildLiveExplores } from '../explores/build';
+import { runLiveLocalStepOnFetches } from '../pipeline/pipeline';
+import { getSingleLiveFetch, planLiveQuery } from '../pipeline/plan';
 
 const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
 
@@ -47,19 +46,34 @@ const query = (
 const MESSAGE =
     'This Source query has more than 5,000 rows, the most one query can read, so its result would be incomplete. Narrow the date range, add a filter or remove a dimension.';
 
-const check =
-    (explore: Explore, metricQuery: MetricQuery, hasMoreRows: boolean) => () =>
-        assertLiveResultComplete({
-            compiled: compileLiveMetricQuery({
-                explore,
-                metricQuery,
-                timezone: 'UTC',
-                now: new Date('2026-11-04T12:00:00Z'),
-            }),
-            hasMoreRows,
-            label: 'Source',
-            maxRows: 5000,
-        });
+/** Runs the query's plan over a fetch with no rows, cut short or not. */
+const check = async (
+    explore: Explore,
+    metricQuery: MetricQuery,
+    hasMoreRows: boolean,
+) => {
+    const pipeline = planLiveQuery({
+        explore,
+        metricQuery,
+        timezone: 'UTC',
+        now: new Date('2026-11-04T12:00:00Z'),
+    });
+    const fetch = getSingleLiveFetch(pipeline);
+    return runLiveLocalStepOnFetches({
+        pipeline,
+        resultsByNodeId: {
+            [fetch.query.nodeId]: {
+                columns: [],
+                rows: [],
+                hasMoreRows,
+                bytesRead: null,
+            },
+        },
+        fields: getItemMap(explore),
+        label: 'Source',
+        maxRows: 5000,
+    });
+};
 
 /**
  * Each integration with the query it reads in the API's own order, and, where
@@ -152,42 +166,42 @@ const integrations: {
 describe.each(integrations)(
     '$name result check',
     ({ explore, fields, apiOrder, localOrder }) => {
-        test('answers when the API has no more rows', () => {
+        test('answers when the API has no more rows', async () => {
             const source = explore();
-            expect(
+            await expect(
                 check(source, query(source, fields, apiOrder), false),
-            ).not.toThrow();
+            ).resolves.toBeDefined();
         });
 
-        test('answers when more rows in the API order are past its own limit', () => {
+        test('answers when more rows in the API order are past its own limit', async () => {
             const source = explore();
-            expect(
+            await expect(
                 check(source, query(source, fields, apiOrder), true),
-            ).not.toThrow();
+            ).resolves.toBeDefined();
         });
 
         if (localOrder) {
-            test('refuses more rows under a sort on our side', () => {
+            test('refuses more rows under a sort on our side', async () => {
                 const source = explore();
-                expect(
+                await expect(
                     check(source, query(source, fields, localOrder), true),
-                ).toThrow(MESSAGE);
+                ).rejects.toThrow(MESSAGE);
             });
 
-            test('answers a sort on our side when the API has no more rows', () => {
+            test('answers a sort on our side when the API has no more rows', async () => {
                 const source = explore();
-                expect(
+                await expect(
                     check(source, query(source, fields, localOrder), false),
-                ).not.toThrow();
+                ).resolves.toBeDefined();
             });
         }
     },
 );
 
-test('Search Console grouped by date is refused when cut and sorted', () => {
+test('Search Console grouped by date is refused when cut and sorted', async () => {
     const source = integrations[0].explore();
     const metricQuery = query(source, { dimension: 'date', metric: 'clicks' }, [
         { fieldId: 'clicks', descending: true },
     ]);
-    expect(check(source, metricQuery, true)).toThrow(MESSAGE);
+    await expect(check(source, metricQuery, true)).rejects.toThrow(MESSAGE);
 });

@@ -11,10 +11,7 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { githubIntegration } from '.';
 import { type LiveTransport } from '../../calls';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-} from '../../explores/build';
+import { compileLiveMetricQuery } from '../../explores/build';
 import {
     buildLiveExplore,
     type LiveExploreDefinition,
@@ -204,26 +201,41 @@ describe('compileGithubQuery on pull requests', () => {
         expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
     });
 
-    it('still refuses a locally sorted result the API cut off, whatever the limit', () => {
-        const compiled = compileLiveMetricQuery({
+    it('still refuses a locally sorted result the API cut off, whatever the limit', async () => {
+        const metricQuery = query('github_pull_requests', {
+            dimensions: [pr('title')],
+            sorts: [{ fieldId: pr('title'), descending: false }],
+            limit: 5000,
+        });
+        const pipeline = planLiveQuery({
             explore: PULL_REQUESTS,
-            metricQuery: query('github_pull_requests', {
-                dimensions: [pr('title')],
-                sorts: [{ fieldId: pr('title'), descending: false }],
-                limit: 5000,
-            }),
+            metricQuery,
             timezone: 'UTC',
             now: new Date('2026-11-17T12:00:00Z'),
         });
-        expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
-        expect(() =>
-            assertLiveResultComplete({
-                compiled,
-                hasMoreRows: true,
+        const fetch = getSingleLiveFetch(pipeline);
+        expect(fetch.compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
+        expect(pipeline.local).toMatchObject({
+            kind: 'regroup',
+            keepsRows: true,
+            sorts: metricQuery.sorts,
+        });
+        await expect(async () =>
+            runLiveLocalStepOnFetches({
+                pipeline,
+                resultsByNodeId: {
+                    [fetch.query.nodeId]: {
+                        columns: [],
+                        rows: [],
+                        hasMoreRows: true,
+                        bytesRead: null,
+                    },
+                },
+                fields: getItemMap(PULL_REQUESTS),
                 label: 'GitHub',
                 maxRows: GITHUB_MAX_QUERY_ROWS,
             }),
-        ).toThrow(/more than 999 rows/);
+        ).rejects.toThrow(/more than 999 rows/);
     });
 
     it('maps closed to closed without merging', () => {

@@ -181,6 +181,7 @@ import {
     toFailedScan,
     toPostHogSchemaTable,
 } from '../../../services/QuerySourceService/live/integrations/postHog/catalog';
+import { checkLiveLocalSql } from '../../../services/QuerySourceService/live/pipeline/check';
 import { refuseLiveQuery } from '../../../services/QuerySourceService/live/query/refuse';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import { LIVE_RATE_LIMIT_DEADLINES_MS } from '../../../services/QuerySourceService/live/rateLimitDeadlines';
@@ -2927,10 +2928,12 @@ export class ExternalConnectionService extends BaseService {
                 `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
             at: new Date().toISOString(),
         };
-        await this.saveLiveSourceModelAndRebuild(connection, model, {
-            yaml,
-            lastEdit,
-        });
+        await this.saveLiveSourceModelAndRebuild(
+            connection,
+            model,
+            { yaml, lastEdit },
+            file.exploreName,
+        );
         await this.externalConnectionModel.recordLiveSourceModelChanges({
             externalConnectionUuid: connectionUuid,
             source,
@@ -2994,12 +2997,14 @@ export class ExternalConnectionService extends BaseService {
 
     /**
      * Saves or removes one model's YAML and rebuilds the source's explores
-     * from it, together: a failed rebuild leaves both as they were.
+     * from it, together: a failed rebuild leaves both as they were, as does
+     * custom SQL in the `checked` explore that DuckDB can't run.
      */
     private async saveLiveSourceModelAndRebuild(
         connection: ExternalConnection,
         model: string,
         stored: LiveSourceStoredModel | null,
+        checked?: string,
     ): Promise<void> {
         const apiSource =
             ExternalConnectionService.getLiveSourceSettings(connection);
@@ -3012,9 +3017,13 @@ export class ExternalConnectionService extends BaseService {
                     stored,
                     trx,
                 );
-                await this.rebuildApiSourceExplores(connection, apiSource, {
-                    trx,
-                });
+                const explores = await this.rebuildApiSourceExplores(
+                    connection,
+                    apiSource,
+                    { trx },
+                );
+                const explore = explores.find(({ name }) => name === checked);
+                if (explore) await checkLiveLocalSql(explore);
             },
         );
     }

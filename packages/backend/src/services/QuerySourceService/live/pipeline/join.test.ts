@@ -512,6 +512,65 @@ describe('Records joins in the local step', () => {
     });
 });
 
+describe('filters Pylon applies only on our side', () => {
+    const withFirstResponse = (number: number, minutes: number | null) => ({
+        ...issue(number, 'acc-1', 1),
+        first_response_time: minutes === null ? null : '2026-11-01T10:00:00Z',
+        first_response_seconds: (minutes ?? 0) * 60,
+    });
+
+    it('counts only the issues a first response filter keeps, when the local step computes the count', async () => {
+        const { pipeline, result } = await runQuery(
+            {
+                exploreName: ISSUES.name,
+                dimensions: [],
+                metrics: [field(ISSUES, 'issues')],
+                filters: {
+                    dimensions: {
+                        id: 'filters',
+                        and: [
+                            {
+                                id: 'first-response',
+                                target: {
+                                    fieldId: field(
+                                        ISSUES,
+                                        'first_response_minutes',
+                                    ),
+                                },
+                                operator: FilterOperator.GREATER_THAN,
+                                values: [60],
+                            },
+                        ],
+                    },
+                },
+                sorts: [],
+                limit: 100,
+                tableCalculations: [],
+            },
+            [
+                page([
+                    withFirstResponse(1, 30),
+                    withFirstResponse(2, 90),
+                    withFirstResponse(3, null),
+                    withFirstResponse(4, 120),
+                ]),
+            ],
+            ISSUES,
+        );
+
+        expect(pipeline.local).toMatchObject({
+            kind: 'regroup',
+            where: [
+                {
+                    fieldId: field(ISSUES, 'first_response_minutes'),
+                    operator: FilterOperator.GREATER_THAN,
+                },
+            ],
+        });
+        expect(result.rows).toEqual([{ [field(ISSUES, 'issues')]: 2 }]);
+    });
+});
+
 describe('joins declared in live source YAML', () => {
     const sourceName = 'pylon';
     const state = { scan: null, fields: {}, explores: {}, aiHint: null };
@@ -613,7 +672,8 @@ describe('joins declared in live source YAML', () => {
         expect(byYaml.result).toEqual(byHand.result);
     });
 
-    it('refuses custom fields with a joined table', () => {
+    it('computes custom fields of both tables over the joined rows', async () => {
+        const accounts = parse(fileOf('accounts').yaml);
         const withCustom = buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
             sourceName,
@@ -646,18 +706,54 @@ describe('joins declared in live source YAML', () => {
                         },
                     }),
                 },
+                accounts: {
+                    lastEdit: null,
+                    yaml: stringify({
+                        ...accounts,
+                        dimensions: [
+                            ...accounts.dimensions,
+                            {
+                                name: 'shouted_name',
+                                type: 'string',
+                                sql: 'upper(${name})',
+                            },
+                        ],
+                    }),
+                },
             },
         });
         const explore = byName(withCustom, 'pylon_issues');
-        expect(() =>
-            plan(
-                metricQuery({
-                    exploreName: explore.name,
-                    metrics: [field(ISSUES, 'doubled_touches')],
-                    sorts: [],
-                }),
-                explore,
-            ),
-        ).toThrow(/Custom fields can't be queried with joined tables yet/);
+        const { result, pipeline } = await runQuery(
+            metricQuery({
+                exploreName: explore.name,
+                dimensions: [field(ACCOUNTS, 'shouted_name')],
+                metrics: [field(ISSUES, 'doubled_touches')],
+                sorts: [],
+            }),
+            undefined,
+            explore,
+        );
+
+        expect(pipeline.local).toEqual(
+            expect.objectContaining({
+                kind: 'regroup',
+                joins: [expect.objectContaining({ type: 'left' })],
+            }),
+        );
+        // Groups in the order their first issue came: no account last
+        expect(result.rows).toEqual([
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'ACME',
+                [field(ISSUES, 'doubled_touches')]: 8,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: 'GLOBEX',
+                [field(ISSUES, 'doubled_touches')]: 10,
+            },
+            {
+                [field(ACCOUNTS, 'shouted_name')]: null,
+                [field(ISSUES, 'doubled_touches')]: 12,
+            },
+        ]);
     });
 });

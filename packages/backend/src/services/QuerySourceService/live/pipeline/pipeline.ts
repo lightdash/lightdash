@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     FilterOperator,
+    getItemMap,
     ParameterError,
     QuerySourceType,
     UnexpectedServerError,
@@ -12,18 +13,15 @@ import {
     type QueryNodeId,
     type ResultColumns,
 } from '@lightdash/common';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-    toLiveResult,
-} from '../explores/build';
+import { compileLiveMetricQuery, toLiveResult } from '../explores/build';
 import type { CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
-import { joinLiveRows, type LiveJoin } from './join';
-import { finishLiveRows, groupLiveRows, type LiveRegroup } from './regroup';
-import { addLiveSqlColumns, type LiveSqlColumn } from './sql';
+import type { LiveJoin } from './join';
+import { runLiveRegroup } from './localSql';
+import type { LiveRegroup } from './regroupPlan';
+import type { LiveSqlColumn } from './sql';
 
 /**
  * A vendor fetch: an api node whose request the integration compiled from a
@@ -33,10 +31,9 @@ export type LiveFetchNode = {
     query: ApiSourceQuery & { nodeId: QueryNodeId; title: string };
     compiled: CompiledLiveQuery;
     /**
-     * The local step combines this fetch's rows (regroups, joins), so a
-     * fetch the API cut short refuses the query instead of totalling the
-     * rows it read. A pass-through fetch keeps today's rule: only rows
-     * sorted on our side need every row.
+     * The local step combines, filters or sorts this fetch's rows, so a
+     * fetch the API cut short refuses the query instead of answering from
+     * the rows it read. A pass-through fetch returns its first rows.
      */
     needsEveryRow: boolean;
     /**
@@ -69,11 +66,11 @@ export type LiveDependentFetchNode = {
 
 /**
  * The local step over the fetches' rows: pass-through returns the one
- * fetch it reads as it is; regroup groups its rows by fewer or coarser
- * dimensions, combining each metric by its additivity, after joining the
- * rows of the fetches its joins read. DuckDB adds `derive` columns to the
- * rows before they regroup, and `compute` columns to the regrouped rows
- * before they are filtered, sorted and limited.
+ * fetch it reads as it is; regroup runs one DuckDB query over the fetches'
+ * rows (`runLiveRegroup`): it joins the rows of the fetches its joins
+ * read, adds `derive` columns, filters, bins, groups by fewer or coarser
+ * dimensions combining each metric by its additivity, adds `compute`
+ * columns, then filters the metrics, sorts and limits.
  */
 export type LiveLocalStep =
     | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
@@ -187,12 +184,6 @@ export const toLiveFetchRows = ({
             ),
         );
     }
-    assertLiveResultComplete({
-        compiled: fetch.compiled,
-        hasMoreRows: result.hasMoreRows,
-        label,
-        maxRows,
-    });
     return toLiveResult({
         compiled: fetch.compiled,
         rows: result.rows,
@@ -200,80 +191,29 @@ export const toLiveFetchRows = ({
     });
 };
 
-/** The rows a local step reads, with the rows its joins read joined on. */
-const getLocalStepRows = (
-    local: LiveLocalStep,
-    rowsByNodeId: Record<QueryNodeId, LiveRows>,
-): LiveRows => {
-    const rows = rowsByNodeId[local.reads];
-    if (!rows) {
-        throw new UnexpectedServerError(
-            `Live pipeline fetch "${local.reads}" returned no rows`,
-        );
-    }
-    if (local.kind !== 'regroup') return rows;
-    return joinLiveRows(
-        rows,
-        (local.joins ?? []).map((join) => {
-            const joined = rowsByNodeId[join.reads];
-            if (!joined) {
-                throw new UnexpectedServerError(
-                    `Live pipeline fetch "${join.reads}" returned no rows`,
-                );
-            }
-            return { join, rows: joined };
-        }),
-    );
-};
-
-const hasSqlColumns = (local: LiveLocalStep) =>
-    local.kind === 'regroup' &&
-    ((local.derive ?? []).length > 0 || (local.compute ?? []).length > 0);
-
 /**
- * Runs the local step over the rows of every fetch, by node id. For
- * steps without SQL columns, which run with `runLivePipeline`.
+ * Runs the local step over the rows of every fetch, by node id: a regroup
+ * runs as SQL, with Composer or without it.
  */
 export const runLiveLocalStep = (
     { local }: LivePipeline,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
-): LiveRows => {
-    if (hasSqlColumns(local)) {
-        throw new UnexpectedServerError(
-            'Live local step has SQL columns, which run with runLivePipeline',
-        );
-    }
-    const rows = getLocalStepRows(local, rowsByNodeId);
+): Promise<LiveRows> => {
     switch (local.kind) {
-        case 'pass_through':
-            return rows;
+        case 'pass_through': {
+            const rows = rowsByNodeId[local.reads];
+            if (!rows) {
+                throw new UnexpectedServerError(
+                    `Live pipeline fetch "${local.reads}" returned no rows`,
+                );
+            }
+            return Promise.resolve(rows);
+        }
         case 'regroup':
-            return finishLiveRows(groupLiveRows(rows, local), local);
+            return runLiveRegroup(local, rowsByNodeId);
         default:
             return assertUnreachable(local, 'Unknown live local step');
     }
-};
-
-/**
- * Runs the local step, with its SQL columns: DuckDB adds the derived
- * columns to the rows before they regroup, and the computed ones to the
- * regrouped rows before they are filtered, sorted and limited.
- */
-const runLiveLocalStepWithSql = async (
-    pipeline: LivePipeline,
-    rowsByNodeId: Record<QueryNodeId, LiveRows>,
-): Promise<LiveRows> => {
-    const { local } = pipeline;
-    if (local.kind !== 'regroup' || !hasSqlColumns(local)) {
-        return runLiveLocalStep(pipeline, rowsByNodeId);
-    }
-    const derived = await addLiveSqlColumns(
-        getLocalStepRows(local, rowsByNodeId),
-        local.derive ?? [],
-    );
-    const grouped = groupLiveRows(derived, local);
-    const computed = await addLiveSqlColumns(grouped, local.compute ?? []);
-    return finishLiveRows({ ...computed, binIds: grouped.binIds }, local);
 };
 
 /** A fetch the local step combines must read every row it needs. */
@@ -309,11 +249,20 @@ const readLiveFetches = ({
     maxRows: number;
 }): Record<QueryNodeId, LiveRows> => {
     const { local } = pipeline;
-    if (local.kind === 'regroup') {
-        const fetch = pipeline.fetches.find(
-            ({ query }) => query.nodeId === local.reads,
+    const read = pipeline.fetches.find(
+        ({ query }) => query.nodeId === local.reads,
+    );
+    if (read && local.kind === 'regroup') assertReadsEveryRow(read);
+    // Rows the vendor can't sort or filter itself go through the local step
+    if (
+        read &&
+        local.kind === 'pass_through' &&
+        (read.compiled.localSorts.length > 0 ||
+            read.compiled.localFilters.length > 0)
+    ) {
+        throw new UnexpectedServerError(
+            `Live pipeline passes fetch "${read.query.nodeId}" through, which needs the local step`,
         );
-        if (fetch) assertReadsEveryRow(fetch);
     }
     return Object.fromEntries(
         pipeline.fetches.map((fetch) => {
@@ -333,7 +282,7 @@ const readLiveFetches = ({
 
 /**
  * Reads every fetch's result, complete or refused, then runs the local
- * step. For pipelines without dependent fetches or SQL columns.
+ * step. For pipelines without dependent fetches.
  */
 export const runLiveLocalStepOnFetches = (args: {
     pipeline: LivePipeline;
@@ -341,7 +290,7 @@ export const runLiveLocalStepOnFetches = (args: {
     fields: ItemsMap;
     label: string;
     maxRows: number;
-}): LiveRows => {
+}): Promise<LiveRows> => {
     if ((args.pipeline.dependentFetches ?? []).length > 0) {
         throw new UnexpectedServerError(
             'Live pipeline has dependent fetches, which run with runLivePipeline',
@@ -385,26 +334,43 @@ const toDependentFetchNode = (
               ]
             : [];
     const existing = metricQuery.filters.dimensions;
+    const compiled = compileLiveMetricQuery({
+        explore: dependent.explore,
+        metricQuery: {
+            ...metricQuery,
+            filters: {
+                ...metricQuery.filters,
+                dimensions: {
+                    id: `${dependent.nodeId}_filters`,
+                    and: existing ? [existing, ...keyRules] : keyRules,
+                },
+            },
+        },
+        timezone: dependent.timezone,
+        now: dependent.now,
+        readsEveryRow: true,
+    });
+    // The local step filters only the rows it regroups, not a joined table's
+    if (compiled.localFilters.length > 0) {
+        throw refuseLiveQuery(
+            'live_source.refused.join',
+            `"${dependent.title}" can't be filtered on ${compiled.localFilters
+                .map(({ target }) => {
+                    const item = getItemMap(dependent.explore)[target.fieldId];
+                    return item && 'label' in item
+                        ? item.label
+                        : target.fieldId;
+                })
+                .join(
+                    ', ',
+                )} when it's joined. Remove the filter or query it on its own.`,
+        );
+    }
     return toLiveFetchNode({
         nodeId: dependent.nodeId,
         title: dependent.title,
         connectionUuid: dependent.connectionUuid,
-        compiled: compileLiveMetricQuery({
-            explore: dependent.explore,
-            metricQuery: {
-                ...metricQuery,
-                filters: {
-                    ...metricQuery.filters,
-                    dimensions: {
-                        id: `${dependent.nodeId}_filters`,
-                        and: existing ? [existing, ...keyRules] : keyRules,
-                    },
-                },
-            },
-            timezone: dependent.timezone,
-            now: dependent.now,
-            readsEveryRow: true,
-        }),
+        compiled,
         needsEveryRow: true,
         narrowBy: dependent.narrowBy,
     });
@@ -474,7 +440,7 @@ export const runLivePipeline = async ({
             },
         ),
     );
-    return runLiveLocalStepWithSql(pipeline, {
+    return runLiveLocalStep(pipeline, {
         ...rowsByNodeId,
         ...Object.fromEntries(dependentRows),
     });

@@ -21,6 +21,7 @@ import { STRIPE_MAX_ROWS } from '../integrations/stripe/api';
 import { connectLiveSource } from '../liveSource.mock';
 import { getLiveIntegration } from '../registry';
 import { type LiveHttpResponse } from '../types';
+import { checkLiveLocalSql } from './check';
 import { runLivePipeline } from './pipeline';
 import { getSingleLiveFetch, planLiveQuery } from './plan';
 
@@ -160,6 +161,10 @@ describe('custom fields from stored YAML on a Records source', () => {
         expect(rules[field('average_charge')].local?.sql).toBe(
             '${doubled_amount} / NULLIF(${charges}, 0) / 2',
         );
+    });
+
+    it('passes the save-time check, metrics of metrics included', async () => {
+        await expect(checkLiveLocalSql(CHARGES)).resolves.toBeUndefined();
     });
 
     it('groups records by a custom dimension and computes custom metrics', async () => {
@@ -460,5 +465,24 @@ describe('custom fields from stored YAML on a Reports source', async () => {
         ).rejects.toThrow(
             /Region can't be computed from this live source's rows/,
         );
+    });
+
+    it('checks every custom field when the YAML is saved, naming one DuckDB can not run', async () => {
+        await expect(checkLiveLocalSql(REPORT)).resolves.toBeUndefined();
+        await expect(
+            checkLiveLocalSql({
+                ...REPORT,
+                apiSource: {
+                    ...REPORT.apiSource!,
+                    fields: {
+                        ...REPORT.apiSource!.fields,
+                        [field('region')]: {
+                            ...REPORT.apiSource!.fields[field('region')],
+                            local: { sql: 'NOT_A_FUNCTION(${country})' },
+                        },
+                    },
+                },
+            }),
+        ).rejects.toThrow(/^Region can't be computed/);
     });
 });
