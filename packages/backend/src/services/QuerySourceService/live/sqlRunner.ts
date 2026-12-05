@@ -10,7 +10,7 @@ import {
     SqlCompileError,
 } from '../../../ee/postgresWire/sqlToMetricQuery';
 import { refuseLiveQuery } from './query/refuse';
-import { getLiveIntegration } from './registry';
+import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 
 /** The schema SQL reads live source tables from: `SELECT ... FROM live.<table>`. */
 export const LIVE_SQL_SCHEMA = 'live';
@@ -42,6 +42,7 @@ export const getLiveSqlTables = (sql: string): string[] => {
 /** Whether a live source runs SQL over its tables: its catalog is the SQL kind. */
 export const isSqlLiveExplore = (explore: Explore): boolean =>
     explore.apiSource !== undefined &&
+    isLiveIntegrationRegistered(explore.apiSource.integration) &&
     getLiveIntegration(explore.apiSource.integration).catalog.kind === 'sql';
 
 const refuseSql = (message: string) =>

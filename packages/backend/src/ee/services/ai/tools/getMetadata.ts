@@ -16,6 +16,10 @@ import {
     type ToolGetMetadataArgs,
 } from '@lightdash/common';
 import { tool } from 'ai';
+import {
+    isSqlLiveExplore,
+    LIVE_SQL_SCHEMA,
+} from '../../../../services/QuerySourceService/live/sqlRunner';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import type { ExecuteStructuredToolResult } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -155,6 +159,15 @@ const toWarehouseTableName = (sqlTable: string): string | null => {
 const getWarehouseTables = (explore: Explore) =>
     [explore.baseTable, ...explore.joinedTables.map((join) => join.table)].map(
         (table) => {
+            if (explore.apiSource) {
+                // A live source has no warehouse table; SQL reads a SQL-kind one, joins included, as live.<explore>
+                return {
+                    table,
+                    warehouseTable: isSqlLiveExplore(explore)
+                        ? `${LIVE_SQL_SCHEMA}.${explore.name}`
+                        : null,
+                };
+            }
             const sqlTable = explore.tables[table]?.sqlTable;
             return {
                 table,
@@ -166,6 +179,9 @@ const getWarehouseTables = (explore: Explore) =>
     );
 
 const CUSTOM_SQL_SOURCE = 'custom SQL source';
+const LIVE_SOURCE_WITHOUT_SQL =
+    'live source without SQL, query it as a metric query';
+const LIVE_SQL_HINT = `SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions`;
 
 const renderExplore = (
     explore: Explore,
@@ -183,14 +199,25 @@ const renderExplore = (
     const [base, ...joined] = getWarehouseTables(explore);
     lines.push(
         `  base table: ${base.table}`,
-        `  warehouse table: ${base.warehouseTable ?? `none (${CUSTOM_SQL_SOURCE})`}`,
+        `  warehouse table: ${
+            base.warehouseTable ??
+            `none (${explore.apiSource ? LIVE_SOURCE_WITHOUT_SQL : CUSTOM_SQL_SOURCE})`
+        }`,
     );
+    if (explore.apiSource && base.warehouseTable) {
+        lines.push(`  live SQL: ${LIVE_SQL_HINT}`);
+    }
     if (joined.length > 0) {
         lines.push(
             `  joined tables (usable in queries, grep with exploreName="${explore.name}" to list their fields): ${joined
                 .map(
                     ({ table, warehouseTable }) =>
-                        `${table} (${warehouseTable ?? CUSTOM_SQL_SOURCE})`,
+                        `${table} (${
+                            warehouseTable ??
+                            (explore.apiSource
+                                ? LIVE_SOURCE_WITHOUT_SQL
+                                : CUSTOM_SQL_SOURCE)
+                        })`,
                 )
                 .join(', ')}`,
         );

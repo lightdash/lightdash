@@ -1,4 +1,5 @@
 import {
+    ApiConnectorType,
     DimensionType,
     FieldType,
     FilterOperator,
@@ -6,6 +7,7 @@ import {
     SupportedDbtAdapter,
     TimeFrames,
     toolGetMetadataOutputSchema,
+    type ApiSourceExplore,
     type Explore,
     type ModelRequiredFilterRule,
 } from '@lightdash/common';
@@ -663,6 +665,54 @@ describe('getMetadata warehouse tables', () => {
         expect(output.result).toContain(
             '  warehouse table: none (custom SQL source)',
         );
+    });
+});
+
+describe('getMetadata live source tables', () => {
+    const liveExplore = (integration: ApiConnectorType) => {
+        const explore = makeExplore({});
+        explore.tables.orders.sqlTable = 'events';
+        explore.apiSource = { integration } as ApiSourceExplore;
+        return explore;
+    };
+
+    it('gives a SQL-kind live source its live table, with how SQL runs on it', async () => {
+        const output = await execute(liveExplore(ApiConnectorType.POSTHOG), [
+            { type: 'explore', exploreIds: ['sales'] },
+        ]);
+
+        expect(output.result).toContain(
+            '  warehouse table: live.sales\n  live SQL: SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions\n',
+        );
+        expect(output.structuredContent).toMatchObject({
+            explores: [
+                {
+                    warehouseTables: [
+                        { table: 'orders', warehouseTable: 'live.sales' },
+                    ],
+                },
+            ],
+        });
+    });
+
+    it('says a live source without SQL is queried as a metric query', async () => {
+        const output = await execute(liveExplore(ApiConnectorType.GA4), [
+            { type: 'explore', exploreIds: ['sales'] },
+        ]);
+
+        expect(output.result).toContain(
+            '  warehouse table: none (live source without SQL, query it as a metric query)\n',
+        );
+        expect(output.result).not.toContain('live SQL:');
+        expect(output.structuredContent).toMatchObject({
+            explores: [
+                {
+                    warehouseTables: [
+                        { table: 'orders', warehouseTable: null },
+                    ],
+                },
+            ],
+        });
     });
 });
 
