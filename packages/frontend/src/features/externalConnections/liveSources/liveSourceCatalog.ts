@@ -24,6 +24,7 @@ import hubspotIcon from './icons/hubspot.svg';
 import jiraIcon from './icons/jira.svg';
 import linkedinAdsIcon from './icons/linkedin-ads.svg';
 import metaAdsIcon from './icons/meta-ads.svg';
+import microsoftIcon from './icons/microsoft.svg';
 import mixpanelIcon from './icons/mixpanel.svg';
 import posthogIcon from './icons/posthog.svg';
 import pylonIcon from './icons/pylon.svg';
@@ -37,6 +38,7 @@ import unknownIcon from './icons/unknown.svg';
 import youtubeAnalyticsIcon from './icons/youtube-analytics.svg';
 import iconClasses from './LiveSourceIcon.module.css';
 import { META_ADS_TOKEN_FORM } from './metaAdsConnection';
+import { MICROSOFT_TOKEN_FORM } from './microsoftConnection';
 import { PYLON_TOKEN_FORM } from './pylonConnection';
 import { SENTRY_TOKEN_FORM } from './sentryConnection';
 import { STATSIG_TOKEN_FORM } from './statsigConnection';
@@ -98,6 +100,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.STATSIG]: statsigIcon,
     [ApiConnectorType.GOOGLE_DRIVE]: googleDriveIcon,
     [ApiConnectorType.AMAZON_S3]: amazonS3Icon,
+    [ApiConnectorType.MICROSOFT]: microsoftIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -137,6 +140,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.STATSIG,
     ApiConnectorType.GOOGLE_DRIVE,
     ApiConnectorType.AMAZON_S3,
+    ApiConnectorType.MICROSOFT,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */
@@ -151,6 +155,7 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
     [ApiConnectorType.STATSIG]: STATSIG_TOKEN_FORM,
     [ApiConnectorType.AMAZON_S3]: AMAZON_S3_TOKEN_FORM,
+    [ApiConnectorType.MICROSOFT]: MICROSOFT_TOKEN_FORM,
 };
 
 const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {

@@ -136,6 +136,19 @@ export type AmazonS3ApiSource = {
 };
 
 /**
+ * Files on OneDrive and SharePoint, read through Microsoft Graph by an app
+ * the customer registers in their own Entra tenant, with app-only
+ * permissions. The app's client id and secret are the source's sign-in.
+ */
+export type MicrosoftApiSource = {
+    connector: ApiConnectorType.MICROSOFT;
+    /** The Entra tenant id the app is registered in. */
+    tenantId: string;
+    /** The picked files and folders, each file read as one table per sheet. */
+    selection: LiveStorageSelection;
+};
+
+/**
  * A Statsig project, read through the Console API with a Console API key.
  * The key belongs to one project, so the source stores nothing else.
  */
@@ -279,7 +292,8 @@ export type ExternalConnectionApiSource =
     | AirtableApiSource
     | StatsigApiSource
     | GoogleDriveApiSource
-    | AmazonS3ApiSource;
+    | AmazonS3ApiSource
+    | MicrosoftApiSource;
 
 /** The settings of one integration's sources. */
 export type ApiSourceOf<C extends ApiConnectorType> = Extract<
@@ -327,6 +341,16 @@ export const AMAZON_S3_BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 export const AMAZON_S3_REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
 /** An access key id: AWS keys are AKIA and 16 more characters; MinIO keys can be shorter. */
 export const AMAZON_S3_ACCESS_KEY_ID = /^[A-Za-z0-9]{3,128}$/;
+
+export const MICROSOFT_GRAPH_ORIGIN = 'https://graph.microsoft.com';
+/** App-only Graph access: whatever the app was granted. */
+export const MICROSOFT_GRAPH_SCOPE = 'https://graph.microsoft.com/.default';
+/** An Entra tenant or client id: a GUID. */
+export const MICROSOFT_ENTRA_ID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Where a tenant's app gets its app-only Graph token. */
+export const getMicrosoftTokenUrl = (tenantId: string) =>
+    `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
 
 export const GOOGLE_DRIVE_ORIGIN = 'https://www.googleapis.com';
 /** The only Drive scope storage sources ask for: files the admin picked. */

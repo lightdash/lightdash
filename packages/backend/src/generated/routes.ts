@@ -10222,6 +10222,7 @@ const models: TsoaRoute.Models = {
             'statsig',
             'google_drive',
             'amazon_s3',
+            'microsoft',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -16922,6 +16923,27 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.MICROSOFT': {
+        dataType: 'refEnum',
+        enums: ['microsoft'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    MicrosoftApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                selection: { ref: 'LiveStorageSelection', required: true },
+                tenantId: { dataType: 'string', required: true },
+                connector: {
+                    ref: 'ApiConnectorType.MICROSOFT',
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ExternalConnectionApiSource: {
         dataType: 'refAlias',
         type: {
@@ -16948,6 +16970,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'StatsigApiSource' },
                 { ref: 'GoogleDriveApiSource' },
                 { ref: 'AmazonS3ApiSource' },
+                { ref: 'MicrosoftApiSource' },
             ],
             validators: {},
         },

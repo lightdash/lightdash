@@ -53,6 +53,20 @@ export type TokenLiveSourceForm = {
      * bearer token. Absent, the token is sent as `Authorization: Bearer`.
      */
     apiKeyHeader?: string;
+    /**
+     * Sign-in settings the account id decides, for sources whose token is an
+     * OAuth client secret. Absent, the token is sent as is.
+     */
+    getAuth?: (
+        accountId: string,
+    ) => Pick<
+        CreateExternalConnection,
+        | 'type'
+        | 'oauthTokenUrl'
+        | 'oauthClientId'
+        | 'oauthClientAuthMethod'
+        | 'oauthScopes'
+    >;
     /** A saved source's settings, when editing it, so settings outside the form stay. */
     toApiSource: (
         accountId: string,
@@ -128,13 +142,15 @@ export const toTokenLiveSourceCreatePayload = (
     const accountId = normalizeAccountId(form, values.accountId);
     return {
         name: values.name.trim(),
-        ...(form.apiKeyHeader
-            ? {
-                  type: 'api_key',
-                  apiKeyName: form.apiKeyHeader,
-                  apiKeyLocation: 'header',
-              }
-            : { type: 'bearer_token' }),
+        ...(form.getAuth
+            ? form.getAuth(accountId)
+            : form.apiKeyHeader
+              ? {
+                    type: 'api_key',
+                    apiKeyName: form.apiKeyHeader,
+                    apiKeyLocation: 'header',
+                }
+              : { type: 'bearer_token' }),
         origin: toOrigin(form, values.token.trim()),
         secret: values.token.trim(),
         apiSource: form.toApiSource(accountId),
@@ -152,12 +168,12 @@ export const toTokenLiveSourceUpdatePayload = (
     existing?: ExternalConnectionApiSource,
 ): UpdateExternalConnection => {
     const token = values.token.trim();
+    const accountId = normalizeAccountId(form, values.accountId);
     return {
         name: values.name.trim(),
-        apiSource: form.toApiSource(
-            normalizeAccountId(form, values.accountId),
-            existing,
-        ),
+        apiSource: form.toApiSource(accountId, existing),
+        // The account id can name another app, so its sign-in goes with it
+        ...(form.getAuth ? form.getAuth(accountId) : {}),
         ...(token ? { secret: token } : {}),
         // A new token can belong to another region; the origin goes with it
         ...(token && typeof form.origin === 'function'
