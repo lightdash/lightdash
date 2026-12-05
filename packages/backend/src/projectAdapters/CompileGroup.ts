@@ -200,7 +200,7 @@ const withSourceName = (
     nodes: Object.fromEntries(
         Object.entries(manifest.nodes).map(([uniqueId, node]) => [
             uniqueId,
-            node.resource_type === 'model'
+            node.resource_type === 'model' || node.resource_type === 'seed'
                 ? { ...node, lightdash_source_name: sourceName }
                 : node,
         ]),

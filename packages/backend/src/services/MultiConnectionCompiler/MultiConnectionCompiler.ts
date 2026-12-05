@@ -72,7 +72,10 @@ import {
     getCliDeployDestinations,
     resolveCliDeployDestination,
 } from '../cliDeploy';
-import { splitCliDeployedSources } from '../cliDeployedSource';
+import {
+    listUnlistedProjectSources,
+    splitCliDeployedSources,
+} from '../cliDeployedSource';
 import { projectMergedManifest } from '../ProjectService/projectMergedManifest';
 import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
 import { type ConnectionContext } from '../WarehouseClientFactory/ConnectionContext';
@@ -397,14 +400,17 @@ export class MultiConnectionCompiler {
         projectFiles,
         plainExploreNameOwners,
         prefixedExploreNames,
-        cliDeployedSources,
+        unreadSources,
     }: {
         projectUuid: string;
         context: ConnectionContext;
         projectFiles: SourceProjectFilesRegistry;
         plainExploreNameOwners?: PlainExploreNameOwners;
         prefixedExploreNames?: PrefixedExploreNames;
-        cliDeployedSources: readonly BoundProjectDbtSource[];
+        unreadSources: readonly Pick<
+            BoundProjectDbtSource,
+            'projectDbtSourceUuid' | 'name'
+        >[];
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
         fetchSourceManifest: FetchSourceManifest;
@@ -464,7 +470,7 @@ export class MultiConnectionCompiler {
                     joinAvailability: compileGroupAvailability(
                         plan.sources,
                         lifecycle?.isolation?.failedSourceUuids ?? [],
-                        cliDeployedSources,
+                        unreadSources,
                     ),
                     warehouseClient,
                     cachedWarehouse: {
@@ -694,6 +700,14 @@ export class MultiConnectionCompiler {
         );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
+        const unlistedProjectSources = listUnlistedProjectSources(
+            listedDbtSources,
+            identity,
+        );
+        const unreadSources = [
+            ...unlistedProjectSources,
+            ...cliDeployedSources,
+        ];
         const warnings: string[] = [];
         const isolation = new SourceFailureIsolation(
             this.projectModel,
@@ -712,7 +726,7 @@ export class MultiConnectionCompiler {
             ? await this.projectModel.getPlainExploreNameOwners(
                   projectUuid,
                   identity.dbtSourceUuid,
-                  namedSources,
+                  [...namedSources, ...unlistedProjectSources],
               )
             : undefined;
         const prefixedExploreNames = compileSourcesIndividually
@@ -751,7 +765,7 @@ export class MultiConnectionCompiler {
             joinAvailability: compileGroupAvailability(
                 originalPlan.sources,
                 isolation.failedSourceUuids,
-                cliDeployedSources,
+                unreadSources,
             ),
             warehouseClient: primary.connection.deriveClient(
                 primary.warehouseCredentials,
@@ -910,7 +924,7 @@ export class MultiConnectionCompiler {
                     projectFiles,
                     plainExploreNameOwners,
                     prefixedExploreNames,
-                    cliDeployedSources,
+                    unreadSources,
                 });
                 if (preparedGroup)
                     preparedExtraGroups.push({
@@ -1006,11 +1020,7 @@ export class MultiConnectionCompiler {
 
         const carriedDbtSourceUuids = [
             ...isolation.failedSourceUuids,
-            ...(plannedDbtSources &&
-            !plannedDbtSources.some((source) => source.isPrimary)
-                ? [identity.dbtSourceUuid]
-                : []),
-            ...cliDeployedSources.map((source) => source.projectDbtSourceUuid),
+            ...unreadSources.map((source) => source.projectDbtSourceUuid),
         ];
         warnings.push(...isolation.warnings);
         if (originalAdapter instanceof DbtSourceSetProjectAdapter) {

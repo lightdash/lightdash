@@ -727,9 +727,11 @@ model, in this order:
 
 1. The model with that name in the source of the joining model.
 2. Otherwise, the model whose explore has the plain name, without a source
-   name. The saved explore names decide which model that is. When no model has
-   the plain name yet and two sources have a model with that name, the join is
-   skipped as ambiguous, because neither explore gets the plain name.
+   name. The saved explore names decide which model that is. The project can
+   still hold the plain name when it has no dbt connection of its own.
+   When no model has the plain name yet and two sources have a model with that
+   name, the join is skipped as ambiguous, because neither explore gets the
+   plain name.
 3. A model that does not have the plain name is reached only by its source
    name: `<source name>__<model name>`.
 
@@ -799,10 +801,12 @@ across connections are not supported", also for a join with a source name. With
 the flag off, a model name that two sources use is ambiguous, and the join is
 skipped.
 
-With the flag on, every source gives its source name to its models, also a
-source that is alone on its warehouse connection. A model name that another
-source uses then gets the explore name `<source name>__<model name>`. An explore
-name that is already saved does not change.
+With the flag on, every source gives its source name to its models and seeds,
+including when it is alone on its warehouse connection. A join to a seed in
+the same source still works when another source cannot be read. A model name
+that another source uses then gets the explore name
+`<source name>__<model name>`. An explore name that is already saved does not
+change.
 
 When a refresh cannot give a model its `<source name>__<model name>` name,
 because another source already holds it, the model becomes the error explore

@@ -576,7 +576,10 @@ import {
     withoutClientBindings,
     type CliDeploySelection,
 } from '../cliDeploy';
-import { splitCliDeployedSources } from '../cliDeployedSource';
+import {
+    listUnlistedProjectSources,
+    splitCliDeployedSources,
+} from '../cliDeployedSource';
 import { assertDeploySourceStillPresent } from '../deploySourcePresence';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import { inferCliDeploySource } from '../inferCliDeploySource';
@@ -9565,13 +9568,17 @@ export class ProjectService
         const { compiledSources, cliDeployedSources } = splitCliDeployedSources(
             dbtSources ?? [],
         );
-        const carriedDbtSourceUuids = [
-            ...(dbtSources !== null &&
-            !dbtSources.some((source) => source.isPrimary)
-                ? [identity.dbtSourceUuid]
-                : []),
-            ...cliDeployedSources.map((source) => source.projectDbtSourceUuid),
+        const unlistedProjectSources = listUnlistedProjectSources(
+            dbtSources,
+            identity,
+        );
+        const unreadSources = [
+            ...unlistedProjectSources,
+            ...cliDeployedSources,
         ];
+        const carriedDbtSourceUuids = unreadSources.map(
+            (source) => source.projectDbtSourceUuid,
+        );
         const tasks = dbtSources
             ? compiledSources
                   .filter(
@@ -9804,7 +9811,7 @@ export class ProjectService
         const joinAvailability = compileGroupAvailability(
             dbtSources ? compiledSources : sources,
             isolation.failedSourceUuids,
-            cliDeployedSources,
+            unreadSources,
         );
         const compileWarehouseClient = shared.connection.deriveClient(
             shared.connection.connectionCredentials,
@@ -9843,7 +9850,7 @@ export class ProjectService
                       await this.projectModel.getPlainExploreNameOwners(
                           projectUuid,
                           identity.dbtSourceUuid,
-                          dbtSources ?? [],
+                          [...(dbtSources ?? []), ...unlistedProjectSources],
                       ),
                   prefixedExploreNames:
                       await this.projectModel.getPrefixedExploreNames(
