@@ -71,7 +71,10 @@ export const mergeLightdashProjectConfigs = (
         };
     }
     if (configuredSources.length === 1) {
-        return { config: configuredSources[0].config, warnings: [] };
+        return {
+            config: withoutEmptySections(configuredSources[0].config),
+            warnings: [],
+        };
     }
     const configured = configuredSources.map(({ sourceName, config }) => ({
         sourceName,

@@ -7490,7 +7490,8 @@ export class ProjectService
                             timings.compileExplores.end = performance.now();
                             timings.getConfig.start = performance.now();
                             const lightdashProjectConfig =
-                                await compileAdapter.getLightdashProjectConfig(
+                                await ProjectService.getLightdashProjectConfigForSave(
+                                    compileAdapter,
                                     trackingParams,
                                 );
                             const projectContext =
@@ -10285,6 +10286,15 @@ export class ProjectService
             trackingParams,
             analytics: this.analytics,
         });
+    }
+
+    private static getLightdashProjectConfigForSave(
+        adapter: ProjectAdapter,
+        trackingParams: TrackingParams,
+    ): Promise<LightdashProjectConfig> {
+        return adapter instanceof DbtSourceSetProjectAdapter
+            ? adapter.getLightdashProjectConfigForSave(trackingParams)
+            : adapter.getLightdashProjectConfig(trackingParams);
     }
 
     /** Compiles explores; with naming deferred, the naming lists every model the compile named, including ones that get no explore. */
@@ -14897,7 +14907,8 @@ export class ProjectService
                                 : null,
                         );
                         const lightdashProjectConfig =
-                            await adapter.getLightdashProjectConfig(
+                            await ProjectService.getLightdashProjectConfigForSave(
+                                adapter,
                                 trackingParams,
                             );
                         const projectContext =

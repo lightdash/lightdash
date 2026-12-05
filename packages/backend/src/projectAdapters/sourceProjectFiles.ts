@@ -29,7 +29,7 @@ const withUnsetKeys = <T>(
     lastSaved: Record<string, T> | undefined,
 ): Record<string, T> | undefined => {
     const added = Object.entries(lastSaved ?? {}).filter(
-        ([key]) => current?.[key] === undefined,
+        ([key]) => current === undefined || !Object.hasOwn(current, key),
     );
     return added.length === 0
         ? current
@@ -121,6 +121,10 @@ export class SourceProjectFilesRegistry {
 
     hasProjectFiles(): boolean {
         return this.ordered().length > 0;
+    }
+
+    hasCompleteProjectConfig(): boolean {
+        return this.lastSavedConfig === undefined && this.hasProjectFiles();
     }
 
     lightdashProjectConfig(): {

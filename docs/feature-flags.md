@@ -831,7 +831,9 @@ logs `dbt.compile.strategy` with the strategy it used.
 
 Both strategies still build the merged manifest. It is saved as the project's
 merged manifest artifact, and it still rejects two sources that define the same
-dbt unique ID.
+dbt unique ID. With the flag on, a successful refresh clears the original
+connection's artifact when no source is assigned to that connection. It keeps
+the artifact when the assigned sources fail to compile.
 
 A skipped source gets a warning that names the source on its first line and
 gives the reason on the next line: the git error, the dbt error, or the
@@ -978,11 +980,12 @@ With the flag on, the primary source is no longer special in three places:
   source also stays until the next deploy replaces it. When no source is
   skipped and the compile reads the config of every source, the saved
   config is not read, so a key that a source removes from its file goes away,
-  and the config of a removed source goes away. The warning for the skipped
-  source or connection says that its project config from the last successful
-  refresh is still in use. A kept CLI or manifest source gets no warning. The
-  project does not save custom granularities, so a skipped or kept source's
-  custom granularities are not kept. The project context is not kept either:
+  and the config of a removed source goes away. This also clears saved
+  parameters or defaults when the last definition is removed. The warning for
+  the skipped source or connection says that its project config from the last
+  successful refresh is still in use. A kept CLI or manifest source gets no
+  warning. The project does not save custom granularities, so a skipped or kept
+  source's custom granularities are not kept. The project context is not kept either:
   the refresh replaces it with the project context of the sources of the
   compile. The warning for a skipped source says that the refresh excludes
   its project context entries. With the flag off, the config comes from the

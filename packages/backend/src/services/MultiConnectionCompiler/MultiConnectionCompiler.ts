@@ -1154,13 +1154,18 @@ export class MultiConnectionCompiler {
                 ),
             },
             persistArtifacts: async () => {
-                if (originalMerged !== null && originalManifest === null) {
-                    await this.projectModel.deleteMergedManifest(projectUuid);
-                } else if (originalManifest !== null) {
+                if (originalManifest !== null) {
                     await this.projectModel.upsertMergedManifest(
                         projectUuid,
                         originalManifest,
                     );
+                } else if (
+                    originalMerged !== null ||
+                    listedDbtSources?.every(
+                        (source) => source.warehouseConnectionUuid !== null,
+                    )
+                ) {
+                    await this.projectModel.deleteMergedManifest(projectUuid);
                 }
                 await Promise.all(
                     compiledExtraGroups.map(async (group) => {

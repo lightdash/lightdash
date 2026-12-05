@@ -145,6 +145,18 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             : super.getLightdashProjectConfig(trackingParams);
     }
 
+    public async getLightdashProjectConfigForSave(
+        trackingParams: TrackingParams,
+    ): Promise<LightdashProjectConfig> {
+        const config = await this.getLightdashProjectConfig(trackingParams);
+        if (!this.projectFiles.hasCompleteProjectConfig()) return config;
+        return {
+            ...config,
+            parameters: config.parameters ?? {},
+            defaults: config.defaults ?? {},
+        };
+    }
+
     public async getProjectContext(): Promise<ProjectContextEntry[]> {
         return this.projectFiles.hasProjectFiles()
             ? this.projectFiles.projectContext()
@@ -241,10 +253,9 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                     `dbt model "${model.unique_id}" has no source`,
                 );
             }
-            typedModelsBySource.set(sourceUuid, [
-                ...(typedModelsBySource.get(sourceUuid) ?? []),
-                model,
-            ]);
+            const sourceModels = typedModelsBySource.get(sourceUuid);
+            if (sourceModels) sourceModels.push(model);
+            else typedModelsBySource.set(sourceUuid, [model]);
         });
 
         const disableTimestampConversion =
