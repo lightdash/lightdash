@@ -1365,17 +1365,8 @@ const planQuery = ({
     const joins = getQueriedJoins(explore, metricQuery);
     const integration = getLiveIntegration(getLiveExplore(explore).integration);
     if (integration.query.wholeQuery) {
-        // Nothing runs in the local step: the vendor answers all of it
-        if (joins.length > 0) {
-            throw refuseLiveQuery(
-                'live_source.refused.join',
-                `${integration.label} can't join ${joins
-                    .map(({ table }) => explore.tables[table]?.label ?? table)
-                    .join(
-                        ' and ',
-                    )} to ${explore.label} in one query. Query them separately.`,
-            );
-        }
+        // Nothing runs in the local step: the vendor answers all of it,
+        // joins included, or its compile refuses
         return planPassThrough({ explore, metricQuery, timezone, now });
     }
     if (readsLocalFields(explore, metricQuery)) {
