@@ -11,6 +11,7 @@ import { LiveSourceAccessCard } from './LiveSourceAccessCard';
 import { LiveSourceAuthCard } from './LiveSourceAuthCard';
 import { LiveSourceCachingCard } from './LiveSourceCachingCard';
 import { LiveSourceDetailsCard } from './LiveSourceDetailsCard';
+import { LiveSourceFilesCard } from './LiveSourceFilesCard';
 import { LiveSourceRateLimitsCard } from './LiveSourceRateLimits';
 import { type LiveSourceConnection } from './liveSourceRows';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
@@ -30,6 +31,10 @@ export const LiveSourceSettings: FC<{
     return (
         <Stack gap={SECTION_GAP}>
             <LiveSourceDetailsCard connection={connection} source={source} />
+            <LiveSourceFilesCard
+                projectUuid={projectUuid}
+                connection={connection}
+            />
             <LiveSourceUsageCard
                 projectUuid={projectUuid}
                 connection={connection}

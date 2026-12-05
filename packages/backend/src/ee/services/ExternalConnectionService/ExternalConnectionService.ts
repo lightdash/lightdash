@@ -4208,6 +4208,7 @@ export class ExternalConnectionService extends BaseService {
                             query: request.query,
                             rawQuery: request.rawQuery,
                             body: request.body,
+                            binary: request.binary,
                         },
                         {
                             account,
@@ -5445,6 +5446,7 @@ export class ExternalConnectionService extends BaseService {
                     targetLabel: choices.find(({ value }) => value === current)
                         ?.label,
                     connectionUuid: existing.externalConnectionUuid,
+                    existingApiSource: existing.apiSource,
                 }),
             };
         }
@@ -5556,6 +5558,8 @@ export class ExternalConnectionService extends BaseService {
             choice: string;
             targetLabel: string | undefined;
             connectionUuid: string | null;
+            /** On a reconnect: the source's settings, which a reconnect keeps. */
+            existingApiSource?: ExternalConnectionApiSource | null;
         },
     ): Promise<ExternalConnection> {
         const client = this.getGoogleClient();
@@ -5573,7 +5577,7 @@ export class ExternalConnectionService extends BaseService {
             type: 'oauth_authorization_code',
             origin: google.origin,
             secret: serializeStoredOAuthTokens(args.tokens),
-            apiSource: google.toApiSource(args.choice),
+            apiSource: google.toApiSource(args.choice, args.existingApiSource),
             oauthTokenUrl: GOOGLE_TOKEN_URL,
             oauthClientId: client.clientId,
             oauthClientAuthMethod: null,
@@ -5880,6 +5884,8 @@ export class ExternalConnectionService extends BaseService {
             /** Set only by connectors, never by a proxy caller. */
             rawQuery?: string;
             body?: unknown;
+            /** A file download: the body comes back as a Buffer. Set only by connectors. */
+            binary?: boolean;
         },
         context: {
             account: Account;
@@ -6093,9 +6099,18 @@ export class ExternalConnectionService extends BaseService {
                 headers,
                 timeoutMs: connection.timeoutMs,
                 maxTimeoutMs: context.maxTimeoutMs,
-                maxResponseBytes: connection.responseMaxBytes,
+                // A file can be larger than an API response
+                maxResponseBytes: req.binary
+                    ? Math.max(
+                          connection.responseMaxBytes,
+                          this.lightdashConfig.liveSources.storage
+                              .maxFileSizeBytes,
+                      )
+                    : connection.responseMaxBytes,
                 allowedContentTypes: connection.allowedContentTypes,
                 allowedPrivateHostCidrs: this.allowedPrivateHostCidrs,
+                binary: req.binary,
+                followSignedRedirect: req.binary,
             });
 
         let fetched;
@@ -6167,8 +6182,8 @@ export class ExternalConnectionService extends BaseService {
         const safeBodyText = oauthAccessToken
             ? fetched.bodyText.split(oauthAccessToken).join('[REDACTED]')
             : fetched.bodyText;
-        let parsedBody: unknown = safeBodyText;
-        if (isJson) {
+        let parsedBody: unknown = fetched.bodyBytes ?? safeBodyText;
+        if (isJson && !fetched.bodyBytes) {
             try {
                 parsedBody = JSON.parse(safeBodyText);
             } catch {
@@ -6192,7 +6207,9 @@ export class ExternalConnectionService extends BaseService {
                 body: parsedBody,
             },
             requestBytes,
-            responseBytes: Buffer.byteLength(fetched.bodyText, 'utf8'),
+            responseBytes:
+                fetched.bodyBytes?.length ??
+                Buffer.byteLength(fetched.bodyText, 'utf8'),
         };
     }
 

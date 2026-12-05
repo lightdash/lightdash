@@ -290,6 +290,11 @@ export enum FeatureFlags {
      * (Composer and merges) start as soon as those finish and read local copies.
      */
     FastDuckdbReferences = 'fast-duckdb-references',
+    /**
+     * Org-scoped, stored off by a migration: the Google Drive live source
+     * integration (Google Sheets, xlsx and CSV files).
+     */
+    LiveSourceGoogleDrive = 'live-source-google_drive',
 }
 
 export type FeatureFlag = {

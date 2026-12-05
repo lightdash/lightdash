@@ -1,5 +1,7 @@
 import {
     ApiConnectorType,
+    GOOGLE_DRIVE_ORIGIN,
+    GOOGLE_DRIVE_SCOPE,
     WarehouseConnectionError,
     type ExternalConnectionApiSource,
     type GoogleLiveSourceChoice,
@@ -20,6 +22,8 @@ import {
 } from '../../../services/QuerySourceService/live/integrations/searchConsole/api';
 import { YOUTUBE_ANALYTICS_ORIGIN } from '../../../services/QuerySourceService/live/integrations/youtubeAnalytics/api';
 
+const GOOGLE_DRIVE_CHOICE = 'drive';
+
 export const GOOGLE_AUTHORIZE_URL =
     'https://accounts.google.com/o/oauth2/v2/auth';
 
@@ -27,7 +31,8 @@ export type GoogleConnectorType =
     | ApiConnectorType.SEARCH_CONSOLE
     | ApiConnectorType.GA4
     | ApiConnectorType.GOOGLE_ADS
-    | ApiConnectorType.YOUTUBE_ANALYTICS;
+    | ApiConnectorType.YOUTUBE_ANALYTICS
+    | ApiConnectorType.GOOGLE_DRIVE;
 
 const GA4_ACCOUNT_SUMMARIES_URL =
     'https://analyticsadmin.googleapis.com/v1beta/accountSummaries';
@@ -60,7 +65,11 @@ type GoogleConnectorConfig = {
         api: GoogleApi,
         accessToken: string,
     ) => Promise<GoogleLiveSourceChoice[]>;
-    toApiSource: (choice: string) => ExternalConnectionApiSource;
+    /** The source's settings for a choice; a reconnect passes the source's own. */
+    toApiSource: (
+        choice: string,
+        existing?: ExternalConnectionApiSource | null,
+    ) => ExternalConnectionApiSource;
     choiceOf: (apiSource: ExternalConnectionApiSource) => string | null;
 };
 
@@ -375,6 +384,32 @@ export const GOOGLE_CONNECTORS: Record<
         choiceOf: (apiSource) =>
             apiSource.connector === ApiConnectorType.YOUTUBE_ANALYTICS
                 ? apiSource.channelId
+                : null,
+    },
+    [ApiConnectorType.GOOGLE_DRIVE]: {
+        label: 'Google Drive',
+        // Only the files the admin picks; no restricted scope
+        scope: GOOGLE_DRIVE_SCOPE,
+        origin: GOOGLE_DRIVE_ORIGIN,
+        // Files are picked after connecting, so there is one choice
+        listChoices: async () => [
+            {
+                value: GOOGLE_DRIVE_CHOICE,
+                label: 'Google Drive',
+                description: 'Pick the files to read after connecting',
+            },
+        ],
+        // A reconnect keeps the picked files
+        toApiSource: (_choice, existing) => ({
+            connector: ApiConnectorType.GOOGLE_DRIVE,
+            selection:
+                existing?.connector === ApiConnectorType.GOOGLE_DRIVE
+                    ? existing.selection
+                    : { items: [] },
+        }),
+        choiceOf: (apiSource) =>
+            apiSource.connector === ApiConnectorType.GOOGLE_DRIVE
+                ? GOOGLE_DRIVE_CHOICE
                 : null,
     },
 };
