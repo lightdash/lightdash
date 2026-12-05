@@ -1806,6 +1806,25 @@ describe('row counts', () => {
             'orders_pgwire_row_count',
         ]);
     });
+
+    it.each([
+        'SELECT orders_status, count(*) AS n FROM orders GROUP BY 1 ORDER BY n DESC',
+        'SELECT orders_status, count(*) FROM orders GROUP BY 1 ORDER BY 2 DESC',
+    ])('sorts by a row count: %s', (sql) => {
+        expect(compileSqlToMetricQuery(sql, CATALOG).metricQuery.sorts).toEqual(
+            [{ fieldId: 'orders_pgwire_row_count', descending: true }],
+        );
+    });
+
+    it('filters on an aliased row count in HAVING', () => {
+        const { metricQuery } = compileSqlToMetricQuery(
+            'SELECT orders_status, count(*) AS n FROM orders GROUP BY 1 HAVING n > 5',
+            CATALOG,
+        );
+        expect(JSON.stringify(metricQuery.filters.metrics)).toContain(
+            'orders_pgwire_row_count',
+        );
+    });
 });
 
 describe('schema probes', () => {

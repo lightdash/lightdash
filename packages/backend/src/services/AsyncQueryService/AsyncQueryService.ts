@@ -13344,6 +13344,19 @@ export class AsyncQueryService extends ProjectService {
         return explore.name;
     }
 
+    /** Saved SQL charts and dashboard SQL tiles run on the warehouse, so one reading a live table refuses. */
+    private async assertSqlChartReadsNoLiveSource(
+        projectUuid: string,
+        sql: string,
+    ): Promise<void> {
+        if (await this.findLiveSqlExploreName(projectUuid, sql)) {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                "Saved SQL charts can't read live tables yet. Run the SQL in the SQL runner to see its results.",
+            );
+        }
+    }
+
     // Live sources are wired only with a valid Enterprise licence
     private getLiveSourceResolver(): LiveSourceResolver {
         if (!this.getLiveSourceForExplore) {
@@ -17451,6 +17464,7 @@ export class AsyncQueryService extends ProjectService {
         } = args;
 
         await this.assertSavedChartAccess(account, 'view', sqlChart);
+        await this.assertSqlChartReadsNoLiveSource(projectUuid, sqlChart.sql);
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
@@ -17671,6 +17685,7 @@ export class AsyncQueryService extends ProjectService {
             tileParameterLayer.dashboardValues,
             projectParameters,
         );
+        await this.assertSqlChartReadsNoLiveSource(projectUuid, savedChart.sql);
 
         const {
             warehouseCredentials,
