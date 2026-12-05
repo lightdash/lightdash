@@ -63,6 +63,10 @@ describe('live integration specs', () => {
               "rating": "easy",
               "score": 7,
             },
+            "amazon_s3": {
+              "rating": "medium",
+              "score": 5,
+            },
             "amplitude": {
               "rating": "easy",
               "score": 7,

@@ -53,7 +53,11 @@ export type TokenLiveSourceForm = {
      * bearer token. Absent, the token is sent as `Authorization: Bearer`.
      */
     apiKeyHeader?: string;
-    toApiSource: (accountId: string) => ExternalConnectionApiSource;
+    /** A saved source's settings, when editing it, so settings outside the form stay. */
+    toApiSource: (
+        accountId: string,
+        existing?: ExternalConnectionApiSource,
+    ) => ExternalConnectionApiSource;
     /** The account id of a saved source, or blank for another integration's. */
     getAccountId: (connection: ExternalConnection) => string;
     /** The server pins the access rules for live sources; these match them. */
@@ -145,11 +149,15 @@ export const toTokenLiveSourceCreatePayload = (
 export const toTokenLiveSourceUpdatePayload = (
     form: TokenLiveSourceForm,
     values: TokenLiveSourceValues,
+    existing?: ExternalConnectionApiSource,
 ): UpdateExternalConnection => {
     const token = values.token.trim();
     return {
         name: values.name.trim(),
-        apiSource: form.toApiSource(normalizeAccountId(form, values.accountId)),
+        apiSource: form.toApiSource(
+            normalizeAccountId(form, values.accountId),
+            existing,
+        ),
         ...(token ? { secret: token } : {}),
         // A new token can belong to another region; the origin goes with it
         ...(token && typeof form.origin === 'function'

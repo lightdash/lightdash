@@ -52,6 +52,27 @@ const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
         ],
         skipped: [],
     },
+    [ApiConnectorType.AMAZON_S3]: {
+        files: [
+            {
+                id: 'exports/orders.csv',
+                name: 'orders.csv',
+                parentId: 'exports/',
+                version: 'etag-1',
+                tables: [
+                    {
+                        sheetId: '',
+                        sheetName: null,
+                        columns: [
+                            { name: 'Region', type: 'string' },
+                            { name: 'Amount', type: 'number' },
+                        ],
+                    },
+                ],
+            },
+        ],
+        skipped: [],
+    },
     [ApiConnectorType.AIRTABLE]: {
         tables: [
             {
@@ -95,6 +116,19 @@ const SAMPLE_SETTINGS: {
     [ApiConnectorType.GA4]: {
         connector: ApiConnectorType.GA4,
         propertyId: '123',
+    },
+    [ApiConnectorType.AMAZON_S3]: {
+        connector: ApiConnectorType.AMAZON_S3,
+        bucket: 'acme-finance',
+        region: 'eu-west-1',
+        accessKeyId: 'AKIAABCDEFGHIJKLMNOP',
+        prefix: 'exports/',
+        endpoint: null,
+        selection: {
+            items: [
+                { id: 'exports/orders.csv', kind: 'file', name: 'orders.csv' },
+            ],
+        },
     },
     [ApiConnectorType.GOOGLE_DRIVE]: {
         connector: ApiConnectorType.GOOGLE_DRIVE,
