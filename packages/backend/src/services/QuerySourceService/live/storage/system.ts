@@ -1,4 +1,8 @@
-import { type ApiConnectorType, type ApiSourceOf } from '@lightdash/common';
+import {
+    type ApiConnectorType,
+    type ApiSourceOf,
+    type LiveStorageSelection,
+} from '@lightdash/common';
 import { type LiveRuntime } from '../types';
 
 /**
@@ -58,9 +62,7 @@ export type StorageSystem<C extends ApiConnectorType = ApiConnectorType> = {
  * What a storage source covers, as the admin picked it: files, and folders
  * that cover the files directly in them, never their subfolders.
  */
-export type StorageSelection = {
-    items: { id: string; kind: 'folder' | 'file'; name: string }[];
-};
+export type StorageSelection = LiveStorageSelection;
 
 /** Every page of a folder, in order. */
 export const browseAll = async (
