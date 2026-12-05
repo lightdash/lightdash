@@ -3,6 +3,7 @@ import {
     type LiveSourceCatalogColumnChange,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
+import { stringify } from 'yaml';
 import {
     type LiveCatalog,
     type LiveCatalogColumn,
@@ -36,6 +37,41 @@ const TABLE_PARTS: Compared<LiveCatalogTable>[] = [
     { key: 'dateRange', name: 'date range' },
     { key: 'incompatible', name: 'incompatible columns' },
 ];
+
+const isShown = (value: unknown) =>
+    value !== undefined &&
+    value !== null &&
+    value !== false &&
+    !(Array.isArray(value) && value.length === 0);
+
+/** The parts a person compares, by their names, leaving out what is unset. */
+const toEntries = <T>(parts: Compared<T>[], item: T) =>
+    Object.fromEntries(
+        parts.flatMap(({ key, name }) =>
+            isShown(item[key]) ? [[name, item[key]]] : [],
+        ),
+    );
+
+/** Filters follow from the type, so the YAML leaves them out. */
+const SHOWN_COLUMN_PARTS = COLUMN_PARTS.filter(
+    (part) => part.key !== 'filterOperators',
+);
+
+/** A table of the catalog as YAML, columns by key, for a before-and-after diff. */
+const toCatalogYaml = (table: LiveCatalogTable): string =>
+    stringify(
+        {
+            table: table.name,
+            ...toEntries(TABLE_PARTS, table),
+            columns: [...table.columns]
+                .sort((a, b) => a.key.localeCompare(b.key))
+                .map((column) => ({
+                    key: column.key,
+                    ...toEntries(SHOWN_COLUMN_PARTS, column),
+                })),
+        },
+        { lineWidth: 0 },
+    );
 
 const showValue = (value: unknown) =>
     value === undefined || value === null ? 'none' : String(value);
@@ -103,6 +139,8 @@ export const diffLiveCatalogs = (
                     label,
                     kind: old ? 'removed' : 'added',
                     details: [],
+                    contentBefore: old ? toCatalogYaml(old) : null,
+                    contentAfter: current ? toCatalogYaml(current) : null,
                     columns: diffColumns(
                         old?.columns ?? [],
                         current?.columns ?? [],
@@ -113,7 +151,17 @@ export const diffLiveCatalogs = (
         const details = describeDifferences(TABLE_PARTS, old, current);
         const columns = diffColumns(old.columns, current.columns);
         return details.length > 0 || columns.length > 0
-            ? [{ table, label, kind: 'changed', details, columns }]
+            ? [
+                  {
+                      table,
+                      label,
+                      kind: 'changed',
+                      details,
+                      columns,
+                      contentBefore: toCatalogYaml(old),
+                      contentAfter: toCatalogYaml(current),
+                  },
+              ]
             : [];
     });
 };

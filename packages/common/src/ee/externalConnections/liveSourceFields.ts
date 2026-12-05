@@ -181,6 +181,10 @@ export type LiveSourceCatalogChange = {
     /** For a changed table, what differs on the table itself: `label: Deals → Deal`. */
     details: string[];
     columns: LiveSourceCatalogColumnChange[];
+    /** The table in the catalog as YAML before the Refresh; null for a new table. */
+    contentBefore: string | null;
+    /** The table in the catalog as YAML after the Refresh; null for a removed table. */
+    contentAfter: string | null;
 };
 
 /** A catalog change with the models it affects. */

@@ -58,7 +58,7 @@ describe('diffLiveCatalogs', () => {
         };
 
         expect(diffLiveCatalogs(catalog(DEALS), catalog(after))).toEqual([
-            {
+            expect.objectContaining({
                 table: 'deals',
                 label: 'Deals',
                 kind: 'changed',
@@ -84,8 +84,30 @@ describe('diffLiveCatalogs', () => {
                         details: [],
                     },
                 ],
-            },
+            }),
         ]);
+    });
+
+    it('gives the table as YAML before and after, columns by key and without filters', () => {
+        const after: LiveCatalogTable = {
+            ...DEALS,
+            columns: [
+                DEALS.columns[0],
+                {
+                    ...DEALS.columns[1],
+                    type: DimensionType.NUMBER,
+                    filterOperators: NUMBER_FILTERS,
+                },
+            ],
+        };
+
+        const [change] = diffLiveCatalogs(catalog(DEALS), catalog(after));
+
+        expect(change.contentBefore).toContain('type: string');
+        expect(change.contentAfter).toContain('type: number');
+        expect(change.contentAfter).not.toContain('filters');
+        const keys = change.contentAfter!.match(/- key: \S+/g);
+        expect(keys).toEqual(['- key: amount', '- key: dealstage']);
     });
 
     it('lists a table added and one removed, with their columns', () => {
@@ -105,6 +127,8 @@ describe('diffLiveCatalogs', () => {
             'added',
             'added',
         ]);
+        expect(changes[0].contentAfter).toBeNull();
+        expect(changes[1].contentBefore).toBeNull();
     });
 
     it('names what changed on the table itself', () => {
