@@ -30,7 +30,7 @@ import {
     toLiveQueryError,
     type LiveCompiledRequest,
 } from '../../sdk';
-import { toSalesforceObject } from './api';
+import { findSalesforceObject, toSalesforceObject } from './api';
 import {
     parseSalesforceExpression,
     type SalesforceColumnType,
@@ -339,6 +339,15 @@ const toSalesforceLookup = (
     ) {
         throw refuse(
             `SOQL joins through a lookup field of ${baseLabel} matched to the record ID of ${joinedLabel}`,
+        );
+    }
+    // Only a lookup named for the joined object is known to point at it
+    const joinedObject = findSalesforceObject(
+        explore.tables[table].sqlTable.replace(/^["`]|["`]$/g, ''),
+    );
+    if (relationship !== joinedObject) {
+        throw refuse(
+            `SOQL follows a lookup named for the object it reads, such as AccountId for Accounts, and ${baseField.label} isn't one`,
         );
     }
     return {

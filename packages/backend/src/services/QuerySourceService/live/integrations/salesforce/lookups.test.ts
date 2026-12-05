@@ -194,6 +194,12 @@ describe('Salesforce joins along lookups', async () => {
             "Accounts can't be joined on Salesforce: SOQL joins through a lookup field of Opportunities matched to the record ID of Accounts.",
         ],
         [
+            'a lookup not named for the joined object',
+            `    sql_on: \${${OPPORTUNITIES}.owner_id} = \${${ACCOUNTS}.record_id}\n`,
+            { dimensions: [field(ACCOUNTS, 'industry')] },
+            "Accounts can't be joined on Salesforce: SOQL follows a lookup named for the object it reads, such as AccountId for Accounts, and Owner ID isn't one.",
+        ],
+        [
             'a join that repeats rows',
             `${BY_ACCOUNT}    relationship: one-to-many\n`,
             { dimensions: [field(ACCOUNTS, 'industry')] },
