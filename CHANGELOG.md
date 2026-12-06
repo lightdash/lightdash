@@ -1,3 +1,10 @@
+# [3.543.0](https://github.com/lightdash/lightdash/compare/3.542.0...3.543.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** keep a live source's admin settings in its YAML file ([#34314](https://github.com/lightdash/lightdash/issues/34314)) ([b3f5a33](https://github.com/lightdash/lightdash/commit/b3f5a33e90213bec4aa735b58479c601ddcf223f))
+
 # [3.542.0](https://github.com/lightdash/lightdash/compare/3.541.0...3.542.0) (2026-12-06)
 
 

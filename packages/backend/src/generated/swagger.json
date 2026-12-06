@@ -10486,8 +10486,113 @@
                 ],
                 "type": "string"
             },
+            "LiveSourceCacheAsCode": {
+                "properties": {
+                    "ttlSeconds": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "How long results answer the same query; null uses the integration's default."
+                    }
+                },
+                "type": "object",
+                "description": "A live source's cache settings; a setting left out keeps what the source has."
+            },
+            "LiveSourceRateLimitSettings": {
+                "properties": {
+                    "concurrentCalls": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Calls in flight at once."
+                    },
+                    "callsPerSecond": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "buckets": {
+                        "properties": {},
+                        "additionalProperties": {
+                            "type": "number",
+                            "format": "double"
+                        },
+                        "type": "object",
+                        "description": "Calls allowed in a time window, by bucket id."
+                    }
+                },
+                "required": ["concurrentCalls", "callsPerSecond", "buckets"],
+                "type": "object",
+                "description": "The limits an admin set on one live source. Each lowers the\nintegration's own limit; a window left out of `buckets`, or a null value,\nkeeps it."
+            },
+            "Record_string.string-Array_": {
+                "properties": {},
+                "additionalProperties": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "type": "object",
+                "description": "Construct a type with a set of properties K of type T"
+            },
+            "LiveSourceAccessRule": {
+                "properties": {
+                    "any": {
+                        "$ref": "#/components/schemas/Record_string.string-Array_",
+                        "description": "At least one attribute must match one of its values."
+                    },
+                    "required": {
+                        "$ref": "#/components/schemas/Record_string.string-Array_",
+                        "description": "Every attribute must match one of its values."
+                    }
+                },
+                "required": ["any", "required"],
+                "type": "object",
+                "description": "Who can query a live source, as user attribute conditions. The rule is\ncopied onto each of the source's explores (`required_attributes` and\n`any_attributes` on the base table), so every explore check applies it.\nEmpty conditions mean everyone who can query the project can query it."
+            },
             "LiveSourceAsCode": {
                 "properties": {
+                    "access": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceAccessRule"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Who can query it, as user attribute conditions; null lets the whole project."
+                    },
+                    "rateLimits": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceRateLimitSettings"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Limits lower than the integration's own; null keeps the integration's."
+                    },
+                    "cache": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceCacheAsCode"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "How results are reused; null resets every cache setting to the integration's."
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true,
+                        "description": "Tags its explores carry, so AI agents limited to tags can use it."
+                    },
+                    "aiHint": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "What the source is for, for the AI agent."
+                    },
                     "settings": {
                         "$ref": "#/components/schemas/Record_string.unknown_",
                         "description": "The integration's own settings, such as the GA4 property."
@@ -17473,59 +17578,6 @@
                     }
                 ],
                 "description": "Connector settings of a live source; the server fixes its access rules."
-            },
-            "Record_string.string-Array_": {
-                "properties": {},
-                "additionalProperties": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                "type": "object",
-                "description": "Construct a type with a set of properties K of type T"
-            },
-            "LiveSourceAccessRule": {
-                "properties": {
-                    "any": {
-                        "$ref": "#/components/schemas/Record_string.string-Array_",
-                        "description": "At least one attribute must match one of its values."
-                    },
-                    "required": {
-                        "$ref": "#/components/schemas/Record_string.string-Array_",
-                        "description": "Every attribute must match one of its values."
-                    }
-                },
-                "required": ["any", "required"],
-                "type": "object",
-                "description": "Who can query a live source, as user attribute conditions. The rule is\ncopied onto each of the source's explores (`required_attributes` and\n`any_attributes` on the base table), so every explore check applies it.\nEmpty conditions mean everyone who can query the project can query it."
-            },
-            "LiveSourceRateLimitSettings": {
-                "properties": {
-                    "concurrentCalls": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true,
-                        "description": "Calls in flight at once."
-                    },
-                    "callsPerSecond": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "buckets": {
-                        "properties": {},
-                        "additionalProperties": {
-                            "type": "number",
-                            "format": "double"
-                        },
-                        "type": "object",
-                        "description": "Calls allowed in a time window, by bucket id."
-                    }
-                },
-                "required": ["concurrentCalls", "callsPerSecond", "buckets"],
-                "type": "object",
-                "description": "The limits an admin set on one live source. Each lowers the\nintegration's own limit; a window left out of `buckets`, or a null value,\nkeeps it."
             },
             "LiveSourceOnlyFields": {
                 "properties": {
@@ -84121,7 +84173,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.542.0",
+        "version": "3.543.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
