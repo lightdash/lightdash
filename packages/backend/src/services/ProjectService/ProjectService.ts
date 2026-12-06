@@ -4366,18 +4366,49 @@ export class ProjectService
                       },
                   )
                 : null;
-        if (
-            connectionRoute !== 'multi' &&
-            hasAdditionalDbtSources !== true &&
-            !(await this.projectModel.hasExploreNameAllocations(
-                args.projectUuid,
-            ))
-        ) {
-            return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
-                deploy,
-                false,
-                hasAdditionalDbtSources,
-            );
+        if (connectionRoute !== 'multi' && hasAdditionalDbtSources !== true) {
+            if (
+                !(await this.projectModel.hasExploreNameAllocations(
+                    args.projectUuid,
+                ))
+            ) {
+                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                    deploy,
+                    false,
+                    hasAdditionalDbtSources,
+                );
+            }
+            if (args.complete !== true) {
+                if (
+                    await this.projectDbtSourcesModel.hasSources(
+                        args.projectUuid,
+                    )
+                ) {
+                    throw new ParameterError(
+                        'A deploy to a project with more than one source must send every explore of its source. Deploy without --select, with a current Lightdash CLI.',
+                    );
+                }
+                const savedModelNames =
+                    await this.projectModel.getPlainPrimaryExploreModelNames(
+                        args.projectUuid,
+                    );
+                if (
+                    savedModelNames &&
+                    args.explores.every((explore) =>
+                        savedModelNames.has(
+                            explore.preAggregateSource?.sourceExploreName ??
+                                explore.baseTable ??
+                                explore.name,
+                        ),
+                    )
+                ) {
+                    return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                        deploy,
+                        false,
+                        false,
+                    );
+                }
+            }
         }
         if (args.complete !== true) {
             throw new ParameterError(
