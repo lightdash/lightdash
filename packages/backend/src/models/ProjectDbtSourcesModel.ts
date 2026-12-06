@@ -121,6 +121,7 @@ export class ProjectDbtSourcesModel {
     async getSources(projectUuid: string): Promise<ProjectDbtSource[]> {
         const rows = await this.database(ProjectDbtSourcesTableName)
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .orderBy('precedence', 'asc')
             .orderBy('name', 'asc');
         return rows.map((row) => this.convertRow(row));
@@ -133,6 +134,7 @@ export class ProjectDbtSourcesModel {
     async hasSources(projectUuid: string): Promise<boolean> {
         const row = await this.database(ProjectDbtSourcesTableName)
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .first();
         return row !== undefined;
     }
@@ -151,7 +153,8 @@ export class ProjectDbtSourcesModel {
                 'warehouse_database',
                 'warehouse_schema',
             )
-            .where('project_uuid', sourceProjectUuid);
+            .where('project_uuid', sourceProjectUuid)
+            .where('is_primary', false);
 
         if (sources.length === 0) {
             return;
@@ -174,6 +177,7 @@ export class ProjectDbtSourcesModel {
     async getSource(projectDbtSourceUuid: string): Promise<ProjectDbtSource> {
         const row = await this.database(ProjectDbtSourcesTableName)
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
+            .where('is_primary', false)
             .first();
         if (!row) {
             throw new NotFoundError(
@@ -285,6 +289,7 @@ export class ProjectDbtSourcesModel {
             ProjectDbtSourcesTableName,
         )
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .orderBy('precedence', 'asc')
             .orderBy('name', 'asc');
         return rows.map((row) => ({
@@ -311,7 +316,8 @@ export class ProjectDbtSourcesModel {
                 'warehouse_schema',
                 'warehouse_connection_uuid',
             )
-            .where('project_uuid', sourceProjectUuid);
+            .where('project_uuid', sourceProjectUuid)
+            .where('is_primary', false);
         if (sources.length === 0) {
             return;
         }
