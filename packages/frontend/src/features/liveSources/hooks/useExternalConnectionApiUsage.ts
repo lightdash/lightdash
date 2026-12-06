@@ -8,10 +8,10 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 export const useExternalConnectionApiUsage = (projectUuid: string) => {
     const lightdashApi = useLightdashApi();
     return useQuery<ExternalConnectionApiUsage[], ApiError>({
-        queryKey: ['external-connections', projectUuid, 'api-usage'],
+        queryKey: ['live-sources', projectUuid, 'api-usage'],
         queryFn: () =>
             lightdashApi<ExternalConnectionApiUsage[]>({
-                url: `/ee/projects/${projectUuid}/external-connections/api-usage`,
+                url: `/ee/projects/${projectUuid}/live-sources/api-usage`,
                 method: 'GET',
                 body: undefined,
             }),

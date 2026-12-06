@@ -3,7 +3,10 @@
  * clearing them. The duration is one choice with nothing to review, so it
  * saves as soon as it is made.
  */
-import { LIVE_SOURCE_CACHE_TTL_MAX_SECONDS } from '@lightdash/common';
+import {
+    LIVE_SOURCE_CACHE_TTL_MAX_SECONDS,
+    type LiveSource,
+} from '@lightdash/common';
 import { Button, Select } from '@mantine/core';
 import { useState, type FC } from 'react';
 import { Link } from 'react-router';
@@ -18,7 +21,6 @@ import {
     formatFreshness,
     getLiveSourceFreshness,
     toLiveSourceRow,
-    type LiveSourceConnection,
 } from './liveSourceRows';
 import classes from './LiveSources.module.css';
 import {
@@ -46,7 +48,7 @@ const formatDate = (date: Date | string) =>
 
 export const LiveSourceCachingCard: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
 }> = ({ projectUuid, connection }) => {
     const params = {
         projectUuid,

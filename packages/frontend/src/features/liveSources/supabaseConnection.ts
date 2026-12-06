@@ -5,7 +5,7 @@ import {
     LIVE_INTEGRATION_CATALOG,
     SUPABASE_AUTH_HEADER,
     SUPABASE_REST_PATH,
-    type CreateExternalConnection,
+    type CreateLiveSource,
 } from '@lightdash/common';
 import { useForm } from '@mantine/form';
 
@@ -57,7 +57,7 @@ export const useSupabaseConnectionForm = () =>
  */
 export const toSupabaseCreatePayload = (
     values: SupabaseConnectionValues,
-): CreateExternalConnection => ({
+): CreateLiveSource => ({
     name: values.name.trim(),
     type: 'api_key',
     origin: toSupabaseOrigin(values.projectUrl),

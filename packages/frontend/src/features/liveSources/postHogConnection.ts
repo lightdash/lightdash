@@ -2,7 +2,7 @@ import {
     ApiConnectorType,
     LIVE_INTEGRATION_CATALOG,
     POSTHOG_REGION_ORIGINS,
-    type CreateExternalConnection,
+    type CreateLiveSource,
     type ExternalConnection,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -125,7 +125,7 @@ export const getPostHogSignInUrl = (
 export const toPostHogCreatePayload = (
     values: PostHogConnectionValues,
     explorePrefix?: string,
-): CreateExternalConnection => ({
+): CreateLiveSource => ({
     name: values.name.trim(),
     ...(explorePrefix ? { explorePrefix } : {}),
     type: 'bearer_token',

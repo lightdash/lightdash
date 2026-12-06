@@ -11,12 +11,9 @@ import {
 } from '@mantine/core';
 import { type FC } from 'react';
 import MantineModal from '../../components/common/MantineModal';
-import {
-    LIVE_SOURCE_CREATE_MESSAGES,
-    useCreateExternalConnection,
-} from '../externalConnections/hooks/useCreateExternalConnection';
-import { useTestConnectionConfig } from '../externalConnections/hooks/useTestConnectionConfig';
+import { useCreateLiveSource } from './hooks/useCreateLiveSource';
 import { useNewSourceId } from './hooks/useNewSourceId';
+import { useTestLiveSourceConfig } from './hooks/useTestLiveSourceConfig';
 import { LiveSourceTitle } from './LiveSourceIcon';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceSetupCard } from './LiveSourceSetupCard';
@@ -51,10 +48,8 @@ export const PostHogConnectionModal: FC<Props> = ({
     onCreated,
 }) => {
     const form = usePostHogConnectionForm(null, canSignIn);
-    const createMutation = useCreateExternalConnection(
-        LIVE_SOURCE_CREATE_MESSAGES,
-    );
-    const testMutation = useTestConnectionConfig({ showErrorToast: false });
+    const createMutation = useCreateLiveSource();
+    const testMutation = useTestLiveSourceConfig({ showErrorToast: false });
     const sourceId = useNewSourceId({
         projectUuid,
         connector: ApiConnectorType.POSTHOG,

@@ -8,6 +8,7 @@ import {
     isLiveSourceAccessRuleEmpty,
     matchesLiveSourceAccessRule,
     type LiveSourceAccessRule,
+    type LiveSource,
 } from '@lightdash/common';
 import {
     ActionIcon,
@@ -36,7 +37,6 @@ import {
     useLiveSourceAccess,
     useUpdateLiveSourceAccess,
 } from './hooks/useLiveSourceAccess';
-import { type LiveSourceConnection } from './liveSourceRows';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import rowClasses from './LiveSourceSettingsRows.module.css';
 import { SETTINGS_FIELD_WIDTH } from './settingsLayout';
@@ -163,7 +163,7 @@ const ConditionList: FC<{
 
 const AccessForm: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     rule: LiveSourceAccessRule;
     attributeNames: string[];
     yourAttributes: Record<string, string[]>;
@@ -293,7 +293,7 @@ const AccessForm: FC<{
 
 export const LiveSourceAccessRuleModal: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     onClose: () => void;
 }> = ({ projectUuid, connection, onClose }) => {
     const {

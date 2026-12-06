@@ -1,6 +1,6 @@
 import {
     LIVE_INTEGRATION_CATALOG,
-    type CreateExternalConnection,
+    type CreateLiveSource,
     type ExternalConnection,
     type ExternalConnectionApiSource,
     type UpdateExternalConnection,
@@ -60,7 +60,7 @@ export type TokenLiveSourceForm = {
     getAccess: (
         accountId: string,
     ) => Pick<
-        CreateExternalConnection,
+        CreateLiveSource,
         'allowedMethods' | 'allowedPathPrefixes' | 'allowedContentTypes'
     >;
     /** A small read that proves the token reaches the account; none when the integration calls nothing. */
@@ -120,7 +120,7 @@ const toOrigin = (form: TokenLiveSourceForm, token: string) =>
 export const toTokenLiveSourceCreatePayload = (
     form: TokenLiveSourceForm,
     values: TokenLiveSourceValues,
-): CreateExternalConnection => {
+): CreateLiveSource => {
     const accountId = normalizeAccountId(form, values.accountId);
     return {
         name: values.name.trim(),

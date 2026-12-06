@@ -1,3 +1,4 @@
+import { type LiveSource } from '@lightdash/common';
 /**
  * Who can query a live source, read as the rows of the dialog that
  * edits it: open or restricted, then one row per condition.
@@ -5,10 +6,7 @@
 import { Code } from '@mantine/core';
 import { useState, type FC } from 'react';
 import { LiveSourceAccessRuleModal } from './LiveSourceAccessRuleModal';
-import {
-    describeLiveSourceAccessRule,
-    type LiveSourceConnection,
-} from './liveSourceRows';
+import { describeLiveSourceAccessRule } from './liveSourceRows';
 import {
     SettingsCard,
     SettingsRow,
@@ -23,7 +21,7 @@ const GROUPS = [
 
 export const LiveSourceAccessCard: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
 }> = ({ projectUuid, connection }) => {
     const [isEditing, setIsEditing] = useState(false);
     const isRestricted =

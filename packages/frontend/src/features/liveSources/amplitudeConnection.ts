@@ -5,7 +5,7 @@ import {
     ApiConnectorType,
     LIVE_INTEGRATION_CATALOG,
     type AmplitudeRegion,
-    type CreateExternalConnection,
+    type CreateLiveSource,
 } from '@lightdash/common';
 import { useForm } from '@mantine/form';
 
@@ -45,7 +45,7 @@ export const useAmplitudeConnectionForm = () =>
  */
 export const toAmplitudeCreatePayload = (
     values: AmplitudeConnectionValues,
-): CreateExternalConnection => ({
+): CreateLiveSource => ({
     name: values.name.trim(),
     type: 'api_key',
     origin: AMPLITUDE_REGION_ORIGINS[values.region],

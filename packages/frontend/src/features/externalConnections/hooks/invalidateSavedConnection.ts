@@ -1,20 +1,10 @@
-import { type ExternalConnection } from '@lightdash/common';
 import { type QueryClient } from '@tanstack/react-query';
 
-/**
- * Refreshes what saving a connection changes. A live source's explores
- * are rebuilt by the time the save returns; a data app connection has none.
- */
+/** Refreshes the connection list after a data app connection is saved. */
 export const invalidateSavedConnection = (
     queryClient: QueryClient,
     projectUuid: string,
-    connection: ExternalConnection,
 ) =>
-    Promise.all([
-        queryClient.invalidateQueries({
-            queryKey: ['external-connections', projectUuid],
-        }),
-        connection.kind === 'live_source'
-            ? queryClient.invalidateQueries({ queryKey: ['tables'] })
-            : undefined,
-    ]);
+    queryClient.invalidateQueries({
+        queryKey: ['external-connections', projectUuid],
+    });

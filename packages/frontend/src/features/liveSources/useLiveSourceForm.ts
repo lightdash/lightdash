@@ -1,3 +1,4 @@
+import { type LiveSource } from '@lightdash/common';
 /**
  * The fields of a live source that are typed and saved together: what
  * it is (name, AI hint, tags) and how it signs in (account, region, key).
@@ -6,10 +7,7 @@
  */
 import { useForm } from '@mantine/form';
 import { isEqual } from 'es-toolkit/compat';
-import {
-    LIVE_SOURCE_UPDATE_MESSAGES,
-    useUpdateExternalConnection,
-} from '../externalConnections/hooks/useUpdateExternalConnection';
+import { useUpdateLiveSource } from './hooks/useUpdateLiveSource';
 import {
     getAccountField,
     getLiveSourceAccess,
@@ -18,7 +16,6 @@ import {
     toLiveSourceAccessValues,
     type LiveSourceAccessValues,
 } from './liveSourceAccess';
-import { type LiveSourceConnection } from './liveSourceRows';
 
 type TextKey = keyof LiveSourceAccessValues;
 type Values = LiveSourceAccessValues & { tags: string[] };
@@ -27,7 +24,7 @@ const DETAIL_KEYS: TextKey[] = ['name', 'aiHint'];
 
 export const useLiveSourceForm = (
     projectUuid: string,
-    connection: LiveSourceConnection,
+    connection: LiveSource,
 ) => {
     const access = getLiveSourceAccess(connection);
     const accountField = getAccountField(access);
@@ -39,7 +36,7 @@ export const useLiveSourceForm = (
         ...(isPostHogKey ? (['region'] as const) : []),
         ...(tokenLabel ? (['token'] as const) : []),
     ];
-    const update = useUpdateExternalConnection(LIVE_SOURCE_UPDATE_MESSAGES);
+    const update = useUpdateLiveSource();
 
     const form = useForm<Values>({
         initialValues: {

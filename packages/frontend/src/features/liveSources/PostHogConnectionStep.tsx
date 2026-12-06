@@ -11,7 +11,7 @@ import {
 import { type UseFormReturnType } from '@mantine/form';
 import { type FC, type ReactNode } from 'react';
 import { ConnectionTestResult } from '../externalConnections/components/ConnectionTestResult';
-import { useTestConnectionConfig } from '../externalConnections/hooks/useTestConnectionConfig';
+import { useTestLiveSourceConfig } from './hooks/useTestLiveSourceConfig';
 import { LiveSourceHintField } from './LiveSourceHintField';
 import {
     getPostHogQueryPath,
@@ -41,7 +41,7 @@ export const PostHogConnectionStep: FC<Props> = ({
     sourceIdField,
 }) => {
     const isSignIn = form.values.authMethod === 'signIn';
-    const testMutation = useTestConnectionConfig();
+    const testMutation = useTestLiveSourceConfig();
 
     const handleTest = () => {
         if (form.validate().hasErrors) return;

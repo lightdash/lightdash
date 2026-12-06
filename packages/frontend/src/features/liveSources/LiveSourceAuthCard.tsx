@@ -1,3 +1,4 @@
+import { type LiveSource } from '@lightdash/common';
 /**
  * How a live source signs in: its account, region and key, or the
  * account it signed in with, and a test that it still works. The page tests
@@ -6,11 +7,10 @@
 import { Button, PasswordInput, SegmentedControl } from '@mantine/core';
 import { IconKey } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
-import { useTestConnection } from '../externalConnections/hooks/useTestConnection';
+import { useTestLiveSource } from './hooks/useTestLiveSource';
 import { getLiveSourceTestRequest } from './liveSourceAccess';
 import { LiveSourceAccountRows } from './LiveSourceAccountRows';
 import { getApiSourceTarget } from './liveSourceCatalog';
-import { type LiveSourceConnection } from './liveSourceRows';
 import {
     EditableSettingsCard,
     SettingsRow,
@@ -27,7 +27,7 @@ const POSTHOG_REGIONS = [
 
 export const LiveSourceAuthCard: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     source: LiveSourceForm;
     /** Null when this instance has no sign-in for the integration. */
     reconnect: (() => void) | null;
@@ -40,8 +40,8 @@ export const LiveSourceAuthCard: FC<{
     };
     const [isEditing, setIsEditing] = useState(false);
     // Separate, so a result on the page doesn't show in the dialog
-    const savedTest = useTestConnection({ showErrorToast: false });
-    const draftTest = useTestConnection({ showErrorToast: false });
+    const savedTest = useTestLiveSource({ showErrorToast: false });
+    const draftTest = useTestLiveSource({ showErrorToast: false });
     const savedTestRequest = getLiveSourceTestRequest(connection, access, {
         ...form.values,
         ...form.getInitialValues(),

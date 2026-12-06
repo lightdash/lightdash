@@ -22,7 +22,7 @@ const meta: Meta = {
 };
 export default meta;
 
-const connectionsBase = `/ee/projects/${PROJECT_UUID}/external-connections`;
+const liveSourcesBase = `/ee/projects/${PROJECT_UUID}/live-sources`;
 const sourcesBase = `/ee/projects/${PROJECT_UUID}/external-sources`;
 
 const postHogConnection = {
@@ -88,7 +88,7 @@ const toolsStory = (routes: StubRoutes, play?: StoryObj['play']) => ({
 export const NothingConnected: StoryObj = {
     name: 'Nothing connected',
     ...toolsStory({
-        [`GET ${connectionsBase}`]: [],
+        [`GET ${liveSourcesBase}`]: [],
         [`GET ${sourcesBase}`]: [],
     }),
 };
@@ -97,7 +97,7 @@ export const PostHogExpanded: StoryObj = {
     name: 'PostHog row expanded',
     ...toolsStory(
         {
-            [`GET ${connectionsBase}`]: [],
+            [`GET ${liveSourcesBase}`]: [],
             [`GET ${sourcesBase}`]: [],
         },
         async ({ canvasElement }) => {
@@ -115,7 +115,7 @@ export const PostHogExpanded: StoryObj = {
 export const PostHogAndCsvConnected: StoryObj = {
     name: 'PostHog + CSV connected',
     ...toolsStory({
-        [`GET ${connectionsBase}`]: [postHogConnection],
+        [`GET ${liveSourcesBase}`]: [postHogConnection],
         [`GET ${sourcesBase}`]: [csvSource],
     }),
 };

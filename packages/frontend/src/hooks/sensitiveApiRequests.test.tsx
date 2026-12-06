@@ -30,6 +30,8 @@ import { sharedLightdashApi } from '../api';
 import { useServiceAccounts } from '../ee/features/serviceAccounts/useServiceAccounts';
 import { useTestConnection } from '../features/externalConnections/hooks/useTestConnection';
 import { useTestConnectionConfig } from '../features/externalConnections/hooks/useTestConnectionConfig';
+import { useTestLiveSource } from '../features/liveSources/hooks/useTestLiveSource';
+import { useTestLiveSourceConfig } from '../features/liveSources/hooks/useTestLiveSourceConfig';
 import { useLoginWithEmailMutation } from '../features/users/hooks/useLogin';
 import { getGdriveAccessToken } from './gdrive/useGdrive';
 import { useRotateAccessToken } from './useAccessToken';
@@ -257,6 +259,47 @@ describe('credential-bearing requests are marked sensitive', () => {
         expect(mockApi).toHaveBeenCalledWith(
             expect.objectContaining({
                 url: '/ee/projects/project-uuid/external-connections/connection-uuid/test',
+                method: 'POST',
+                sensitive: true,
+            }),
+        );
+    });
+
+    it('live source config test', async () => {
+        const { result } = renderHook(() => useTestLiveSourceConfig(), {
+            wrapper: createWrapper(),
+        });
+
+        await result.current.mutateAsync({
+            projectUuid: 'project-uuid',
+            config: {},
+            path: '/',
+        } as AnyType);
+
+        expect(mockApi).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: '/ee/projects/project-uuid/live-sources/test-config',
+                method: 'POST',
+                sensitive: true,
+            }),
+        );
+    });
+
+    it('existing live source test', async () => {
+        const { result } = renderHook(() => useTestLiveSource(), {
+            wrapper: createWrapper(),
+        });
+
+        await result.current.mutateAsync({
+            projectUuid: 'project-uuid',
+            connectionUuid: 'connection-uuid',
+            config: { secret: 'replacement-secret' },
+            path: '/',
+        });
+
+        expect(mockApi).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: '/ee/projects/project-uuid/live-sources/connection-uuid/test',
                 method: 'POST',
                 sensitive: true,
             }),

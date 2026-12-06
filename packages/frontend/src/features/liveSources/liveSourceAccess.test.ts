@@ -2,6 +2,7 @@ import {
     ApiConnectorType,
     POSTHOG_REGION_ORIGINS,
     type ExternalConnection,
+    type LiveSource,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,9 +12,8 @@ import {
     toLiveSourceAccessUpdate,
     toLiveSourceAccessValues,
 } from './liveSourceAccess';
-import { type LiveSourceConnection } from './liveSourceRows';
 
-const postHog = (type: ExternalConnection['type']): LiveSourceConnection =>
+const postHog = (type: ExternalConnection['type']): LiveSource =>
     ({
         externalConnectionUuid: 'uuid',
         name: 'PostHog',
@@ -22,7 +22,7 @@ const postHog = (type: ExternalConnection['type']): LiveSourceConnection =>
         origin: POSTHOG_REGION_ORIGINS.eu,
         aiHint: 'Product analytics',
         apiSource: { connector: ApiConnectorType.POSTHOG, projectId: '42' },
-    }) as LiveSourceConnection;
+    }) as LiveSource;
 
 describe('liveSourceAccess', () => {
     it('edits a signed-in source by name and hint only', () => {

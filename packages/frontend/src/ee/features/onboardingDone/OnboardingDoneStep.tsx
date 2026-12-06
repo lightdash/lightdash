@@ -1,6 +1,6 @@
 import {
     type ApiConnectorType,
-    type ExternalConnectionListItem,
+    type LiveSourceListItem,
 } from '@lightdash/common';
 import { Box, Button, Image, Stack, Text, Title } from '@mantine/core';
 import { IconArrowRight, IconCheck } from '@tabler/icons-react';
@@ -83,7 +83,7 @@ const useAskAurora = (projectUuid: string) => {
 
 export const OnboardingDoneStep: FC<{
     projectUuid: string;
-    connections: ExternalConnectionListItem[];
+    connections: LiveSourceListItem[];
 }> = ({ projectUuid, connections }) => {
     useEffect(markHomepageTourSeen, []);
     const { canAsk, ask } = useAskAurora(projectUuid);
@@ -114,14 +114,12 @@ export const OnboardingDoneStep: FC<{
                   },
               ]
             : []),
-        ...connections
-            .filter(({ kind }) => kind === 'live_source')
-            .map((connection) => ({
-                key: connection.externalConnectionUuid,
-                name: connection.name,
-                logo: null,
-                connector: connection.apiSource?.connector ?? null,
-            })),
+        ...connections.map((connection) => ({
+            key: connection.externalConnectionUuid,
+            name: connection.name,
+            logo: null,
+            connector: connection.apiSource.connector,
+        })),
     ];
 
     return (
