@@ -4021,7 +4021,7 @@ describe('LiveSourceService live source explores', () => {
                     service,
                     liveSourceModel,
                     projectModel,
-                    projectModelDocumentModel,
+                    modelDocuments,
                 } = await createScanned();
                 const [generated] = await service.getLiveSourceModelFiles(
                     account,
@@ -4037,6 +4037,9 @@ describe('LiveSourceService live source explores', () => {
                     }),
                 );
                 projectModel.replaceApiSourceExplores.mockClear();
+                const before = modelDocuments.map((document) => ({
+                    ...document,
+                }));
 
                 await expect(upload(service, generated.yaml)).resolves.toEqual({
                     action: PromotionAction.UPDATE,
@@ -4047,14 +4050,58 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toMatchObject({
                     explores: { events: { inUse: true } },
                 });
-                await expect(
-                    projectModelDocumentModel.findDocumentsForLiveSource(
-                        'conn-1',
-                    ),
-                ).resolves.toEqual([]);
+                expect(modelDocuments).toEqual(before);
                 expect(
                     projectModel.replaceApiSourceExplores,
                 ).toHaveBeenCalledTimes(1);
+            });
+
+            it('stores the YAML of an explore switched on by an upload when it has no document, so it builds', async () => {
+                const {
+                    service,
+                    liveSourceModel,
+                    projectModel,
+                    modelDocuments,
+                } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await liveSourceModel.updateLiveSourceEdits(
+                    'conn-1',
+                    (current: LiveSourceFieldState) => ({
+                        scan: current.scan,
+                        fields: current.fields,
+                        explores: { events: { inUse: false } },
+                    }),
+                );
+                modelDocuments.splice(0, modelDocuments.length);
+                projectModel.replaceApiSourceExplores.mockClear();
+
+                await expect(upload(service, generated.yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    warnings: [],
+                });
+                await expect(
+                    liveSourceModel.getLiveSourceFieldState('conn-1'),
+                ).resolves.toMatchObject({
+                    explores: { events: { inUse: true } },
+                });
+                expect(modelDocuments).toEqual([
+                    {
+                        name: 'product_analytics_events',
+                        content: generated.yaml,
+                        version: 1,
+                    },
+                ]);
+                const explores =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2];
+                expect(
+                    explores?.map(({ name }: { name: string }) => name),
+                ).toContain('product_analytics_events');
             });
 
             it('uploads model YAML only for people who manage the source', async () => {

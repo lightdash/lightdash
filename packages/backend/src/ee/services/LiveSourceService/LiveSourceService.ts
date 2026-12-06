@@ -2627,8 +2627,8 @@ export class LiveSourceService extends BaseService {
 
     /**
      * Stores YAML uploaded as code for one explore in use, checked as a save
-     * is. YAML that matches the explore's file stores nothing, even forced:
-     * storing generated YAML would stop it picking up new defaults. Warns about fields saved charts use
+     * is. YAML that matches the explore's file stores nothing, unless the
+     * upload switches its explore on. Warns about fields saved charts use
      * that the upload removes or redefines, and fields whose column is
      * missing upstream.
      */
@@ -2667,8 +2667,28 @@ export class LiveSourceService extends BaseService {
             if (!files.turnsOn) {
                 return { action: PromotionAction.NO_CHANGES, warnings: [] };
             }
-            // Generated YAML stays unstored, so it keeps picking up new defaults
-            await this.switchOnLiveSourceExplore(connection, model);
+            if (current.stored) {
+                await this.switchOnLiveSourceExplore(connection, model);
+                return { action: PromotionAction.UPDATE, warnings: [] };
+            }
+            // Explores build only from documents, so one switched on stores its YAML
+            if (!files.refreshed) {
+                return this.storeUnrefreshedLiveSourceModelFile(account, {
+                    connection,
+                    files,
+                    model,
+                    yaml,
+                });
+            }
+            await this.storeLiveSourceModelFile(account, {
+                connection,
+                files,
+                model,
+                yaml,
+                source: 'as_code',
+                switchOn: true,
+                baseVersion,
+            });
             return { action: PromotionAction.UPDATE, warnings: [] };
         }
         if (!current || !files.refreshed) {
