@@ -1256,15 +1256,28 @@ describe('Lightdash API tests for project members access', () => {
 
         // eslint-disable-next-line no-await-in-loop
         const assignmentsResp = await admin.get<
-            Body<Array<{ assigneeId: string; roleName: string }>>
+            Body<
+                Array<{
+                    assigneeId: string;
+                    roleName: string;
+                    ownerType: 'user' | 'system';
+                }>
+            >
         >(`/api/v2/projects/${projectUuid}/roles/assignments`);
         expect(assignmentsResp.status).toBe(200);
 
-        for (const member of resp.body.results) {
+        const systemRoleMembers = resp.body.results.filter((member) => {
             const assignment = assignmentsResp.body.results.find(
                 (a) => a.assigneeId === member.userUuid,
             );
             expect(assignment).toBeDefined();
+            return assignment!.ownerType === 'system';
+        });
+        expect(systemRoleMembers.length).toBeGreaterThan(0);
+        for (const member of systemRoleMembers) {
+            const assignment = assignmentsResp.body.results.find(
+                (a) => a.assigneeId === member.userUuid,
+            );
             expect(assignment!.roleName).toBe(member.role);
         }
     });
