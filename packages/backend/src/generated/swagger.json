@@ -16903,47 +16903,189 @@
                 ],
                 "type": "object"
             },
-            "GoogleLiveSourceChoice": {
+            "Pick_ExternalConnectionListItem.Exclude_keyofExternalConnectionListItem.LiveSourceFieldName__": {
                 "properties": {
-                    "description": {
-                        "type": "string",
-                        "nullable": true,
-                        "description": "Shown under the label, e.g. the account or permission level."
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "value": {
-                        "type": "string"
-                    }
-                },
-                "required": ["description", "label", "value"],
-                "type": "object",
-                "description": "A Google property the signed-in account can query, offered after sign-in."
-            },
-            "GoogleLiveSourcePendingChoice": {
-                "properties": {
-                    "choices": {
-                        "items": {
-                            "$ref": "#/components/schemas/GoogleLiveSourceChoice"
-                        },
-                        "type": "array"
-                    },
                     "name": {
                         "type": "string"
                     },
-                    "connector": {
-                        "$ref": "#/components/schemas/ApiConnectorType"
+                    "slug": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "organizationUuid": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "externalConnectionUuid": {
+                        "type": "string"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean",
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean",
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false.\nOptional for compatibility with older servers during rolling upgrades."
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "allowedPathPrefixes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "allowedMethods": {
+                        "items": {
+                            "type": "string",
+                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "type": "array"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "apiKeyName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "apiKeyLocation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ApiKeyLocation"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "oauthScopes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "hasSecret": {
+                        "type": "boolean"
+                    },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "linkedDataAppCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "linkedChartTypeCount": {
+                        "type": "number",
+                        "format": "double"
                     }
                 },
-                "required": ["choices", "name", "connector"],
+                "required": [
+                    "name",
+                    "slug",
+                    "updatedAt",
+                    "type",
+                    "organizationUuid",
+                    "projectUuid",
+                    "createdAt",
+                    "externalConnectionUuid",
+                    "origin",
+                    "instructions",
+                    "allowedPathPrefixes",
+                    "allowedMethods",
+                    "allowedContentTypes",
+                    "responseMaxBytes",
+                    "requestMaxBytes",
+                    "timeoutMs",
+                    "rateLimitPerMinute",
+                    "apiKeyName",
+                    "apiKeyLocation",
+                    "oauthScopes",
+                    "customHeaders",
+                    "hasSecret",
+                    "createdByUserUuid",
+                    "updatedByUserUuid",
+                    "linkedDataAppCount",
+                    "linkedChartTypeCount"
+                ],
                 "type": "object",
-                "description": "A Google sign-in waiting for the admin to pick what the source reads."
+                "description": "From T, pick a set of properties whose keys are in the union K"
             },
-            "ExternalConnectionKind": {
-                "type": "string",
-                "enum": ["data_app", "live_source"],
-                "description": "Who a connection serves: data apps through the proxy, or live API queries."
+            "Omit_ExternalConnectionListItem.LiveSourceFieldName_": {
+                "$ref": "#/components/schemas/Pick_ExternalConnectionListItem.Exclude_keyofExternalConnectionListItem.LiveSourceFieldName__",
+                "description": "Construct a type with the properties of T except for those in type K."
             },
             "ApiConnectorType.POSTHOG": {
                 "enum": ["posthog"],
@@ -17385,27 +17527,8 @@
                 "type": "object",
                 "description": "The limits an admin set on one live source. Each lowers the\nintegration's own limit; a window left out of `buckets`, or a null value,\nkeeps it."
             },
-            "ExternalConnection": {
+            "LiveSourceOnlyFields": {
                 "properties": {
-                    "updatedAt": {
-                        "type": "string",
-                        "format": "date-time"
-                    },
-                    "createdAt": {
-                        "type": "string",
-                        "format": "date-time"
-                    },
-                    "updatedByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "createdByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "hasSecret": {
-                        "type": "boolean"
-                    },
                     "adminRateLimits": {
                         "allOf": [
                             {
@@ -17460,50 +17583,130 @@
                         "description": "Prefix of a live source's explore names, such as `posthog`. Set once on\nits first build and never changed, because saved charts reference it.\nOptional for compatibility with older servers during rolling upgrades."
                     },
                     "apiSource": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/ExternalConnectionApiSource"
-                            }
-                        ],
-                        "nullable": true,
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                        "$ref": "#/components/schemas/ExternalConnectionApiSource"
                     },
                     "kind": {
-                        "$ref": "#/components/schemas/ExternalConnectionKind",
+                        "type": "string",
+                        "enum": ["live_source"],
+                        "nullable": false
+                    }
+                },
+                "required": ["apiSource", "kind"],
+                "type": "object",
+                "description": "The fields only a live source has."
+            },
+            "LiveSourceListItem": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_ExternalConnectionListItem.LiveSourceFieldName_"
+                    },
+                    {
+                        "$ref": "#/components/schemas/LiveSourceOnlyFields"
+                    }
+                ]
+            },
+            "ApiLiveSourceListResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceListItem"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "Pick_ExternalConnection.Exclude_keyofExternalConnection.LiveSourceFieldName__": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "organizationUuid": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "externalConnectionUuid": {
+                        "type": "string"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean",
                         "description": "Optional for compatibility with older servers during rolling upgrades."
                     },
-                    "customHeaders": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/Record_string.string_"
-                            }
-                        ],
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean",
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false.\nOptional for compatibility with older servers during rolling upgrades."
+                    },
+                    "instructions": {
+                        "type": "string",
                         "nullable": true
                     },
-                    "oauthClientAuthMethod": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
-                            }
-                        ],
-                        "nullable": true,
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
-                    },
-                    "oauthClientId": {
-                        "type": "string",
-                        "nullable": true,
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
-                    },
-                    "oauthTokenUrl": {
-                        "type": "string",
-                        "nullable": true,
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
-                    },
-                    "oauthScopes": {
+                    "allowedPathPrefixes": {
                         "items": {
                             "type": "string"
                         },
-                        "type": "array",
+                        "type": "array"
+                    },
+                    "allowedMethods": {
+                        "items": {
+                            "type": "string",
+                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "type": "array"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "apiKeyName": {
+                        "type": "string",
                         "nullable": true
                     },
                     "apiKeyLocation": {
@@ -17514,38 +17717,134 @@
                         ],
                         "nullable": true
                     },
-                    "apiKeyName": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "rateLimitPerMinute": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "timeoutMs": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "requestMaxBytes": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "responseMaxBytes": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "allowedContentTypes": {
+                    "oauthScopes": {
                         "items": {
                             "type": "string"
                         },
-                        "type": "array"
+                        "type": "array",
+                        "nullable": true
                     },
-                    "allowedMethods": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalConnectionMethod"
-                        },
-                        "type": "array"
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "hasSecret": {
+                        "type": "boolean"
+                    },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "name",
+                    "slug",
+                    "updatedAt",
+                    "type",
+                    "organizationUuid",
+                    "projectUuid",
+                    "createdAt",
+                    "externalConnectionUuid",
+                    "origin",
+                    "instructions",
+                    "allowedPathPrefixes",
+                    "allowedMethods",
+                    "allowedContentTypes",
+                    "responseMaxBytes",
+                    "requestMaxBytes",
+                    "timeoutMs",
+                    "rateLimitPerMinute",
+                    "apiKeyName",
+                    "apiKeyLocation",
+                    "oauthScopes",
+                    "customHeaders",
+                    "hasSecret",
+                    "createdByUserUuid",
+                    "updatedByUserUuid"
+                ],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_ExternalConnection.LiveSourceFieldName_": {
+                "$ref": "#/components/schemas/Pick_ExternalConnection.Exclude_keyofExternalConnection.LiveSourceFieldName__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "LiveSource": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_ExternalConnection.LiveSourceFieldName_"
+                    },
+                    {
+                        "$ref": "#/components/schemas/LiveSourceOnlyFields"
+                    }
+                ],
+                "description": "A live source. It keeps the external connection's wire shape, including\n`externalConnectionUuid`, until live sources move to their own table."
+            },
+            "ApiLiveSourceResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveSource"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "Pick_CreateExternalConnection.Exclude_keyofCreateExternalConnection.apiSource-or-explorePrefix__": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean"
+                    },
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean"
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false."
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "nullable": true
                     },
                     "allowedPathPrefixes": {
                         "items": {
@@ -17553,116 +17852,174 @@
                         },
                         "type": "array"
                     },
-                    "instructions": {
+                    "allowedMethods": {
+                        "items": {
+                            "type": "string",
+                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "type": "array"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "apiKeyName": {
                         "type": "string",
                         "nullable": true
                     },
-                    "forwardUserIdentity": {
-                        "type": "boolean",
-                        "description": "Send available viewer identity as backend-set headers. Defaults to false.\nOptional for compatibility with older servers during rolling upgrades."
+                    "apiKeyLocation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ApiKeyLocation"
+                            }
+                        ],
+                        "nullable": true
                     },
-                    "allowDataAppBuilderLinking": {
-                        "type": "boolean",
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    "oauthScopes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
                     },
-                    "allowBrowserImages": {
-                        "type": "boolean",
-                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true
                     },
-                    "origin": {
-                        "type": "string"
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true
                     },
-                    "type": {
-                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true
                     },
-                    "slug": {
-                        "type": "string"
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
                     },
-                    "name": {
-                        "type": "string"
+                    "secret": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "name",
+                    "type",
+                    "origin",
+                    "allowedPathPrefixes",
+                    "allowedMethods",
+                    "allowedContentTypes"
+                ],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_CreateExternalConnection.apiSource-or-explorePrefix_": {
+                "$ref": "#/components/schemas/Pick_CreateExternalConnection.Exclude_keyofCreateExternalConnection.apiSource-or-explorePrefix__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "CreateLiveSource": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_CreateExternalConnection.apiSource-or-explorePrefix_"
                     },
-                    "organizationUuid": {
-                        "type": "string"
+                    {
+                        "properties": {
+                            "explorePrefix": {
+                                "type": "string",
+                                "description": "Prefix of the new source's explore names. Defaults to one derived from\nthe name. It is set once and can't be changed afterwards."
+                            },
+                            "apiSource": {
+                                "$ref": "#/components/schemas/ExternalConnectionApiSource"
+                            }
+                        },
+                        "required": ["apiSource"],
+                        "type": "object"
+                    }
+                ],
+                "description": "WRITE shape — includes the secret."
+            },
+            "ExternalConnectionApiUsage": {
+                "properties": {
+                    "medianDurationMs": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Median time to fetch from the integration; null until it has been called."
                     },
-                    "projectUuid": {
-                        "type": "string"
+                    "responseBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "cacheHits": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Queries a stored result answered without calling the integration."
+                    },
+                    "apiCalls": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "queries": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Logged queries on the source, whether or not a stored result answered them."
+                    },
+                    "windowDays": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "How many days back the usage goes: the query history retention window."
                     },
                     "externalConnectionUuid": {
                         "type": "string"
                     }
                 },
                 "required": [
-                    "updatedAt",
-                    "createdAt",
-                    "updatedByUserUuid",
-                    "createdByUserUuid",
-                    "hasSecret",
-                    "customHeaders",
-                    "oauthScopes",
-                    "apiKeyLocation",
-                    "apiKeyName",
-                    "rateLimitPerMinute",
-                    "timeoutMs",
-                    "requestMaxBytes",
-                    "responseMaxBytes",
-                    "allowedContentTypes",
-                    "allowedMethods",
-                    "allowedPathPrefixes",
-                    "instructions",
-                    "origin",
-                    "type",
-                    "slug",
-                    "name",
-                    "organizationUuid",
-                    "projectUuid",
+                    "medianDurationMs",
+                    "responseBytes",
+                    "cacheHits",
+                    "apiCalls",
+                    "queries",
+                    "windowDays",
                     "externalConnectionUuid"
                 ],
                 "type": "object",
-                "description": "READ shape returned by the API — NEVER includes the secret value."
+                "description": "What a live source has sent its integration across the logged queries in the usage window."
             },
-            "Record_string.ResultColumn_": {
-                "properties": {},
-                "additionalProperties": {
-                    "$ref": "#/components/schemas/ResultColumn"
-                },
-                "type": "object",
-                "description": "Construct a type with a set of properties K of type T"
-            },
-            "ResultColumns": {
-                "$ref": "#/components/schemas/Record_string.ResultColumn_"
-            },
-            "StagedExternalSourceUpload": {
-                "properties": {
-                    "rowCountEstimate": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "sampleRows": {
-                        "items": {
-                            "$ref": "#/components/schemas/Record_string.unknown_"
-                        },
-                        "type": "array"
-                    },
-                    "inferredColumns": {
-                        "$ref": "#/components/schemas/ResultColumns"
-                    },
-                    "sourceUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "rowCountEstimate",
-                    "sampleRows",
-                    "inferredColumns",
-                    "sourceUuid"
-                ],
-                "type": "object"
-            },
-            "ApiStagedExternalSourceUploadResponse": {
+            "ApiExternalConnectionApiUsageResponse": {
                 "properties": {
                     "results": {
-                        "$ref": "#/components/schemas/StagedExternalSourceUpload"
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalConnectionApiUsage"
+                        },
+                        "type": "array"
                     },
                     "status": {
                         "type": "string",
@@ -17673,288 +18030,134 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "ExternalSourceScope": {
-                "description": "Controls whether a source is published into the project's Explore catalog.",
-                "enum": ["catalog", "attachment"],
-                "type": "string"
-            },
-            "ExternalSourceType": {
-                "description": "Typed parquet sources; catalog scope publishes explores, attachment scope does not.",
-                "enum": ["csv", "google_sheets"],
-                "type": "string"
-            },
-            "ExternalSourceType.CSV": {
-                "enum": ["csv"],
-                "type": "string"
-            },
-            "ExternalSourceCsvConnection": {
+            "ExplorePrefixCheck": {
                 "properties": {
-                    "originalFilename": {
-                        "type": "string"
+                    "suggestionExploreNames": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
                     },
-                    "type": {
-                        "$ref": "#/components/schemas/ExternalSourceType.CSV"
-                    }
-                },
-                "required": ["originalFilename", "type"],
-                "type": "object"
-            },
-            "ExternalSourceType.GOOGLE_SHEETS": {
-                "enum": ["google_sheets"],
-                "type": "string"
-            },
-            "ExternalSourceGoogleSheetsConnection": {
-                "properties": {
-                    "tabName": {
+                    "suggestion": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "A free prefix close to the one asked for, when it's taken."
+                    },
+                    "error": {
                         "type": "string",
                         "nullable": true
                     },
-                    "spreadsheetId": {
-                        "type": "string"
+                    "exploreNames": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "The explore names the prefix gives; empty when its format is invalid."
                     },
-                    "type": {
-                        "$ref": "#/components/schemas/ExternalSourceType.GOOGLE_SHEETS"
+                    "prefix": {
+                        "type": "string"
                     }
                 },
-                "required": ["tabName", "spreadsheetId", "type"],
+                "required": [
+                    "suggestionExploreNames",
+                    "suggestion",
+                    "error",
+                    "exploreNames",
+                    "prefix"
+                ],
+                "type": "object",
+                "description": "Whether a new live source can use an explore prefix."
+            },
+            "ApiExplorePrefixCheckResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ExplorePrefixCheck"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
                 "type": "object"
             },
-            "ExternalSourceConnection": {
-                "anyOf": [
+            "ExternalFetchResponse": {
+                "properties": {
+                    "body": {},
+                    "headers": {
+                        "$ref": "#/components/schemas/Record_string.string_",
+                        "description": "Safe upstream response headers, normalized to lowercase names."
+                    },
+                    "contentType": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "number",
+                        "format": "double"
+                    }
+                },
+                "required": ["body", "headers", "contentType", "status"],
+                "type": "object"
+            },
+            "LiveSourceTestFact": {
+                "properties": {
+                    "value": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    }
+                },
+                "required": ["value", "label"],
+                "type": "object",
+                "description": "One thing a live source test found, as in \"Pull requests: 1,204\"."
+            },
+            "LiveSourceTestCheck": {
+                "properties": {
+                    "facts": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceTestFact"
+                        },
+                        "type": "array"
+                    },
+                    "detail": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "On failure, why and what to change; null on success."
+                    },
+                    "summary": {
+                        "type": "string",
+                        "description": "One line, as in \"Connected to lightdash/lightdash\"."
+                    },
+                    "ok": {
+                        "type": "boolean"
+                    }
+                },
+                "required": ["facts", "detail", "summary", "ok"],
+                "type": "object",
+                "description": "A live source test result in words an admin reads, not raw JSON."
+            },
+            "ExternalConnectionTestResponse": {
+                "allOf": [
                     {
-                        "$ref": "#/components/schemas/ExternalSourceCsvConnection"
+                        "$ref": "#/components/schemas/ExternalFetchResponse"
                     },
                     {
-                        "$ref": "#/components/schemas/ExternalSourceGoogleSheetsConnection"
+                        "properties": {
+                            "liveCheck": {
+                                "$ref": "#/components/schemas/LiveSourceTestCheck",
+                                "description": "Set when the tested config is a live source."
+                            }
+                        },
+                        "type": "object"
                     }
                 ]
             },
-            "ExternalSourceStatus": {
-                "enum": ["staged", "syncing", "ready", "error"],
-                "type": "string"
-            },
-            "ExternalSourceTable": {
-                "properties": {
-                    "lastIngestedAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "nullable": true
-                    },
-                    "version": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "totalBytes": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "rowCount": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "columns": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/ResultColumns"
-                            }
-                        ],
-                        "nullable": true
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "sourceUuid": {
-                        "type": "string"
-                    },
-                    "tableUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "lastIngestedAt",
-                    "version",
-                    "totalBytes",
-                    "rowCount",
-                    "columns",
-                    "label",
-                    "name",
-                    "sourceUuid",
-                    "tableUuid"
-                ],
-                "type": "object"
-            },
-            "ExternalSource": {
-                "properties": {
-                    "tables": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalSourceTable"
-                        },
-                        "type": "array"
-                    },
-                    "lastRefreshedAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "nullable": true
-                    },
-                    "createdByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "errorMessage": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/ExternalSourceStatus"
-                    },
-                    "connection": {
-                        "$ref": "#/components/schemas/ExternalSourceConnection"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/ExternalSourceScope"
-                    },
-                    "type": {
-                        "$ref": "#/components/schemas/ExternalSourceType"
-                    },
-                    "projectUuid": {
-                        "type": "string"
-                    },
-                    "sourceUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "tables",
-                    "lastRefreshedAt",
-                    "createdByUserUuid",
-                    "errorMessage",
-                    "status",
-                    "connection",
-                    "name",
-                    "scope",
-                    "type",
-                    "projectUuid",
-                    "sourceUuid"
-                ],
-                "type": "object"
-            },
-            "ApiExternalSourceResponse": {
+            "ApiTestExternalConnectionResponse": {
                 "properties": {
                     "results": {
-                        "$ref": "#/components/schemas/ExternalSource"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "CreateExternalSourceTablePayload": {
-                "properties": {
-                    "label": {
-                        "type": "string"
-                    },
-                    "tableName": {
-                        "type": "string",
-                        "description": "Required for catalog sources; attachments receive a private name."
-                    }
-                },
-                "type": "object"
-            },
-            "ApiExternalSourcesResponse": {
-                "properties": {
-                    "results": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalSource"
-                        },
-                        "type": "array"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "CreateGoogleSheetsSourcePayload": {
-                "properties": {
-                    "tabName": {
-                        "type": "string",
-                        "description": "Sheet tab to read; the first tab when omitted."
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "tableName": {
-                        "type": "string"
-                    },
-                    "url": {
-                        "type": "string"
-                    }
-                },
-                "required": ["tableName", "url"],
-                "type": "object"
-            },
-            "UpdateExternalSourcePayload": {
-                "properties": {
-                    "columnLabels": {
-                        "$ref": "#/components/schemas/Record_string.string_",
-                        "description": "Display names keyed by column reference; unlisted columns keep theirs."
-                    },
-                    "label": {
-                        "type": "string"
-                    }
-                },
-                "required": ["label"],
-                "type": "object",
-                "description": "Rename changes how the table appears; the sql name stays stable so saved charts keep working."
-            },
-            "ExternalSourceTablePreview": {
-                "properties": {
-                    "sampleRows": {
-                        "items": {
-                            "$ref": "#/components/schemas/Record_string.unknown_"
-                        },
-                        "type": "array"
-                    },
-                    "columns": {
-                        "$ref": "#/components/schemas/ResultColumns"
-                    }
-                },
-                "required": ["sampleRows", "columns"],
-                "type": "object"
-            },
-            "ApiExternalSourceTablePreviewResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ExternalSourceTablePreview"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiExternalConnectionResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ExternalConnection"
+                        "$ref": "#/components/schemas/ExternalConnectionTestResponse"
                     },
                     "status": {
                         "type": "string",
@@ -17973,7 +18176,7 @@
                     },
                     "explorePrefix": {
                         "type": "string",
-                        "description": "Prefix of a new live source's explore names. Defaults to one derived\nfrom the name. It is set once and can't be changed afterwards."
+                        "deprecated": true
                     },
                     "apiSource": {
                         "allOf": [
@@ -17981,7 +18184,8 @@
                                 "$ref": "#/components/schemas/ExternalConnectionApiSource"
                             }
                         ],
-                        "nullable": true
+                        "nullable": true,
+                        "deprecated": true
                     },
                     "customHeaders": {
                         "allOf": [
@@ -18096,109 +18300,336 @@
                 "type": "object",
                 "description": "WRITE shape — includes the secret."
             },
-            "ExternalConnectionListItem": {
+            "ApiTestExternalConnectionConfigRequest": {
+                "properties": {
+                    "config": {
+                        "$ref": "#/components/schemas/CreateExternalConnection"
+                    },
+                    "body": {},
+                    "query": {
+                        "$ref": "#/components/schemas/Record_string.string_"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "method": {
+                        "$ref": "#/components/schemas/ExternalConnectionMethod"
+                    }
+                },
+                "required": ["config", "path"],
+                "type": "object",
+                "description": "Test an unsaved connection config (incl. plaintext secret) before creating\nit. Runs through the same SSRF-guarded proxy core, persisting nothing.\nDeliberately a flat object, NOT `ApiTestExternalConnectionRequest & {...}`:\nTSOA validates intersection bodies in remove-extras mode, which empties\nRecord<string, string> fields (query, config.customHeaders)."
+            },
+            "Partial_Omit_CreateExternalConnection.apiSource-or-explorePrefix__": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean"
+                    },
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean"
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false."
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "allowedPathPrefixes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "allowedMethods": {
+                        "items": {
+                            "type": "string",
+                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "type": "array"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "apiKeyName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "apiKeyLocation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ApiKeyLocation"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "oauthScopes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "secret": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "type": "object",
+                "description": "Make all properties in T optional"
+            },
+            "UpdateLiveSource": {
                 "allOf": [
                     {
-                        "$ref": "#/components/schemas/ExternalConnection"
+                        "$ref": "#/components/schemas/Partial_Omit_CreateExternalConnection.apiSource-or-explorePrefix__"
                     },
                     {
                         "properties": {
-                            "linkedChartTypeCount": {
-                                "type": "number",
-                                "format": "double"
+                            "tags": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "nullable": true,
+                                "description": "Empty or null clears them."
                             },
-                            "linkedDataAppCount": {
-                                "type": "number",
-                                "format": "double"
+                            "aiHint": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Empty or null clears it."
+                            },
+                            "apiSource": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ExternalConnectionApiSource"
+                                    }
+                                ],
+                                "nullable": true
                             }
                         },
-                        "required": [
-                            "linkedChartTypeCount",
-                            "linkedDataAppCount"
+                        "type": "object"
+                    }
+                ],
+                "description": "Omitted/blank `secret` means the stored secret is left unchanged."
+            },
+            "Partial_Omit_CreateExternalConnection.explorePrefix__": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "apiSource": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ExternalConnectionApiSource"
+                            }
                         ],
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean"
+                    },
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean"
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false."
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "allowedPathPrefixes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "allowedMethods": {
+                        "items": {
+                            "type": "string",
+                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "type": "array"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "apiKeyName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "apiKeyLocation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ApiKeyLocation"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "oauthScopes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "secret": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "type": "object",
+                "description": "Make all properties in T optional"
+            },
+            "UpdateExternalConnection": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Partial_Omit_CreateExternalConnection.explorePrefix__"
+                    },
+                    {
+                        "properties": {
+                            "tags": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "nullable": true,
+                                "deprecated": true
+                            },
+                            "aiHint": {
+                                "type": "string",
+                                "nullable": true,
+                                "deprecated": true
+                            }
+                        },
                         "type": "object"
                     }
                 ]
             },
-            "ApiExternalConnectionListResponse": {
+            "ApiTestExternalConnectionRequest": {
                 "properties": {
-                    "results": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalConnectionListItem"
-                        },
-                        "type": "array"
+                    "config": {
+                        "$ref": "#/components/schemas/UpdateExternalConnection",
+                        "description": "Optional unsaved edit values to test against the stored connection.\nBlank/omitted secret keeps the stored credential when it is still valid."
                     },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ExternalConnectionApiUsage": {
-                "properties": {
-                    "medianDurationMs": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true,
-                        "description": "Median time to fetch from the integration; null until it has been called."
+                    "body": {},
+                    "query": {
+                        "$ref": "#/components/schemas/Record_string.string_"
                     },
-                    "responseBytes": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "cacheHits": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Queries a stored result answered without calling the integration."
-                    },
-                    "apiCalls": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "queries": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Logged queries on the source, whether or not a stored result answered them."
-                    },
-                    "windowDays": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "How many days back the usage goes: the query history retention window."
-                    },
-                    "externalConnectionUuid": {
+                    "path": {
                         "type": "string"
-                    }
-                },
-                "required": [
-                    "medianDurationMs",
-                    "responseBytes",
-                    "cacheHits",
-                    "apiCalls",
-                    "queries",
-                    "windowDays",
-                    "externalConnectionUuid"
-                ],
-                "type": "object",
-                "description": "What a live source has sent its integration across the logged queries in the usage window."
-            },
-            "ApiExternalConnectionApiUsageResponse": {
-                "properties": {
-                    "results": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalConnectionApiUsage"
-                        },
-                        "type": "array"
                     },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
+                    "method": {
+                        "$ref": "#/components/schemas/ExternalConnectionMethod"
                     }
                 },
-                "required": ["results", "status"],
+                "required": ["path"],
                 "type": "object"
             },
             "ApiSourceSchemaEvent": {
@@ -18442,223 +18873,6 @@
                 },
                 "required": ["results", "status"],
                 "type": "object"
-            },
-            "ExternalConnectionLinkedApp": {
-                "properties": {
-                    "aliases": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "spaceName": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "spaceUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "kind": {
-                        "type": "string",
-                        "enum": ["data_app", "project_chart_type"]
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "appUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "aliases",
-                    "spaceName",
-                    "spaceUuid",
-                    "kind",
-                    "slug",
-                    "name",
-                    "appUuid"
-                ],
-                "type": "object"
-            },
-            "ExternalConnectionLinkedApps": {
-                "properties": {
-                    "total": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "items": {
-                        "items": {
-                            "$ref": "#/components/schemas/ExternalConnectionLinkedApp"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["total", "items"],
-                "type": "object",
-                "description": "Kept as an object so pagination can be added later without changing the\nendpoint's top-level response shape."
-            },
-            "ApiListExternalConnectionLinkedAppsResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ExternalConnectionLinkedApps"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "Partial_Omit_CreateExternalConnection.explorePrefix__": {
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    },
-                    "type": {
-                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
-                    },
-                    "origin": {
-                        "type": "string"
-                    },
-                    "allowBrowserImages": {
-                        "type": "boolean"
-                    },
-                    "allowDataAppBuilderLinking": {
-                        "type": "boolean"
-                    },
-                    "forwardUserIdentity": {
-                        "type": "boolean",
-                        "description": "Send available viewer identity as backend-set headers. Defaults to false."
-                    },
-                    "instructions": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "allowedPathPrefixes": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "allowedMethods": {
-                        "items": {
-                            "type": "string",
-                            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
-                        },
-                        "type": "array"
-                    },
-                    "allowedContentTypes": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "responseMaxBytes": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "requestMaxBytes": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "timeoutMs": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "rateLimitPerMinute": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "apiKeyName": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "apiKeyLocation": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/ApiKeyLocation"
-                            }
-                        ],
-                        "nullable": true
-                    },
-                    "oauthScopes": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "nullable": true
-                    },
-                    "oauthTokenUrl": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "oauthClientId": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "oauthClientAuthMethod": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
-                            }
-                        ],
-                        "nullable": true
-                    },
-                    "customHeaders": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/Record_string.string_"
-                            }
-                        ],
-                        "nullable": true
-                    },
-                    "apiSource": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/ExternalConnectionApiSource"
-                            }
-                        ],
-                        "nullable": true
-                    },
-                    "secret": {
-                        "type": "string",
-                        "nullable": true
-                    }
-                },
-                "type": "object",
-                "description": "Make all properties in T optional"
-            },
-            "UpdateExternalConnection": {
-                "allOf": [
-                    {
-                        "$ref": "#/components/schemas/Partial_Omit_CreateExternalConnection.explorePrefix__"
-                    },
-                    {
-                        "properties": {
-                            "tags": {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array",
-                                "nullable": true,
-                                "description": "Live sources only. Empty or null clears them."
-                            },
-                            "aiHint": {
-                                "type": "string",
-                                "nullable": true,
-                                "description": "Live sources only. Empty or null clears it."
-                            }
-                        },
-                        "type": "object"
-                    }
-                ]
             },
             "LiveSourceCatalogColumnChange": {
                 "properties": {
@@ -19204,6 +19418,82 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "LiveSourceFieldChange": {
+                "properties": {
+                    "group": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "aiHint": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "label": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "inUse": {
+                        "type": "boolean"
+                    },
+                    "exploreName": {
+                        "type": "string",
+                        "description": "The explore the field belongs to; omitted, the source's first explore."
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": ["name"],
+                "type": "object",
+                "description": "One field change; unset keys stay as they are, null clears an override."
+            },
+            "LiveSourceExploreChange": {
+                "properties": {
+                    "aiHint": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "label": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "inUse": {
+                        "type": "boolean"
+                    },
+                    "exploreName": {
+                        "type": "string"
+                    }
+                },
+                "required": ["exploreName"],
+                "type": "object",
+                "description": "One explore change; unset keys stay as they are, null clears an override."
+            },
+            "ApiUpdateLiveSourceFieldsRequest": {
+                "properties": {
+                    "exploreChanges": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceExploreChange"
+                        },
+                        "type": "array"
+                    },
+                    "changes": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceFieldChange"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["changes"],
+                "type": "object"
+            },
             "LiveSourceModelFile": {
                 "properties": {
                     "yaml": {
@@ -19347,6 +19637,29 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "ApiLiveSourceModelResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveSourceStoredModelFile"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiSaveLiveSourceModelRequest": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    }
+                },
+                "required": ["yaml"],
+                "type": "object"
+            },
             "LiveSourceRefresh": {
                 "properties": {
                     "changes": {
@@ -19401,29 +19714,6 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "ApiLiveSourceModelResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/LiveSourceStoredModelFile"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiSaveLiveSourceModelRequest": {
-                "properties": {
-                    "yaml": {
-                        "type": "string"
-                    }
-                },
-                "required": ["yaml"],
-                "type": "object"
-            },
             "ApiLiveSourceContentUsageResponse": {
                 "properties": {
                     "results": {
@@ -19438,80 +19728,811 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "LiveSourceFieldChange": {
+            "ReattachableLiveSource": {
                 "properties": {
-                    "group": {
-                        "type": "string",
-                        "nullable": true
+                    "isSameTarget": {
+                        "type": "boolean",
+                        "description": "Reads the same target as the source being reattached."
                     },
-                    "aiHint": {
-                        "type": "string",
-                        "nullable": true
+                    "usedByChartCount": {
+                        "type": "number",
+                        "format": "double"
                     },
-                    "description": {
+                    "deletedAt": {
                         "type": "string",
-                        "nullable": true
+                        "format": "date-time"
                     },
-                    "label": {
-                        "type": "string",
-                        "nullable": true
+                    "apiSource": {
+                        "$ref": "#/components/schemas/ExternalConnectionApiSource"
                     },
-                    "inUse": {
-                        "type": "boolean"
+                    "exploreNames": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
                     },
-                    "exploreName": {
-                        "type": "string",
-                        "description": "The explore the field belongs to; omitted, the source's first explore."
+                    "explorePrefix": {
+                        "type": "string"
                     },
                     "name": {
                         "type": "string"
-                    }
-                },
-                "required": ["name"],
-                "type": "object",
-                "description": "One field change; unset keys stay as they are, null clears an override."
-            },
-            "LiveSourceExploreChange": {
-                "properties": {
-                    "aiHint": {
-                        "type": "string",
-                        "nullable": true
                     },
-                    "description": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "label": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "inUse": {
-                        "type": "boolean"
-                    },
-                    "exploreName": {
+                    "externalConnectionUuid": {
                         "type": "string"
                     }
                 },
-                "required": ["exploreName"],
+                "required": [
+                    "isSameTarget",
+                    "usedByChartCount",
+                    "deletedAt",
+                    "apiSource",
+                    "exploreNames",
+                    "explorePrefix",
+                    "name",
+                    "externalConnectionUuid"
+                ],
                 "type": "object",
-                "description": "One explore change; unset keys stay as they are, null clears an override."
+                "description": "A deleted live source whose explore prefix a new source can take over."
             },
-            "ApiUpdateLiveSourceFieldsRequest": {
+            "ApiReattachableLiveSourcesResponse": {
                 "properties": {
-                    "exploreChanges": {
+                    "results": {
                         "items": {
-                            "$ref": "#/components/schemas/LiveSourceExploreChange"
+                            "$ref": "#/components/schemas/ReattachableLiveSource"
                         },
                         "type": "array"
                     },
-                    "changes": {
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiReattachLiveSourceRequest": {
+                "properties": {
+                    "deletedConnectionUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": ["deletedConnectionUuid"],
+                "type": "object"
+            },
+            "GoogleLiveSourceChoice": {
+                "properties": {
+                    "description": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Shown under the label, e.g. the account or permission level."
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "value": {
+                        "type": "string"
+                    }
+                },
+                "required": ["description", "label", "value"],
+                "type": "object",
+                "description": "A Google property the signed-in account can query, offered after sign-in."
+            },
+            "GoogleLiveSourcePendingChoice": {
+                "properties": {
+                    "choices": {
                         "items": {
-                            "$ref": "#/components/schemas/LiveSourceFieldChange"
+                            "$ref": "#/components/schemas/GoogleLiveSourceChoice"
+                        },
+                        "type": "array"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType"
+                    }
+                },
+                "required": ["choices", "name", "connector"],
+                "type": "object",
+                "description": "A Google sign-in waiting for the admin to pick what the source reads."
+            },
+            "ExternalConnectionKind": {
+                "type": "string",
+                "enum": ["data_app", "live_source"],
+                "description": "Who a connection serves: data apps through the proxy, or live API queries."
+            },
+            "ExternalConnection": {
+                "properties": {
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "hasSecret": {
+                        "type": "boolean"
+                    },
+                    "adminRateLimits": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceRateLimitSettings"
+                            }
+                        ],
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "accessRule": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceAccessRule"
+                            }
+                        ],
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "cachePurgedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "cacheTtlSeconds": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "targetLabel": {
+                        "type": "string",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "aiHint": {
+                        "type": "string",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "liveSourceName": {
+                        "type": "string",
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "apiSource": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ExternalConnectionApiSource"
+                            }
+                        ],
+                        "nullable": true,
+                        "deprecated": true
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/ExternalConnectionKind",
+                        "deprecated": true
+                    },
+                    "customHeaders": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Record_string.string_"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "oauthClientAuthMethod": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OAuthClientAuthMethod"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthClientId": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthTokenUrl": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "oauthScopes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
+                    "apiKeyLocation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ApiKeyLocation"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "apiKeyName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "rateLimitPerMinute": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "timeoutMs": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "requestMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "responseMaxBytes": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "allowedContentTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "allowedMethods": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalConnectionMethod"
+                        },
+                        "type": "array"
+                    },
+                    "allowedPathPrefixes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "forwardUserIdentity": {
+                        "type": "boolean",
+                        "description": "Send available viewer identity as backend-set headers. Defaults to false.\nOptional for compatibility with older servers during rolling upgrades."
+                    },
+                    "allowDataAppBuilderLinking": {
+                        "type": "boolean",
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "allowBrowserImages": {
+                        "type": "boolean",
+                        "description": "Optional for compatibility with older servers during rolling upgrades."
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "organizationUuid": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "externalConnectionUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "updatedAt",
+                    "createdAt",
+                    "updatedByUserUuid",
+                    "createdByUserUuid",
+                    "hasSecret",
+                    "customHeaders",
+                    "oauthScopes",
+                    "apiKeyLocation",
+                    "apiKeyName",
+                    "rateLimitPerMinute",
+                    "timeoutMs",
+                    "requestMaxBytes",
+                    "responseMaxBytes",
+                    "allowedContentTypes",
+                    "allowedMethods",
+                    "allowedPathPrefixes",
+                    "instructions",
+                    "origin",
+                    "type",
+                    "slug",
+                    "name",
+                    "organizationUuid",
+                    "projectUuid",
+                    "externalConnectionUuid"
+                ],
+                "type": "object",
+                "description": "READ shape returned by the API — NEVER includes the secret value."
+            },
+            "Record_string.ResultColumn_": {
+                "properties": {},
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/ResultColumn"
+                },
+                "type": "object",
+                "description": "Construct a type with a set of properties K of type T"
+            },
+            "ResultColumns": {
+                "$ref": "#/components/schemas/Record_string.ResultColumn_"
+            },
+            "StagedExternalSourceUpload": {
+                "properties": {
+                    "rowCountEstimate": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "sampleRows": {
+                        "items": {
+                            "$ref": "#/components/schemas/Record_string.unknown_"
+                        },
+                        "type": "array"
+                    },
+                    "inferredColumns": {
+                        "$ref": "#/components/schemas/ResultColumns"
+                    },
+                    "sourceUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "rowCountEstimate",
+                    "sampleRows",
+                    "inferredColumns",
+                    "sourceUuid"
+                ],
+                "type": "object"
+            },
+            "ApiStagedExternalSourceUploadResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/StagedExternalSourceUpload"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ExternalSourceScope": {
+                "description": "Controls whether a source is published into the project's Explore catalog.",
+                "enum": ["catalog", "attachment"],
+                "type": "string"
+            },
+            "ExternalSourceType": {
+                "description": "Typed parquet sources; catalog scope publishes explores, attachment scope does not.",
+                "enum": ["csv", "google_sheets"],
+                "type": "string"
+            },
+            "ExternalSourceType.CSV": {
+                "enum": ["csv"],
+                "type": "string"
+            },
+            "ExternalSourceCsvConnection": {
+                "properties": {
+                    "originalFilename": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalSourceType.CSV"
+                    }
+                },
+                "required": ["originalFilename", "type"],
+                "type": "object"
+            },
+            "ExternalSourceType.GOOGLE_SHEETS": {
+                "enum": ["google_sheets"],
+                "type": "string"
+            },
+            "ExternalSourceGoogleSheetsConnection": {
+                "properties": {
+                    "tabName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "spreadsheetId": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalSourceType.GOOGLE_SHEETS"
+                    }
+                },
+                "required": ["tabName", "spreadsheetId", "type"],
+                "type": "object"
+            },
+            "ExternalSourceConnection": {
+                "anyOf": [
+                    {
+                        "$ref": "#/components/schemas/ExternalSourceCsvConnection"
+                    },
+                    {
+                        "$ref": "#/components/schemas/ExternalSourceGoogleSheetsConnection"
+                    }
+                ]
+            },
+            "ExternalSourceStatus": {
+                "enum": ["staged", "syncing", "ready", "error"],
+                "type": "string"
+            },
+            "ExternalSourceTable": {
+                "properties": {
+                    "lastIngestedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "version": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "totalBytes": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "rowCount": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true
+                    },
+                    "columns": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ResultColumns"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "sourceUuid": {
+                        "type": "string"
+                    },
+                    "tableUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "lastIngestedAt",
+                    "version",
+                    "totalBytes",
+                    "rowCount",
+                    "columns",
+                    "label",
+                    "name",
+                    "sourceUuid",
+                    "tableUuid"
+                ],
+                "type": "object"
+            },
+            "ExternalSource": {
+                "properties": {
+                    "tables": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalSourceTable"
+                        },
+                        "type": "array"
+                    },
+                    "lastRefreshedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "errorMessage": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/ExternalSourceStatus"
+                    },
+                    "connection": {
+                        "$ref": "#/components/schemas/ExternalSourceConnection"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/ExternalSourceScope"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/ExternalSourceType"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "sourceUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "tables",
+                    "lastRefreshedAt",
+                    "createdByUserUuid",
+                    "errorMessage",
+                    "status",
+                    "connection",
+                    "name",
+                    "scope",
+                    "type",
+                    "projectUuid",
+                    "sourceUuid"
+                ],
+                "type": "object"
+            },
+            "ApiExternalSourceResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ExternalSource"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "CreateExternalSourceTablePayload": {
+                "properties": {
+                    "label": {
+                        "type": "string"
+                    },
+                    "tableName": {
+                        "type": "string",
+                        "description": "Required for catalog sources; attachments receive a private name."
+                    }
+                },
+                "type": "object"
+            },
+            "ApiExternalSourcesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalSource"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "CreateGoogleSheetsSourcePayload": {
+                "properties": {
+                    "tabName": {
+                        "type": "string",
+                        "description": "Sheet tab to read; the first tab when omitted."
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "tableName": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "required": ["tableName", "url"],
+                "type": "object"
+            },
+            "UpdateExternalSourcePayload": {
+                "properties": {
+                    "columnLabels": {
+                        "$ref": "#/components/schemas/Record_string.string_",
+                        "description": "Display names keyed by column reference; unlisted columns keep theirs."
+                    },
+                    "label": {
+                        "type": "string"
+                    }
+                },
+                "required": ["label"],
+                "type": "object",
+                "description": "Rename changes how the table appears; the sql name stays stable so saved charts keep working."
+            },
+            "ExternalSourceTablePreview": {
+                "properties": {
+                    "sampleRows": {
+                        "items": {
+                            "$ref": "#/components/schemas/Record_string.unknown_"
+                        },
+                        "type": "array"
+                    },
+                    "columns": {
+                        "$ref": "#/components/schemas/ResultColumns"
+                    }
+                },
+                "required": ["sampleRows", "columns"],
+                "type": "object"
+            },
+            "ApiExternalSourceTablePreviewResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ExternalSourceTablePreview"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiExternalConnectionResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ExternalConnection"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ExternalConnectionListItem": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/ExternalConnection"
+                    },
+                    {
+                        "properties": {
+                            "linkedChartTypeCount": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "linkedDataAppCount": {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        },
+                        "required": [
+                            "linkedChartTypeCount",
+                            "linkedDataAppCount"
+                        ],
+                        "type": "object"
+                    }
+                ]
+            },
+            "ApiExternalConnectionListResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalConnectionListItem"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ExternalConnectionLinkedApp": {
+                "properties": {
+                    "aliases": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "spaceName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "spaceUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["data_app", "project_chart_type"]
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "appUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "aliases",
+                    "spaceName",
+                    "spaceUuid",
+                    "kind",
+                    "slug",
+                    "name",
+                    "appUuid"
+                ],
+                "type": "object"
+            },
+            "ExternalConnectionLinkedApps": {
+                "properties": {
+                    "total": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExternalConnectionLinkedApp"
                         },
                         "type": "array"
                     }
                 },
-                "required": ["changes"],
+                "required": ["total", "items"],
+                "type": "object",
+                "description": "Kept as an object so pagination can be added later without changing the\nendpoint's top-level response shape."
+            },
+            "ApiListExternalConnectionLinkedAppsResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ExternalConnectionLinkedApps"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
                 "type": "object"
             },
             "ApiAppExternalConnectionListResponse": {
@@ -19538,24 +20559,6 @@
                     }
                 },
                 "required": ["results", "status"],
-                "type": "object"
-            },
-            "ExternalFetchResponse": {
-                "properties": {
-                    "body": {},
-                    "headers": {
-                        "$ref": "#/components/schemas/Record_string.string_",
-                        "description": "Safe upstream response headers, normalized to lowercase names."
-                    },
-                    "contentType": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "number",
-                        "format": "double"
-                    }
-                },
-                "required": ["body", "headers", "contentType", "status"],
                 "type": "object"
             },
             "ApiExternalFetchResponse": {
@@ -19647,114 +20650,6 @@
                 },
                 "required": ["path", "connectionAlias"],
                 "type": "object"
-            },
-            "LiveSourceTestFact": {
-                "properties": {
-                    "value": {
-                        "type": "string"
-                    },
-                    "label": {
-                        "type": "string"
-                    }
-                },
-                "required": ["value", "label"],
-                "type": "object",
-                "description": "One thing a live source test found, as in \"Pull requests: 1,204\"."
-            },
-            "LiveSourceTestCheck": {
-                "properties": {
-                    "facts": {
-                        "items": {
-                            "$ref": "#/components/schemas/LiveSourceTestFact"
-                        },
-                        "type": "array"
-                    },
-                    "detail": {
-                        "type": "string",
-                        "nullable": true,
-                        "description": "On failure, why and what to change; null on success."
-                    },
-                    "summary": {
-                        "type": "string",
-                        "description": "One line, as in \"Connected to lightdash/lightdash\"."
-                    },
-                    "ok": {
-                        "type": "boolean"
-                    }
-                },
-                "required": ["facts", "detail", "summary", "ok"],
-                "type": "object",
-                "description": "A live source test result in words an admin reads, not raw JSON."
-            },
-            "ExternalConnectionTestResponse": {
-                "allOf": [
-                    {
-                        "$ref": "#/components/schemas/ExternalFetchResponse"
-                    },
-                    {
-                        "properties": {
-                            "liveCheck": {
-                                "$ref": "#/components/schemas/LiveSourceTestCheck",
-                                "description": "Set when the tested config is a live source."
-                            }
-                        },
-                        "type": "object"
-                    }
-                ]
-            },
-            "ApiTestExternalConnectionResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ExternalConnectionTestResponse"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiTestExternalConnectionRequest": {
-                "properties": {
-                    "config": {
-                        "$ref": "#/components/schemas/UpdateExternalConnection",
-                        "description": "Optional unsaved edit values to test against the stored connection.\nBlank/omitted secret keeps the stored credential when it is still valid."
-                    },
-                    "body": {},
-                    "query": {
-                        "$ref": "#/components/schemas/Record_string.string_"
-                    },
-                    "path": {
-                        "type": "string"
-                    },
-                    "method": {
-                        "$ref": "#/components/schemas/ExternalConnectionMethod"
-                    }
-                },
-                "required": ["path"],
-                "type": "object"
-            },
-            "ApiTestExternalConnectionConfigRequest": {
-                "properties": {
-                    "config": {
-                        "$ref": "#/components/schemas/CreateExternalConnection"
-                    },
-                    "body": {},
-                    "query": {
-                        "$ref": "#/components/schemas/Record_string.string_"
-                    },
-                    "path": {
-                        "type": "string"
-                    },
-                    "method": {
-                        "$ref": "#/components/schemas/ExternalConnectionMethod"
-                    }
-                },
-                "required": ["config", "path"],
-                "type": "object",
-                "description": "Test an unsaved connection config (incl. plaintext secret) before creating\nit. Runs through the same SSRF-guarded proxy core, persisting nothing.\nDeliberately a flat object, NOT `ApiTestExternalConnectionRequest & {...}`:\nTSOA validates intersection bodies in remove-extras mode, which empties\nRecord<string, string> fields (query, config.customHeaders)."
             },
             "ExternalConnectionConfigProposal": {
                 "properties": {
@@ -19978,130 +20873,6 @@
                     }
                 },
                 "required": ["results", "status"],
-                "type": "object"
-            },
-            "ExplorePrefixCheck": {
-                "properties": {
-                    "suggestionExploreNames": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "suggestion": {
-                        "type": "string",
-                        "nullable": true,
-                        "description": "A free prefix close to the one asked for, when it's taken."
-                    },
-                    "error": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "exploreNames": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "description": "The explore names the prefix gives; empty when its format is invalid."
-                    },
-                    "prefix": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "suggestionExploreNames",
-                    "suggestion",
-                    "error",
-                    "exploreNames",
-                    "prefix"
-                ],
-                "type": "object",
-                "description": "Whether a new live source can use an explore prefix."
-            },
-            "ApiExplorePrefixCheckResponse": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ExplorePrefixCheck"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ReattachableLiveSource": {
-                "properties": {
-                    "isSameTarget": {
-                        "type": "boolean",
-                        "description": "Reads the same target as the source being reattached."
-                    },
-                    "usedByChartCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "deletedAt": {
-                        "type": "string",
-                        "format": "date-time"
-                    },
-                    "apiSource": {
-                        "$ref": "#/components/schemas/ExternalConnectionApiSource"
-                    },
-                    "exploreNames": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "explorePrefix": {
-                        "type": "string"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "externalConnectionUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "isSameTarget",
-                    "usedByChartCount",
-                    "deletedAt",
-                    "apiSource",
-                    "exploreNames",
-                    "explorePrefix",
-                    "name",
-                    "externalConnectionUuid"
-                ],
-                "type": "object",
-                "description": "A deleted live source whose explore prefix a new source can take over."
-            },
-            "ApiReattachableLiveSourcesResponse": {
-                "properties": {
-                    "results": {
-                        "items": {
-                            "$ref": "#/components/schemas/ReattachableLiveSource"
-                        },
-                        "type": "array"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiReattachLiveSourceRequest": {
-                "properties": {
-                    "deletedConnectionUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": ["deletedConnectionUuid"],
                 "type": "object"
             },
             "ApiEnabledLiveIntegrationsResponse": {
@@ -32793,6 +33564,14 @@
                         "type": "string",
                         "format": "date-time"
                     },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
                     "originalFilename": {
                         "type": "string"
                     },
@@ -32814,14 +33593,6 @@
                             "type": "string"
                         },
                         "type": "array"
-                    },
-                    "createdByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "updatedByUserUuid": {
-                        "type": "string",
-                        "nullable": true
                     }
                 },
                 "required": [
@@ -32831,14 +33602,14 @@
                     "organizationUuid",
                     "projectUuid",
                     "createdAt",
+                    "createdByUserUuid",
+                    "updatedByUserUuid",
                     "originalFilename",
                     "mimeType",
                     "contentSizeBytes",
                     "alwaysIncludeInContext",
                     "summary",
-                    "agentAccess",
-                    "createdByUserUuid",
-                    "updatedByUserUuid"
+                    "agentAccess"
                 ],
                 "type": "object",
                 "description": "From T, pick a set of properties whose keys are in the union K"
@@ -32870,6 +33641,14 @@
                         "type": "string",
                         "format": "date-time"
                     },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
                     "originalFilename": {
                         "type": "string"
                     },
@@ -32892,14 +33671,6 @@
                         },
                         "type": "array"
                     },
-                    "createdByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "updatedByUserUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
                     "managedByContentAsCode": {
                         "type": "boolean"
                     }
@@ -32911,14 +33682,14 @@
                     "organizationUuid",
                     "projectUuid",
                     "createdAt",
+                    "createdByUserUuid",
+                    "updatedByUserUuid",
                     "originalFilename",
                     "mimeType",
                     "contentSizeBytes",
                     "alwaysIncludeInContext",
                     "summary",
                     "agentAccess",
-                    "createdByUserUuid",
-                    "updatedByUserUuid",
                     "managedByContentAsCode"
                 ],
                 "type": "object",
@@ -35965,6 +36736,13 @@
                         "type": "string",
                         "format": "date-time"
                     },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
                     "userAccess": {
                         "items": {
                             "type": "string"
@@ -35974,13 +36752,6 @@
                     "imageUrlSource": {
                         "type": "string",
                         "enum": ["url", "upload", null],
-                        "nullable": true
-                    },
-                    "tags": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
                         "nullable": true
                     },
                     "integrations": {
@@ -36099,9 +36870,9 @@
                     "organizationUuid",
                     "projectUuid",
                     "createdAt",
+                    "tags",
                     "userAccess",
                     "imageUrlSource",
-                    "tags",
                     "integrations",
                     "instruction",
                     "groupAccess",
@@ -37084,6 +37855,13 @@
                         "type": "string",
                         "format": "date-time"
                     },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "nullable": true
+                    },
                     "userAccess": {
                         "items": {
                             "type": "string"
@@ -37093,13 +37871,6 @@
                     "imageUrlSource": {
                         "type": "string",
                         "enum": ["url", "upload", null],
-                        "nullable": true
-                    },
-                    "tags": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
                         "nullable": true
                     },
                     "integrations": {
@@ -37218,9 +37989,9 @@
                     "organizationUuid",
                     "projectUuid",
                     "createdAt",
+                    "tags",
                     "userAccess",
                     "imageUrlSource",
-                    "tags",
                     "integrations",
                     "instruction",
                     "groupAccess",
@@ -37663,18 +38434,18 @@
                     "projectUuid": {
                         "type": "string"
                     },
-                    "userAccess": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
                     "tags": {
                         "items": {
                             "type": "string"
                         },
                         "type": "array",
                         "nullable": true
+                    },
+                    "userAccess": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
                     },
                     "integrations": {
                         "items": {
@@ -37726,8 +38497,8 @@
                     "name",
                     "version",
                     "projectUuid",
-                    "userAccess",
                     "tags",
+                    "userAccess",
                     "integrations",
                     "instruction",
                     "groupAccess",
@@ -37811,18 +38582,18 @@
                     "projectUuid": {
                         "type": "string"
                     },
-                    "userAccess": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
                     "tags": {
                         "items": {
                             "type": "string"
                         },
                         "type": "array",
                         "nullable": true
+                    },
+                    "userAccess": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
                     },
                     "integrations": {
                         "items": {
@@ -73874,6 +74645,19 @@
                     "type": {
                         "$ref": "#/components/schemas/ExploreType"
                     },
+                    "aiHint": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            }
+                        ]
+                    },
                     "tags": {
                         "items": {
                             "type": "string"
@@ -73897,19 +74681,6 @@
                         },
                         "type": "array",
                         "description": "Nested groups for the sidebar (max 5 levels). Group keys resolve to\nlabels/descriptions via the project-level `table_groups` config\n(fetched separately); missing keys fall back to using the key as\nthe label."
-                    },
-                    "aiHint": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            }
-                        ]
                     },
                     "customMeta": {
                         "$ref": "#/components/schemas/Record_string.CustomMetaValue_"
@@ -73973,6 +74744,19 @@
                     "type": {
                         "$ref": "#/components/schemas/ExploreType"
                     },
+                    "aiHint": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            }
+                        ]
+                    },
                     "tags": {
                         "items": {
                             "type": "string"
@@ -73989,19 +74773,6 @@
                         },
                         "type": "array",
                         "description": "Nested groups for the sidebar (max 5 levels). Group keys resolve to\nlabels/descriptions via the project-level `table_groups` config\n(fetched separately); missing keys fall back to using the key as\nthe label."
-                    },
-                    "aiHint": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            }
-                        ]
                     },
                     "customMeta": {
                         "$ref": "#/components/schemas/Record_string.CustomMetaValue_"
@@ -74100,6 +74871,25 @@
                         "$ref": "#/components/schemas/ApiSourceExplore",
                         "description": "Present ⇒ queried live through a live source's API."
                     },
+                    "aiHint": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            }
+                        ]
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
                     "spotlight": {
                         "properties": {
                             "owner": {
@@ -74118,12 +74908,6 @@
                         },
                         "required": ["visibility"],
                         "type": "object"
-                    },
-                    "tags": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
                     },
                     "joinedTables": {
                         "items": {
@@ -74179,19 +74963,6 @@
                     },
                     "sqlPath": {
                         "type": "string"
-                    },
-                    "aiHint": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            }
-                        ]
                     },
                     "customMeta": {
                         "$ref": "#/components/schemas/Record_string.CustomMetaValue_"
@@ -74250,6 +75021,25 @@
                         "$ref": "#/components/schemas/ApiSourceExplore",
                         "description": "Present ⇒ queried live through a live source's API."
                     },
+                    "aiHint": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            }
+                        ]
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
                     "spotlight": {
                         "properties": {
                             "owner": {
@@ -74268,12 +75058,6 @@
                         },
                         "required": ["visibility"],
                         "type": "object"
-                    },
-                    "tags": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
                     },
                     "joinedTables": {
                         "items": {
@@ -74329,19 +75113,6 @@
                     },
                     "sqlPath": {
                         "type": "string"
-                    },
-                    "aiHint": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            }
-                        ]
                     },
                     "customMeta": {
                         "$ref": "#/components/schemas/Record_string.CustomMetaValue_"
@@ -83350,7 +84121,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.540.0",
+        "version": "3.541.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

@@ -1,3 +1,11 @@
+# [3.541.0](https://github.com/lightdash/lightdash/compare/3.540.0...3.541.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** add /live-sources routes and deprecate live-only external connection routes ([#34303](https://github.com/lightdash/lightdash/issues/34303)) ([e90e32f](https://github.com/lightdash/lightdash/commit/e90e32faa574a8570bd74dee93bb762604d90990))
+* **live-sources:** call /live-sources routes from the live source frontend ([#34305](https://github.com/lightdash/lightdash/issues/34305)) ([8a5b617](https://github.com/lightdash/lightdash/commit/8a5b61782a3ffdee9f04396f8808146227a7dd82))
+
 # [3.540.0](https://github.com/lightdash/lightdash/compare/3.539.0...3.540.0) (2026-12-05)
 
 
