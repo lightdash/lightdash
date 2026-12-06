@@ -109,6 +109,24 @@ describe('SQL on SQL-kind live tables', async () => {
         expect(hogql).toContain('ORDER BY c1 DESC');
     });
 
+    it.each(['>=', '<='])(
+        'pushes %s on a PostHog date as an inclusive bound, in place of the default dates',
+        async (operator) => {
+            const { compiled } = await toVendorQuery(
+                `SELECT posthog_events_event_count
+                 FROM live.posthog_events
+                 WHERE posthog_events_date ${operator} DATE '2026-11-01'`,
+                EVENTS,
+            );
+
+            const hogql = String(compiled.query);
+            expect(hogql).toContain(
+                `(toDate("posthog_events".timestamp)) ${operator} ('2026-11-01')`,
+            );
+            expect(hogql).not.toContain('2026-10-');
+        },
+    );
+
     it('runs a grouped Salesforce query as SOQL', async () => {
         const { compiled } = await toVendorQuery(
             `SELECT salesforce_opportunities_stage_name, salesforce_opportunities_count
