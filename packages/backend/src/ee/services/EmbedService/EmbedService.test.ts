@@ -8,6 +8,7 @@ import {
     CustomDimensionType,
     DashboardTileTypes,
     DimensionType,
+    ExploreType,
     FeatureFlags,
     FilterInteractivityValues,
     FilterOperator,
@@ -73,6 +74,39 @@ describe('EmbedService', () => {
     beforeEach(() => {
         service = new EmbedService(EmbedServiceArgumentsMock);
         vi.clearAllMocks();
+    });
+
+    it('refuses to run a live source explore as warehouse SQL', async () => {
+        const withWarehouseClient = vi.fn();
+        const embedService = new EmbedService({
+            ...EmbedServiceArgumentsMock,
+            projectService: {
+                ...EmbedServiceArgumentsMock.projectService,
+                warehouseClientFactory: { withWarehouseClient },
+            } as never,
+        });
+        await expect(
+            (
+                embedService as unknown as {
+                    _runEmbedQuery(args: unknown): Promise<unknown>;
+                }
+            )._runEmbedQuery({
+                projectUuid: mockProjectUuid,
+                metricQuery: {},
+                explore: {
+                    ...validExplore,
+                    type: ExploreType.API_SOURCE,
+                    label: 'Charges',
+                },
+                queryTags: {},
+                account: mockAccountWithPermission,
+                timezone: 'UTC',
+                useTimezoneAwareDateTrunc: false,
+            }),
+        ).rejects.toThrow(
+            '"Charges" is a live source; its queries run on its integration, not as SQL.',
+        );
+        expect(withWarehouseClient).not.toHaveBeenCalled();
     });
 
     describe('dashboard filter execution', () => {
