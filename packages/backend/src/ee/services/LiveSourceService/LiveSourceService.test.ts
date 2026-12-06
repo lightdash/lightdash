@@ -3672,6 +3672,8 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toEqual({
                     action: PromotionAction.NO_CHANGES,
                     warnings: [],
+                    // Its starting model
+                    version: 1,
                 });
                 const [after] = await service.getLiveSourceModelFiles(
                     account,
@@ -3736,6 +3738,7 @@ describe('LiveSourceService live source explores', () => {
                     warnings: [
                         'events.yml: "properties_plan" is removed, and 2 saved charts use it',
                     ],
+                    version: 2,
                 });
                 const [stored] = await service.getLiveSourceModelFiles(
                     account,
@@ -3924,6 +3927,7 @@ describe('LiveSourceService live source explores', () => {
                     await expect(uploadPersons(service, yaml)).resolves.toEqual(
                         {
                             action: PromotionAction.UPDATE,
+                            version: 1,
                             warnings: [
                                 `persons.yml: saved before the live source's first Refresh; it's built from table "persons" once a Refresh finds it, and checked in full the next time it's uploaded`,
                             ],
@@ -3962,6 +3966,7 @@ describe('LiveSourceService live source explores', () => {
                     ).resolves.toEqual({
                         action: PromotionAction.NO_CHANGES,
                         warnings: [],
+                        version: 1,
                     });
                 });
 
@@ -4043,6 +4048,7 @@ describe('LiveSourceService live source explores', () => {
 
                 await expect(upload(service, generated.yaml)).resolves.toEqual({
                     action: PromotionAction.UPDATE,
+                    version: 1,
                     warnings: [],
                 });
                 await expect(
@@ -4081,6 +4087,7 @@ describe('LiveSourceService live source explores', () => {
 
                 await expect(upload(service, generated.yaml)).resolves.toEqual({
                     action: PromotionAction.UPDATE,
+                    version: 1,
                     warnings: [],
                 });
                 await expect(

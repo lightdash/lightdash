@@ -2642,6 +2642,7 @@ export class LiveSourceService extends BaseService {
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
+        version: number;
     }> {
         const connection = await this.getOwnedConnection(
             account,
@@ -2665,11 +2666,19 @@ export class LiveSourceService extends BaseService {
                 LiveSourceService.checkModelFile(files, model, yaml);
             }
             if (!files.turnsOn) {
-                return { action: PromotionAction.NO_CHANGES, warnings: [] };
+                return {
+                    action: PromotionAction.NO_CHANGES,
+                    warnings: [],
+                    version: current.version,
+                };
             }
             if (current.stored) {
                 await this.switchOnLiveSourceExplore(connection, model);
-                return { action: PromotionAction.UPDATE, warnings: [] };
+                return {
+                    action: PromotionAction.UPDATE,
+                    warnings: [],
+                    version: current.version,
+                };
             }
             // Explores build only from documents, so one switched on stores its YAML
             if (!files.refreshed) {
@@ -2678,9 +2687,10 @@ export class LiveSourceService extends BaseService {
                     files,
                     model,
                     yaml,
+                    baseVersion,
                 });
             }
-            await this.storeLiveSourceModelFile(account, {
+            const { version } = await this.storeLiveSourceModelFile(account, {
                 connection,
                 files,
                 model,
@@ -2689,7 +2699,7 @@ export class LiveSourceService extends BaseService {
                 switchOn: true,
                 baseVersion,
             });
-            return { action: PromotionAction.UPDATE, warnings: [] };
+            return { action: PromotionAction.UPDATE, warnings: [], version };
         }
         if (!current || !files.refreshed) {
             return this.storeUnrefreshedLiveSourceModelFile(account, {
@@ -2698,6 +2708,7 @@ export class LiveSourceService extends BaseService {
                 model,
                 yaml,
                 declared: current?.yaml,
+                baseVersion,
             });
         }
         const saved = await this.storeLiveSourceModelFile(account, {
@@ -2738,6 +2749,7 @@ export class LiveSourceService extends BaseService {
         return {
             action: PromotionAction.UPDATE,
             warnings: [...used, ...missing],
+            version: saved.version,
         };
     }
 
@@ -2753,6 +2765,7 @@ export class LiveSourceService extends BaseService {
             model,
             yaml,
             declared,
+            baseVersion,
         }: {
             connection: ExternalConnection;
             files: LiveSourceModelFiles;
@@ -2760,10 +2773,13 @@ export class LiveSourceService extends BaseService {
             yaml: string;
             /** The YAML a declared model has now; stored YAML is read otherwise. */
             declared?: string;
+            /** The model document's version as read; unchecked when omitted. */
+            baseVersion?: number;
         },
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
+        version: number;
     }> {
         const exploreName = getLiveExploreName(files.sourceName, model);
         const checked = checkUnrefreshedLiveSourceModelYaml({
@@ -2772,30 +2788,36 @@ export class LiveSourceService extends BaseService {
             sourceName: files.sourceName,
             table: files.tables.get(model)?.name,
         });
-        const before =
-            declared ??
-            (
-                await this.findLiveSourceStoredModels(
-                    connection,
-                    files.sourceName,
-                )
-            )[model]?.yaml ??
-            null;
-        if (before?.trimEnd() === yaml.trimEnd()) {
-            return { action: PromotionAction.NO_CHANGES, warnings: [] };
-        }
-        await this.saveLiveSourceModelAndRebuild(account, connection, {
-            model,
+        const document = await this.projectModelDocumentModel.findLiveDocument(
+            connection.externalConnectionUuid,
             exploreName,
-            stored: {
-                yaml,
-                lastEdit: LiveSourceService.toModelEditor(account),
+        );
+        const before = declared ?? document?.content ?? null;
+        if (before?.trimEnd() === yaml.trimEnd()) {
+            return {
+                action: PromotionAction.NO_CHANGES,
+                warnings: [],
+                version: document?.version ?? 0,
+            };
+        }
+        const { version } = await this.saveLiveSourceModelAndRebuild(
+            account,
+            connection,
+            {
+                model,
+                exploreName,
+                stored: {
+                    yaml,
+                    lastEdit: LiveSourceService.toModelEditor(account),
+                },
+                kind: 'as_code',
+                switchOn: true,
+                baseVersion,
             },
-            kind: 'as_code',
-            switchOn: true,
-        });
+        );
         return {
             action: PromotionAction.UPDATE,
+            version,
             warnings: [
                 `${model}.yml: saved before the live source's first Refresh; it's built from table "${checked.sql_from}" once a Refresh finds it, and checked in full the next time it's uploaded`,
             ],

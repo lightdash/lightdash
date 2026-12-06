@@ -156,6 +156,7 @@ type LiveSourceCoder = {
         slug: string,
         model: string,
         yaml: string,
+        baseVersion?: number,
     ): Promise<ApiLiveSourceModelAsCodeUpsertResponse['results']>;
 };
 
@@ -1504,6 +1505,7 @@ export class ProjectCoderController extends BaseController {
                     slug,
                     model,
                     body.yaml,
+                    body.baseVersion,
                 ),
         );
     }
