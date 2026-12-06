@@ -41,6 +41,7 @@ import {
     formatTaskName,
     formatTime,
     getJobStatusMessage,
+    getLatestJobLog,
     getLogStatusIconWithoutTooltip,
     getSchedulerIconRaw,
 } from './SchedulersViewUtils';
@@ -309,27 +310,6 @@ const SupersededJobRow: FC<{
     </Box>
 );
 
-// Unified component for job rows (success, failure, partial failure)
-// A retried job logs an error per failed attempt before its final outcome
-const getLatestTerminalLog = (
-    logs: SchedulerRunLog[],
-): SchedulerRunLog | undefined =>
-    logs
-        .filter(
-            (log) =>
-                log.status === SchedulerJobStatus.COMPLETED ||
-                log.status === SchedulerJobStatus.ERROR,
-        )
-        .reduce<SchedulerRunLog | undefined>(
-            (latest, log) =>
-                latest &&
-                new Date(latest.createdAt).getTime() >
-                    new Date(log.createdAt).getTime()
-                    ? latest
-                    : log,
-            undefined,
-        );
-
 const JobRow: FC<{
     job: JobSummary;
     run: SchedulerRun;
@@ -525,6 +505,7 @@ const JobStatusSummaryHeader: FC<{
     const allSuccessful =
         errorCount === 0 &&
         completedCount > 0 &&
+        completedCount === totalCount &&
         partialFailureCount === 0 &&
         batchPartialFailureCount === 0;
     const allFailed =
@@ -757,7 +738,12 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                 );
 
                 // Final status: the last attempt's, not an earlier retry's
-                const completedLog = getLatestTerminalLog(logs);
+                const latest = getLatestJobLog(logs)!;
+                const completedLog =
+                    latest.status === SchedulerJobStatus.COMPLETED ||
+                    latest.status === SchedulerJobStatus.ERROR
+                        ? latest
+                        : undefined;
 
                 // Get target info from started log (or first log with target, or first log)
                 const logWithTarget =
@@ -781,9 +767,7 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                     completedAt: completedLog
                         ? new Date(completedLog.createdAt)
                         : null,
-                    finalStatus: completedLog
-                        ? completedLog.status
-                        : logWithTarget.status,
+                    finalStatus: latest.status,
                     errorDetails:
                         completedLog?.status === SchedulerJobStatus.ERROR
                             ? (completedLog.details?.error as string) || null
@@ -842,13 +826,17 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
         if (!childLogs) return [];
 
         // The parent job's final log (handleScheduledDelivery task)
-        const parentCompletedLog = getLatestTerminalLog(
+        const parentCompletedLog = getLatestJobLog(
             childLogs.filter(
                 (log) => log.isParent && log.task === 'handleScheduledDelivery',
             ),
         );
 
-        if (!parentCompletedLog?.details?.partialFailures) return [];
+        if (
+            parentCompletedLog?.status !== SchedulerJobStatus.COMPLETED ||
+            !parentCompletedLog.details?.partialFailures
+        )
+            return [];
 
         return parentCompletedLog.details.partialFailures as PartialFailure[];
     }, [childLogs]);
@@ -937,7 +925,10 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                         <JobStatusSummaryHeader
                             completedCount={jobStatusSummary.completedCount}
                             errorCount={jobStatusSummary.errorCount}
-                            totalCount={jobStatusSummary.totalCount}
+                            totalCount={Math.max(
+                                jobStatusSummary.totalCount,
+                                1 + (run.details?.expectedChildJobs ?? 0),
+                            )}
                             partialFailureCount={partialFailures.length}
                             batchPartialFailureCount={
                                 jobStatusSummary.batchPartialFailureCount

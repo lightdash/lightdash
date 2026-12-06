@@ -6357,6 +6357,7 @@ export default class SchedulerTask {
                         projectUuid: schedulerPayload.projectUuid,
                         organizationUuid: schedulerPayload.organizationUuid,
                         createdByUserUuid: schedulerPayload.userUuid,
+                        expectedChildJobs: scheduledJobs.length,
                         ...(partialFailures.length > 0 && { partialFailures }),
                         ...(nothingDelivered && {
                             error:
