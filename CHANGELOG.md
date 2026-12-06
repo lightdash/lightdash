@@ -1,3 +1,12 @@
+# [3.545.0](https://github.com/lightdash/lightdash/compare/3.544.0...3.545.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** list and autocomplete live tables in the SQL runner ([#34362](https://github.com/lightdash/lightdash/issues/34362)) ([4cfe08c](https://github.com/lightdash/lightdash/commit/4cfe08cdc1d3e1458fbb7077199a623e1e04c60d))
+* **live-sources:** read every row up to the cap for SQL without a LIMIT ([#34359](https://github.com/lightdash/lightdash/issues/34359)) ([61e1e9d](https://github.com/lightdash/lightdash/commit/61e1e9d8cf22b644eefbb2640c4f76b467f1d8ac))
+* **live-sources:** read SELECTs without totals at one row per record in SQL on live tables ([#34360](https://github.com/lightdash/lightdash/issues/34360)) ([6c9067b](https://github.com/lightdash/lightdash/commit/6c9067be4cf8b8fb55395b0fe678744b2868f105))
+
 # [3.544.0](https://github.com/lightdash/lightdash/compare/3.543.2...3.544.0) (2026-12-06)
 
 

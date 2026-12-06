@@ -62312,6 +62312,93 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "LiveSqlColumn": {
+                "properties": {
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "The dimension's type, or the metric's aggregation."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["dimension", "metric"]
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The plain column name, or null when a joined table's field shares it and only the field id reads it."
+                    },
+                    "fieldId": {
+                        "$ref": "#/components/schemas/FieldId",
+                        "description": "The field id, which SQL always accepts."
+                    }
+                },
+                "required": [
+                    "description",
+                    "type",
+                    "kind",
+                    "label",
+                    "name",
+                    "fieldId"
+                ],
+                "type": "object",
+                "description": "A column SQL may read on a live table."
+            },
+            "LiveSqlTable": {
+                "properties": {
+                    "columns": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSqlColumn"
+                        },
+                        "type": "array"
+                    },
+                    "integration": {
+                        "$ref": "#/components/schemas/ApiConnectorType"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "columns",
+                    "integration",
+                    "description",
+                    "label",
+                    "name"
+                ],
+                "type": "object",
+                "description": "A live explore SQL reads as `live.<name>`."
+            },
+            "ApiLiveSqlTables": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSqlTable"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "WarehouseTableSchema": {
                 "properties": {},
                 "additionalProperties": {
@@ -84173,7 +84260,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.544.0",
+        "version": "3.545.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -108603,6 +108690,47 @@
                 },
                 "description": "Get warehouse tables for a project",
                 "summary": "List warehouse tables",
+                "tags": ["SQL runner"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/sqlRunner/liveTables": {
+            "get": {
+                "operationId": "getLiveSqlTables",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSqlTables"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Get the live tables SQL can read as `live.<table>`, with their columns",
+                "summary": "List live tables",
                 "tags": ["SQL runner"],
                 "security": [],
                 "parameters": [
