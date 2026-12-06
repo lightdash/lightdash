@@ -5,6 +5,7 @@ import {
     getAggregatedField,
     getItemId,
     getLimitSql,
+    getOrderBySql,
     getParsedReference,
     getPivotValueColumnBaseName,
     hasPivotFunctions,
@@ -12,7 +13,6 @@ import {
     isDimension,
     isSqlTableCalculation,
     isTableCalculation,
-    isTransactSqlAdapter,
     lightdashVariablePattern,
     normalizeIndexColumns,
     ParameterError,
@@ -284,36 +284,17 @@ export class PivotQueryBuilder {
         return result;
     }
 
-    /**
-     * Returns the SQL NULLS FIRST/LAST clause based on the nullsFirst flag.
-     * @param nullsFirst Whether to sort nulls first (undefined means no clause)
-     * @returns SQL clause string (' NULLS FIRST', ' NULLS LAST', or '')
-     */
-    static getNullsFirstLast(nullsFirst: boolean | undefined): string {
-        if (nullsFirst === undefined) return '';
-        return nullsFirst ? ' NULLS FIRST' : ' NULLS LAST';
-    }
-
-    // Null placement for one sort key. Transact-SQL has no NULLS FIRST/LAST,
-    // so it sorts on a leading null flag instead of a trailing clause.
-    private nullsOrder(
+    // One ORDER BY term with its null placement, in the warehouse's dialect
+    private orderTerm(
         sortKey: string,
+        sortSql: string,
         nullsFirst: boolean | undefined,
-    ): { prefix: string; suffix: string } {
-        if (
-            nullsFirst !== undefined &&
-            isTransactSqlAdapter(this.warehouseSqlBuilder.getAdapterType())
-        ) {
-            const [whenNull, otherwise] = nullsFirst ? [0, 1] : [1, 0];
-            return {
-                prefix: `CASE WHEN ${sortKey} IS NULL THEN ${whenNull} ELSE ${otherwise} END, `,
-                suffix: '',
-            };
-        }
-        return {
-            prefix: '',
-            suffix: PivotQueryBuilder.getNullsFirstLast(nullsFirst),
-        };
+    ): string {
+        return getOrderBySql(this.warehouseSqlBuilder.getAdapterType(), {
+            sortKey,
+            sortSql,
+            nullsFirst,
+        });
     }
 
     /**
@@ -330,10 +311,8 @@ export class PivotQueryBuilder {
         nullsFirst?: boolean,
     ): string {
         const field = this.itemsMap[reference];
-        const sorted = (sortKey: string, sortSql: string) => {
-            const nulls = this.nullsOrder(sortKey, nullsFirst);
-            return `${nulls.prefix}${sortSql}${nulls.suffix}`;
-        };
+        const sorted = (sortKey: string, sortSql: string) =>
+            this.orderTerm(sortKey, sortSql, nullsFirst);
 
         // Custom bin dimensions use a separate _order column for numeric sorting.
         // MetricQueryBuilder always generates _order, but we only use it for
@@ -674,12 +653,12 @@ export class PivotQueryBuilder {
                             'g',
                             `${colAnchorCteName}_value`,
                         );
-                        const nulls = this.nullsOrder(
-                            anchorValue,
-                            sort.nullsFirst,
-                        );
                         acc.push(
-                            `${nulls.prefix}${anchorValue}${sortDirection}${nulls.suffix}`,
+                            this.orderTerm(
+                                anchorValue,
+                                `${anchorValue}${sortDirection}`,
+                                sort.nullsFirst,
+                            ),
                         );
                     }
                     return acc;
@@ -815,9 +794,12 @@ export class PivotQueryBuilder {
                         'g',
                         `${rowAnchorCteName}_value`,
                     );
-                    const nulls = this.nullsOrder(anchorValue, sort.nullsFirst);
                     orderByParts.push(
-                        `${nulls.prefix}${anchorValue}${sortDirection}${nulls.suffix}`,
+                        this.orderTerm(
+                            anchorValue,
+                            `${anchorValue}${sortDirection}`,
+                            sort.nullsFirst,
+                        ),
                     );
                 }
             } else if (isIndexColumn) {
@@ -898,7 +880,7 @@ export class PivotQueryBuilder {
                 .join(', ');
 
             const quotedFieldName = this.quoteIdentifier(fieldName);
-            const colAnchorSql = `SELECT DISTINCT ${groupColumnReferences}, FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${groupColumnReferences} ORDER BY ${this.nullsOrder(quotedFieldName, nullsFirstFlag).prefix}${quotedFieldName} ${sortDirection}${this.nullsOrder(quotedFieldName, nullsFirstFlag).suffix} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
+            const colAnchorSql = `SELECT DISTINCT ${groupColumnReferences}, FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${groupColumnReferences} ORDER BY ${this.orderTerm(quotedFieldName, `${quotedFieldName} ${sortDirection}`, nullsFirstFlag)} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
                 `${colAnchorCteName}_value`,
             )} FROM group_by_query`;
 
@@ -969,7 +951,7 @@ export class PivotQueryBuilder {
                 const colAnchorCteName = `${valCol.reference}_ca`;
                 const quotedFieldName = this.quoteIdentifier(fieldName);
                 acc.push(
-                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${anchorPartition} ORDER BY ${this.nullsOrder(quotedFieldName, nullsFirstFlag).prefix}${quotedFieldName} ${sortDirection}${this.nullsOrder(quotedFieldName, nullsFirstFlag).suffix} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
+                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${anchorPartition} ORDER BY ${this.orderTerm(quotedFieldName, `${quotedFieldName} ${sortDirection}`, nullsFirstFlag)} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
                         `${colAnchorCteName}_value`,
                     )}`,
                 );
@@ -1599,7 +1581,7 @@ export class PivotQueryBuilder {
                 const colAnchorCteName = `${valCol.reference}_ca`;
                 const quotedFieldName = this.quoteIdentifier(fieldName);
                 acc.push(
-                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${groupColumnReferences} ORDER BY ${this.nullsOrder(quotedFieldName, nullsFirstFlag).prefix}${quotedFieldName} ${sortDirection}${this.nullsOrder(quotedFieldName, nullsFirstFlag).suffix} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
+                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${groupColumnReferences} ORDER BY ${this.orderTerm(quotedFieldName, `${quotedFieldName} ${sortDirection}`, nullsFirstFlag)} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
                         `${colAnchorCteName}_value`,
                     )}`,
                 );

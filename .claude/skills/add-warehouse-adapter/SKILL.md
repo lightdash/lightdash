@@ -117,17 +117,27 @@ Client checks that earlier adapters fixed after merge:
 
 ## Layer 3: SQL dialect
 
-The query builders assume a Postgres-like dialect. Check each item against
-the warehouse docs. If any fail, route the clause through
-`packages/common/src/utils/warehouseDialect.ts` instead of branching inline.
+The query builders assume a Postgres-like dialect. What each warehouse
+supports is declared once, in `SQL_DIALECTS` in
+`packages/common/src/utils/warehouseDialect.ts`. The record is exhaustive
+over `SupportedDbtAdapter`, so a new adapter does not compile until it
+declares each entry. Check every entry against the warehouse docs.
 
-| Clause | Assumed | Helper |
-|--------|---------|--------|
-| Row limit | `LIMIT n OFFSET m` | `getLimitSql` |
-| Grouping | `GROUP BY 1,2` | `getGroupBySql` |
-| Null order | `NULLS FIRST` / `NULLS LAST` | `getOrderBySql` |
-| Boolean literal | `true` / `false` | `renderBooleanFilterSql` |
-| No-op predicate | `true` | `toDialectNoOp` in `filtersCompiler.ts` |
+| Entry | Standard value | Rendered by |
+|-------|----------------|-------------|
+| `rowLimit` | `LIMIT n OFFSET m` | `getLimitSql` |
+| `groupBy` | `GROUP BY 1,2` | `getGroupBySql` |
+| `nullOrdering` | `NULLS FIRST` / `NULLS LAST` | `getOrderBySql` |
+| `booleanLiterals` | `true` / `false` | `getBooleanLiteralSql` |
+| `noOpPredicate` | `true` | filter renderers |
+
+Rules for the builders:
+
+- Never write these clauses inline. Call the render function.
+- Pass expressions, not rendered `expr AS alias` strings. Keep the
+  expression next to the select when you build it (see `selectExprs`).
+- For a new dialect difference, add an entry to `SqlDialect` and a render
+  function. Do not branch on the adapter in a builder.
 
 Also check: `ORDER BY` inside a CTE or subquery, percentile and median
 syntax, interval arithmetic, array functions, null-safe equality, string

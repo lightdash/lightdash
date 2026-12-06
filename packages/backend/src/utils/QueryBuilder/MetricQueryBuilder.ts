@@ -1502,6 +1502,7 @@ export class MetricQueryBuilder {
         joins: string[];
         tables: string[];
         selects: Record<string, string>;
+        selectExprs: Record<string, string>;
         groupBySQL: string | undefined;
         filtersSQL: string | undefined;
     } {
@@ -1627,8 +1628,9 @@ export class MetricQueryBuilder {
                 tables.push(table);
             });
 
-        // Selects
+        // Selects, and each select's expression without its alias
         const selects: Record<string, string> = {};
+        const selectExprs: Record<string, string> = {};
 
         dimensionsObjects.forEach((dimension) => {
             const id = getItemId(dimension);
@@ -1645,18 +1647,23 @@ export class MetricQueryBuilder {
                 warehouseSqlBuilder,
                 { noWrap: true },
             );
+            selectExprs[id] = sqlWithUserAttributes;
             selects[id] = `  ${sqlWithUserAttributes} AS ${quotedAlias}`;
         });
 
-        if (customBinDimensionSql?.selects) {
+        if (customBinDimensionSql) {
             Object.assign(selects, customBinDimensionSql.selects);
+            Object.assign(selectExprs, customBinDimensionSql.selectExprs);
         }
-        if (customSqlDimensionSql?.selects) {
+        if (customSqlDimensionSql) {
             Object.assign(selects, customSqlDimensionSql.selects);
+            Object.assign(selectExprs, customSqlDimensionSql.selectExprs);
         }
 
-        const selectsArray = Object.values(selects);
-        const groupBySQL = getGroupBySql(adapterType, selectsArray);
+        const groupBySQL = this.groupByExpressions(
+            Object.keys(selects).map((id) => selectExprs[id]),
+            ',',
+        );
 
         // Filters
         const filtersSQL = this.getDimensionsFilterSQL();
@@ -1666,6 +1673,7 @@ export class MetricQueryBuilder {
             joins,
             tables,
             selects,
+            selectExprs,
             groupBySQL,
             filtersSQL,
         };
@@ -2425,17 +2433,12 @@ export class MetricQueryBuilder {
         return renderedFilterSql;
     }
 
-    static getNullsFirstLast(sort: SortField) {
-        if (sort.nullsFirst === undefined) return '';
-        return sort.nullsFirst ? ' NULLS FIRST' : ' NULLS LAST';
-    }
-
     private getFieldOrderSQL(quotedField: string, sort: SortField) {
-        return getOrderBySql(
-            this.args.warehouseSqlBuilder.getAdapterType(),
-            quotedField,
-            { descending: sort.descending, nullsFirst: sort.nullsFirst },
-        );
+        return getOrderBySql(this.args.warehouseSqlBuilder.getAdapterType(), {
+            sortKey: quotedField,
+            sortSql: `${quotedField}${sort.descending ? ' DESC' : ''}`,
+            nullsFirst: sort.nullsFirst,
+        });
     }
 
     /**
@@ -3253,7 +3256,7 @@ export class MetricQueryBuilder {
                                 `${keysCteName}.${fieldQuoteChar}pk_${pk}${fieldQuoteChar} = ${fieldQuoteChar}${table.name}${fieldQuoteChar}.${pk}`,
                         )
                         .join(' AND ')}\n`,
-                    this.groupBySelects(
+                    this.groupByExpressions(
                         dimensionAlias.map(
                             (alias) => `${keysCteName}.${alias}`,
                         ),
@@ -3415,7 +3418,7 @@ export class MetricQueryBuilder {
                                         `${popKeysCteName}.${fieldQuoteChar}pk_${pk}${fieldQuoteChar} = ${fieldQuoteChar}${table.name}${fieldQuoteChar}.${pk}`,
                                 )
                                 .join(' AND ')}\n`,
-                            this.groupBySelects(
+                            this.groupByExpressions(
                                 dimensionAlias.map(
                                     (alias) => `${popKeysCteName}.${alias}`,
                                 ),
@@ -3922,7 +3925,7 @@ export class MetricQueryBuilder {
                     ),
                     `  ${outerAgg} AS ${fieldQuoteChar}${metricId}${fieldQuoteChar}`,
                 ];
-                const outerGroupBy = this.groupBySelects(dimensionAlias);
+                const outerGroupBy = this.groupByExpressions(dimensionAlias);
 
                 const cteParts = [
                     `SELECT\n${outerSelects.join(',\n')}`,
@@ -4062,7 +4065,7 @@ export class MetricQueryBuilder {
                 `  ${edgeFn}(${timeSql}) AS __gm_edge`,
             ].join(',\n')}`,
             filteredRows,
-            this.groupBySelects(entities.map(({ expr }) => expr)),
+            this.groupByExpressions(entities.map(({ expr }) => expr)),
         ]);
         const join = `INNER JOIN ${cteName} ON ${[
             `${timeSql} = ${cteName}.__gm_edge`,
@@ -4076,14 +4079,14 @@ export class MetricQueryBuilder {
         return { cte, join };
     }
 
-    // GROUP BY for the leading select columns, in the warehouse's dialect
-    private groupBySelects(
-        selects: string[],
+    // GROUP BY for the leading select columns, given their expressions
+    private groupByExpressions(
+        expressions: string[],
         positionSeparator: string = ', ',
     ): string | undefined {
         return getGroupBySql(
             this.args.warehouseSqlBuilder.getAdapterType(),
-            selects,
+            expressions,
             positionSeparator,
         );
     }
@@ -4417,7 +4420,9 @@ export class MetricQueryBuilder {
                     ),
                 ].join(',\n')}`,
                 `FROM (\n${inner}\n) __gm_sub`,
-                this.groupBySelects(queryDimensions.map((dim) => dim.alias)),
+                this.groupByExpressions(
+                    queryDimensions.map((dim) => dim.alias),
+                ),
             ],
             joinDimensions: queryDimensions,
         };
@@ -4529,7 +4534,7 @@ export class MetricQueryBuilder {
                 ),
                 ...dedupSelect(grainCols.map((col) => col.expr)),
             ])}\n) __gm_sub`,
-            this.groupBySelects(grainCols.map((col) => col.alias)),
+            this.groupByExpressions(grainCols.map((col) => col.alias)),
         ];
 
         // Every grain dimension is selected: each result row has one grain row.
@@ -4568,7 +4573,7 @@ export class MetricQueryBuilder {
                         ...reAggregates,
                     ].join(',\n')}`,
                     `FROM ${grainSubquery}`,
-                    this.groupBySelects(
+                    this.groupByExpressions(
                         queryDimensions.map(
                             (dim) => `__gm_grain.${dim.joinAlias}`,
                         ),
@@ -4612,7 +4617,7 @@ export class MetricQueryBuilder {
                 ].join(',\n')}`,
                 `FROM (\n${bridge}\n) __gm_bridge`,
                 `INNER JOIN ${grainSubquery} ON ${bridgeJoinCondition}`,
-                this.groupBySelects(
+                this.groupByExpressions(
                     queryDimensions.map(
                         (dim) => `__gm_bridge.${dim.joinAlias}`,
                     ),
@@ -4834,6 +4839,7 @@ export class MetricQueryBuilder {
      */
     private buildNestedAggregateCtes({
         dimensionSelects,
+        dimensionExprs,
         dimensionFilters,
         sqlFrom,
         joinsSql,
@@ -4841,6 +4847,7 @@ export class MetricQueryBuilder {
         baseCteName,
     }: {
         dimensionSelects: Record<string, string>;
+        dimensionExprs: Record<string, string>;
         dimensionFilters: string | undefined;
         sqlFrom: string;
         joinsSql: string | undefined;
@@ -4921,10 +4928,10 @@ export class MetricQueryBuilder {
                 )} AS ${fieldQuoteChar}${depId}${fieldQuoteChar}`,
         );
 
-        const naGroupBy = this.groupBySelects(
-            Object.values(dimensionSelects),
-            ',',
+        const dimensionExpressions = Object.keys(dimensionSelects).map(
+            (id) => dimensionExprs[id],
         );
+        const naGroupBy = this.groupByExpressions(dimensionExpressions, ',');
 
         const cte1Sql = MetricQueryBuilder.wrapAsCte(naCteName, [
             `SELECT\n${[...Object.values(dimensionSelects), ...innerMetricSelects].join(',\n')}`,
@@ -5179,7 +5186,10 @@ export class MetricQueryBuilder {
                 ([, selectExpr]) => selectExpr,
             );
 
-            const mixedGroupBy = this.groupBySelects(mixedDimSelects, ',');
+            const mixedGroupBy = this.groupByExpressions(
+                dimensionExpressions,
+                ',',
+            );
 
             const cte3Sql = MetricQueryBuilder.wrapAsCte(naMixedCteName, [
                 `SELECT\n${[...mixedDimSelects, ...mixedResultsSelects].join(',\n')}`,
@@ -5594,7 +5604,9 @@ export class MetricQueryBuilder {
                 (fieldId) =>
                     `  SUM(${fieldQuoteChar}${fieldId}${fieldQuoteChar}) AS ${fieldQuoteChar}${fieldId}__row_total${fieldQuoteChar}`,
             );
-            const groupByIndices = this.groupBySelects(dimSelects);
+            const groupByIndices = this.groupByExpressions(
+                dimSelects.map((select) => select.trim()),
+            );
             ctes.push(
                 MetricQueryBuilder.wrapAsCte('row_totals', [
                     `SELECT\n${[...dimSelects, ...rowTotalSelects].join(',\n')}`,
@@ -6098,7 +6110,13 @@ export class MetricQueryBuilder {
                             ...aggregationSelects,
                         ].join(',\n')}`,
                         `FROM ${SOURCE_ROWS_CTE_NAME}`,
-                        this.groupBySelects(grainSelects, ','),
+                        this.groupByExpressions(
+                            aggregations.grainDimensions.map(
+                                (dimId) =>
+                                    `${fieldQuoteChar}${dimId}${fieldQuoteChar}`,
+                            ),
+                            ',',
+                        ),
                     ],
                 )}\n)`,
             );
@@ -6590,6 +6608,7 @@ export class MetricQueryBuilder {
                 naMetricSelects,
             } = this.buildNestedAggregateCtes({
                 dimensionSelects: dimensionsSQL.selects,
+                dimensionExprs: dimensionsSQL.selectExprs,
                 dimensionFilters: dimensionsSQL.filtersSQL,
                 sqlFrom,
                 joinsSql: joins.joinSQL,

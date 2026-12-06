@@ -3,9 +3,9 @@ import {
     FieldReferenceError,
     FilterGroup,
     getLimitSql,
+    getSqlDialect,
     isAndFilterGroup,
     isFilterGroup,
-    isTransactSqlAdapter,
     quoteFieldReference,
     renderFilterRuleSql,
     SupportedDbtAdapter,
@@ -178,7 +178,7 @@ export class SqlQueryBuilder {
     }
 
     private limitToSql() {
-        if (isTransactSqlAdapter(this.config.adapterType)) {
+        if (getSqlDialect(this.config.adapterType).rowLimit === 'offsetFetch') {
             // The wrapping SELECT has no ORDER BY of its own
             return this.limit
                 ? getLimitSql(this.config.adapterType, this.limit, {
