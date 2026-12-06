@@ -24,7 +24,7 @@ import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
 import {
     NOT_ON_LIVE_SOURCES,
     useIsRefusedOnLiveSource,
-} from '../../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../../features/liveSources/apiSourceExplore';
 import {
     selectCartesianDirtyChartType,
     selectCartesianEditor,

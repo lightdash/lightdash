@@ -1,0 +1,1307 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`DuckDB parse trees > keeps the dates shape 1`] = `
+{
+  "error": false,
+  "statements": [
+    {
+      "named_param_map": [],
+      "node": {
+        "aggregate_handling": "STANDARD_HANDLING",
+        "cte_map": {
+          "map": [],
+        },
+        "from_table": {
+          "alias": "",
+          "at_clause": null,
+          "catalog_name": "",
+          "column_name_alias": [],
+          "sample": null,
+          "schema_name": "live",
+          "table_name": "t",
+          "type": "BASE_TABLE",
+        },
+        "group_expressions": [],
+        "group_sets": [],
+        "having": null,
+        "modifiers": [],
+        "qualify": null,
+        "sample": null,
+        "select_list": [
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "VARCHAR",
+                    "type_info": null,
+                  },
+                  "value": "month",
+                },
+              },
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "a",
+                ],
+                "type": "COLUMN_REF",
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "date_trunc",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "VARCHAR",
+                    "type_info": null,
+                  },
+                  "value": "year",
+                },
+              },
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "a",
+                ],
+                "type": "COLUMN_REF",
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "date_part",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+        ],
+        "type": "SELECT_NODE",
+        "where_clause": null,
+      },
+    },
+  ],
+}
+`;
+
+exports[`DuckDB parse trees > keeps the expressions shape 1`] = `
+{
+  "error": false,
+  "statements": [
+    {
+      "named_param_map": [],
+      "node": {
+        "aggregate_handling": "STANDARD_HANDLING",
+        "cte_map": {
+          "map": [],
+        },
+        "from_table": {
+          "alias": "x",
+          "at_clause": null,
+          "catalog_name": "",
+          "column_name_alias": [],
+          "sample": null,
+          "schema_name": "live",
+          "table_name": "t",
+          "type": "BASE_TABLE",
+        },
+        "group_expressions": [],
+        "group_sets": [],
+        "having": null,
+        "modifiers": [],
+        "qualify": null,
+        "sample": null,
+        "select_list": [
+          {
+            "alias": "",
+            "case_checks": [
+              {
+                "then_expr": {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "big",
+                  },
+                },
+                "when_expr": {
+                  "alias": "",
+                  "class": "COMPARISON",
+                  "left": {
+                    "alias": "",
+                    "class": "COLUMN_REF",
+                    "column_names": [
+                      "a",
+                    ],
+                    "type": "COLUMN_REF",
+                  },
+                  "right": {
+                    "alias": "",
+                    "class": "CONSTANT",
+                    "type": "VALUE_CONSTANT",
+                    "value": {
+                      "is_null": false,
+                      "type": {
+                        "id": "INTEGER",
+                        "type_info": null,
+                      },
+                      "value": 1,
+                    },
+                  },
+                  "type": "COMPARE_GREATERTHAN",
+                },
+              },
+            ],
+            "class": "CASE",
+            "else_expr": {
+              "alias": "",
+              "class": "CONSTANT",
+              "type": "VALUE_CONSTANT",
+              "value": {
+                "is_null": false,
+                "type": {
+                  "id": "VARCHAR",
+                  "type_info": null,
+                },
+                "value": "small",
+              },
+            },
+            "type": "CASE_EXPR",
+          },
+          {
+            "alias": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "b",
+                ],
+                "type": "COLUMN_REF",
+              },
+              {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "INTEGER",
+                    "type_info": null,
+                  },
+                  "value": 0,
+                },
+              },
+            ],
+            "class": "OPERATOR",
+            "type": "OPERATOR_COALESCE",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "b",
+                ],
+                "type": "COLUMN_REF",
+              },
+              {
+                "alias": "",
+                "catalog": "",
+                "children": [
+                  {
+                    "alias": "",
+                    "class": "COLUMN_REF",
+                    "column_names": [
+                      "c",
+                    ],
+                    "type": "COLUMN_REF",
+                  },
+                  {
+                    "alias": "",
+                    "class": "CONSTANT",
+                    "type": "VALUE_CONSTANT",
+                    "value": {
+                      "is_null": false,
+                      "type": {
+                        "id": "INTEGER",
+                        "type_info": null,
+                      },
+                      "value": 0,
+                    },
+                  },
+                ],
+                "class": "FUNCTION",
+                "distinct": false,
+                "export_state": false,
+                "filter": null,
+                "function_name": "nullif",
+                "is_operator": false,
+                "order_bys": {
+                  "orders": [],
+                  "type": "ORDER_MODIFIER",
+                },
+                "schema": "",
+                "type": "FUNCTION",
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "/",
+            "is_operator": true,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "b",
+                ],
+                "type": "COLUMN_REF",
+              },
+              {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "INTEGER",
+                    "type_info": null,
+                  },
+                  "value": 2,
+                },
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "//",
+            "is_operator": true,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "a",
+                ],
+                "type": "COLUMN_REF",
+              },
+              {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "VARCHAR",
+                    "type_info": null,
+                  },
+                  "value": "x",
+                },
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "||",
+            "is_operator": true,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          {
+            "alias": "",
+            "cast_type": {
+              "id": "VARCHAR",
+              "type_info": null,
+            },
+            "child": {
+              "alias": "",
+              "class": "COLUMN_REF",
+              "column_names": [
+                "a",
+              ],
+              "type": "COLUMN_REF",
+            },
+            "class": "CAST",
+            "try_cast": false,
+            "type": "OPERATOR_CAST",
+          },
+          {
+            "alias": "",
+            "cast_type": {
+              "id": "DECIMAL",
+              "type_info": {
+                "alias": "",
+                "extension_info": null,
+                "scale": 2,
+                "type": "DECIMAL_TYPE_INFO",
+                "width": 10,
+              },
+            },
+            "child": {
+              "alias": "",
+              "class": "COLUMN_REF",
+              "column_names": [
+                "a",
+              ],
+              "type": "COLUMN_REF",
+            },
+            "class": "CAST",
+            "try_cast": false,
+            "type": "OPERATOR_CAST",
+          },
+          {
+            "alias": "",
+            "class": "STAR",
+            "columns": false,
+            "exclude_list": [],
+            "expr": null,
+            "qualified_exclude_list": [],
+            "relation_name": "",
+            "rename_list": [],
+            "replace_list": [],
+            "type": "STAR",
+          },
+          {
+            "alias": "",
+            "class": "STAR",
+            "columns": false,
+            "exclude_list": [],
+            "expr": null,
+            "qualified_exclude_list": [],
+            "relation_name": "x",
+            "rename_list": [],
+            "replace_list": [],
+            "type": "STAR",
+          },
+        ],
+        "type": "SELECT_NODE",
+        "where_clause": null,
+      },
+    },
+  ],
+}
+`;
+
+exports[`DuckDB parse trees > keeps the filters shape 1`] = `
+{
+  "error": false,
+  "statements": [
+    {
+      "named_param_map": [],
+      "node": {
+        "aggregate_handling": "STANDARD_HANDLING",
+        "cte_map": {
+          "map": [],
+        },
+        "from_table": {
+          "alias": "",
+          "at_clause": null,
+          "catalog_name": "",
+          "column_name_alias": [],
+          "sample": null,
+          "schema_name": "live",
+          "table_name": "t",
+          "type": "BASE_TABLE",
+        },
+        "group_expressions": [],
+        "group_sets": [],
+        "having": null,
+        "modifiers": [],
+        "qualify": null,
+        "sample": null,
+        "select_list": [
+          {
+            "alias": "",
+            "class": "COLUMN_REF",
+            "column_names": [
+              "a",
+            ],
+            "type": "COLUMN_REF",
+          },
+        ],
+        "type": "SELECT_NODE",
+        "where_clause": {
+          "alias": "",
+          "children": [
+            {
+              "alias": "",
+              "catalog": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "a",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "x%",
+                  },
+                },
+              ],
+              "class": "FUNCTION",
+              "distinct": false,
+              "export_state": false,
+              "filter": null,
+              "function_name": "~~",
+              "is_operator": true,
+              "order_bys": {
+                "orders": [],
+                "type": "ORDER_MODIFIER",
+              },
+              "schema": "",
+              "type": "FUNCTION",
+            },
+            {
+              "alias": "",
+              "catalog": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "b",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "%y%",
+                  },
+                },
+              ],
+              "class": "FUNCTION",
+              "distinct": false,
+              "export_state": false,
+              "filter": null,
+              "function_name": "~~*",
+              "is_operator": true,
+              "order_bys": {
+                "orders": [],
+                "type": "ORDER_MODIFIER",
+              },
+              "schema": "",
+              "type": "FUNCTION",
+            },
+            {
+              "alias": "",
+              "catalog": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "c",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "%z%",
+                  },
+                },
+              ],
+              "class": "FUNCTION",
+              "distinct": false,
+              "export_state": false,
+              "filter": null,
+              "function_name": "!~~",
+              "is_operator": true,
+              "order_bys": {
+                "orders": [],
+                "type": "ORDER_MODIFIER",
+              },
+              "schema": "",
+              "type": "FUNCTION",
+            },
+            {
+              "alias": "",
+              "class": "BETWEEN",
+              "input": {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "d",
+                ],
+                "type": "COLUMN_REF",
+              },
+              "lower": {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "INTEGER",
+                    "type_info": null,
+                  },
+                  "value": 1,
+                },
+              },
+              "type": "COMPARE_BETWEEN",
+              "upper": {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "DECIMAL",
+                    "type_info": {
+                      "alias": "",
+                      "extension_info": null,
+                      "scale": 1,
+                      "type": "DECIMAL_TYPE_INFO",
+                      "width": 2,
+                    },
+                  },
+                  "value": 25,
+                },
+              },
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "BETWEEN",
+                  "input": {
+                    "alias": "",
+                    "class": "COLUMN_REF",
+                    "column_names": [
+                      "e",
+                    ],
+                    "type": "COLUMN_REF",
+                  },
+                  "lower": {
+                    "alias": "",
+                    "class": "CONSTANT",
+                    "type": "VALUE_CONSTANT",
+                    "value": {
+                      "is_null": false,
+                      "type": {
+                        "id": "INTEGER",
+                        "type_info": null,
+                      },
+                      "value": 3,
+                    },
+                  },
+                  "type": "COMPARE_BETWEEN",
+                  "upper": {
+                    "alias": "",
+                    "class": "CONSTANT",
+                    "type": "VALUE_CONSTANT",
+                    "value": {
+                      "is_null": false,
+                      "type": {
+                        "id": "INTEGER",
+                        "type_info": null,
+                      },
+                      "value": 4,
+                    },
+                  },
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "OPERATOR_NOT",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "f",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "OPERATOR_IS_NULL",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "g",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "OPERATOR_IS_NOT_NULL",
+            },
+            {
+              "alias": "",
+              "class": "COMPARISON",
+              "left": {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "h",
+                ],
+                "type": "COLUMN_REF",
+              },
+              "right": {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "VARCHAR",
+                    "type_info": null,
+                  },
+                  "value": "y",
+                },
+              },
+              "type": "COMPARE_NOTEQUAL",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "i",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "a",
+                  },
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "COMPARE_NOT_IN",
+            },
+            {
+              "alias": "",
+              "class": "COMPARISON",
+              "left": {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "j",
+                ],
+                "type": "COLUMN_REF",
+              },
+              "right": {
+                "alias": "",
+                "cast_type": {
+                  "id": "DATE",
+                  "type_info": null,
+                },
+                "child": {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "VARCHAR",
+                      "type_info": null,
+                    },
+                    "value": "2026-01-01",
+                  },
+                },
+                "class": "CAST",
+                "try_cast": false,
+                "type": "OPERATOR_CAST",
+              },
+              "type": "COMPARE_GREATERTHANOREQUALTO",
+            },
+            {
+              "alias": "",
+              "class": "COLUMN_REF",
+              "column_names": [
+                "k",
+              ],
+              "type": "COLUMN_REF",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "l",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "OPERATOR_NOT",
+            },
+            {
+              "alias": "",
+              "class": "COMPARISON",
+              "left": {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "m",
+                ],
+                "type": "COLUMN_REF",
+              },
+              "right": {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "INTEGER",
+                    "type_info": null,
+                  },
+                  "value": -1,
+                },
+              },
+              "type": "COMPARE_LESSTHAN",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COMPARISON",
+                  "left": {
+                    "alias": "",
+                    "class": "COLUMN_REF",
+                    "column_names": [
+                      "n",
+                    ],
+                    "type": "COLUMN_REF",
+                  },
+                  "right": {
+                    "alias": "",
+                    "cast_type": {
+                      "id": "BOOLEAN",
+                      "type_info": null,
+                    },
+                    "child": {
+                      "alias": "",
+                      "class": "CONSTANT",
+                      "type": "VALUE_CONSTANT",
+                      "value": {
+                        "is_null": false,
+                        "type": {
+                          "id": "VARCHAR",
+                          "type_info": null,
+                        },
+                        "value": "t",
+                      },
+                    },
+                    "class": "CAST",
+                    "try_cast": false,
+                    "type": "OPERATOR_CAST",
+                  },
+                  "type": "COMPARE_EQUAL",
+                },
+                {
+                  "alias": "",
+                  "class": "COMPARISON",
+                  "left": {
+                    "alias": "",
+                    "class": "COLUMN_REF",
+                    "column_names": [
+                      "o",
+                    ],
+                    "type": "COLUMN_REF",
+                  },
+                  "right": {
+                    "alias": "",
+                    "cast_type": {
+                      "id": "TIMESTAMP",
+                      "type_info": null,
+                    },
+                    "child": {
+                      "alias": "",
+                      "class": "CONSTANT",
+                      "type": "VALUE_CONSTANT",
+                      "value": {
+                        "is_null": false,
+                        "type": {
+                          "id": "VARCHAR",
+                          "type_info": null,
+                        },
+                        "value": "2026-01-01 10:00",
+                      },
+                    },
+                    "class": "CAST",
+                    "try_cast": false,
+                    "type": "OPERATOR_CAST",
+                  },
+                  "type": "COMPARE_GREATERTHAN",
+                },
+              ],
+              "class": "CONJUNCTION",
+              "type": "CONJUNCTION_OR",
+            },
+          ],
+          "class": "CONJUNCTION",
+          "type": "CONJUNCTION_AND",
+        },
+      },
+    },
+  ],
+}
+`;
+
+exports[`DuckDB parse trees > keeps the grouped shape 1`] = `
+{
+  "error": false,
+  "statements": [
+    {
+      "named_param_map": [],
+      "node": {
+        "aggregate_handling": "STANDARD_HANDLING",
+        "cte_map": {
+          "map": [],
+        },
+        "from_table": {
+          "alias": "",
+          "at_clause": null,
+          "catalog_name": "",
+          "column_name_alias": [],
+          "sample": null,
+          "schema_name": "live",
+          "table_name": "t",
+          "type": "BASE_TABLE",
+        },
+        "group_expressions": [
+          {
+            "alias": "",
+            "class": "COLUMN_REF",
+            "column_names": [
+              "a",
+            ],
+            "type": "COLUMN_REF",
+          },
+        ],
+        "group_sets": [
+          [
+            0,
+          ],
+        ],
+        "having": {
+          "alias": "",
+          "class": "COMPARISON",
+          "left": {
+            "alias": "",
+            "catalog": "",
+            "children": [],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "count_star",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          "right": {
+            "alias": "",
+            "class": "CONSTANT",
+            "type": "VALUE_CONSTANT",
+            "value": {
+              "is_null": false,
+              "type": {
+                "id": "INTEGER",
+                "type_info": null,
+              },
+              "value": 1,
+            },
+          },
+          "type": "COMPARE_GREATERTHAN",
+        },
+        "modifiers": [
+          {
+            "orders": [
+              {
+                "expression": {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "INTEGER",
+                      "type_info": null,
+                    },
+                    "value": 2,
+                  },
+                },
+                "null_order": "ORDER_DEFAULT",
+                "type": "DESCENDING",
+              },
+            ],
+            "type": "ORDER_MODIFIER",
+          },
+          {
+            "limit": {
+              "alias": "",
+              "class": "CONSTANT",
+              "type": "VALUE_CONSTANT",
+              "value": {
+                "is_null": false,
+                "type": {
+                  "id": "INTEGER",
+                  "type_info": null,
+                },
+                "value": 10,
+              },
+            },
+            "offset": null,
+            "type": "LIMIT_MODIFIER",
+          },
+        ],
+        "qualify": null,
+        "sample": null,
+        "select_list": [
+          {
+            "alias": "",
+            "class": "COLUMN_REF",
+            "column_names": [
+              "a",
+            ],
+            "type": "COLUMN_REF",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "count_star",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+        ],
+        "type": "SELECT_NODE",
+        "where_clause": {
+          "alias": "",
+          "children": [
+            {
+              "alias": "",
+              "class": "COMPARISON",
+              "left": {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "b",
+                ],
+                "type": "COLUMN_REF",
+              },
+              "right": {
+                "alias": "",
+                "class": "CONSTANT",
+                "type": "VALUE_CONSTANT",
+                "value": {
+                  "is_null": false,
+                  "type": {
+                    "id": "VARCHAR",
+                    "type_info": null,
+                  },
+                  "value": "x",
+                },
+              },
+              "type": "COMPARE_EQUAL",
+            },
+            {
+              "alias": "",
+              "children": [
+                {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "c",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "INTEGER",
+                      "type_info": null,
+                    },
+                    "value": 1,
+                  },
+                },
+                {
+                  "alias": "",
+                  "class": "CONSTANT",
+                  "type": "VALUE_CONSTANT",
+                  "value": {
+                    "is_null": false,
+                    "type": {
+                      "id": "INTEGER",
+                      "type_info": null,
+                    },
+                    "value": 2,
+                  },
+                },
+              ],
+              "class": "OPERATOR",
+              "type": "COMPARE_IN",
+            },
+          ],
+          "class": "CONJUNCTION",
+          "type": "CONJUNCTION_AND",
+        },
+      },
+    },
+  ],
+}
+`;
+
+exports[`DuckDB parse trees > keeps the qualified shape 1`] = `
+{
+  "error": false,
+  "statements": [
+    {
+      "named_param_map": [],
+      "node": {
+        "aggregate_handling": "FORCE_AGGREGATES",
+        "cte_map": {
+          "map": [],
+        },
+        "from_table": {
+          "alias": "x",
+          "at_clause": null,
+          "catalog_name": "",
+          "column_name_alias": [],
+          "sample": null,
+          "schema_name": "live",
+          "table_name": "t",
+          "type": "BASE_TABLE",
+        },
+        "group_expressions": [],
+        "group_sets": [],
+        "having": null,
+        "modifiers": [
+          {
+            "orders": [
+              {
+                "expression": {
+                  "alias": "",
+                  "class": "COLUMN_REF",
+                  "column_names": [
+                    "x",
+                    "a",
+                  ],
+                  "type": "COLUMN_REF",
+                },
+                "null_order": "NULLS FIRST",
+                "type": "ORDER_DEFAULT",
+              },
+            ],
+            "type": "ORDER_MODIFIER",
+          },
+        ],
+        "qualify": null,
+        "sample": null,
+        "select_list": [
+          {
+            "alias": "",
+            "class": "COLUMN_REF",
+            "column_names": [
+              "x",
+              "a",
+            ],
+            "type": "COLUMN_REF",
+          },
+          {
+            "alias": "",
+            "class": "COLUMN_REF",
+            "column_names": [
+              "live",
+              "t",
+              "b",
+            ],
+            "type": "COLUMN_REF",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "c",
+                ],
+                "type": "COLUMN_REF",
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": false,
+            "export_state": false,
+            "filter": null,
+            "function_name": "sum",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+          {
+            "alias": "",
+            "catalog": "",
+            "children": [
+              {
+                "alias": "",
+                "class": "COLUMN_REF",
+                "column_names": [
+                  "d",
+                ],
+                "type": "COLUMN_REF",
+              },
+            ],
+            "class": "FUNCTION",
+            "distinct": true,
+            "export_state": false,
+            "filter": null,
+            "function_name": "count",
+            "is_operator": false,
+            "order_bys": {
+              "orders": [],
+              "type": "ORDER_MODIFIER",
+            },
+            "schema": "",
+            "type": "FUNCTION",
+          },
+        ],
+        "type": "SELECT_NODE",
+        "where_clause": null,
+      },
+    },
+  ],
+}
+`;

@@ -5,16 +5,14 @@ import { type FC } from 'react';
 import { Link } from 'react-router';
 import { WarehouseLogoStack } from '../../../components/ProjectConnection/ProjectConnectFlow/WarehouseLogoStack';
 import { useAbilityContext } from '../../../providers/Ability/useAbilityContext';
-import { useExternalConnections } from '../../externalConnections/hooks/useExternalConnections';
+import { useLiveSources } from '../../liveSources/hooks/useLiveSources';
 import classes from './NoWarehouseState.module.css';
 
 /** Shown instead of the SQL runner while a project has only live sources */
 export const NoWarehouseState: FC<{ project: Project }> = ({ project }) => {
     const ability = useAbilityContext();
-    const { data: connections } = useExternalConnections(project.projectUuid);
-    const hasTools = (connections ?? []).some(
-        ({ kind }) => kind === 'live_source',
-    );
+    const { data: connections } = useLiveSources(project.projectUuid);
+    const hasTools = (connections ?? []).length > 0;
     const canConnect = ability.can(
         'update',
         subject('Project', {

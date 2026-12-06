@@ -4,7 +4,7 @@ import MantineIcon from '../../../components/common/MantineIcon';
 import {
     LiveSourceConnectionIcon,
     LiveSourceIcon,
-} from '../../externalConnections/liveSources/LiveSourceIcon';
+} from '../../liveSources/LiveSourceIcon';
 import { nodeTypeIcon } from './nodeTypeIcon';
 import { useComposerNodeLiveSource } from './useComposerNodeLiveSource';
 

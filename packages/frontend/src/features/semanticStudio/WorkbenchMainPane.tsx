@@ -3,16 +3,6 @@ import { IconSettings } from '@tabler/icons-react';
 import { useContext, useRef, useState, type FC, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import MantineIcon from '../../components/common/MantineIcon';
-import { useLiveSourceActions } from '../externalConnections/liveSources/liveSourceActions';
-import { LiveSourceBetaBadge } from '../externalConnections/liveSources/LiveSourceBetaBadge';
-import { LiveSourceRefreshAction } from '../externalConnections/liveSources/LiveSourceRefreshAction';
-import { LiveSourceSettings } from '../externalConnections/liveSources/LiveSourceSettings';
-import {
-    EmptyLiveSources,
-    LiveSourceSummary,
-    LiveSourcesTable,
-} from '../externalConnections/liveSources/LiveSourcesView';
-import { useManagedLiveSource } from '../externalConnections/liveSources/useManagedLiveSource';
 import {
     ExternalSourceHeaderActions,
     ExternalSourceSummary,
@@ -20,6 +10,16 @@ import {
 } from '../externalSources/components/ExternalSourcesView';
 import { useExternalSourceActions } from '../externalSources/hooks/externalSourceActions';
 import { useManagedExternalSource } from '../externalSources/hooks/useManagedExternalSource';
+import { useLiveSourceActions } from '../liveSources/liveSourceActions';
+import { LiveSourceBetaBadge } from '../liveSources/LiveSourceBetaBadge';
+import { LiveSourceRefreshAction } from '../liveSources/LiveSourceRefreshAction';
+import { LiveSourceSettings } from '../liveSources/LiveSourceSettings';
+import {
+    EmptyLiveSources,
+    LiveSourceSummary,
+    LiveSourcesTable,
+} from '../liveSources/LiveSourcesView';
+import { useManagedLiveSource } from '../liveSources/useManagedLiveSource';
 import { DraftMarksContext } from './draftMarks';
 import { LiveExploreRows } from './LiveExploreDetails';
 import {

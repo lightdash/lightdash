@@ -308,12 +308,23 @@ const resolveRef = (
     return undefined;
 };
 
+/** Fields by field id, then by their aliases; a field id always wins. */
+const toFieldMap = (fields: PgWireField[]): Map<string, PgWireField> => {
+    const byName = new Map(fields.map((f) => [f.fieldId, f]));
+    fields.forEach((field) =>
+        (field.aliases ?? []).forEach((alias) => {
+            if (!byName.has(alias)) byName.set(alias, field);
+        }),
+    );
+    return byName;
+};
+
 const unknownColumnError = (ctx: CompilerContext, ref: ExprRef) => {
     const name = ref.table ? `${ref.table.name}.${ref.name}` : ref.name;
     return new SqlCompileError(
         `Column "${name}" does not exist in table "${ctx.table.name}"`,
         `Available columns: ${ctx.table.fields
-            .map((f) => f.fieldId)
+            .map((f) => f.aliases?.[0] ?? f.fieldId)
             .slice(0, 30)
             .join(', ')}`,
     );
@@ -1061,7 +1072,7 @@ function compileSelect(
     let filterIdCounter = 0;
     const ctx: CompilerContext = {
         table,
-        fieldMap: new Map(table.fields.map((f) => [f.fieldId, f])),
+        fieldMap: toFieldMap(table.fields),
         fromNames: new Set(
             from.name.alias ? [tableName, from.name.alias] : [tableName],
         ),
@@ -1269,12 +1280,21 @@ function compileSelect(
                 });
                 metrics.push(rowCountFieldId);
             }
+            selectedSources.add(rowCountFieldId);
             columns.push({
                 name: col.alias?.name ?? 'count',
                 source: rowCountFieldId,
                 kind: 'metric',
                 type: 'count',
             });
+            if (col.alias) {
+                ctx.aliasMap.set(col.alias.name, {
+                    source: rowCountFieldId,
+                    kind: 'metric',
+                    type: 'count',
+                    field: null,
+                });
+            }
             return;
         }
         // SELECT * or SELECT table.*
@@ -1292,7 +1312,7 @@ function compileSelect(
                         type: field.type,
                         field,
                     },
-                    field.fieldId,
+                    field.aliases?.[0] ?? field.fieldId,
                 );
             }
             return;

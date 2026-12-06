@@ -1,8 +1,8 @@
 import { Box } from '@mantine/core';
 import { type ComponentProps, type FC } from 'react';
-import { useApiSourceExploreConnectionUuid } from '../../../../../../features/externalConnections/liveSources/apiSourceExplore';
-import { LiveSourceIcon } from '../../../../../../features/externalConnections/liveSources/LiveSourceIcon';
-import { useLiveSourceConnection } from '../../../../../../features/externalConnections/liveSources/useLiveSourceConnection';
+import { useApiSourceExploreConnectionUuid } from '../../../../../../features/liveSources/apiSourceExplore';
+import { LiveSourceIcon } from '../../../../../../features/liveSources/LiveSourceIcon';
+import { useLiveSourceConnection } from '../../../../../../features/liveSources/useLiveSourceConnection';
 import { ToolCallIcon } from './ToolCallIcon';
 import { getLiveSourceToolTarget } from './utils/getLiveSourceToolTarget';
 import { type ToolCallSummary } from './utils/types';

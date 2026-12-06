@@ -465,7 +465,7 @@ describe('trusted surface to persisted chart identity', () => {
                 lightdashConfig: f.config,
             } as ConstructorParameters<typeof AiAgentModel>[0]),
             featureFlagService: f.featureFlagService,
-            externalConnectionService: {
+            liveSourceService: {
                 listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
             },
             aiOrganizationSettingsService: {

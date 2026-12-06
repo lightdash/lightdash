@@ -162,7 +162,7 @@ describe('live source model YAML save check', () => {
         );
     });
 
-    it('saves custom dimensions and metrics the composer step computes', async () => {
+    it('saves custom dimensions and metrics the local step computes', async () => {
         const { check } = await firstFile('Google Analytics');
         expect(() =>
             check((model) => ({
@@ -361,6 +361,47 @@ describe('live source model YAML save check', () => {
         expect(() =>
             check(withMetric('sum_amount', { type: 'average' })),
         ).not.toThrow();
+    });
+
+    it('refuses access rules, which live explores do not enforce', async () => {
+        const { check, current } = await firstFile('Google Analytics');
+        const [dimension] = current.dimensions;
+        const [metric] = Object.keys(current.metrics ?? {});
+        expect(metric).toBeDefined();
+        const problem = problemOf(() =>
+            check((model) => ({
+                ...withMetric(metric, { any_attributes: { team: 'sales' } })(
+                    model,
+                ),
+                sql_filter:
+                    '${TABLE}.country = ${lightdash.attributes.country}',
+                required_attributes: { is_admin: 'true' },
+                dimensions: model.dimensions.map((each) =>
+                    each.name === dimension.name
+                        ? { ...each, required_attributes: { is_admin: 'true' } }
+                        : each,
+                ),
+            })),
+        );
+        expect(problem).toContain(
+            "a live source model can't have required_attributes",
+        );
+        expect(problem).toContain("a live source model can't have sql_filter");
+        expect(problem).toContain(
+            `dimension "${dimension.name}" can't have required_attributes in a live source model`,
+        );
+        expect(problem).toContain(
+            `metric "${metric}" can't have any_attributes in a live source model`,
+        );
+    });
+
+    it('refuses sql_where as well as sql_filter', async () => {
+        const { check } = await firstFile('Salesforce');
+        expect(
+            problemOf(() =>
+                check((model) => ({ ...model, sql_where: '1 = 0' })),
+            ),
+        ).toContain("a live source model can't have sql_where");
     });
 
     it('refuses YAML that is not a model', async () => {

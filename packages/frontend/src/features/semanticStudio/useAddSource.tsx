@@ -2,9 +2,9 @@
 import { type ReactNode } from 'react';
 import useHealth from '../../hooks/health/useHealth';
 import { useProject } from '../../hooks/useProject';
-import { useEnabledLiveSources } from '../externalConnections/liveSources/enabledLiveSources';
-import { useAddLiveSource } from '../externalConnections/liveSources/liveSourceActions';
 import { useExternalSourceActions } from '../externalSources/hooks/externalSourceActions';
+import { useEnabledLiveSources } from '../liveSources/enabledLiveSources';
+import { useAddLiveSource } from '../liveSources/liveSourceActions';
 import { type Kind } from './model';
 import { KindIcon } from './shared';
 import { type ViewModel } from './useSemanticStudio';

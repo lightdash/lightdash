@@ -1,6 +1,6 @@
 import {
     ApiConnectorType,
-    type ExternalConnectionListItem,
+    type LiveSourceListItem,
     type OrganizationBrand,
     type RegistryChartTypeListItem,
 } from '@lightdash/common';
@@ -480,7 +480,7 @@ const bannerGuide: SetupGuideState = {
     restoreAction: vi.fn(),
 };
 
-const postHogConnection: ExternalConnectionListItem = {
+const postHogConnection: LiveSourceListItem = {
     externalConnectionUuid: 'c1',
     projectUuid: 'p1',
     organizationUuid: 'o1',

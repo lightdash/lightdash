@@ -6,6 +6,7 @@ import {
     ApiGithubDbtWriteBack,
     ApiGithubDbtWritePreview,
     ApiJobScheduledResponse,
+    ApiLiveSqlTables,
     ApiPromotionChangesResponse,
     ApiSqlChart,
     ApiSuccessEmpty,
@@ -78,6 +79,28 @@ export class SqlRunnerController extends BaseController {
             results: await this.services
                 .getProjectService()
                 .getWarehouseTables(toSessionUser(req.account), projectUuid),
+        };
+    }
+
+    /**
+     * Get the live tables SQL can read as `live.<table>`, with their columns
+     * @summary List live tables
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/liveTables')
+    @OperationId('getLiveSqlTables')
+    async getLiveSqlTables(
+        @Path() projectUuid: string,
+        @Request() req: express.Request,
+    ): Promise<ApiLiveSqlTables> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.services
+                .getProjectService()
+                .getLiveSqlTables(req.account, projectUuid),
         };
     }
 

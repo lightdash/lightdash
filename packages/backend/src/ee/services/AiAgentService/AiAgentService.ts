@@ -753,7 +753,7 @@ import { createWritebackAgentDeliveryGuard } from '../AiWritebackService/writeba
 import { type WritebackPreviewService } from '../AiWritebackService/WritebackPreviewService';
 import type { AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import { resolveRenderableDataAppVizVersion } from '../AppGenerateService/dataAppVizRender';
-import { type ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
+import { type LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { type MobilePushNotificationService } from '../MobilePushNotificationService/MobilePushNotificationService';
 import { ProjectContextService } from '../ProjectContextService/ProjectContextService';
 import { createReviewRemediationAgentWorkGuard } from '../reviewRemediationAgentWork';
@@ -1127,10 +1127,7 @@ type AiAgentServiceDependencies = {
     analytics: LightdashAnalytics;
     asyncQueryService: AsyncQueryService;
     querySourceService: Pick<QuerySourceService, 'submitQueries'>;
-    externalConnectionService: Pick<
-        ExternalConnectionService,
-        'listLiveSourcesForExplores'
-    >;
+    liveSourceService: Pick<LiveSourceService, 'listLiveSourcesForExplores'>;
     queryHistoryModel: Pick<QueryHistoryModel, 'pollForQueryCompletion'>;
     catalogService: CatalogService;
     catalogModel: CatalogModel;
@@ -1462,7 +1459,7 @@ export class AiAgentService extends BaseService {
         'submitQueries'
     >;
 
-    private readonly externalConnectionService: AiAgentServiceDependencies['externalConnectionService'];
+    private readonly liveSourceService: AiAgentServiceDependencies['liveSourceService'];
 
     private readonly queryHistoryModel: Pick<
         QueryHistoryModel,
@@ -2311,7 +2308,7 @@ export class AiAgentService extends BaseService {
         this.analytics = dependencies.analytics;
         this.asyncQueryService = dependencies.asyncQueryService;
         this.querySourceService = dependencies.querySourceService;
-        this.externalConnectionService = dependencies.externalConnectionService;
+        this.liveSourceService = dependencies.liveSourceService;
         this.queryHistoryModel = dependencies.queryHistoryModel;
         this.catalogService = dependencies.catalogService;
         this.catalogModel = dependencies.catalogModel;
@@ -12704,7 +12701,7 @@ export class AiAgentService extends BaseService {
         agentTags: string[] | null,
     ): Promise<AgentLiveSource[]> {
         const connections = (
-            await this.externalConnectionService.listLiveSourcesForExplores(
+            await this.liveSourceService.listLiveSourcesForExplores(
                 fromSession(user),
                 projectUuid,
             )

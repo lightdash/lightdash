@@ -62,4 +62,10 @@ export const stripeConnection: LiveConnection<ApiConnectorType.STRIPE> = {
     describeTarget: ({ targetLabel }) =>
         `Stripe account${targetLabel ? ` ${targetLabel}` : ''}: charges, customers, invoices, subscriptions, refunds, disputes and balance transactions`,
     summarizeTest: summarizeStripeTest,
+    testRequest: () => ({
+        method: 'GET',
+        path: getStripeSearchPath('charges'),
+        query: { query: 'created>0', limit: '1', 'expand[]': 'total_count' },
+        body: undefined,
+    }),
 };

@@ -35,10 +35,14 @@ export type ProjectModelDocument = Omit<SemanticLayerModelCode, 'history'>;
 /** Draft changes to settle; with `model`, only that model's part of them. */
 export type DraftSelection = { changeUuids: string[]; model: string | null };
 
+/** How a live source model changed outside a draft. */
+export type LiveModelChangeKind = 'edit' | 'as_code' | 'reset' | 'backfill';
+
 /** What a change set comes from, and what it settles. */
 export type ChangeSetSource =
     | { kind: 'draft'; promptUuid: string | null; drafts: DraftSelection }
-    | { kind: 'undo'; reverts: string[] };
+    | { kind: 'undo'; reverts: string[] }
+    | { kind: LiveModelChangeKind };
 
 export type StoredDraftChange = {
     draftChangeUuid: string;
@@ -139,16 +143,54 @@ export class ProjectModelDocumentModel {
             .where(`${ProjectModelDraftChangesTableName}.status`, 'draft');
     }
 
+    /** The project's warehouse model documents; live source models are read by their source. */
     async findDocuments(projectUuid: string): Promise<ProjectModelDocument[]> {
         const rows = await this.database(ProjectModelDocumentsTableName)
             .select('name', 'content', 'document_version')
             .where('project_uuid', projectUuid)
+            .whereNull('external_connection_uuid')
             .orderBy('name');
         return rows.map(({ name, content, document_version: version }) => ({
             name,
             content,
             version,
         }));
+    }
+
+    /** A live source's model documents, read in the caller's transaction when given. */
+    async findDocumentsForLiveSource(
+        externalConnectionUuid: string,
+        trx: Knex = this.database,
+    ): Promise<ProjectModelDocument[]> {
+        const rows = await trx(ProjectModelDocumentsTableName)
+            .select('name', 'content', 'document_version')
+            .where('external_connection_uuid', externalConnectionUuid)
+            .orderBy('name');
+        return rows.map(({ name, content, document_version: version }) => ({
+            name,
+            content,
+            version,
+        }));
+    }
+
+    /** One live source model document by name, read in the caller's transaction when given; undefined when there is none. */
+    async findLiveDocument(
+        externalConnectionUuid: string,
+        name: string,
+        trx: Knex = this.database,
+    ): Promise<ProjectModelDocument | undefined> {
+        const row = await trx(ProjectModelDocumentsTableName)
+            .select('name', 'content', 'document_version')
+            .where('external_connection_uuid', externalConnectionUuid)
+            .where('name', name)
+            .first();
+        return (
+            row && {
+                name: row.name,
+                content: row.content,
+                version: row.document_version,
+            }
+        );
     }
 
     async findChangeSets(
@@ -966,27 +1008,36 @@ export class ProjectModelDocumentModel {
             source,
             readVersions,
             documents,
+            externalConnectionUuid,
             withSettled,
             ...owner
         }: DraftOwner & {
             source: ChangeSetSource;
-            /** Every stored document's version as read before the change was made. */
+            /** The version of every document the change set covers (the warehouse models, or one live source's models) as read before the change was made. */
             readVersions: Map<string, number>;
             /** Content null deletes the document. */
             documents: { name: string; content: string | null }[];
+            /** The live source whose models these are; omitted for warehouse models. */
+            externalConnectionUuid?: string;
             /** Runs in the same transaction once the draft's rows are settled; a throw writes nothing. */
             withSettled?: (trx: Knex.Transaction) => Promise<void>;
         },
-        deploy: () => Promise<T>,
+        /** Runs in the change set's transaction, so it reads the documents as written. */
+        deploy: (trx: Knex.Transaction) => Promise<T>,
     ): Promise<{ changeSetUuid: string; deployed: T }> {
         const { projectUuid, userUuid } = owner;
         return this.database.transaction(async (trx) => {
             await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [
                 `semantic-layer:${projectUuid}`,
             ]);
+            // Warehouse models and each live source's models deploy apart, so a write only goes stale when its own group changed.
             const stored = await trx(ProjectModelDocumentsTableName)
                 .select('name', 'content', 'document_version')
-                .where('project_uuid', projectUuid);
+                .where('project_uuid', projectUuid)
+                .where(
+                    'external_connection_uuid',
+                    externalConnectionUuid ?? null,
+                );
             const unchanged =
                 stored.length === readVersions.size &&
                 stored.every(
@@ -1065,6 +1116,8 @@ export class ProjectModelDocumentModel {
                     } else {
                         await trx(ProjectModelDocumentsTableName).insert({
                             project_uuid: projectUuid,
+                            external_connection_uuid:
+                                externalConnectionUuid ?? null,
                             name,
                             content,
                             document_version: version,
@@ -1089,7 +1142,7 @@ export class ProjectModelDocumentModel {
                 if (reverted !== source.reverts.length) {
                     throw new ModelDocumentsChangedError();
                 }
-            } else {
+            } else if (source.kind === 'draft') {
                 const { changeUuids } = source.drafts;
                 const present =
                     await ProjectModelDocumentModel.openDraftChanges(trx, owner)
@@ -1114,7 +1167,7 @@ export class ProjectModelDocumentModel {
             }
 
             // Deploy inside the lock so two writers never deploy out of order.
-            return { changeSetUuid, deployed: await deploy() };
+            return { changeSetUuid, deployed: await deploy(trx) };
         });
     }
 }

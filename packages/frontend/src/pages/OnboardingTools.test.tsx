@@ -2,8 +2,8 @@ import { ApiConnectorType, type HealthState } from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useExternalConnections } from '../features/externalConnections/hooks/useExternalConnections';
 import { useExternalSources } from '../features/externalSources/hooks/useExternalSources';
+import { useLiveSources } from '../features/liveSources/hooks/useLiveSources';
 import { renderWithProviders } from '../testing/testUtils';
 import OnboardingTools from './OnboardingTools';
 
@@ -33,21 +33,18 @@ const integrations = vi.hoisted(() => ({
     isError: false,
     refetch: vi.fn(),
 }));
-vi.mock(
-    '../features/externalConnections/hooks/useEnabledLiveIntegrations',
-    () => ({
-        useEnabledLiveIntegrations: () => ({
-            data: integrations.enabled,
-            isInitialLoading:
-                integrations.enabled === undefined && !integrations.isError,
-            isError: integrations.isError,
-            isFetching: false,
-            refetch: integrations.refetch,
-        }),
+vi.mock('../features/liveSources/hooks/useEnabledLiveIntegrations', () => ({
+    useEnabledLiveIntegrations: () => ({
+        data: integrations.enabled,
+        isInitialLoading:
+            integrations.enabled === undefined && !integrations.isError,
+        isError: integrations.isError,
+        isFetching: false,
+        refetch: integrations.refetch,
     }),
-);
-vi.mock('../features/externalConnections/hooks/useExternalConnections', () => ({
-    useExternalConnections: vi.fn(),
+}));
+vi.mock('../features/liveSources/hooks/useLiveSources', () => ({
+    useLiveSources: vi.fn(),
 }));
 vi.mock(
     '../features/externalSources/hooks/useExternalSources',
@@ -108,16 +105,16 @@ describe('OnboardingTools', () => {
             ApiConnectorType.GA4,
             ApiConnectorType.SEARCH_CONSOLE,
         ];
-        vi.mocked(useExternalConnections).mockReturnValue({
+        vi.mocked(useLiveSources).mockReturnValue({
             data: [],
-        } as unknown as ReturnType<typeof useExternalConnections>);
+        } as unknown as ReturnType<typeof useLiveSources>);
         vi.mocked(useExternalSources).mockReturnValue({
             data: [],
         } as unknown as ReturnType<typeof useExternalSources>);
     });
 
     it('finishes onboarding without querying external connections on an unlicensed instance', async () => {
-        vi.mocked(useExternalConnections).mockClear();
+        vi.mocked(useLiveSources).mockClear();
         renderPage(
             { license: { hasLicenseKey: false, valid: false } },
             '?step=done',
@@ -126,10 +123,10 @@ describe('OnboardingTools', () => {
         expect(
             await screen.findByRole('link', { name: 'Go to home' }),
         ).toHaveAttribute('href', '/projects/project-1/home');
-        expect(vi.mocked(useExternalConnections).mock.calls).toContainEqual([
+        expect(vi.mocked(useLiveSources).mock.calls).toContainEqual([
             undefined,
         ]);
-        expect(useExternalConnections).not.toHaveBeenCalledWith('project-1');
+        expect(useLiveSources).not.toHaveBeenCalledWith('project-1');
     });
 
     it('offers every enabled group and lets the user skip', async () => {

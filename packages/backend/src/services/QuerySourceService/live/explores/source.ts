@@ -72,7 +72,7 @@ export type LiveSourceFieldState = {
 };
 
 /** One explore of a source, named and with its fields merged, ready to curate and build. */
-export type LiveSourceModel = {
+export type LiveSourceExplore = {
     /** The model name; the explore is `<source prefix>_<name>`. */
     name: string;
     /** The model its field edits are keyed under; null for the first declared explore. */
@@ -522,10 +522,10 @@ export const getLiveSourceModels = (
     connector: ApiConnectorType,
     state: Pick<LiveSourceFieldState, 'scan'> &
         Partial<Pick<LiveSourceFieldState, 'legacy'>>,
-): LiveSourceModel[] => {
+): LiveSourceExplore[] => {
     const declared = getLiveIntegration(connector).model.explores;
     const extension = getLiveExtension(connector, state);
-    const fromCode = declared.map((definition, index): LiveSourceModel => {
+    const fromCode = declared.map((definition, index): LiveSourceExplore => {
         const fieldNames = new Set(
             [...definition.dimensions, ...definition.metrics].map(
                 ({ name }) => name,
@@ -555,7 +555,7 @@ export const getLiveSourceModels = (
         };
     });
     const fromRefresh = extension.explores.map(
-        (definition): LiveSourceModel => ({
+        (definition): LiveSourceExplore => ({
             name: definition.name,
             editModel: definition.name,
             definition,
@@ -588,8 +588,8 @@ export const pinLiveDefaults = ({
     fields,
     explores,
 }: {
-    previous: LiveSourceModel[];
-    next: LiveSourceModel[];
+    previous: LiveSourceExplore[];
+    next: LiveSourceExplore[];
     fields: LiveSourceFieldEdits;
     explores: LiveSourceExploreEdits;
 }): { fields: LiveSourceFieldEdits; explores: LiveSourceExploreEdits } =>
@@ -657,7 +657,7 @@ export const pinBuiltLiveItems = ({
     fields,
     explores,
 }: {
-    models: LiveSourceModel[];
+    models: LiveSourceExplore[];
     toExploreName: (model: string) => string;
     builtExploreNames: readonly string[];
     builtFieldIds: readonly string[];
@@ -717,17 +717,17 @@ export const getLiveRefreshSummary = ({
     next,
     toExploreName,
 }: {
-    previous: LiveSourceModel[];
-    next: LiveSourceModel[];
+    previous: LiveSourceExplore[];
+    next: LiveSourceExplore[];
     toExploreName: (model: string) => string;
 }): Omit<LiveSourceRefreshSummary, 'changes'> => {
-    const fieldNames = (model: LiveSourceModel) =>
+    const fieldNames = (model: LiveSourceExplore) =>
         [...model.definition.dimensions, ...model.definition.metrics].map(
             ({ name }) => name,
         );
     const missingFrom = (
-        from: LiveSourceModel[],
-        to: LiveSourceModel[],
+        from: LiveSourceExplore[],
+        to: LiveSourceExplore[],
     ): {
         explores: string[];
         fields: Record<string, string[]>;

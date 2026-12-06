@@ -50,8 +50,8 @@ import { EventName } from '../../types/Events';
 import {
     useLiveSourceModelFiles,
     useUploadLiveSourceModel,
-} from '../externalConnections/hooks/useLiveSourceFields';
-import { SECTION_GAP } from '../externalConnections/liveSources/settingsLayout';
+} from '../liveSources/hooks/useLiveSourceFields';
+import { SECTION_GAP } from '../liveSources/settingsLayout';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
     PIERRE_POOL_OPTIONS,

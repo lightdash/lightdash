@@ -144,3 +144,30 @@ export type ApiSourceExplore = {
      */
     capabilities?: ApiSourceCapabilities;
 };
+
+/** A column SQL may read on a live table. */
+export type LiveSqlColumn = {
+    /** The field id, which SQL always accepts. */
+    fieldId: FieldId;
+    /** The plain column name, or null when a joined table's field shares it and only the field id reads it. */
+    name: string | null;
+    label: string;
+    kind: 'dimension' | 'metric';
+    /** The dimension's type, or the metric's aggregation. */
+    type: string;
+    description: string | null;
+};
+
+/** A live explore SQL reads as `live.<name>`. */
+export type LiveSqlTable = {
+    name: string;
+    label: string;
+    description: string | null;
+    integration: ApiConnectorType;
+    columns: LiveSqlColumn[];
+};
+
+export type ApiLiveSqlTables = {
+    status: 'ok';
+    results: LiveSqlTable[];
+};

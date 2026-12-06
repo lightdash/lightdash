@@ -107,6 +107,7 @@ import {
     KnexPaginateArgs,
     KnexPaginatedData,
     LightdashError,
+    LiveExploreSwitchedOffError,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
@@ -137,9 +138,11 @@ import {
     ResultsExpiredError,
     S3Error,
     SchedulerFormat,
+    SortField,
     SqlChart,
     SupportedDbtAdapter,
     TimeFrames,
+    toLiveResultNoticesMetadata,
     TrialExpiredError,
     UnexpectedServerError,
     unmarkBraces,
@@ -420,6 +423,10 @@ import type {
     MeteredLiveSource,
 } from '../QuerySourceService/live/calls';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
+import {
+    getMetricQueryReads,
+    governLiveQuery,
+} from '../QuerySourceService/live/governance';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
 import {
     runLivePipeline,
@@ -428,8 +435,13 @@ import {
 import {
     getSingleLiveFetch,
     planLiveQuery,
+    readEveryLiveRow,
 } from '../QuerySourceService/live/pipeline/plan';
-import { getTruncatedNotice } from '../QuerySourceService/live/query/notices';
+import { runLiveSqlLocalStep } from '../QuerySourceService/live/pipeline/sqlQuery';
+import {
+    getLiveSqlNotices,
+    getTruncatedNotice,
+} from '../QuerySourceService/live/query/notices';
 import {
     getLiveQueryFailure,
     getLiveQueryOutcome,
@@ -445,6 +457,15 @@ import {
     runLiveRequest,
     type LiveQueryResult,
 } from '../QuerySourceService/live/query/run';
+import {
+    compileLiveSql,
+    compileLiveSqlRows,
+    describeLiveSql,
+    getLiveSqlTables,
+    LIVE_SQL_SCHEMA,
+    type LiveSqlChart,
+    type LiveSqlRun,
+} from '../QuerySourceService/live/sqlRunner';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import type { LiveSourceResolver } from '../QuerySourceService/sources/ApiQuerySource';
 import {
@@ -813,11 +834,19 @@ type ExecuteAsyncQueryArgs = Pick<
     organizationUuid?: string;
     // A live field value search's rows, matched to the search on our side
     liveFieldValuesMatch?: LiveFieldValuesMatch | null;
+    // SQL on a live table: what runs over the live query's rows
+    liveSql?: LiveSqlRun;
 };
 
 type ApiShapedResult = {
     rows: Record<string, unknown>[];
     columns: ResultColumns;
+    /** A pivoted SQL chart's pivot, stored as the warehouse path stores it. */
+    pivot?: {
+        valuesColumns: Record<string, PivotValuesColumn>;
+        totalColumnCount: number | undefined;
+        originalColumns: ResultColumns;
+    };
 };
 
 /**
@@ -3153,9 +3182,7 @@ export class AsyncQueryService extends ProjectService {
                               queryHistory.preAggregateFallbackReason,
                       }
                     : null,
-                ...(queryHistory.liveResultNotices
-                    ? { liveResultNotices: queryHistory.liveResultNotices }
-                    : {}),
+                ...toLiveResultNoticesMetadata(queryHistory.liveResultNotices),
             },
             status,
             pivotDetails:
@@ -4778,6 +4805,70 @@ export class AsyncQueryService extends ProjectService {
                       totalRows: pivotTotalRows,
                   }
                 : null,
+        };
+    }
+
+    /**
+     * Shapes a saved SQL chart's rows from a live table as the warehouse path
+     * shapes them, pivot included: the wrapping SQL already grouped and
+     * ranked them in DuckDB, so this hands them over as one batch.
+     */
+    private static async shapeLiveSqlChartRows(
+        chart: LiveSqlChart,
+        {
+            rows,
+            columns,
+        }: { rows: Record<string, unknown>[]; columns: ResultColumns },
+    ): Promise<ApiShapedResult> {
+        const written: Record<string, unknown>[] = [];
+        const batch: Pick<WarehouseClient, 'executeAsyncQuery'> = {
+            executeAsyncQuery: async (_args, callback) => {
+                await callback?.(
+                    rows,
+                    Object.fromEntries(
+                        Object.values(columns).map(({ reference, type }) => [
+                            reference,
+                            { type },
+                        ]),
+                    ),
+                );
+                return {
+                    queryId: null,
+                    queryMetadata: null,
+                    totalRows: rows.length,
+                    durationMs: 0,
+                    phaseTimings: {},
+                };
+            },
+        };
+        const { columns: shapedColumns, pivotDetails } =
+            await AsyncQueryService.runQueryAndTransformRows({
+                warehouseClient: batch as WarehouseClient,
+                query: '',
+                queryTags: { query_context: QueryExecutionContext.SQL_CHART },
+                write: (shapedRows) => {
+                    written.push(...shapedRows);
+                },
+                pivotConfiguration: chart.pivotConfiguration,
+                itemsMap: chart.itemsMap,
+                usedParameters: chart.usedParameters,
+                displayTimezone: null,
+                recoverStalledQuery: false,
+            });
+        return {
+            rows: written,
+            columns: shapedColumns,
+            ...(pivotDetails
+                ? {
+                      pivot: {
+                          valuesColumns: Object.fromEntries(
+                              pivotDetails.valuesColumns.entries(),
+                          ),
+                          totalColumnCount: pivotDetails.totalColumnCount,
+                          originalColumns: chart.originalColumns,
+                      },
+                  }
+                : {}),
         };
     }
 
@@ -8426,6 +8517,7 @@ export class AsyncQueryService extends ProjectService {
             dashboardFilters,
             totalConfiguration,
             authority = REQUEST_AUTHORITY,
+            liveSql,
         }: ExecuteAsyncMetricQueryArgs,
         organizationUuid: string,
         sourceQueryHistory?: QueryHistory,
@@ -8728,6 +8820,7 @@ export class AsyncQueryService extends ProjectService {
                 routingTarget: routingDecision.target,
                 composerChartSource: getComposerChartSource(authority),
                 identityEnabled,
+                ...(liveSql ? { liveSql } : {}),
                 ...(routingDecision.target === 'pre_aggregate' && {
                     preAggregationRoute: routingDecision.route,
                 }),
@@ -11709,6 +11802,89 @@ export class AsyncQueryService extends ProjectService {
             }
         }
 
+        // Combine default parameter values with request parameters first
+        const combinedParameters = await this.combineParameters(
+            projectUuid,
+            undefined,
+            parameters,
+        );
+
+        // `FROM live.<table>` on a live source runs as that source's live query, not on the warehouse
+        const liveExploreName =
+            authority.kind === 'request'
+                ? await this.findLiveSqlExploreName(projectUuid, sql)
+                : null;
+        if (liveExploreName) {
+            // A chart's pivot runs as a saved SQL chart's does
+            if (pivotConfiguration) {
+                const { appliedDashboardFilters: _, ...liveResult } =
+                    await this.executeLiveSqlChartQuery({
+                        account,
+                        projectUuid,
+                        organizationUuid,
+                        exploreName: liveExploreName,
+                        sql,
+                        pivotConfiguration,
+                        context,
+                        querySurface,
+                        invalidateCache,
+                        limit,
+                        parameters: combinedParameters,
+                        userAttributeOverrides,
+                        intrinsicUserAttributeOverrides,
+                    });
+                return liveResult;
+            }
+            const { resolvedSql, parameterReferences } =
+                await this.resolveLiveSqlReferences({
+                    account,
+                    sql,
+                    parameters: combinedParameters,
+                    userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
+                });
+            const { metricQuery, ...liveSql } = await compileLiveSql({
+                sql: resolvedSql,
+                // Compiled against what this user can see, so a refusal names no hidden field
+                explore: (
+                    await this.getExploreWithUserAccessControls(
+                        account,
+                        projectUuid,
+                        liveExploreName,
+                        organizationUuid,
+                        true,
+                        userAttributeOverrides,
+                    )
+                ).explore,
+                limit,
+            });
+            const result = await this.executeAsyncMetricQuery({
+                account,
+                projectUuid,
+                context,
+                querySurface,
+                invalidateCache,
+                parameters,
+                userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
+                metricQuery,
+                liveSql,
+            });
+            return {
+                queryUuid: result.queryUuid,
+                cacheMetadata: result.cacheMetadata,
+                parameterReferences,
+                usedParametersValues: Object.fromEntries(
+                    parameterReferences.flatMap((name) =>
+                        Object.hasOwn(combinedParameters, name)
+                            ? [[name, combinedParameters[name]]]
+                            : [],
+                    ),
+                ),
+                resolvedTimezone: null,
+            };
+        }
+
         if (
             requestedConnectionUuid !== undefined &&
             requestedConnectionUuid !== null &&
@@ -11721,13 +11897,6 @@ export class AsyncQueryService extends ProjectService {
                 'A SQL query can name a connection only in a project with multiple connections',
             );
         }
-
-        // Combine default parameter values with request parameters first
-        const combinedParameters = await this.combineParameters(
-            projectUuid,
-            undefined,
-            parameters,
-        );
 
         const {
             warehouseCredentials,
@@ -13253,6 +13422,263 @@ export class AsyncQueryService extends ProjectService {
         return { queryUuid };
     }
 
+    /**
+     * The live explore a SQL query reads as `live.<table>`, or null when it
+     * reads none, so a warehouse schema named `live` keeps working.
+     */
+    private async findLiveSqlExploreName(
+        projectUuid: string,
+        sql: string,
+    ): Promise<string | null> {
+        const [tableName, ...others] = await getLiveSqlTables(sql);
+        if (tableName === undefined) return null;
+        const explore = await this.projectModel
+            .getExploreFromCache(projectUuid, tableName)
+            .catch((e) => {
+                // A switched-off live source says so, rather than the warehouse missing the table
+                if (
+                    e instanceof NotFoundError &&
+                    !(e instanceof LiveExploreSwitchedOffError)
+                ) {
+                    return null;
+                }
+                throw e;
+            });
+        if (!explore || isExploreError(explore) || !explore.apiSource) {
+            return null;
+        }
+        if (others.length > 0) {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                `A SQL query reads one live table, but this one reads ${[
+                    tableName,
+                    ...others,
+                ]
+                    .map((name) => `${LIVE_SQL_SCHEMA}.${name}`)
+                    .join(' and ')}. Query each on its own.`,
+            );
+        }
+        return explore.name;
+    }
+
+    /** A SQL chart's pivot: from the request (SQL runner) or the chart config (saved and dashboard SQL charts). */
+    private static getSqlChartPivotConfiguration(
+        pivotConfiguration: PivotConfiguration | undefined,
+        config: SqlChart['config'] | undefined,
+    ): PivotConfiguration | undefined {
+        return (
+            pivotConfiguration ??
+            (config && !isVizTableConfig(config) && config.fieldConfig
+                ? {
+                      indexColumn: config.fieldConfig.x,
+                      valuesColumns: config.fieldConfig.y,
+                      groupByColumns: config.fieldConfig.groupBy,
+                      sortBy: config.fieldConfig.sortBy,
+                  }
+                : undefined)
+        );
+    }
+
+    /**
+     * A saved SQL chart, dashboard SQL tile or SQL runner pivot on a live table, as a thin
+     * layer: the chart's wrapping SQL (grouping, pivot, sort, dashboard
+     * filters, parameters) runs over the user's SQL as its CTE, and the whole
+     * runs as SQL on a live table does. Callers authorize the chart first.
+     */
+    /**
+     * SQL on a live table with its user attribute and parameter references
+     * replaced by their values, as DuckDB quotes them. `userSql` replaces
+     * only the user attributes, for a chart's composer to replace the
+     * parameters itself. Refuses when a parameter has no value.
+     */
+    private async resolveLiveSqlReferences({
+        account,
+        sql,
+        parameters,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+    }: {
+        account: Account;
+        sql: string;
+        parameters: ParametersValuesMap;
+        userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
+    }) {
+        const { userAttributes, intrinsicUserAttributes } =
+            applyUserAccessControlOverrides(
+                await this.getUserAttributes({ account }),
+                { userAttributeOverrides, intrinsicUserAttributeOverrides },
+            );
+        const sqlBuilder = warehouseSqlBuilderFromType(
+            SupportedDbtAdapter.DUCKDB,
+        );
+        const userSql = replaceUserAttributesAsStrings(
+            sql,
+            intrinsicUserAttributes,
+            userAttributes,
+            withValuesMarkedAsData(sqlBuilder),
+            { noWrap: true },
+        );
+        const { replacedSql, references, missingReferences } =
+            safeReplaceParametersWithSqlBuilder(
+                userSql,
+                parameters,
+                sqlBuilder,
+            );
+        if (missingReferences.size > 0) {
+            const missing = Array.from(missingReferences);
+            throw new ParameterError(
+                `Missing values for SQL parameter(s): ${missing.join(', ')}`,
+                { missingReferences: missing },
+            );
+        }
+        return {
+            sqlBuilder,
+            userSql,
+            resolvedSql: unmarkBraces(replacedSql),
+            parameterReferences: Array.from(references),
+            userAttributes,
+            intrinsicUserAttributes,
+        };
+    }
+
+    private async executeLiveSqlChartQuery({
+        account,
+        projectUuid,
+        organizationUuid,
+        exploreName,
+        sql,
+        config,
+        pivotConfiguration,
+        context,
+        querySurface,
+        invalidateCache,
+        limit,
+        parameters,
+        dashboardFilters,
+        dashboardSorts,
+        tileUuid,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+    }: {
+        account: Account;
+        projectUuid: string;
+        organizationUuid: string;
+        exploreName: string;
+        sql: string;
+        /** A saved chart's config, or the SQL runner's pivot */
+        config?: SqlChart['config'];
+        pivotConfiguration?: PivotConfiguration;
+        context: QueryExecutionContext;
+        querySurface?: QuerySurface;
+        invalidateCache?: boolean;
+        limit: number | undefined;
+        parameters: ParametersValuesMap;
+        dashboardFilters?: DashboardFilters;
+        dashboardSorts?: SortField[];
+        tileUuid?: string;
+        userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
+    }): Promise<
+        ApiExecuteAsyncSqlQueryResults & {
+            appliedDashboardFilters: DashboardFilters | undefined;
+        }
+    > {
+        const [{ explore }, references] = await Promise.all([
+            // Compiled against what this user can see, so a refusal names no hidden field
+            this.getExploreWithUserAccessControls(
+                account,
+                projectUuid,
+                exploreName,
+                organizationUuid,
+                true,
+                userAttributeOverrides,
+            ),
+            this.resolveLiveSqlReferences({
+                account,
+                sql,
+                parameters,
+                userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
+            }),
+        ]);
+        const {
+            sqlBuilder,
+            userSql,
+            resolvedSql,
+            userAttributes,
+            intrinsicUserAttributes,
+        } = references;
+        const columns = await describeLiveSql({
+            sql: resolvedSql,
+            explore,
+        });
+        const composer = new SqlQueryComposer(
+            {
+                userSql,
+                columns,
+                warehouseClient: sqlBuilder,
+                pivotConfiguration:
+                    AsyncQueryService.getSqlChartPivotConfiguration(
+                        pivotConfiguration,
+                        config,
+                    ),
+                limit,
+                parameters,
+                dashboardFilters,
+                tileUuid,
+                dashboardSorts,
+            },
+            { userAttributes, intrinsicUserAttributes },
+        );
+        const compiled = composer.compile();
+        const { metricQuery, ...liveSql } = await compileLiveSqlRows({
+            sql: composer.getSql({
+                columnLimit: this.lightdashConfig.pivotTable.maxColumnLimit,
+            }),
+            explore,
+            limit: undefined,
+        });
+        const { queryUuid, cacheMetadata } =
+            await this.runAsyncMetricQueryWithoutPermissionCheck(
+                {
+                    account,
+                    projectUuid,
+                    context,
+                    querySurface,
+                    invalidateCache,
+                    parameters,
+                    userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
+                    metricQuery,
+                    liveSql: {
+                        ...liveSql,
+                        chart: {
+                            pivotConfiguration:
+                                composer.getPivotConfiguration(),
+                            itemsMap: composer.getFields(),
+                            usedParameters: compiled.usedParameters,
+                            originalColumns: Object.fromEntries(
+                                columns.map(({ name, type }) => [
+                                    name,
+                                    { reference: name, type },
+                                ]),
+                            ),
+                        },
+                    },
+                },
+                organizationUuid,
+            );
+        return {
+            queryUuid,
+            cacheMetadata,
+            parameterReferences: Array.from(compiled.parameterReferences),
+            usedParametersValues: compiled.usedParameters,
+            resolvedTimezone: null,
+            appliedDashboardFilters: composer.getAppliedDashboardFilters(),
+        };
+    }
+
     // Live sources are wired only with a valid Enterprise licence
     private getLiveSourceResolver(): LiveSourceResolver {
         if (!this.getLiveSourceForExplore) {
@@ -13321,6 +13747,7 @@ export class AsyncQueryService extends ProjectService {
             queryComposer,
             querySurface,
             liveFieldValuesMatch,
+            liveSql,
         } = args;
         const explore = queryComposer.getExplore();
         const { apiSource } = explore;
@@ -13368,6 +13795,9 @@ export class AsyncQueryService extends ProjectService {
         await this.trackFirstQuery(account);
 
         const metricQuery = queryComposer.getMetricQuery();
+        // Permissions, once for every way a live query is written: SQL
+        // passed the same step on its parse tree
+        governLiveQuery({ explore, reads: getMetricQueryReads(metricQuery) });
         const fields = queryComposer.getFields();
         const source = await getLiveSource(
             account,
@@ -13378,13 +13808,27 @@ export class AsyncQueryService extends ProjectService {
         // The planner splits the query into vendor fetches and a composer
         // step. One fetch is the recorded call; fetches that depend on its
         // rows, such as a joined table's, run as it is shaped
-        const pipeline = planLiveQuery({
+        const plan = planLiveQuery({
             explore,
             metricQuery,
             timezone: queryComposer.getTimezone() ?? 'UTC',
             now: new Date(),
         });
+        // SQL reading the rows itself gets all of them, or a refusal
+        const pipeline = liveSql?.readsEveryRow
+            ? readEveryLiveRow(explore, plan)
+            : plan;
         const fetch = getSingleLiveFetch(pipeline);
+        const sqlLocal = liveSql?.local ?? null;
+        const sqlChart = liveSql?.chart ?? null;
+        // SQL shows no default date filter, so its result says which dates a source read
+        const notices = liveSql
+            ? getLiveSqlNotices({
+                  explore,
+                  metricQuery,
+                  label: source.integration.label,
+              })
+            : [];
         const { compiled } = fetch;
         const { queryUuid, reusable } = await this.submitLiveQuery({
             account,
@@ -13398,11 +13842,11 @@ export class AsyncQueryService extends ProjectService {
             cacheKeySql: JSON.stringify({
                 connectionUuid: fetch.query.connectionUuid,
                 compiled,
-                // The composer step shapes the cached rows unless it passes
+                // The local step shapes the cached rows unless it passes
                 // them through, which keeps today's keys
-                ...(pipeline.compose.kind === 'pass_through'
+                ...(pipeline.local.kind === 'pass_through'
                     ? {}
-                    : { compose: pipeline.compose }),
+                    : { local: pipeline.local }),
                 // What each dependent fetch reads; its keys come from the rows
                 ...(pipeline.dependentFetches?.length
                     ? {
@@ -13416,6 +13860,13 @@ export class AsyncQueryService extends ProjectService {
                       }
                     : {}),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
+                ...(sqlLocal ? { sql: sqlLocal } : {}),
+                ...(sqlChart
+                    ? {
+                          pivotConfiguration:
+                              sqlChart.pivotConfiguration ?? null,
+                      }
+                    : {}),
             }),
             context,
             querySurface,
@@ -13423,7 +13874,17 @@ export class AsyncQueryService extends ProjectService {
                 requestParameters.invalidateCache ??
                 args.invalidateCache ??
                 false,
-            history: { fields, requestParameters, metricQuery, explore },
+            // The SQL's own columns, derived from its result, or a chart's fields
+            history: {
+                fields: sqlChart?.itemsMap ?? (sqlLocal ? null : fields),
+                requestParameters,
+                metricQuery,
+                explore,
+                ...(sqlChart?.pivotConfiguration
+                    ? { pivotConfiguration: sqlChart.pivotConfiguration }
+                    : {}),
+            },
+            notices,
             toResult: async (result) => {
                 const {
                     label,
@@ -13445,6 +13906,20 @@ export class AsyncQueryService extends ProjectService {
                     label,
                     maxRows,
                 });
+                if (sqlLocal) {
+                    const sqlRows = await runLiveSqlLocalStep({
+                        local: sqlLocal,
+                        rows: shaped,
+                        limit: sqlLocal.limit,
+                        label,
+                    });
+                    return sqlChart
+                        ? AsyncQueryService.shapeLiveSqlChartRows(
+                              sqlChart,
+                              sqlRows,
+                          )
+                        : sqlRows;
+                }
                 return liveFieldValuesMatch
                     ? {
                           ...shaped,
@@ -13485,6 +13960,7 @@ export class AsyncQueryService extends ProjectService {
         querySurface,
         invalidateCache,
         history,
+        notices = [],
         toResult,
         toError,
     }: {
@@ -13504,7 +13980,14 @@ export class AsyncQueryService extends ProjectService {
             metricQuery: MetricQuery;
             /** The live explore a metric query reads; null for a raw api query. */
             explore: Explore | null;
+            /** A SQL chart's pivot, which its results are read back with. */
+            pivotConfiguration?: PivotConfiguration;
         };
+        /**
+         * What the result says besides its rows, such as the dates a source
+         * read by default; the truncated notice is added when rows were left out.
+         */
+        notices?: LiveResultNotice[];
         toResult: ApiResultShaper;
         /** Rewrites an error the request fails with, such as a refusal. */
         toError?: (error: unknown) => unknown;
@@ -13581,7 +14064,7 @@ export class AsyncQueryService extends ProjectService {
                 usedParameters: {},
                 metricQuery: history.metricQuery,
                 cacheKey,
-                pivotConfiguration: null,
+                pivotConfiguration: history.pivotConfiguration ?? null,
                 originalColumns: {},
             },
             undefined,
@@ -13633,6 +14116,7 @@ export class AsyncQueryService extends ProjectService {
                 queryCreatedAt,
                 fields: history.fields,
                 exploreName: history.explore?.name ?? null,
+                notices,
                 toResult,
                 toError,
             });
@@ -13751,6 +14235,11 @@ export class AsyncQueryService extends ProjectService {
                 live_result_notices: stored.liveResultNotices,
                 columns: stored.columns,
                 fields: fields ?? pythonColumnsToFields(stored.columns ?? {}),
+                pivot_values_columns: stored.pivotValuesColumns,
+                pivot_total_column_count: stored.pivotTotalColumnCount,
+                ...(stored.originalColumns
+                    ? { original_columns: stored.originalColumns }
+                    : {}),
             },
             account,
         );
@@ -13817,6 +14306,7 @@ export class AsyncQueryService extends ProjectService {
         queryCreatedAt,
         fields,
         exploreName,
+        notices: resultNotices = [],
         toResult,
         toError,
     }: {
@@ -13833,6 +14323,7 @@ export class AsyncQueryService extends ProjectService {
         fields: ItemsMap | null;
         /** The live explore a compiled metric query reads; null for a raw api query. */
         exploreName: string | null;
+        notices?: LiveResultNotice[];
         toResult: ApiResultShaper;
         toError?: (error: unknown) => unknown;
     }): Promise<void> {
@@ -13935,7 +14426,7 @@ export class AsyncQueryService extends ProjectService {
 
                     const { columns } = shaped;
                     // Rows past the ones read are never dropped silently
-                    const notices = result.hasMoreRows
+                    const truncated = result.hasMoreRows
                         ? [
                               getTruncatedNotice({
                                   label: source.integration.label,
@@ -13950,7 +14441,8 @@ export class AsyncQueryService extends ProjectService {
                                   ),
                               }),
                           ]
-                        : null;
+                        : [];
+                    const notices = [...resultNotices, ...truncated];
                     await this.queryHistoryModel.update(
                         queryUuid,
                         projectUuid,
@@ -13969,7 +14461,18 @@ export class AsyncQueryService extends ProjectService {
                             ),
                             columns,
                             fields: fields ?? pythonColumnsToFields(columns),
-                            live_result_notices: notices,
+                            live_result_notices:
+                                notices.length > 0 ? notices : null,
+                            ...(shaped.pivot
+                                ? {
+                                      pivot_values_columns:
+                                          shaped.pivot.valuesColumns,
+                                      pivot_total_column_count:
+                                          shaped.pivot.totalColumnCount,
+                                      original_columns:
+                                          shaped.pivot.originalColumns,
+                                  }
+                                : {}),
                         },
                         account,
                     );
@@ -17248,20 +17751,11 @@ export class AsyncQueryService extends ProjectService {
 
                     // Pivot comes from the request (SQL runner) or the chart config
                     // (saved/dashboard SQL charts).
-                    const resolvedPivotConfiguration:
-                        | PivotConfiguration
-                        | undefined =
-                        pivotConfiguration ??
-                        (config &&
-                        !isVizTableConfig(config) &&
-                        config.fieldConfig
-                            ? {
-                                  indexColumn: config.fieldConfig.x,
-                                  valuesColumns: config.fieldConfig.y,
-                                  groupByColumns: config.fieldConfig.groupBy,
-                                  sortBy: config.fieldConfig.sortBy,
-                              }
-                            : undefined);
+                    const resolvedPivotConfiguration =
+                        AsyncQueryService.getSqlChartPivotConfiguration(
+                            pivotConfiguration,
+                            config,
+                        );
 
                     const composer = new SqlQueryComposer(
                         {
@@ -17367,6 +17861,32 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             args.parameters,
         );
+
+        // `FROM live.<table>` runs as SQL on that live table, not on the warehouse
+        const liveExploreName = await this.findLiveSqlExploreName(
+            projectUuid,
+            sqlChart.sql,
+        );
+        if (liveExploreName) {
+            const { appliedDashboardFilters: _, ...liveResult } =
+                await this.executeLiveSqlChartQuery({
+                    account,
+                    projectUuid,
+                    organizationUuid: sqlChart.organization.organizationUuid,
+                    exploreName: liveExploreName,
+                    sql: sqlChart.sql,
+                    config: sqlChart.config,
+                    context,
+                    querySurface,
+                    invalidateCache,
+                    limit: limit ?? sqlChart.limit,
+                    parameters: combinedParameters,
+                    userAttributeOverrides: args.userAttributeOverrides,
+                    intrinsicUserAttributeOverrides:
+                        args.intrinsicUserAttributeOverrides,
+                });
+            return liveResult;
+        }
 
         const {
             warehouseCredentials,
@@ -17580,6 +18100,50 @@ export class AsyncQueryService extends ProjectService {
             tileParameterLayer.dashboardValues,
             projectParameters,
         );
+        const resolvedDashboardFilters = await resolveDashboardDateFilters({
+            tileUuid,
+            dashboardFilters,
+            findExploreContainingTable: (tableName) =>
+                this.projectModel.findExploreContainingTable(
+                    projectUuid,
+                    tableName,
+                ),
+        });
+
+        // `FROM live.<table>` runs as SQL on that live table, not on the warehouse
+        const liveExploreName = await this.findLiveSqlExploreName(
+            projectUuid,
+            savedChart.sql,
+        );
+        if (liveExploreName) {
+            const liveResult = await this.executeLiveSqlChartQuery({
+                account,
+                projectUuid,
+                organizationUuid: savedChart.organization.organizationUuid,
+                exploreName: liveExploreName,
+                sql: savedChart.sql,
+                config: savedChart.config,
+                context,
+                querySurface,
+                invalidateCache,
+                limit: limit ?? savedChart.limit,
+                parameters: combinedParameters,
+                dashboardFilters: resolvedDashboardFilters,
+                dashboardSorts,
+                tileUuid,
+                userAttributeOverrides: args.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    args.intrinsicUserAttributeOverrides,
+            });
+            return {
+                ...liveResult,
+                appliedDashboardFilters: liveResult.appliedDashboardFilters ?? {
+                    metrics: [],
+                    dimensions: [],
+                    tableCalculations: [],
+                },
+            };
+        }
 
         const {
             warehouseCredentials,
@@ -17602,15 +18166,7 @@ export class AsyncQueryService extends ProjectService {
             sql: savedChart.sql,
             config: savedChart.config,
             tileUuid,
-            dashboardFilters: await resolveDashboardDateFilters({
-                tileUuid,
-                dashboardFilters,
-                findExploreContainingTable: (tableName) =>
-                    this.projectModel.findExploreContainingTable(
-                        projectUuid,
-                        tableName,
-                    ),
-            }),
+            dashboardFilters: resolvedDashboardFilters,
             dashboardSorts,
             limit: limit ?? savedChart.limit,
             parameters: combinedParameters,

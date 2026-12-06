@@ -129,6 +129,9 @@ type ExternalConnectionCoder = {
         secret?: string,
         force?: boolean,
     ): Promise<ApiExternalConnectionAsCodeUpsertResponse['results']>;
+};
+
+type LiveSourceCoder = {
     downloadLiveSources(
         account: RegisteredAccount,
         projectUuid: string,
@@ -153,6 +156,7 @@ type ExternalConnectionCoder = {
         slug: string,
         model: string,
         yaml: string,
+        baseVersion?: number,
     ): Promise<ApiLiveSourceModelAsCodeUpsertResponse['results']>;
 };
 
@@ -1002,7 +1006,7 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .downloadLiveSources(req.account, projectUuid, slugs, offset),
         );
     }
@@ -1027,7 +1031,7 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .downloadLiveSourceModels(req.account, projectUuid, slug),
         );
     }
@@ -1460,7 +1464,7 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .upsertLiveSource(
                     req.account,
                     projectUuid,
@@ -1494,13 +1498,14 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .upsertLiveSourceModel(
                     req.account,
                     projectUuid,
                     slug,
                     model,
                     body.yaml,
+                    body.baseVersion,
                 ),
         );
     }

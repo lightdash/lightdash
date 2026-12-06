@@ -1,5 +1,5 @@
 import { QuerySourceType, type SourceQuery } from '@lightdash/common';
-import { useLiveSourceExplore } from '../../externalConnections/liveSources/apiSourceExplore';
+import { useLiveSourceExplore } from '../../liveSources/apiSourceExplore';
 import { LIVE_SOURCE_LABEL, nodeTypeLabelOf } from './groupPipeline';
 
 /** The live source a semantic node's explore reads, or null for any other node. */

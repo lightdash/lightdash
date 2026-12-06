@@ -42,10 +42,10 @@ import { useMergeNodeCopy } from '../../../../../../../features/composerCharts/l
 import {
     useApiSourceExploreConnectionUuid,
     useLiveSourceExplore,
-} from '../../../../../../../features/externalConnections/liveSources/apiSourceExplore';
-import { getLiveSource } from '../../../../../../../features/externalConnections/liveSources/liveSourceCatalog';
-import { LiveSourceIcon } from '../../../../../../../features/externalConnections/liveSources/LiveSourceIcon';
-import { useLiveSourceConnection } from '../../../../../../../features/externalConnections/liveSources/useLiveSourceConnection';
+} from '../../../../../../../features/liveSources/apiSourceExplore';
+import { getLiveSource } from '../../../../../../../features/liveSources/liveSourceCatalog';
+import { LiveSourceIcon } from '../../../../../../../features/liveSources/LiveSourceIcon';
+import { useLiveSourceConnection } from '../../../../../../../features/liveSources/useLiveSourceConnection';
 import { useUiStrings } from '../../../../../../providers/Embed/useUiStrings';
 import shimmerStyles from '../../shimmer.module.css';
 import {

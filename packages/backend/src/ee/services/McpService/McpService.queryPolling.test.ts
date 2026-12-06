@@ -1118,6 +1118,37 @@ describe('MCP async query polling', () => {
         });
     });
 
+    it('tells the agent what a live source result notes from run_sql', async () => {
+        const { asyncQueryService } = makeMcpService();
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({ queryUuid });
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(QueryHistoryStatus.READY),
+        );
+        asyncQueryService.getAsyncQueryResults.mockResolvedValue({
+            status: QueryHistoryStatus.READY,
+            rows: [{ one: { value: { raw: 1, formatted: '1' } } }],
+            columns: { one: { reference: 'one' } },
+            metadata: {
+                liveResultNotices: [
+                    {
+                        type: 'default_date_range',
+                        days: 30,
+                        message: 'PostHog read the last 30 days.',
+                    },
+                ],
+            },
+        });
+
+        const result = await getToolCallback(McpToolName.RUN_SQL)(
+            { sql: 'select 1', limit: 10 },
+            extra,
+        );
+
+        expect(JSON.stringify(result)).toContain(
+            'Live source notes, tell the user: PostHog read the last 30 days.',
+        );
+    });
+
     it('rejects inaccessible header project overrides', async () => {
         const { projectService } = makeMcpService();
         const deniedUser = {

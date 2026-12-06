@@ -273,6 +273,7 @@ export type ModelManifest = {
     serviceAccountModel: unknown;
     scimRequestLogModel: unknown;
     externalConnectionModel: unknown;
+    liveSourceModel: unknown;
     schedulerAiAugmentationModel: unknown;
     dataAppAnalysisModel: unknown;
     appStateModel: unknown;
@@ -1463,6 +1464,10 @@ export class ModelRepository
 
     public getExternalConnectionModel<ModelImplT>(): ModelImplT {
         return this.getModel('externalConnectionModel');
+    }
+
+    public getLiveSourceModel<ModelImplT>(): ModelImplT {
+        return this.getModel('liveSourceModel');
     }
 
     public getSpotlightTableConfigModel(): SpotlightTableConfigModel {

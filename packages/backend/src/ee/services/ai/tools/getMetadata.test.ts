@@ -1,11 +1,14 @@
 import {
+    ApiConnectorType,
     DimensionType,
+    ExploreType,
     FieldType,
     FilterOperator,
     MetricType,
     SupportedDbtAdapter,
     TimeFrames,
     toolGetMetadataOutputSchema,
+    type ApiSourceExplore,
     type Explore,
     type ModelRequiredFilterRule,
 } from '@lightdash/common';
@@ -663,6 +666,64 @@ describe('getMetadata warehouse tables', () => {
         expect(output.result).toContain(
             '  warehouse table: none (custom SQL source)',
         );
+    });
+});
+
+describe('getMetadata live source tables', () => {
+    const liveExplore = (integration: ApiConnectorType) => {
+        const explore = makeExplore({});
+        explore.tables.orders.sqlTable = 'events';
+        explore.type = ExploreType.API_SOURCE;
+        explore.apiSource = {
+            integration,
+            fields: {},
+            dateRange: { fieldId: 'orders_created_at', defaultDays: 30 },
+        } as unknown as ApiSourceExplore;
+        return explore;
+    };
+
+    it('gives a SQL-kind live source its live table, with how SQL runs on it', async () => {
+        const output = await execute(liveExplore(ApiConnectorType.POSTHOG), [
+            { type: 'explore', exploreIds: ['sales'] },
+        ]);
+
+        expect(output.result).toContain(
+            [
+                '  warehouse table: live.sales',
+                "  live SQL: DuckDB SQL whose columns are this table's field ids. The SELECT reading it runs as a live query when it only selects fields and metrics, filters, groups and sorts; CTEs, subqueries, window functions, CASE and arithmetic run in DuckDB over its rows. A SELECT without totals is one row per record, grouped only by GROUP BY or DISTINCT, and SELECT * is every column without metrics. Read it once, joined with nothing but its own CTEs",
+                '  live SQL row cap: 49,999 rows per live query; past it the query refuses, never samples',
+                '  live SQL default dates: without a WHERE on orders_created_at it reads the last 30 days',
+                '',
+            ].join('\n'),
+        );
+        expect(output.structuredContent).toMatchObject({
+            explores: [
+                {
+                    warehouseTables: [
+                        { table: 'orders', warehouseTable: 'live.sales' },
+                    ],
+                },
+            ],
+        });
+    });
+
+    it('gives a Reports live source its live table, with how GROUP BY sets the grain', async () => {
+        const output = await execute(liveExplore(ApiConnectorType.GA4), [
+            { type: 'explore', exploreIds: ['sales'] },
+        ]);
+
+        expect(output.result).toContain(
+            "  warehouse table: live.sales\n  live SQL: a Reports table: one SELECT of its field ids as columns FROM this one table, with no CTEs, subqueries or window functions; GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM aggregates only additive columns; MIN, MAX, COUNT(*), AVG, COUNT(DISTINCT) and SELECT * refuse\n",
+        );
+        expect(output.structuredContent).toMatchObject({
+            explores: [
+                {
+                    warehouseTables: [
+                        { table: 'orders', warehouseTable: 'live.sales' },
+                    ],
+                },
+            ],
+        });
     });
 });
 

@@ -18,13 +18,12 @@ import {
     type LiveSourceAccessRule,
     type MetricQuery,
     type ResultColumns,
-    type SortField,
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { isPlainObject, memoize } from 'es-toolkit/compat';
 import { type LiveCatalog } from '../catalog/catalog';
-import { tooManyRowsError } from '../query/rows';
+import { translateLqlFields } from '../lql/translate';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveCapabilities } from '../types';
 import {
@@ -50,8 +49,8 @@ import {
 import {
     getLiveSourceCatalog,
     getLiveSourceModels,
+    type LiveSourceExplore,
     type LiveSourceFieldState,
-    type LiveSourceModel,
 } from './source';
 import {
     parseLiveSourceStoredModel,
@@ -125,11 +124,17 @@ const buildDefinitionExplore = (
         | 'definitionHash'
         | 'aiHint'
         | 'tags'
+        | 'vendorSql'
     >,
 ) => {
     const { baseVersion, capabilities } = getLiveBaseLayer(connector);
+    const { semantics } = getLiveIntegration(connector).query;
     return buildLiveExplore({
         ...args,
+        // A vendor whose `=` ignores case filters that way everywhere
+        ...(semantics?.stringEquality === 'case_insensitive'
+            ? { caseSensitive: false as const }
+            : {}),
         integration: connector,
         baseVersion,
         capabilities,
@@ -319,7 +324,7 @@ const getStoredLiveModel = ({
 }: {
     storedModels: LiveSourceStoredModels;
     catalog: LiveCatalog | undefined;
-    model: LiveSourceModel;
+    model: LiveSourceExplore;
 }) => {
     const saved = Object.hasOwn(storedModels, model.name)
         ? storedModels[model.name]
@@ -413,6 +418,8 @@ export const buildLiveExplores = ({
     aiHint,
     accessRule = null,
     tags,
+    vendorSql,
+    onlyStored = false,
 }: {
     connectionUuid: string;
     sourceName: string;
@@ -429,10 +436,16 @@ export const buildLiveExplores = ({
     accessRule?: LiveSourceAccessRule | null;
     /** The source's tags, carried by each of its explores. */
     tags?: string[];
+    /** Composed fields' SQL in the vendor's dialect, from `translateLiveComposedSql`; omitted, they stay local. */
+    vendorSql?: Record<string, string | null>;
+    /** Build only the models with stored YAML, as when the source's models are kept in Semantic Studio. */
+    onlyStored?: boolean;
 }): Explore[] => {
     const { connector } = apiSource;
     const models = getLiveSourceModels(connector, state).filter((model) =>
-        isLiveExploreInUse(state.explores, model.name, model.onByDefault),
+        onlyStored
+            ? Object.hasOwn(storedModels, model.name)
+            : isLiveExploreInUse(state.explores, model.name, model.onByDefault),
     );
     const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
         ? getLiveSourceCatalog(connector, state)
@@ -469,6 +482,7 @@ export const buildLiveExplores = ({
                         ...new Set([...(aiHint ?? []), ...stored.aiHints]),
                     ],
                     tags,
+                    vendorSql,
                 }),
                 accessRule,
             );
@@ -518,7 +532,7 @@ export const buildLiveExplores = ({
 /**
  * Compiles a metric query on a live source explore into its
  * integration's request. Callers refuse the query first, with
- * `assertLiveQuery` or the composer-aware check, so it runs once.
+ * `assertLiveQuery` or the local-step-aware check, so it runs once.
  */
 export const compileLiveMetricQuery = ({
     explore,
@@ -526,6 +540,7 @@ export const compileLiveMetricQuery = ({
     timezone,
     now,
     readsEveryRow,
+    listsRecords,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
@@ -533,6 +548,8 @@ export const compileLiveMetricQuery = ({
     now: Date;
     /** See `LiveCompileArgs.readsEveryRow`. */
     readsEveryRow?: boolean;
+    /** See `LiveCompileArgs.listsRecords`. */
+    listsRecords?: boolean;
 }): CompiledLiveQuery => {
     const { apiSource } = explore;
     if (!apiSource) {
@@ -546,6 +563,7 @@ export const compileLiveMetricQuery = ({
     const {
         query,
         localSorts = [],
+        localFilters = [],
         fieldIdsByColumn = Object.fromEntries(
             [...metricQuery.dimensions, ...metricQuery.metrics].map(
                 (fieldId) => [getApiName(apiSource, fieldId), fieldId],
@@ -558,6 +576,7 @@ export const compileLiveMetricQuery = ({
         timezone,
         now,
         ...(readsEveryRow ? { readsEveryRow } : {}),
+        ...(listsRecords ? { listsRecords } : {}),
     });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(
@@ -581,57 +600,21 @@ export const compileLiveMetricQuery = ({
     };
     return {
         query,
+        // Rows filtered on our side are read up to the cap, as sorted ones are
         requestLimit: getLiveRequestLimit(
             metricQuery.limit,
-            localSorts,
+            localFilters.length > 0 ? localFilters : localSorts,
             limits.maxRows,
         ),
         limit: metricQuery.limit,
         fieldIdsByColumn,
         localSorts,
+        localFilters,
         ...(periodFormats
             ? { periodColumns: getPeriodColumns(periodFormats) }
             : {}),
     };
 };
-
-/** Orders two values: numbers numerically, others as text, missing ones last. */
-export const compareValues = (left: unknown, right: unknown): number => {
-    if (left === right) {
-        return 0;
-    }
-    if (left === null || left === undefined) {
-        return 1;
-    }
-    if (right === null || right === undefined) {
-        return -1;
-    }
-    if (typeof left === 'number' && typeof right === 'number') {
-        return left - right;
-    }
-    return String(left).localeCompare(String(right));
-};
-
-export const sortRows = (rows: Record<string, unknown>[], sorts: SortField[]) =>
-    sorts.length === 0
-        ? rows
-        : [...rows].sort((left, right) => {
-              const order = sorts
-                  .map(({ fieldId, descending }) => {
-                      const comparison = compareValues(
-                          left[fieldId],
-                          right[fieldId],
-                      );
-                      // Missing values stay last in either direction
-                      const isMissing =
-                          left[fieldId] == null || right[fieldId] == null;
-                      return descending && !isMissing
-                          ? -comparison
-                          : comparison;
-                  })
-                  .find((comparison) => comparison !== 0);
-              return order ?? 0;
-          });
 
 const DAY_MS = 86_400_000;
 
@@ -670,31 +653,10 @@ export const toPeriodStart = (
 };
 
 /**
- * Refuses a result sorted on our side when the API kept rows back: the sort
- * would rank only the rows read, so the top rows shown could be the wrong
- * ones. A result in the API's own order only loses rows past its limit.
- */
-export const assertLiveResultComplete = ({
-    compiled,
-    hasMoreRows,
-    label,
-    maxRows,
-}: {
-    compiled: Pick<CompiledLiveQuery, 'localSorts'>;
-    hasMoreRows: boolean;
-    label: string;
-    maxRows: number;
-}): void => {
-    if (hasMoreRows && compiled.localSorts.length > 0) {
-        throw tooManyRowsError({ label, maxRows });
-    }
-};
-
-/**
  * A result column's type: a dimension's own, or a metric's, where a minimum
  * or maximum of a date stays a date.
  */
-const toResultColumnType = (
+export const toResultColumnType = (
     field: ItemsMap[string] | undefined,
     fields: ItemsMap,
 ): DimensionType => {
@@ -710,7 +672,7 @@ const toResultColumnType = (
         : DimensionType.NUMBER;
 };
 
-/** The connector's rows as result rows keyed by field id, sorted and limited. */
+/** The connector's rows as result rows keyed by field id, limited. */
 export const toLiveResult = ({
     compiled,
     rows,
@@ -746,10 +708,7 @@ export const toLiveResult = ({
         }),
     );
     return {
-        rows: sortRows(resultRows, compiled.localSorts).slice(
-            0,
-            compiled.limit,
-        ),
+        rows: resultRows.slice(0, compiled.limit),
         columns,
     };
 };
@@ -793,3 +752,25 @@ export const findSwitchedOffLiveExplore = (
                 })),
         )
         .at(0);
+
+/**
+ * The vendor's translation of each composed field's LQL across the
+ * explores built without one, for `buildLiveExplores`' `vendorSql`. An
+ * integration with no LQL dialect gets none, so its fields stay local.
+ */
+export const translateLiveComposedSql = async (
+    explores: Explore[],
+): Promise<Record<string, string | null>> => {
+    const [apiSource] = explores.flatMap((explore) =>
+        explore.apiSource ? [explore.apiSource] : [],
+    );
+    const dialect =
+        apiSource && getLiveIntegration(apiSource.integration).query.lql;
+    if (!dialect) return {};
+    const sqls = explores.flatMap((explore) =>
+        Object.values(explore.apiSource?.fields ?? {}).flatMap(({ local }) =>
+            local ? [local.sql] : [],
+        ),
+    );
+    return sqls.length > 0 ? translateLqlFields(sqls, dialect) : {};
+};

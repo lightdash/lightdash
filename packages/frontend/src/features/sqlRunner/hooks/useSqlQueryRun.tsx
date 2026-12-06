@@ -1,5 +1,6 @@
 import {
     type ApiError,
+    type LiveResultNotice,
     type ParametersValuesMap,
     type RawResultRow,
     type SqlRunnerBody,
@@ -20,6 +21,7 @@ export type ResultsAndColumns = {
     results: RawResultRow[];
     columns: VizColumn[];
     durationMs: number | null;
+    liveResultNotices?: LiveResultNotice[] | null;
 };
 
 type UseSqlQueryRunParams = {

@@ -31,11 +31,6 @@ const CONNECTION_MESSAGES: CreateMessages = {
     failed: 'Failed to create connection',
 };
 
-export const LIVE_SOURCE_CREATE_MESSAGES: CreateMessages = {
-    created: 'Live source added',
-    failed: "Couldn't add the live source",
-};
-
 export const useCreateExternalConnection = (
     messages: CreateMessages = CONNECTION_MESSAGES,
 ) => {
@@ -45,12 +40,8 @@ export const useCreateExternalConnection = (
     return useMutation<ExternalConnection, ApiError, CreateParams>({
         mutationFn: (args: CreateParams) =>
             createExternalConnection(lightdashApi, args),
-        onSuccess: async (connection, variables) => {
-            await invalidateSavedConnection(
-                queryClient,
-                variables.projectUuid,
-                connection,
-            );
+        onSuccess: async (_connection, variables) => {
+            await invalidateSavedConnection(queryClient, variables.projectUuid);
             showToastSuccess({ title: messages.created });
         },
         onError: ({ error }) => {

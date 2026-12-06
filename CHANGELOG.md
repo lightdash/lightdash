@@ -1,3 +1,157 @@
+# [3.546.0](https://github.com/lightdash/lightdash/compare/3.545.0...3.546.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **semantic-studio:** check versions only within the models a change set deploys ([#34340](https://github.com/lightdash/lightdash/issues/34340)) ([38124a7](https://github.com/lightdash/lightdash/commit/38124a7d256f37736f5e7050e5072cbdc4ea0a29))
+
+
+### Features
+
+* **cli:** refuse uploading a live model file changed since download ([#34346](https://github.com/lightdash/lightdash/issues/34346)) ([03d0dde](https://github.com/lightdash/lightdash/commit/03d0ddecbf8bfbd05a7125e03fcdf2a9f3c9251e))
+* **live-sources:** build live explores from model documents behind a flag ([#34342](https://github.com/lightdash/lightdash/issues/34342)) ([db38a95](https://github.com/lightdash/lightdash/commit/db38a959226b1fb2312c722a2bc19de56a7c6c5a))
+* **live-sources:** keep live models only in model documents ([#34343](https://github.com/lightdash/lightdash/issues/34343)) ([c8f03dd](https://github.com/lightdash/lightdash/commit/c8f03ddf1ac32f2a119da0c24472789170d2e1a6))
+* **live-sources:** store a new live source's starting models as documents ([#34344](https://github.com/lightdash/lightdash/issues/34344)) ([89c5c9f](https://github.com/lightdash/lightdash/commit/89c5c9f6fdd42cdf9de231b0200c01db42bbbba2))
+* **semantic-studio:** let model documents belong to a live source ([#34339](https://github.com/lightdash/lightdash/issues/34339)) ([f72c755](https://github.com/lightdash/lightdash/commit/f72c7553ded757971dd7be56bc8693f8d16d728a))
+
+# [3.545.0](https://github.com/lightdash/lightdash/compare/3.544.0...3.545.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** list and autocomplete live tables in the SQL runner ([#34362](https://github.com/lightdash/lightdash/issues/34362)) ([4cfe08c](https://github.com/lightdash/lightdash/commit/4cfe08cdc1d3e1458fbb7077199a623e1e04c60d))
+* **live-sources:** read every row up to the cap for SQL without a LIMIT ([#34359](https://github.com/lightdash/lightdash/issues/34359)) ([61e1e9d](https://github.com/lightdash/lightdash/commit/61e1e9d8cf22b644eefbb2640c4f76b467f1d8ac))
+* **live-sources:** read SELECTs without totals at one row per record in SQL on live tables ([#34360](https://github.com/lightdash/lightdash/issues/34360)) ([6c9067b](https://github.com/lightdash/lightdash/commit/6c9067be4cf8b8fb55395b0fe678744b2868f105))
+
+# [3.544.0](https://github.com/lightdash/lightdash/compare/3.543.2...3.544.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** accept inclusive date bounds on PostHog live tables ([#34353](https://github.com/lightdash/lightdash/issues/34353)) ([a72e781](https://github.com/lightdash/lightdash/commit/a72e78168796b6c4344240cfe2694a23c5f35900))
+* **live-sources:** keep outer filters, BETWEEN and Reports MIN/MAX correct in SQL on live tables ([#34357](https://github.com/lightdash/lightdash/issues/34357)) ([ab0b3aa](https://github.com/lightdash/lightdash/commit/ab0b3aaafff48e49865acc2c043b13fdafdee32a))
+* **live-sources:** read Monday week columns for DATE_TRUNC week on Reports live tables ([#34354](https://github.com/lightdash/lightdash/issues/34354)) ([d5d44d8](https://github.com/lightdash/lightdash/commit/d5d44d8a0c1b96d6182d50142297566a7028c878))
+
+
+### Features
+
+* **live-sources:** read plain column names in SQL on live tables ([#34355](https://github.com/lightdash/lightdash/issues/34355)) ([3043678](https://github.com/lightdash/lightdash/commit/3043678bb5611fa3917466288d46b06586f2b39c))
+* **live-sources:** return AS names in SQL on live tables ([#34356](https://github.com/lightdash/lightdash/issues/34356)) ([96fb95e](https://github.com/lightdash/lightdash/commit/96fb95eb9649f5ea6c097ab2827a8fffb5c2c1b8))
+
+## [3.543.2](https://github.com/lightdash/lightdash/compare/3.543.1...3.543.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** keep live source models uploaded before the source is connected ([#34316](https://github.com/lightdash/lightdash/issues/34316)) ([9e9bc06](https://github.com/lightdash/lightdash/commit/9e9bc064cfb5a08991acaf7bf50336a03abb5031))
+
+## [3.543.1](https://github.com/lightdash/lightdash/compare/3.543.0...3.543.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** refuse access rules a live source model can't enforce ([#34312](https://github.com/lightdash/lightdash/issues/34312)) ([778d76a](https://github.com/lightdash/lightdash/commit/778d76ae7b72664bb7beb76cc85fcba45b62e51c))
+* **live-sources:** refuse live explores on the legacy run and field search paths ([#34313](https://github.com/lightdash/lightdash/issues/34313)) ([8d94422](https://github.com/lightdash/lightdash/commit/8d9442235511ab1c0fa73bb2daff7e69c3493eee))
+* **live-sources:** test a saved source only with its integration's own request ([#34311](https://github.com/lightdash/lightdash/issues/34311)) ([ec34f8b](https://github.com/lightdash/lightdash/commit/ec34f8bc523fdf4efe591e5d5719f04798a7ba40))
+
+# [3.543.0](https://github.com/lightdash/lightdash/compare/3.542.0...3.543.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** keep a live source's admin settings in its YAML file ([#34314](https://github.com/lightdash/lightdash/issues/34314)) ([b3f5a33](https://github.com/lightdash/lightdash/commit/b3f5a33e90213bec4aa735b58479c601ddcf223f))
+
+# [3.542.0](https://github.com/lightdash/lightdash/compare/3.541.0...3.542.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** live sources get their own CLI flags and as-code service ([#34309](https://github.com/lightdash/lightdash/issues/34309)) ([3c0ff01](https://github.com/lightdash/lightdash/commit/3c0ff01a1089ba4eea39af085ae7bdb4e022006e))
+
+# [3.541.0](https://github.com/lightdash/lightdash/compare/3.540.0...3.541.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** add /live-sources routes and deprecate live-only external connection routes ([#34303](https://github.com/lightdash/lightdash/issues/34303)) ([e90e32f](https://github.com/lightdash/lightdash/commit/e90e32faa574a8570bd74dee93bb762604d90990))
+* **live-sources:** call /live-sources routes from the live source frontend ([#34305](https://github.com/lightdash/lightdash/issues/34305)) ([8a5b617](https://github.com/lightdash/lightdash/commit/8a5b61782a3ffdee9f04396f8808146227a7dd82))
+
+# [3.540.0](https://github.com/lightdash/lightdash/compare/3.539.0...3.540.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** fire live_source lifecycle events ([#34299](https://github.com/lightdash/lightdash/issues/34299)) ([7773796](https://github.com/lightdash/lightdash/commit/7773796a40c2eb2437abb5ad8c220a0f4deb76c6))
+
+# [3.539.0](https://github.com/lightdash/lightdash/compare/3.538.0...3.539.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** run full SQL on live tables, with DuckDB for what the vendor can't ([#34254](https://github.com/lightdash/lightdash/issues/34254)) ([18a3ad3](https://github.com/lightdash/lightdash/commit/18a3ad330c08e937a978a25ec4958239884ce542)), closes [#34256](https://github.com/lightdash/lightdash/issues/34256)
+
+# [3.538.0](https://github.com/lightdash/lightdash/compare/3.537.0...3.538.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** parse live SQL with DuckDB and govern every live query ([#34246](https://github.com/lightdash/lightdash/issues/34246)) ([59edc18](https://github.com/lightdash/lightdash/commit/59edc189a3ced322e116c43dcd72ecf845518f71))
+* **live-sources:** query Reports live tables in SQL, with GROUP BY setting the grain ([#34249](https://github.com/lightdash/lightdash/issues/34249)) ([4af0290](https://github.com/lightdash/lightdash/commit/4af02905b51ea22062c6cf3f8b40925403c6348f))
+* **live-sources:** translate PostHog YAML fields from LQL to HogQL ([#34251](https://github.com/lightdash/lightdash/issues/34251)) ([07987df](https://github.com/lightdash/lightdash/commit/07987df7fded2284f47065d24e8bdccf07afa541))
+
+# [3.537.0](https://github.com/lightdash/lightdash/compare/3.536.0...3.537.0) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** limit native queries on live sources to project admins ([#34242](https://github.com/lightdash/lightdash/issues/34242)) ([e80dd79](https://github.com/lightdash/lightdash/commit/e80dd79c4486933712db5f91332eaa1b5eb469ec))
+* **live-sources:** say the narrow-by hint once in row-cap refusals ([#34247](https://github.com/lightdash/lightdash/issues/34247)) ([f7f8343](https://github.com/lightdash/lightdash/commit/f7f83434280d75d9405b081520f09d6e60d896aa))
+
+
+### Features
+
+* **live-sources:** run Salesforce CASE fields across lookup joins ([#34245](https://github.com/lightdash/lightdash/issues/34245)) ([c58c63e](https://github.com/lightdash/lightdash/commit/c58c63e7844c318b2128c6dd57f5fee01484c928))
+
+# [3.536.0](https://github.com/lightdash/lightdash/compare/3.535.1...3.536.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** Salesforce computes fields SOQL can't express in the local step ([#34243](https://github.com/lightdash/lightdash/issues/34243)) ([bef096e](https://github.com/lightdash/lightdash/commit/bef096ec535f6c899de2d561774b8972ed5dc9ed))
+
+## [3.535.1](https://github.com/lightdash/lightdash/compare/3.535.0...3.535.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** show Google Ads error codes and log Google failures ([#34044](https://github.com/lightdash/lightdash/issues/34044)) ([9f602c4](https://github.com/lightdash/lightdash/commit/9f602c429756f7593af2d2668178b00c54f1b9f4))
+
+# [3.535.0](https://github.com/lightdash/lightdash/compare/3.534.0...3.535.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** join reports of one live source in the local step ([#34220](https://github.com/lightdash/lightdash/issues/34220)) ([aeac62c](https://github.com/lightdash/lightdash/commit/aeac62c3f0030e7a8b0dd027971fa7312001cea3))
+
+# [3.534.0](https://github.com/lightdash/lightdash/compare/3.533.0...3.534.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** agents see the live table SQL reads for SQL-kind live sources ([#34226](https://github.com/lightdash/lightdash/issues/34226)) ([a3bb780](https://github.com/lightdash/lightdash/commit/a3bb780f607da980d9c91d7fa1b790b0872ea147))
+* **live-sources:** join Salesforce models along lookups in one SOQL query ([#34224](https://github.com/lightdash/lightdash/issues/34224)) ([b9058bf](https://github.com/lightdash/lightdash/commit/b9058bfde6c7c9e5e6fc0c17b7c14fe848f5b8ef))
+* **live-sources:** run stored YAML custom fields in PostHog's HogQL ([#34219](https://github.com/lightdash/lightdash/issues/34219)) ([81de343](https://github.com/lightdash/lightdash/commit/81de3439ef9691d2cfd7b1418577e1653399cc54))
+* **live-sources:** run whole Salesforce live queries in SOQL, refusing what it can't express ([#34222](https://github.com/lightdash/lightdash/issues/34222)) ([0acaf69](https://github.com/lightdash/lightdash/commit/0acaf69feec2b4c859dfd446cbbaab3a553f5640))
+* **live-sources:** SQL reads Records live tables, with COUNT(*) as the table Count ([#34228](https://github.com/lightdash/lightdash/issues/34228)) ([a98ad17](https://github.com/lightdash/lightdash/commit/a98ad172f590b8e2f144581958cd06ba031eea86))
+* **live-sources:** SQL runner runs SQL on SQL-kind live tables as live queries ([#34225](https://github.com/lightdash/lightdash/issues/34225)) ([f4e8cb2](https://github.com/lightdash/lightdash/commit/f4e8cb2df662749b13ca60f4b89270716df4077c))
+
+# [3.533.0](https://github.com/lightdash/lightdash/compare/3.532.0...3.533.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** run the live query's local step as one DuckDB query ([#34221](https://github.com/lightdash/lightdash/issues/34221)) ([0314822](https://github.com/lightdash/lightdash/commit/0314822a0677fc608ec5de079cc0483ce6bb6ef1))
+
 # [3.532.0](https://github.com/lightdash/lightdash/compare/3.531.1...3.532.0) (2026-12-05)
 
 

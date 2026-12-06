@@ -319,6 +319,7 @@ import {
     type ChartUsageIn,
     type DashboardTileParameterInputs,
     type DataTimezonePreviewRequest,
+    type LiveSqlTable,
     type MergeCompiledLeg,
     type MergeItemEntry,
     type MergeTypedColumn,
@@ -576,6 +577,7 @@ import {
     planLiveQuery,
 } from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
+import { toLiveSqlTable } from '../QuerySourceService/live/sqlTables';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import {
@@ -953,6 +955,20 @@ type PreparedMultiConnectionSave = MultiConnectionSave & { warnings: string[] };
 type WarehouseTableFields = {
     fields: WarehouseTableSchema;
     nativeTypes: Record<string, string>;
+};
+
+/**
+ * A live source explore names a vendor table no warehouse has, so SQL built
+ * from it runs against whatever table of that name the warehouse holds
+ */
+export const assertWarehouseExplore = (
+    explore: Pick<Explore, 'type' | 'label'>,
+): void => {
+    if (explore.type === ExploreType.API_SOURCE) {
+        throw new ParameterError(
+            `"${explore.label}" is a live source; its queries run on its integration, not as SQL.`,
+        );
+    }
 };
 
 export class ProjectService
@@ -10241,7 +10257,7 @@ export class ProjectService
             isPivoted: !!pivotConfiguration,
         });
         // The vendor's request as the planner sends it: bins become the
-        // dimensions they bin, which the composer step regroups
+        // dimensions they bin, which the local step regroups
         const {
             compiled: { query },
         } = getSingleLiveFetch(
@@ -10305,11 +10321,7 @@ export class ProjectService
             'explore' in args
                 ? args.explore
                 : await this.getExplore(account, projectUuid, args.exploreName);
-        if (sourceExplore.type === ExploreType.API_SOURCE) {
-            throw new ParameterError(
-                `"${sourceExplore.label}" is a live source; its queries run on its integration, not as SQL.`,
-            );
-        }
+        assertWarehouseExplore(sourceExplore);
         auditMetricQueryAttributeAccess({
             account,
             projectUuid,
@@ -12544,6 +12556,7 @@ export class ProjectService
                             projectUuid,
                             exploreName,
                         ));
+                    assertWarehouseExplore(explore);
                     auditMetricQueryAttributeAccess({
                         account,
                         projectUuid,
@@ -13626,6 +13639,8 @@ export class ProjectService
                 cached: false,
             };
         }
+        // Live fields search through the async field-values query instead
+        assertWarehouseExplore(explore);
 
         const [
             availableParameterDefinitions,
@@ -15560,6 +15575,48 @@ export class ProjectService
                 return catalog;
             },
         );
+    }
+
+    /**
+     * The live tables SQL may read as `live.<table>`, with their columns, as
+     * the user sees them: explores their user attributes deny are left out,
+     * and denied fields are not listed.
+     */
+    async getLiveSqlTables(
+        account: Account,
+        projectUuid: string,
+    ): Promise<LiveSqlTable[]> {
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        if (
+            this.createAuditedAbility(account).cannot(
+                'manage',
+                subject('SqlRunner', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const summaries =
+            (await this.projectModel.getAllExploreSummaries(projectUuid)) ?? [];
+        const exploreNames = summaries.flatMap(
+            ({ name, apiSourceIntegration }) =>
+                apiSourceIntegration ? [name] : [],
+        );
+        if (exploreNames.length === 0) return [];
+        const explores = await this.findExplores({
+            account,
+            projectUuid,
+            exploreNames,
+            organizationUuid,
+            omitDeniedExplores: true,
+        });
+        return Object.values(explores)
+            .flatMap((explore) => {
+                if (isExploreError(explore)) return [];
+                const table = toLiveSqlTable(explore);
+                return table ? [table] : [];
+            })
+            .sort((a, b) => a.name.localeCompare(b.name));
     }
 
     async getWarehouseTables(

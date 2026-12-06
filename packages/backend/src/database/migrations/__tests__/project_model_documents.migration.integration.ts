@@ -3,6 +3,10 @@ import {
     up as addWorkspace,
     down as dropWorkspace,
 } from '../../../ee/database/migrations/20261117170000_add_workspace_uuid_to_project_model_draft_changes';
+import {
+    up as addLiveSource,
+    down as dropLiveSource,
+} from '../../../ee/database/migrations/20261206120000_add_live_source_to_project_model_documents';
 import { ProjectContextModel } from '../../../ee/models/ProjectContextModel';
 import {
     ModelDocumentsChangedError,
@@ -135,6 +139,7 @@ describe('Project model documents on PostgreSQL', () => {
 
     test('down and up remove and restore the tables', async () => {
         const { database } = migrated;
+        await database.transaction(dropLiveSource);
         await database.transaction(dropDiscardedBy);
         await database.transaction(dropProjectContextEntries);
         await database.transaction(dropWorkspace);
@@ -152,9 +157,244 @@ describe('Project model documents on PostgreSQL', () => {
         await database.transaction(addWorkspace);
         await database.transaction(addProjectContextEntries);
         await database.transaction(addDiscardedBy);
+        await database.transaction(addLiveSource);
         expect(await database.schema.hasTable('project_model_revisions')).toBe(
             true,
         );
+        expect(
+            await database.schema.hasColumn(
+                'project_model_documents',
+                'external_connection_uuid',
+            ),
+        ).toBe(true);
+    });
+
+    describe('live source model documents', () => {
+        const liveSource = async (slug: string) => {
+            const [{ external_connection_uuid: uuid }] = await migrated
+                .database('external_connections')
+                .insert({
+                    project_uuid: projectUuid,
+                    organization_uuid: organization.organization_uuid,
+                    name: slug,
+                    slug,
+                    type: 'api',
+                    origin: 'https://api.example.com',
+                    connection_kind: 'live_source',
+                } as never)
+                .returning('external_connection_uuid');
+            return uuid as string;
+        };
+
+        const change = (
+            kind: 'edit' | 'as_code' | 'reset' | 'backfill',
+            readVersions: Map<string, number>,
+            documents: { name: string; content: string | null }[],
+            externalConnectionUuid: string,
+        ) =>
+            model.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid,
+                    workspaceUuid: null,
+                    source: { kind },
+                    readVersions,
+                    documents,
+                    externalConnectionUuid,
+                },
+                async () => 'deployed',
+            );
+
+        test('deploys in the change set transaction, reading the documents as written', async () => {
+            const stripe = await liveSource('stripe-deploy');
+            const { deployed } = await model.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid,
+                    workspaceUuid: null,
+                    source: { kind: 'edit' },
+                    readVersions: new Map(),
+                    documents: [{ name: 'stripe_refunds', content: 'r1' }],
+                    externalConnectionUuid: stripe,
+                },
+                (trx) => model.findDocumentsForLiveSource(stripe, trx),
+            );
+
+            expect(deployed).toEqual([
+                { name: 'stripe_refunds', content: 'r1', version: 1 },
+            ]);
+        });
+
+        test('a live source finds only its own models, by name in the caller transaction', async () => {
+            const stripe = await liveSource('stripe');
+            const hubspot = await liveSource('hubspot');
+            await apply(new Map(), [{ name: 'orders', content: 'w1' }]);
+            await change(
+                'backfill',
+                new Map(),
+                [
+                    { name: 'stripe_charges', content: 'c1' },
+                    { name: 'stripe_customers', content: 'u1' },
+                ],
+                stripe,
+            );
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'hubspot_deals', content: 'd1' }],
+                hubspot,
+            );
+
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'c1', version: 1 },
+                { name: 'stripe_customers', content: 'u1', version: 1 },
+            ]);
+            await migrated.database.transaction(async (trx) => {
+                expect(
+                    await model.findLiveDocument(stripe, 'stripe_charges', trx),
+                ).toEqual({
+                    name: 'stripe_charges',
+                    content: 'c1',
+                    version: 1,
+                });
+                expect(
+                    await model.findLiveDocument(
+                        hubspot,
+                        'stripe_charges',
+                        trx,
+                    ),
+                ).toBeUndefined();
+                expect(
+                    await model.findLiveDocument(stripe, 'orders', trx),
+                ).toBeUndefined();
+            });
+        });
+
+        test('each live change kind is recorded in the model history', async () => {
+            const stripe = await liveSource('stripe');
+            const charges = (content: string) => [
+                { name: 'stripe_charges', content },
+            ];
+            await change('backfill', new Map(), charges('v1'), stripe);
+            await change(
+                'edit',
+                new Map([['stripe_charges', 1]]),
+                charges('v2'),
+                stripe,
+            );
+            await change(
+                'as_code',
+                new Map([['stripe_charges', 2]]),
+                charges('v3'),
+                stripe,
+            );
+            await change(
+                'reset',
+                new Map([['stripe_charges', 3]]),
+                charges('v4'),
+                stripe,
+            );
+
+            const history = await model.findModelHistory(
+                projectUuid,
+                'stripe_charges',
+            );
+            expect(
+                history.map(({ source, contentAfter }) => [
+                    source,
+                    contentAfter,
+                ]),
+            ).toEqual([
+                ['reset', 'v4'],
+                ['as_code', 'v3'],
+                ['edit', 'v2'],
+                ['backfill', 'v1'],
+            ]);
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'v4', version: 4 },
+            ]);
+        });
+
+        test('warehouse and live writes only go stale on their own models', async () => {
+            const stripe = await liveSource('stripe');
+            const hubspot = await liveSource('hubspot');
+            await apply(new Map(), [{ name: 'orders', content: 'w1' }]);
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'hubspot_deals', content: 'd1' }],
+                hubspot,
+            );
+
+            // Each read saw only its own group, before the others wrote again.
+            await apply(new Map([['orders', 1]]), [
+                { name: 'orders', content: 'w2' },
+            ]);
+            await change(
+                'edit',
+                new Map([['stripe_charges', 1]]),
+                [{ name: 'stripe_charges', content: 'c2' }],
+                stripe,
+            );
+            await change(
+                'edit',
+                new Map([['hubspot_deals', 1]]),
+                [{ name: 'hubspot_deals', content: 'd2' }],
+                hubspot,
+            );
+            await expect(
+                change(
+                    'as_code',
+                    new Map([['stripe_charges', 1]]),
+                    [{ name: 'stripe_charges', content: 'c3' }],
+                    stripe,
+                ),
+            ).rejects.toBeInstanceOf(ModelDocumentsChangedError);
+
+            expect(await model.findDocuments(projectUuid)).toEqual([
+                { name: 'orders', content: 'w2', version: 2 },
+            ]);
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'c2', version: 2 },
+            ]);
+        });
+
+        test('deleting a live source deletes its model documents', async () => {
+            const stripe = await liveSource('stripe');
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
+            await migrated
+                .database('external_connections')
+                .where('external_connection_uuid', stripe)
+                .delete();
+            expect(await model.findDocuments(projectUuid)).toEqual([]);
+        });
+
+        test('rolling back refuses while live models are stored, and deletes nothing', async () => {
+            const stripe = await liveSource('stripe');
+            await change(
+                'edit',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
+            await expect(
+                migrated.database.transaction(dropLiveSource),
+            ).rejects.toThrow('move them back to their live sources');
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'c1', version: 1 },
+            ]);
+        });
     });
 
     test('a commit writes documents and revisions, and bumps versions', async () => {

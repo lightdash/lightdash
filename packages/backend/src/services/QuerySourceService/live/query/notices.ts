@@ -1,4 +1,11 @@
-import { type LiveResultNotice } from '@lightdash/common';
+import {
+    getItemMap,
+    type Explore,
+    type LiveResultNotice,
+    type MetricQuery,
+} from '@lightdash/common';
+import { getLiveExplore } from '../explores/definition';
+import { getLiveDefaultDateRange } from './defaultDateRange';
 
 const formatCount = (count: number) =>
     new Intl.NumberFormat('en-US').format(count);
@@ -31,4 +38,51 @@ export const getTruncatedNotice = ({
         return `${label} left some rows out of this result. Add filters to narrow it.`;
     })();
     return { type: 'truncated', rowCount, maxRows, message };
+};
+
+/**
+ * The query named no dates, so the source read its default range: SQL
+ * shows no default filter, so the result says which dates it covers.
+ */
+export const getDefaultDateRangeNotice = ({
+    label,
+    days,
+    fieldLabel,
+}: {
+    label: string;
+    days: number;
+    /** What the user calls the date field that chooses the dates. */
+    fieldLabel: string;
+}): LiveResultNotice => ({
+    type: 'default_date_range',
+    days,
+    message: `${label} read the last ${formatCount(days)} days, because the query has no filter on ${fieldLabel}. Filter on ${fieldLabel} to choose the dates.`,
+});
+
+/** The notices a SQL query's result carries: the dates its source read by default, if it did. */
+export const getLiveSqlNotices = ({
+    explore,
+    metricQuery,
+    label,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    label: string;
+}): LiveResultNotice[] => {
+    const dateRange = getLiveDefaultDateRange(
+        getLiveExplore(explore),
+        metricQuery,
+    );
+    if (!dateRange) return [];
+    const field = getItemMap(explore)[dateRange.fieldId];
+    return [
+        getDefaultDateRangeNotice({
+            label,
+            days: dateRange.defaultDays,
+            fieldLabel:
+                field && 'label' in field && field.label
+                    ? field.label
+                    : dateRange.fieldId,
+        }),
+    ];
 };

@@ -30,6 +30,7 @@ import {
     filterStaticFilterAutocompleteValues,
     findFieldByIdInExplore,
     ForbiddenError,
+    fromLiveResultNoticesMetadata,
     getAppDisplayName,
     getComposerChartPatchSql,
     getComposerChartSaveDraft,
@@ -6151,6 +6152,14 @@ export class AiAgentToolsService extends BaseService {
                     columns: Object.keys(queryResults.columns),
                     rowCount: rows.length,
                     executionStats,
+                    ...(queryResults.metadata?.liveResultNotices ||
+                    queryResults.metadata?.liveDefaultDateRange
+                        ? {
+                              liveResultNotices: fromLiveResultNoticesMetadata(
+                                  queryResults.metadata,
+                              ),
+                          }
+                        : {}),
                 };
             }
 

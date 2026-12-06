@@ -112,6 +112,9 @@ describe('live source result reuse', () => {
             totalRowCount: 1000,
             resultsUpdatedAt: null,
             columns: null,
+            pivotValuesColumns: null,
+            pivotTotalColumnCount: null,
+            originalColumns: null,
         };
         expect(
             toStoredLiveResult(
