@@ -1365,11 +1365,12 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     externalConnectionService:
                         repository.getExternalConnectionService<ExternalConnectionService>(),
                 }),
-            liveSourceCoderService: ({ context, repository }) =>
+            liveSourceCoderService: ({ context, repository, models }) =>
                 new LiveSourceCoderService({
                     lightdashConfig: context.lightdashConfig,
                     liveSourceService:
                         repository.getLiveSourceService<LiveSourceService>(),
+                    userAttributesModel: models.getUserAttributesModel(),
                 }),
             slackIntegrationService: ({ models, context, clients }) =>
                 new CommercialSlackIntegrationService({

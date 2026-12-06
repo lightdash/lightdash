@@ -8,7 +8,11 @@ import {
     getExplorePrefixError,
     getLegacyLiveSourceName,
     isLiveSourceAccessRuleEmpty,
+    isValidLiveSourceCacheTtlSeconds,
     LIVE_INTEGRATION_CATALOG,
+    LIVE_SOURCE_AI_HINT_MAX_LENGTH,
+    LIVE_SOURCE_CACHE_TTL_MAX_SECONDS,
+    LIVE_SOURCE_CACHE_TTL_MIN_SECONDS,
     NotFoundError,
     ParameterError,
     PromotionAction,
@@ -22,9 +26,13 @@ import {
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
 import { type LightdashConfig } from '../../../config/parseConfig';
+import { type UserAttributesModel } from '../../../models/UserAttributesModel';
 import { BaseService } from '../../../services/BaseService';
 import { paginateAsCode } from '../../../services/CoderService/pagination';
-import { type LiveSourceService } from '../LiveSourceService/LiveSourceService';
+import { getLiveLimits } from '../../../services/QuerySourceService/live/integration';
+import { getLiveIntegration } from '../../../services/QuerySourceService/live/registry';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
+import { assertValidRateLimitSettings } from '../LiveSourceService/rateLimitSettings';
 
 const LIVE_SOURCE_AS_CODE_VERSION = CONTENT_AS_CODE_VERSIONS.live_source;
 
@@ -247,6 +255,7 @@ const NO_RATE_LIMITS: LiveSourceRateLimitSettings = {
 type Dependencies = {
     liveSourceService: LiveSourceService;
     lightdashConfig: LightdashConfig;
+    userAttributesModel: Pick<UserAttributesModel, 'find'>;
 };
 
 /** Live sources as code: download and upload of their settings and model files. */
@@ -255,10 +264,81 @@ export class LiveSourceCoderService extends BaseService {
 
     private readonly lightdashConfig: LightdashConfig;
 
-    constructor({ liveSourceService, lightdashConfig }: Dependencies) {
+    private readonly userAttributesModel: Dependencies['userAttributesModel'];
+
+    constructor({
+        liveSourceService,
+        lightdashConfig,
+        userAttributesModel,
+    }: Dependencies) {
         super({ serviceName: 'LiveSourceCoderService' });
         this.liveSourceService = liveSourceService;
         this.lightdashConfig = lightdashConfig;
+        this.userAttributesModel = userAttributesModel;
+    }
+
+    /**
+     * Checks a document's admin settings as the app's settings would, before
+     * anything is saved, so a refused upload leaves the source as it was.
+     */
+    private async assertValidAdminSettings(
+        organizationUuid: string,
+        apiSource: ExternalConnectionApiSource,
+        {
+            aiHint,
+            tags,
+            cacheTtlSeconds,
+            rateLimits,
+            accessRule,
+        }: Partial<AdminSettings>,
+    ): Promise<void> {
+        if ((aiHint?.length ?? 0) > LIVE_SOURCE_AI_HINT_MAX_LENGTH) {
+            throw new ParameterError(
+                `The AI hint can be at most ${LIVE_SOURCE_AI_HINT_MAX_LENGTH} characters`,
+            );
+        }
+        if (tags !== undefined) LiveSourceService.parseLiveSourceTags(tags);
+        if (
+            cacheTtlSeconds !== undefined &&
+            cacheTtlSeconds !== null &&
+            !isValidLiveSourceCacheTtlSeconds(cacheTtlSeconds)
+        ) {
+            throw new ParameterError(
+                `The freshness window must be a whole number of seconds from ${LIVE_SOURCE_CACHE_TTL_MIN_SECONDS} to ${LIVE_SOURCE_CACHE_TTL_MAX_SECONDS}`,
+            );
+        }
+        if (rateLimits) {
+            const integration = getLiveIntegration(apiSource.connector);
+            const { concurrentCalls, callsPerSecond, buckets, note, cardNote } =
+                getLiveLimits(integration, apiSource);
+            assertValidRateLimitSettings({
+                integrationLabel: integration.label,
+                declared: {
+                    concurrentCalls,
+                    callsPerSecond,
+                    buckets,
+                    note,
+                    cardNote,
+                },
+                settings: rateLimits,
+            });
+        }
+        if (accessRule) {
+            const attributeNames = new Set(
+                (await this.userAttributesModel.find({ organizationUuid })).map(
+                    ({ name }) => name,
+                ),
+            );
+            const unknown = [
+                ...Object.keys(accessRule.required),
+                ...Object.keys(accessRule.any),
+            ].find((name) => !attributeNames.has(name));
+            if (unknown !== undefined) {
+                throw new ParameterError(
+                    `"${unknown}" is not a user attribute in this organization`,
+                );
+            }
+        }
     }
 
     /** Live sources need `manage:LiveSource`, not the data app connection permission. */
@@ -393,6 +473,11 @@ export class LiveSourceCoderService extends BaseService {
         }
         const apiSource = parseLiveSourceSettings(liveSource);
         const adminSettings = parseAdminSettings(liveSource);
+        await this.assertValidAdminSettings(
+            organizationUuid,
+            apiSource,
+            adminSettings,
+        );
 
         const existing = (
             await this.listLiveSources(projectUuid, organizationUuid)

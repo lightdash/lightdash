@@ -103,8 +103,8 @@ const adminSettings = {
     cacheTtlSeconds: 600,
     rateLimits: {
         buckets: { day: 1000 },
-        callsPerSecond: 5,
-        concurrentCalls: null,
+        callsPerSecond: null,
+        concurrentCalls: 2,
     },
     accessRule: { required: { region: ['eu'] }, any: {} },
 };
@@ -145,6 +145,9 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
     const service = new LiveSourceCoderService({
         liveSourceService: liveSourceService as never,
         lightdashConfig: lightdashConfigMock,
+        userAttributesModel: {
+            find: vi.fn(async () => [{ name: 'region' }]),
+        } as never,
     });
     vi.spyOn(
         service as unknown as { createAuditedAbility: () => unknown },
@@ -649,6 +652,42 @@ describe('LiveSourceCoderService admin settings uploads', () => {
             { ttlSeconds: 0 },
         );
         expect(liveSourceService.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses a limit the integration doesn't have before creating the source", async () => {
+        const { service, liveSourceService } = buildService([]);
+
+        await expect(
+            service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+                ...postHogAsCode,
+                cacheTtlSeconds: 600,
+                rateLimits: {
+                    buckets: {},
+                    callsPerSecond: 5,
+                    concurrentCalls: null,
+                },
+            }),
+        ).rejects.toThrow('PostHog has no per-second rate limit');
+        expect(
+            liveSourceService.createDisconnectedLiveSource,
+        ).not.toHaveBeenCalled();
+        expect(liveSourceService.updateLiveSourceCache).not.toHaveBeenCalled();
+    });
+
+    it('refuses an access rule naming an unknown user attribute before saving anything', async () => {
+        const { service, liveSourceService } = buildService();
+
+        await expect(
+            service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+                ...postHogAsCode,
+                aiHint: 'Product analytics',
+                accessRule: { required: { team: ['data'] }, any: {} },
+            }),
+        ).rejects.toThrow(
+            '"team" is not a user attribute in this organization',
+        );
+        expect(liveSourceService.update).not.toHaveBeenCalled();
+        expect(liveSourceService.updateLiveSourceAccess).not.toHaveBeenCalled();
     });
 
     it('refuses settings of the wrong shape before saving anything', async () => {
