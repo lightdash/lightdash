@@ -1296,6 +1296,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     userAttributesModel: models.getUserAttributesModel(),
                     savedChartModel: models.getSavedChartModel(),
                     featureFlagModel: models.getFeatureFlagModel(),
+                    projectModelDocumentModel:
+                        models.getProjectModelDocumentModel<ProjectModelDocumentModel>(),
                     encryptionUtil: utils.getEncryptionUtil(),
                     spacePermissionService:
                         repository.getSpacePermissionService(),
