@@ -143,10 +143,12 @@ export class ProjectModelDocumentModel {
             .where(`${ProjectModelDraftChangesTableName}.status`, 'draft');
     }
 
+    /** The project's warehouse model documents; live source models are read by their source. */
     async findDocuments(projectUuid: string): Promise<ProjectModelDocument[]> {
         const rows = await this.database(ProjectModelDocumentsTableName)
             .select('name', 'content', 'document_version')
             .where('project_uuid', projectUuid)
+            .whereNull('external_connection_uuid')
             .orderBy('name');
         return rows.map(({ name, content, document_version: version }) => ({
             name,
@@ -1011,7 +1013,7 @@ export class ProjectModelDocumentModel {
             ...owner
         }: DraftOwner & {
             source: ChangeSetSource;
-            /** Every stored document's version as read before the change was made. */
+            /** The version of every document the change set covers (the warehouse models, or one live source's models) as read before the change was made. */
             readVersions: Map<string, number>;
             /** Content null deletes the document. */
             documents: { name: string; content: string | null }[];
@@ -1027,9 +1029,14 @@ export class ProjectModelDocumentModel {
             await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [
                 `semantic-layer:${projectUuid}`,
             ]);
+            // Warehouse models and each live source's models deploy apart, so a write only goes stale when its own group changed.
             const stored = await trx(ProjectModelDocumentsTableName)
                 .select('name', 'content', 'document_version')
-                .where('project_uuid', projectUuid);
+                .where('project_uuid', projectUuid)
+                .where(
+                    'external_connection_uuid',
+                    externalConnectionUuid ?? null,
+                );
             const unchanged =
                 stored.length === readVersions.size &&
                 stored.every(
