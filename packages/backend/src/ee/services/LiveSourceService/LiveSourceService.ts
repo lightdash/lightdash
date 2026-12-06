@@ -784,6 +784,9 @@ export class LiveSourceService extends BaseService {
             await this.scheduleApiSourceSchemaScan(account, updated);
         }
         if (changesOnlyExploreDetails && updated.apiSource) {
+            // A source not yet connected has no explores; connecting builds them with these details
+            if (!updated.hasSecret)
+                return LiveSourceService.asLiveSource(updated);
             await this.rebuildAfterExploreDetailsChange(
                 account,
                 existing,
@@ -1705,7 +1708,8 @@ export class LiveSourceService extends BaseService {
                 projectUuid,
                 connectionUuid,
             );
-            if (updated.apiSource) {
+            // A source not yet connected has no explores; connecting builds them with this rule
+            if (updated.apiSource && updated.hasSecret) {
                 await this.rebuildApiSourceExplores(updated, updated.apiSource);
             }
         } catch (error) {
