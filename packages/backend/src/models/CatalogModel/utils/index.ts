@@ -3,6 +3,7 @@ import {
     convertToAiHints,
     DEFAULT_SPOTLIGHT_CONFIG,
     Explore,
+    ExploreType,
     FieldType,
     friendlyName,
     getAvailableTimeDimensionsFromTables,
@@ -107,6 +108,16 @@ export const convertExploresToCatalog = (
             const exploreHasTimeDimensions =
                 getAvailableTimeDimensionsFromTables(explore.tables).length > 0;
 
+            // Copied onto every row of the explore so search can filter on
+            // them without reading the explore JSON. The type is never null
+            // here, which marks the row as carrying the copies.
+            const exploreKeys = {
+                explore_type: explore.type ?? ExploreType.DEFAULT,
+                explore_live_integration:
+                    explore.apiSource?.integration ?? null,
+                explore_tags: Array.isArray(explore.tags) ? explore.tags : [],
+            };
+
             const table: CatalogInsertWithYamlTags = {
                 project_uuid: projectUuid,
                 cached_explore_uuid: explore.cachedExploreUuid,
@@ -127,6 +138,7 @@ export const convertExploresToCatalog = (
                 joined_tables: explore.joinedTables.map((t) => t.table),
                 ownerEmail: null, // Tables don't have owners (only metrics)
                 has_time_dimension: false, // Tables don't need this flag
+                ...exploreKeys,
             };
 
             let dimensionsAndMetrics = [
@@ -235,6 +247,7 @@ export const convertExploresToCatalog = (
                         joined_tables: null,
                         ownerEmail: owner,
                         has_time_dimension: hasTimeDimension,
+                        ...exploreKeys,
                     };
                 },
             );

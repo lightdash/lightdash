@@ -24,6 +24,9 @@ const createDbCatalog = (
     joined_tables: null,
     owner_user_uuid: null,
     has_time_dimension: false,
+    explore_type: null,
+    explore_live_integration: null,
+    explore_tags: null,
     ...overrides,
 });
 

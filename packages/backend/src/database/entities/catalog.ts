@@ -28,6 +28,17 @@ export type DbCatalog = {
     joined_tables: string[] | null;
     owner_user_uuid: string | null;
     has_time_dimension: boolean;
+    /**
+     * The row's explore type, copied when the catalog is indexed so search
+     * need not read the explore JSON. An explore with no type is stored as
+     * `default`, so `null` only ever means the row was indexed before the
+     * explore keys were copied.
+     */
+    explore_type: string | null;
+    /** The explore's live source integration; `null` for every other explore. */
+    explore_live_integration: string | null;
+    /** The explore's tags; `null` on rows indexed before the keys were copied. */
+    explore_tags: string[] | null;
 };
 
 export type DbCatalogIn = Pick<
@@ -49,6 +60,9 @@ export type DbCatalogIn = Pick<
     | 'joined_tables'
     | 'owner_user_uuid'
     | 'has_time_dimension'
+    | 'explore_type'
+    | 'explore_live_integration'
+    | 'explore_tags'
 >;
 export type DbCatalogRemove = Pick<DbCatalog, 'project_uuid' | 'name'>;
 export type DbCatalogUpdate = Partial<
