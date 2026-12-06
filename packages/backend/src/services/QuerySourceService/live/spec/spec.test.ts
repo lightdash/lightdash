@@ -103,6 +103,10 @@ describe('live integration specs', () => {
               "rating": "medium",
               "score": 3,
             },
+            "microsoft": {
+              "rating": "medium",
+              "score": 4,
+            },
             "mixpanel": {
               "rating": "medium",
               "score": 3,
