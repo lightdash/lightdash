@@ -181,38 +181,29 @@ export class NotificationsService extends BaseService {
                         notificationUuid,
                         event: { ...event, recipients: { [userUuid]: reason } },
                     });
-                    await this.scheduleDigest(digest, new Date(), 'join');
+                    const { digestWindowMinutes } = this.channels[channel];
+                    await this.schedulerClient.scheduleNotificationDigest(
+                        digest,
+                        new Date(Date.now() + digestWindowMinutes * 60_000),
+                    );
                 },
             ),
         );
     }
 
-    /** Safe to run more than once: each message is claimed by one run only. */
+    /**
+     * Sends everything waiting. A message that arrives once this job is running
+     * gets its own job, because Graphile does not reuse a running job's key.
+     */
     async sendDigest({
         organizationUuid,
         userUuid,
         channel,
     }: NotificationDigestKey): Promise<void> {
         const digest = { organizationUuid, userUuid, channel };
-        const allWaiting =
+        const waiting =
             await this.notificationsModel.getWaitingMessages(digest);
-        if (allWaiting.length === 0) return;
-        // A late run sends only the first window; later messages open the next one
-        const closesAt = this.getDigestCloseTime(
-            digest,
-            allWaiting[0].createdAt,
-        );
-        // Early after a retry or clock drift: send when the window closes instead
-        if (closesAt > new Date()) {
-            await this.scheduleDigest(digest, allWaiting[0].createdAt, 'set');
-            return;
-        }
-        const waiting = allWaiting.filter(
-            ({ createdAt }) => createdAt <= closesAt,
-        );
-        const nextWindow = allWaiting.find(
-            ({ createdAt }) => createdAt > closesAt,
-        );
+        if (waiting.length === 0) return;
         const recipient = await this.findRecipient(
             digest.userUuid,
             digest.organizationUuid,
@@ -267,30 +258,6 @@ export class NotificationsService extends BaseService {
                       )
                     : undefined,
             ),
-        );
-        // Only after this window is recorded, so a failing run cannot queue itself again
-        if (nextWindow) {
-            await this.scheduleDigest(digest, nextWindow.createdAt, 'set');
-        }
-    }
-
-    private getDigestCloseTime(
-        { channel }: NotificationDigestKey,
-        opensAt: Date,
-    ): Date {
-        const { digestWindowMinutes } = this.channels[channel];
-        return new Date(opensAt.getTime() + digestWindowMinutes * 60_000);
-    }
-
-    private async scheduleDigest(
-        digest: NotificationDigestKey,
-        opensAt: Date,
-        mode: 'join' | 'set',
-    ): Promise<void> {
-        await this.schedulerClient.scheduleNotificationDigest(
-            digest,
-            this.getDigestCloseTime(digest, opensAt),
-            mode,
         );
     }
 

@@ -1641,15 +1641,8 @@ export class SchedulerClient {
         return { jobId };
     }
 
-    /**
-     * `join` keeps the pending job's earlier run time, so a new message joins the open window.
-     * `set` moves it, for the digest job, which knows the oldest waiting message.
-     */
-    async scheduleNotificationDigest(
-        key: NotificationDigestKey,
-        runAt: Date,
-        mode: 'join' | 'set',
-    ) {
+    /** An earlier run time for the same recipient and channel stays, so later messages join it. */
+    async scheduleNotificationDigest(key: NotificationDigestKey, runAt: Date) {
         const graphileClient = await this.graphileUtils;
         const { id: jobId } = await graphileClient.addJob(
             SCHEDULER_TASKS.SEND_NOTIFICATION_DIGEST,
@@ -1659,7 +1652,7 @@ export class SchedulerClient {
                 maxAttempts: 3,
                 priority: JobPriority.LOW,
                 jobKey: `notification-digest:${key.channel}:${key.organizationUuid}:${key.userUuid}`,
-                jobKeyMode: mode === 'join' ? 'preserve_run_at' : 'replace',
+                jobKeyMode: 'preserve_run_at',
             },
         );
         return { jobId };

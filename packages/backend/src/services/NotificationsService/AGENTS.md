@@ -34,14 +34,12 @@ in-app always comes first is in
 - **Channels send digests.** A channel declares its window as data
   (`digestWindowMinutes`). It opens with the recipient's first waiting message and
   does not move when more arrive, because the job key keeps the first run time.
-  A job that runs late sends only that window, then sets the next job's run time
-  from the oldest message left, even if a later message already queued one;
-  one that runs early, after a retry or clock drift, waits for the window to close.
   The digest job loads every message again and checks the preferences again, so
   an edit, a deletion or an opt-out inside the window counts; access is checked
-  only when the event is handled. A message that arrives while a digest is being
-  sent waits for the next one. A message whose job could not be queued waits for
-  the recipient's next one.
+  only when the event is handled. A job sends everything waiting, so one that runs
+  late sends a single email. A message that arrives while a job runs gets a job of
+  its own, because Graphile queues a new job rather than reuse a running one's
+  key. A message whose job could not be queued waits for the recipient's next one.
 - **`raise` is not transactional.** An event is lost if the process stops between
   saving the content and queueing the job. Accepted, because no notification here
   is critical; one that is needs its job queued in the same transaction.
