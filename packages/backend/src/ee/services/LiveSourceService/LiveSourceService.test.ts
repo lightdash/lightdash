@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     AlreadyExistsError,
     ApiConnectorType,
+    FeatureFlags,
     ForbiddenError,
     getHubspotSearchPath,
     getLiveSourceFeatureFlag,
@@ -120,6 +121,7 @@ const buildService = ({
     userAttributes = {},
     orgAttributeNames = [],
     disabledIntegrations = [],
+    liveModelsInStudio = false,
 }: {
     connections?: ExternalConnection[];
     canView?: boolean;
@@ -136,6 +138,8 @@ const buildService = ({
     orgAttributeNames?: string[];
     /** Integrations whose feature flag is off for the organization. */
     disabledIntegrations?: ApiConnectorType[];
+    /** Whether the organization keeps live source models as Studio documents. */
+    liveModelsInStudio?: boolean;
 } = {}) => {
     let storedModels: LiveSourceStoredModels = {};
     const modelChanges: {
@@ -413,10 +417,14 @@ const buildService = ({
     const featureFlagModel = {
         get: vi.fn(async ({ featureFlagId }: { featureFlagId: string }) => ({
             id: featureFlagId,
-            enabled: !disabledIntegrations.some(
-                (connector) =>
-                    getLiveSourceFeatureFlag(connector) === featureFlagId,
-            ),
+            enabled:
+                featureFlagId === FeatureFlags.LiveModelsInStudio
+                    ? liveModelsInStudio
+                    : !disabledIntegrations.some(
+                          (connector) =>
+                              getLiveSourceFeatureFlag(connector) ===
+                              featureFlagId,
+                      ),
         })),
         getDisabledLiveIntegrations: vi.fn(
             async () =>
@@ -427,8 +435,14 @@ const buildService = ({
                 ),
         ),
     };
+    const modelDocuments: { name: string; content: string; version: number }[] =
+        [];
+    const projectModelDocumentModel = {
+        findDocumentsForLiveSource: vi.fn(async () => modelDocuments),
+    };
     const serviceArgs = {
         featureFlagModel,
+        projectModelDocumentModel,
         projectModel,
         savedChartModel,
         spacePermissionService,
@@ -471,6 +485,8 @@ const buildService = ({
         savedChartModel,
         userAttributesModel,
         featureFlagModel,
+        projectModelDocumentModel,
+        modelDocuments,
     };
 };
 
@@ -3108,6 +3124,119 @@ describe('LiveSourceService live source explores', () => {
                 generated.model,
             );
             expect(builtLabel()).toBe(parse(generated.yaml).label);
+        });
+
+        describe('with live models kept in Semantic Studio', () => {
+            it('builds an explore from its model document, read in the build lock', async () => {
+                const {
+                    service,
+                    projectModel,
+                    modelDocuments,
+                    projectModelDocumentModel,
+                } = await createScanned({ liveModelsInStudio: true });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                modelDocuments.push({
+                    name: generated.exploreName,
+                    content: stringify({
+                        ...parse(generated.yaml),
+                        label: 'Product events',
+                    }),
+                    version: 1,
+                });
+
+                // Any rebuild reads the documents; an AI hint edit is one
+                await service.updateLiveSourceFields(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    [],
+                    [
+                        {
+                            exploreName: generated.exploreName,
+                            aiHint: 'Use for funnels',
+                        },
+                    ],
+                );
+                const built =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[];
+                expect(
+                    built.find(({ name }) => name === generated.exploreName)
+                        ?.label,
+                ).toBe('Product events');
+                const trx =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[3];
+                expect(
+                    projectModelDocumentModel.findDocumentsForLiveSource.mock.calls.at(
+                        -1,
+                    ),
+                ).toEqual(['conn-1', trx]);
+                await expect(
+                    service.getLiveSourceModelFiles(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                    ),
+                ).resolves.toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            model: generated.model,
+                            stored: true,
+                        }),
+                    ]),
+                );
+            });
+
+            it('refuses saving, uploading or resetting a model through the source', async () => {
+                const { service, liveSourceModel } = await createScanned({
+                    liveModelsInStudio: true,
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const label = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                });
+                await expect(
+                    service.saveLiveSourceModelFile(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                        label,
+                    ),
+                ).rejects.toThrow('kept in Semantic Studio');
+                await expect(
+                    service.upsertLiveSourceModelAsCode(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                        label,
+                    ),
+                ).rejects.toThrow('kept in Semantic Studio');
+                await expect(
+                    service.resetLiveSourceModelFile(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                    ),
+                ).rejects.toThrow('kept in Semantic Studio');
+                expect(
+                    liveSourceModel.saveLiveSourceStoredModel,
+                ).not.toHaveBeenCalled();
+            });
         });
 
         it('still lists and saves an explore whose saved YAML no longer parses', async () => {
