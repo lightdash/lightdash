@@ -202,6 +202,11 @@ export class NotificationsService extends BaseService {
             digest,
             allWaiting[0].createdAt,
         );
+        // Early after a retry or clock drift: send when the window closes instead
+        if (closesAt > new Date()) {
+            await this.scheduleDigest(digest, allWaiting[0].createdAt);
+            return;
+        }
         const waiting = allWaiting.filter(
             ({ createdAt }) => createdAt <= closesAt,
         );

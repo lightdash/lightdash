@@ -197,6 +197,7 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     transaction = await database.transaction();
     await transaction(NotificationsTableName).delete();
     channel = new RecordingChannel();
@@ -293,6 +294,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    vi.useRealTimers();
     await transaction?.rollback();
 });
 
@@ -466,12 +468,14 @@ describe('comment notifications', () => {
     const handleEvents = () =>
         Promise.all(queuedJobs.map((job) => service.handleEvent(job)));
 
-    const closeWindows = () =>
-        Promise.all(
+    const closeWindows = () => {
+        vi.setSystemTime(Date.now() + 5 * 60_000 + 1_000);
+        return Promise.all(
             uniqBy(digests, ({ key }) => JSON.stringify(key)).map(({ key }) =>
                 service.sendDigest(key),
             ),
         );
+    };
 
     const runQueuedJobs = async () => {
         await handleEvents();
@@ -825,6 +829,19 @@ describe('comment notifications', () => {
             );
         });
 
+        it('send nothing before the window closes, when the job runs early', async () => {
+            await service.raise(mentionIn('first', EDITOR));
+            await handleEvents();
+
+            await service.sendDigest(digests[0].key);
+            expect(sentTo()).toEqual([]);
+            expect(await storedStatuses()).toEqual({ [EDITOR]: 'waiting' });
+            expect(digests).toHaveLength(2);
+
+            await closeWindows();
+            expect(sentTo()).toEqual([EDITOR]);
+        });
+
         it('go out as one email listing every mention in the window', async () => {
             await Promise.all(
                 ['first', 'second', 'third'].map((comment) =>
@@ -895,8 +912,12 @@ describe('comment notifications', () => {
                 { userUuid: EDITOR, status: 'sent', reason: null },
                 { userUuid: EDITOR, status: 'waiting', reason: null },
             ]);
-            const next = digests[digests.length - 1].runAt.getTime();
-            expect(next - Date.now()).toBeGreaterThan(4 * 60_000);
+            const [waiting] = await transaction(
+                NotificationMessagesTableName,
+            ).where({ user_uuid: EDITOR, status: 'waiting' });
+            expect(digests[digests.length - 1].runAt.getTime()).toBe(
+                waiting.created_at.getTime() + 5 * 60_000,
+            );
 
             await closeWindows();
             expect(channel.sent.map(({ contents }) => contents.length)).toEqual(
