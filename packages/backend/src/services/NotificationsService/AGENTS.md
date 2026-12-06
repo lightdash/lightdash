@@ -35,8 +35,10 @@ in-app always comes first is in
   (`digestWindowMinutes`). It opens with the recipient's first waiting message and
   does not move when more arrive, because the job key keeps the first run time.
   The digest job loads every message again and checks the preferences again, so
-  an edit, a deletion or an opt-out inside the window counts. A message that
-  arrives while a digest is being sent waits for the next one.
+  an edit, a deletion or an opt-out inside the window counts; access is checked
+  only when the event is handled. A message that arrives while a digest is being
+  sent waits for the next one. A message whose job could not be queued waits for
+  the recipient's next one.
 - **`raise` is not transactional.** An event is lost if the process stops between
   saving the content and queueing the job. Accepted, because no notification here
   is critical; one that is needs its job queued in the same transaction.
