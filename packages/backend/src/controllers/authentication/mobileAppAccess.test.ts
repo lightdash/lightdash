@@ -24,6 +24,11 @@ import { type LightdashConfig } from '../../config/parseConfig';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import { errorHandler } from '../../errors';
 import Logger from '../../logging/logger';
+import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../../models/FeatureFlagModel/featureFlagLookup.mock';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { OAuth2Model } from '../../models/OAuth2Model';
 import { type UserModel } from '../../models/UserModel';
@@ -157,27 +162,19 @@ const registerQueries = (
     { flagTableReadable = true }: { flagTableReadable?: boolean } = {},
 ) => {
     if (flagTableReadable)
-        tracker.on.select(/from "feature_flags"/).response(({ bindings }) => ({
-            flag_id: bindings[0],
-            default_enabled:
-                bindings[0] === FeatureFlags.MobileAppAccess ? null : false,
-        }));
+        tracker.on.select(isFlagLookup).response((query) => {
+            const { flagId, organizationUuid } = parseFlagLookup(query);
+            if (flagId !== FeatureFlags.MobileAppAccess)
+                return flagLookupRow({ default_enabled: false });
+            if (organizationUuid === null) return flagLookupRow();
+            const enabled = flagState.overrides.get(organizationUuid);
+            flagState.overrideReads += 1;
+            flagState.onOverrideRead?.(flagState.overrideReads);
+            return flagLookupRow({ organization_enabled: enabled ?? null });
+        });
     tracker.on
         .select(/from "users"/)
         .response({ user_uuid: defaultSessionUser.userUuid });
-    tracker.on
-        .select(/from "feature_flag_overrides"/)
-        .response(({ sql, bindings }) => {
-            if (
-                bindings[0] !== FeatureFlags.MobileAppAccess ||
-                !sql.includes('"user_uuid" is null')
-            )
-                return undefined;
-            const enabled = flagState.overrides.get(bindings[1] as string);
-            flagState.overrideReads += 1;
-            flagState.onOverrideRead?.(flagState.overrideReads);
-            return enabled === undefined ? undefined : { enabled };
-        });
     tracker.on
         .select(/from "oauth2_access_tokens"/)
         .response(({ bindings }) => {

@@ -69,12 +69,22 @@ type FakeRows = {
     orgOverride?: Partial<DbFeatureFlagOverride>;
 };
 
-// Fake Knex serving preconfigured rows by table + where-clause — enough to
-// exercise getFromDatabase()'s user-override > org-override > flag-default
-// precedence without a real DB. `.first()` is the only terminal the model
-// uses; the two override lookups are told apart by their filters (user
-// lookup → where('user_uuid'), org lookup → whereNull('user_uuid')).
+type RawSelect = { sql: string; bindings: unknown[] };
+
+const isRawSelect = (column: unknown): column is RawSelect =>
+    typeof column === 'object' && column !== null && 'sql' in column;
+
+// Fake Knex serving preconfigured rows by table — enough to exercise
+// getFromDatabase()'s user-override > org-override > flag-default precedence
+// without a real DB. The flag statement carries both override lookups as raw
+// select expressions, so the fake answers them from what `.first()` is asked
+// to select. The preview path still reads overrides on their own; those two
+// lookups are told apart by their filters (user lookup → where('user_uuid'),
+// org lookup → whereNull('user_uuid')).
 const buildFakeDatabase = (rows: FakeRows): Knex => {
+    const servesOrganization = (organizationUuid: unknown) =>
+        !rows.orgOverride?.organization_uuid ||
+        rows.orgOverride.organization_uuid === organizationUuid;
     const makeBuilder = (table: string) => {
         const filters = new Set<string>();
         const values = new Map<string, unknown>();
@@ -88,9 +98,27 @@ const buildFakeDatabase = (rows: FakeRows): Knex => {
                 filters.add(`${column}:null`);
                 return builder;
             },
-            first() {
+            first(...columns: unknown[]) {
                 if (table === FeatureFlagsTableName) {
-                    return Promise.resolve(rows.flag);
+                    if (!rows.flag) return Promise.resolve(undefined);
+                    const lookups = columns.filter(isRawSelect);
+                    const userLookup = lookups.find(({ sql }) =>
+                        sql.includes('user_uuid = ?'),
+                    );
+                    const organizationLookup = lookups.find(({ sql }) =>
+                        sql.includes('organization_uuid = ?'),
+                    );
+                    return Promise.resolve({
+                        default_enabled: rows.flag.default_enabled ?? null,
+                        user_enabled: userLookup
+                            ? (rows.userOverride?.enabled ?? null)
+                            : null,
+                        organization_enabled:
+                            organizationLookup &&
+                            servesOrganization(organizationLookup.bindings[2])
+                                ? (rows.orgOverride?.enabled ?? null)
+                                : null,
+                    });
                 }
                 if (table === FeatureFlagOverridesTableName) {
                     if (filters.has('user_uuid')) {
@@ -98,9 +126,7 @@ const buildFakeDatabase = (rows: FakeRows): Knex => {
                     }
                     if (filters.has('user_uuid:null')) {
                         if (
-                            rows.orgOverride?.organization_uuid &&
-                            rows.orgOverride.organization_uuid !==
-                                values.get('organization_uuid')
+                            !servesOrganization(values.get('organization_uuid'))
                         )
                             return Promise.resolve(undefined);
                         return Promise.resolve(rows.orgOverride);
@@ -111,7 +137,12 @@ const buildFakeDatabase = (rows: FakeRows): Knex => {
         };
         return builder;
     };
-    return ((table: string) => makeBuilder(table)) as unknown as Knex;
+    return Object.assign((table: string) => makeBuilder(table), {
+        raw: (sql: string, bindings: unknown[] = []): RawSelect => ({
+            sql,
+            bindings,
+        }),
+    }) as unknown as Knex;
 };
 
 // Fake Knex for the override-write path: serves org-override reads from a
