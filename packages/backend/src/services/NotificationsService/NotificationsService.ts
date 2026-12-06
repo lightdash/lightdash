@@ -208,9 +208,6 @@ export class NotificationsService extends BaseService {
         const nextWindow = allWaiting.find(
             ({ createdAt }) => createdAt > closesAt,
         );
-        if (nextWindow) {
-            await this.scheduleDigest(digest, nextWindow.createdAt);
-        }
         const recipient = await this.findRecipient(
             digest.userUuid,
             digest.organizationUuid,
@@ -266,6 +263,10 @@ export class NotificationsService extends BaseService {
                     : undefined,
             ),
         );
+        // Only after this window is recorded, so a failing run cannot queue itself again
+        if (nextWindow) {
+            await this.scheduleDigest(digest, nextWindow.createdAt);
+        }
     }
 
     private getDigestCloseTime(
