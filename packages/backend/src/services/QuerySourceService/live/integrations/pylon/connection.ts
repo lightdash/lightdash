@@ -79,4 +79,9 @@ export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
         }`;
     },
     summarizeTest: summarizePylonTest,
+    testRequest: () => ({
+        method: 'GET',
+        path: PYLON_USERS_PATH,
+        body: undefined,
+    }),
 };

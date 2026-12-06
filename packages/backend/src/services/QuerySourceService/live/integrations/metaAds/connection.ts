@@ -83,4 +83,14 @@ export const metaAdsConnection: LiveConnection<ApiConnectorType.META_ADS> = {
     describeTarget: ({ settings: { adAccountId } }) =>
         `Meta Ads account ${adAccountId}`,
     summarizeTest: summarizeMetaAdsTest,
+    testRequest: ({ adAccountId }) => ({
+        method: 'GET',
+        path: getMetaAdsInsightsPath(adAccountId),
+        query: {
+            fields: 'spend,account_name,account_currency',
+            date_preset: 'last_7d',
+            limit: '1',
+        },
+        body: undefined,
+    }),
 };

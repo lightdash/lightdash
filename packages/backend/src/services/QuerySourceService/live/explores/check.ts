@@ -320,6 +320,41 @@ const getJoinProblems = (
 
 const UNSUPPORTED_KEYS = ['explores', 'additional_dimensions'] as const;
 
+// Live explores carry none of these, so saving one would claim a restriction
+// that is not enforced
+const ACCESS_KEYS = [
+    'required_attributes',
+    'any_attributes',
+    'sql_filter',
+    'sql_where',
+] as const;
+const FIELD_ACCESS_KEYS = ['required_attributes', 'any_attributes'] as const;
+
+/** Every access key the model or one of its fields sets, by where it sits. */
+const getAccessKeyProblems = (model: LightdashModel): string[] => {
+    const fieldProblems = (
+        label: string,
+        field: Partial<Record<(typeof FIELD_ACCESS_KEYS)[number], unknown>>,
+    ) =>
+        FIELD_ACCESS_KEYS.filter((key) => field[key] !== undefined).map(
+            (key) => `${label} can't have ${key} in a live source model`,
+        );
+    return [
+        ...ACCESS_KEYS.filter((key) => model[key] !== undefined).map(
+            (key) => `a live source model can't have ${key}`,
+        ),
+        ...model.dimensions.flatMap((dimension) => [
+            ...fieldProblems(`dimension "${dimension.name}"`, dimension),
+            ...Object.entries(dimension.metrics ?? {}).flatMap(
+                ([name, metric]) => fieldProblems(`metric "${name}"`, metric),
+            ),
+        ]),
+        ...Object.entries(model.metrics ?? {}).flatMap(([name, metric]) =>
+            fieldProblems(`metric "${name}"`, metric),
+        ),
+    ];
+};
+
 const failModelYaml = (problems: string[]): never => {
     throw new ParameterError(
         `This YAML can't be saved: ${problems.join('; ')}`,
@@ -368,6 +403,7 @@ const checkLiveSourceModelShape = ({
             );
         }
     });
+    problems.push(...getAccessKeyProblems(model));
     return { model, problems };
 };
 
