@@ -1162,6 +1162,56 @@ test.each([false, true])(
     },
 );
 
+test('keeps the saved catalog annotations when the index write kept the old catalog', async () => {
+    const catalog = {
+        getIndexCatalogMetadata: vi.fn(),
+        indexCatalog: vi
+            .fn()
+            .mockResolvedValue({ catalogFieldMap: {}, keptCatalog: true }),
+        migrateCatalogItemTags: vi.fn(),
+        migrateCatalogItemIcons: vi.fn(),
+        migrateMetricsTreeEdges: vi.fn(),
+        migrateMetricsTreeNodes: vi.fn(),
+        setChartUsages: vi.fn(),
+    };
+    const task = makeTaskWithDeps({
+        catalogService: asDep<'catalogService'>(catalog),
+        schedulerService: asDep<'schedulerService'>({
+            logSchedulerJob: vi.fn(),
+        }),
+    });
+
+    await (
+        task as unknown as {
+            indexCatalog(
+                jobId: string,
+                scheduledTime: Date,
+                data: SchedulerIndexCatalogJobPayload,
+            ): Promise<void>;
+        }
+    ).indexCatalog('catalog-job', new Date(), {
+        projectUuid: 'project-1',
+        organizationUuid: 'org-1',
+        userUuid: 'user-1',
+        prevCatalogItemsWithTags: [
+            {
+                name: 'orders',
+                catalogTags: [{ tagUuid: 'manual-tag' }],
+            },
+        ] as unknown as SchedulerIndexCatalogJobPayload['prevCatalogItemsWithTags'],
+        prevCatalogItemsWithIcons: [],
+        prevMetricTreeEdges: [],
+        prevMetricsTreeNodes: [],
+    });
+
+    expect(catalog.indexCatalog).toHaveBeenCalledTimes(1);
+    expect(catalog.migrateCatalogItemTags).not.toHaveBeenCalled();
+    expect(catalog.migrateCatalogItemIcons).not.toHaveBeenCalled();
+    expect(catalog.migrateMetricsTreeEdges).not.toHaveBeenCalled();
+    expect(catalog.migrateMetricsTreeNodes).not.toHaveBeenCalled();
+    expect(catalog.setChartUsages).not.toHaveBeenCalled();
+});
+
 describe('PDF content export', () => {
     const payload: ExportContentPayload = {
         resourceType: SchedulerResourceType.DASHBOARD,

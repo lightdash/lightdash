@@ -236,6 +236,7 @@ describe('CatalogModel', () => {
                     catalogInserts: [],
                     catalogFieldMap: {},
                     numberOfCategoriesApplied: 0,
+                    ...(shouldLog ? {} : { keptCatalog: true }),
                 });
 
                 expect(tracker.history.insert).toHaveLength(1);
