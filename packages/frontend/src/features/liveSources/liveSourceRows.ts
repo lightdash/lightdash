@@ -6,18 +6,13 @@ import {
     formatEstimatedBytes,
     getLiveSourceCacheTtlSeconds,
     isLiveSourceAccessRuleEmpty,
-    type ExternalConnection,
-    type ExternalConnectionApiSource,
     type ExternalConnectionApiUsage,
+    type LiveSource,
     type LiveSourceAccessRule,
 } from '@lightdash/common';
 import { formatDuration } from '../../utils/formatters';
 import { getApiSourceTarget } from './liveSourceCatalog';
 import { getLiveSource } from './liveSourceCatalog';
-
-export type LiveSourceConnection = ExternalConnection & {
-    apiSource: ExternalConnectionApiSource;
-};
 
 type LiveSourceUsage = {
     /** False until the integration has been called; its numbers are then dashes. */
@@ -34,17 +29,12 @@ type LiveSourceUsage = {
 };
 
 type LiveSourceRow = {
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     integration: string;
     /** What it reads: a PostHog project, a Search Console site, a GA4 property. */
     target: string;
     usage: LiveSourceUsage;
 };
-
-export const isLiveSourceConnection = (
-    connection: ExternalConnection,
-): connection is LiveSourceConnection =>
-    connection.kind === 'live_source' && !!connection.apiSource;
 
 const NO_VALUE = '—';
 
@@ -82,7 +72,7 @@ const formatLiveSourceUsage = (
 };
 
 export const toLiveSourceRow = (
-    connection: LiveSourceConnection,
+    connection: LiveSource,
     usage: ExternalConnectionApiUsage[] | undefined,
 ): LiveSourceRow => ({
     connection,
@@ -101,11 +91,10 @@ export const toLiveSourceRow = (
 });
 
 export const toLiveSourceRows = (
-    connections: ExternalConnection[],
+    connections: LiveSource[],
     usage: ExternalConnectionApiUsage[] | undefined,
 ): LiveSourceRow[] =>
     connections
-        .filter(isLiveSourceConnection)
         .map((connection) => toLiveSourceRow(connection, usage))
         .sort(
             (a, b) =>
@@ -123,9 +112,7 @@ export const formatFreshness = (seconds: number): string => {
 };
 
 /** How long a source's results answer the same query. */
-export const getLiveSourceFreshness = (
-    connection: LiveSourceConnection,
-): number =>
+export const getLiveSourceFreshness = (connection: LiveSource): number =>
     getLiveSourceCacheTtlSeconds(
         connection.apiSource.connector,
         connection.cacheTtlSeconds,

@@ -20,7 +20,7 @@ type LiveSourceParams = {
 };
 
 const getFieldsUrl = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
-    `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/fields`;
+    `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/fields`;
 
 const getFieldsQueryKey = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
     ['live-source-fields', projectUuid, connectionUuid] as const;
@@ -57,7 +57,7 @@ export const useLiveSourceModelFiles = ({
         enabled,
         queryFn: () =>
             lightdashApi<LiveSourceModelFile[]>({
-                url: `/ee/projects/${params.projectUuid}/external-connections/${params.connectionUuid}/models`,
+                url: `/ee/projects/${params.projectUuid}/live-sources/${params.connectionUuid}/models`,
                 method: 'GET',
                 body: undefined,
             }),
@@ -206,7 +206,7 @@ export const useLiveSourceContentUsage = ({
         enabled,
         queryFn: () =>
             lightdashApi<LiveSourceContentUsage>({
-                url: `/ee/projects/${params.projectUuid}/external-connections/${params.connectionUuid}/content-usage?${query.toString()}`,
+                url: `/ee/projects/${params.projectUuid}/live-sources/${params.connectionUuid}/content-usage?${query.toString()}`,
                 method: 'GET',
                 body: undefined,
             }),
@@ -218,7 +218,7 @@ const refreshFields = async (
     params: LiveSourceParams,
 ) => {
     const summary = await lightdashApi<LiveSourceRefreshSummary>({
-        url: `/ee/projects/${params.projectUuid}/external-connections/${params.connectionUuid}/refresh-explores`,
+        url: `/ee/projects/${params.projectUuid}/live-sources/${params.connectionUuid}/refresh-explores`,
         method: 'POST',
         body: undefined,
     });

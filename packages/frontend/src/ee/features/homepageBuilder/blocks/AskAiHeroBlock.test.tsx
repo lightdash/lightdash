@@ -29,10 +29,9 @@ const state = vi.hoisted(() => ({
     canAskAi: true,
 }));
 
-vi.mock(
-    '../../../../features/externalConnections/hooks/useExternalConnections',
-    () => ({ useExternalConnections: () => ({ data: [] }) }),
-);
+vi.mock('../../../../features/liveSources/hooks/useLiveSources', () => ({
+    useLiveSources: () => ({ data: [] }),
+}));
 
 vi.mock('../hooks/useHomepageAiState', () => ({
     useHomepageAiState: () => ({

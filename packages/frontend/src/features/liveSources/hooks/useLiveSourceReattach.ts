@@ -56,7 +56,7 @@ export const useReattachableLiveSources = ({
         queryKey: ['live-source-reattach', projectUuid, connectionUuid],
         queryFn: () =>
             lightdashApi<ReattachableLiveSource[]>({
-                url: `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/reattach-candidates`,
+                url: `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/reattach-candidates`,
                 method: 'GET',
                 body: undefined,
             }),
@@ -73,7 +73,7 @@ export const useReattachLiveSource = ({
     return useMutation<ExternalConnection, ApiError, string>({
         mutationFn: (deletedConnectionUuid) =>
             lightdashApi<ExternalConnection>({
-                url: `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/reattach`,
+                url: `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/reattach`,
                 method: 'POST',
                 body: JSON.stringify({ deletedConnectionUuid }),
             }),
@@ -81,7 +81,7 @@ export const useReattachLiveSource = ({
             await Promise.all(
                 [
                     ['tables'],
-                    ['external-connections', projectUuid],
+                    ['live-sources', projectUuid],
                     ['live-source-fields', projectUuid, connectionUuid],
                     ['live-source-reattach', projectUuid, connectionUuid],
                 ].map((queryKey) =>

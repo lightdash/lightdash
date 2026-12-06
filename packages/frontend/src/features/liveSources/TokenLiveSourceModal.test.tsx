@@ -12,15 +12,15 @@ const { create, suggestion, tested } = vi.hoisted(() => ({
     tested: { data: undefined as ExternalConnectionTestResponse | undefined },
 }));
 
-vi.mock('../externalConnections/hooks/useCreateExternalConnection', () => ({
-    useCreateExternalConnection: () => ({
+vi.mock('./hooks/useCreateLiveSource', () => ({
+    useCreateLiveSource: () => ({
         mutateAsync: create,
         isLoading: false,
     }),
 }));
 
-vi.mock('../externalConnections/hooks/useTestConnectionConfig', () => ({
-    useTestConnectionConfig: () => ({
+vi.mock('./hooks/useTestLiveSourceConfig', () => ({
+    useTestLiveSourceConfig: () => ({
         mutate: vi.fn(),
         isLoading: false,
         data: tested.data,

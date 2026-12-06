@@ -10,7 +10,7 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 type LiveSourceParams = { projectUuid: string; connectionUuid: string };
 
 const cacheUrl = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
-    `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/cache`;
+    `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/cache`;
 
 /** Sets how long a live source's results answer the same query. */
 export const useUpdateLiveSourceCache = (params: LiveSourceParams) => {
@@ -31,7 +31,7 @@ export const useUpdateLiveSourceCache = (params: LiveSourceParams) => {
         onSuccess: async () => {
             // Explores are untouched: only the source itself changed.
             await queryClient.invalidateQueries({
-                queryKey: ['external-connections', params.projectUuid],
+                queryKey: ['live-sources', params.projectUuid],
             });
             showToastSuccess({ title: 'Cache updated' });
         },
@@ -59,7 +59,7 @@ export const usePurgeLiveSourceCache = (params: LiveSourceParams) => {
         onSuccess: async () => {
             // Explores are untouched: only the source itself changed.
             await queryClient.invalidateQueries({
-                queryKey: ['external-connections', params.projectUuid],
+                queryKey: ['live-sources', params.projectUuid],
             });
             showToastSuccess({ title: 'Cache cleared' });
         },

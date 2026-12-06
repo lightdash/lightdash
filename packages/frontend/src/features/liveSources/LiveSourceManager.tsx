@@ -4,19 +4,23 @@
  * live here once, and sign-in callbacks (?connected=, ?signInError=,
  * ?pickGoogleSource=) and ?add=true land here, on whichever page they open.
  */
-import { ApiConnectorType, assertUnreachable } from '@lightdash/common';
+import {
+    ApiConnectorType,
+    assertUnreachable,
+    type LiveSource,
+} from '@lightdash/common';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type FC, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import MantineModal from '../../components/common/MantineModal';
 import useHealth from '../../hooks/health/useHealth';
-import { useDeleteExternalConnection } from '../externalConnections/hooks/useDeleteExternalConnection';
 import { getSemanticStudioSourceUrl } from '../semanticStudio/urls';
 import { AddLiveSourceModal } from './AddLiveSourceModal';
 import { AmplitudeConnectionModal } from './AmplitudeConnectionModal';
 import { getGoogleSignInUrl, isGoogleConnector } from './googleConnection';
 import { GoogleConnectionModal } from './GoogleConnectionModal';
 import { GoogleSourcePickerModal } from './GoogleSourcePickerModal';
+import { useDeleteLiveSource } from './hooks/useDeleteLiveSource';
 import { useLiveSourceFields } from './hooks/useLiveSourceFields';
 import { getLinkedInAdsSignInUrl } from './linkedInAdsConnection';
 import { LinkedInAdsConnectionModal } from './LinkedInAdsConnectionModal';
@@ -26,7 +30,6 @@ import {
     type LiveSourceActions,
 } from './liveSourceActions';
 import { formatChartCount, getLiveSource } from './liveSourceCatalog';
-import { type LiveSourceConnection } from './liveSourceRows';
 import { MixpanelConnectionModal } from './MixpanelConnectionModal';
 import { getPostHogSignInUrl, toPostHogFormValues } from './postHogConnection';
 import { PostHogConnectionModal } from './PostHogConnectionModal';
@@ -41,17 +44,17 @@ type Dialog =
     | { kind: 'closed' }
     | { kind: 'pick' }
     | { kind: 'create'; connector: ApiConnectorType }
-    | { kind: 'remove'; connection: LiveSourceConnection }
+    | { kind: 'remove'; connection: LiveSource }
     | { kind: 'reattach'; connectionUuid: string };
 
 const RemoveLiveSourceModal: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     onClose: () => void;
     onRemoved: () => void;
 }> = ({ projectUuid, connection, onClose, onRemoved }) => {
     const queryClient = useQueryClient();
-    const { mutate, isLoading } = useDeleteExternalConnection({
+    const { mutate, isLoading } = useDeleteLiveSource({
         deleted: 'Live source deleted',
         failed: 'Failed to delete live source',
     });

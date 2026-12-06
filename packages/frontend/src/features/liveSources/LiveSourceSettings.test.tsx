@@ -1,9 +1,12 @@
-import { ApiConnectorType, POSTHOG_REGION_ORIGINS } from '@lightdash/common';
+import {
+    ApiConnectorType,
+    POSTHOG_REGION_ORIGINS,
+    type LiveSource,
+} from '@lightdash/common';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { type LiveSourceConnection } from './liveSourceRows';
 import { LiveSourceSettings } from './LiveSourceSettings';
 
 const { update, idle } = vi.hoisted(() => ({
@@ -16,9 +19,8 @@ const { update, idle } = vi.hoisted(() => ({
     }),
 }));
 
-vi.mock('../externalConnections/hooks/useUpdateExternalConnection', () => ({
-    LIVE_SOURCE_UPDATE_MESSAGES: {},
-    useUpdateExternalConnection: () => ({
+vi.mock('./hooks/useUpdateLiveSource', () => ({
+    useUpdateLiveSource: () => ({
         mutateAsync: update,
         isLoading: false,
     }),
@@ -31,11 +33,11 @@ vi.mock('./hooks/useLiveSourceCache', () => ({
     usePurgeLiveSourceCache: idle,
     useUpdateLiveSourceCache: idle,
 }));
-vi.mock('../externalConnections/hooks/useTestConnection', () => ({
-    useTestConnection: idle,
+vi.mock('./hooks/useTestLiveSource', () => ({
+    useTestLiveSource: idle,
 }));
-vi.mock('../externalConnections/hooks/useTestConnectionConfig', () => ({
-    useTestConnectionConfig: idle,
+vi.mock('./hooks/useTestLiveSourceConfig', () => ({
+    useTestLiveSourceConfig: idle,
 }));
 vi.mock('../../hooks/useProjectResultsCacheSettings', () => ({
     useResultsCacheStatus: () => ({ data: undefined }),
@@ -55,7 +57,7 @@ const euKeySource = {
     origin: POSTHOG_REGION_ORIGINS.eu,
     aiHint: null,
     apiSource: { connector: ApiConnectorType.POSTHOG, projectId: '42' },
-} as unknown as LiveSourceConnection;
+} as unknown as LiveSource;
 
 const renderSettings = () =>
     renderWithProviders(

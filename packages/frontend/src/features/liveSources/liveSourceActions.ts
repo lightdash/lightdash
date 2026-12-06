@@ -1,6 +1,5 @@
-import { type ApiConnectorType } from '@lightdash/common';
+import { type ApiConnectorType, type LiveSource } from '@lightdash/common';
 import { createContext, useContext } from 'react';
-import { type LiveSourceConnection } from './liveSourceRows';
 
 /** What an admin can do to live sources; LiveSourceManager provides it. */
 export type LiveSourceActions = {
@@ -8,8 +7,8 @@ export type LiveSourceActions = {
     /** Starts connecting an integration, as picking it in the add dialog does. */
     connect: (connector: ApiConnectorType) => void;
     /** Null when this instance has no sign-in for the integration. */
-    getReconnect: (connection: LiveSourceConnection) => (() => void) | null;
-    remove: (connection: LiveSourceConnection) => void;
+    getReconnect: (connection: LiveSource) => (() => void) | null;
+    remove: (connection: LiveSource) => void;
 };
 
 export const LiveSourceActionsContext = createContext<LiveSourceActions | null>(

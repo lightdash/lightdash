@@ -10,7 +10,7 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 type LiveSourceParams = { projectUuid: string; connectionUuid: string };
 
 const accessUrl = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
-    `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/access`;
+    `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/access`;
 
 const accessQueryKey = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
     ['live-source-access', projectUuid, connectionUuid] as const;
@@ -45,7 +45,7 @@ export const useUpdateLiveSourceAccess = (params: LiveSourceParams) => {
             queryClient.setQueryData(accessQueryKey(params), access);
             await Promise.all([
                 queryClient.invalidateQueries({
-                    queryKey: ['external-connections', params.projectUuid],
+                    queryKey: ['live-sources', params.projectUuid],
                 }),
                 // Explores were rebuilt with the rule
                 queryClient.invalidateQueries({ queryKey: ['tables'] }),

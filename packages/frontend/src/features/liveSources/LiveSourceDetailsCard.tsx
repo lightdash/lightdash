@@ -1,9 +1,11 @@
 /** What a live source is: its explore prefix, name, AI hint and tags. */
-import { LIVE_SOURCE_AI_HINT_MAX_LENGTH } from '@lightdash/common';
+import {
+    LIVE_SOURCE_AI_HINT_MAX_LENGTH,
+    type LiveSource,
+} from '@lightdash/common';
 import { Code, Textarea, TextInput } from '@mantine/core';
 import { IconId } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
-import { type LiveSourceConnection } from './liveSourceRows';
 import {
     EditableSettingsCard,
     SettingsRow,
@@ -14,7 +16,7 @@ import { SETTINGS_FIELD_WIDTH } from './settingsLayout';
 import { type LiveSourceForm } from './useLiveSourceForm';
 
 export const LiveSourceDetailsCard: FC<{
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     source: LiveSourceForm;
 }> = ({ connection, source }) => {
     const { form, details } = source;

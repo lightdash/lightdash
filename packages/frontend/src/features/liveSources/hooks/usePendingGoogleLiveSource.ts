@@ -6,7 +6,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
-import { invalidateSavedConnection } from '../../externalConnections/hooks/invalidateSavedConnection';
+import { invalidateLiveSources } from './invalidateLiveSources';
 
 const pendingUrl = (projectUuid: string) =>
     `/ee/projects/${projectUuid}/live-sources/google/oauth/pending`;
@@ -41,12 +41,8 @@ export const useFinishGoogleLiveSource = (projectUuid: string) => {
                 method: 'POST',
                 body: JSON.stringify({ choice }),
             }),
-        onSuccess: async (connection) => {
-            await invalidateSavedConnection(
-                queryClient,
-                projectUuid,
-                connection,
-            );
+        onSuccess: async () => {
+            await invalidateLiveSources(queryClient, projectUuid);
             showToastSuccess({ title: 'Source connected' });
         },
         onError: ({ error }) => {

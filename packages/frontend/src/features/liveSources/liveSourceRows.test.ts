@@ -1,7 +1,7 @@
 import {
     ApiConnectorType,
-    type ExternalConnection,
     type ExternalConnectionApiUsage,
+    type LiveSource,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,19 +9,16 @@ import {
     formatFreshness,
     getLiveSourceFreshness,
     toLiveSourceRows,
-    type LiveSourceConnection,
 } from './liveSourceRows';
 
-const connection = (
-    overrides: Partial<ExternalConnection>,
-): ExternalConnection =>
+const connection = (overrides: Partial<LiveSource>): LiveSource =>
     ({
         externalConnectionUuid: 'uuid',
         name: 'Source',
         kind: 'live_source',
         apiSource: { connector: ApiConnectorType.POSTHOG, projectId: '42' },
         ...overrides,
-    }) as ExternalConnection;
+    }) as LiveSource;
 
 const usage = (
     externalConnectionUuid: string,
@@ -38,15 +35,10 @@ const usage = (
 });
 
 describe('toLiveSourceRows', () => {
-    it('keeps live sources only, by integration then name', () => {
+    it('sorts live sources by integration then name', () => {
         const rows = toLiveSourceRows(
             [
                 connection({ externalConnectionUuid: 'ph-b', name: 'b' }),
-                connection({
-                    externalConnectionUuid: 'app',
-                    kind: 'data_app',
-                    apiSource: null,
-                }),
                 connection({
                     externalConnectionUuid: 'ga',
                     name: 'z',
@@ -147,7 +139,7 @@ describe('live source freshness', () => {
     it('uses the integration window until an admin sets one', () => {
         const posthog = {
             apiSource: { connector: ApiConnectorType.POSTHOG, projectId: '1' },
-        } as LiveSourceConnection;
+        } as LiveSource;
         expect(getLiveSourceFreshness(posthog)).toBe(3_600);
         expect(
             getLiveSourceFreshness({ ...posthog, cacheTtlSeconds: 300 }),

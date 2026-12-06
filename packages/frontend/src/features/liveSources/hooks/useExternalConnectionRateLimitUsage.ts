@@ -11,7 +11,7 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 type RateLimitParams = { projectUuid: string; connectionUuid: string };
 
 const rateLimitsUrl = ({ projectUuid, connectionUuid }: RateLimitParams) =>
-    `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/rate-limits`;
+    `/ee/projects/${projectUuid}/live-sources/${connectionUuid}/rate-limits`;
 
 /** A live source's rate limits and usage, read when the page opens. */
 export const useExternalConnectionRateLimitUsage = (
@@ -20,7 +20,7 @@ export const useExternalConnectionRateLimitUsage = (
     const lightdashApi = useLightdashApi();
     return useQuery<ExternalConnectionRateLimitUsage, ApiError>({
         queryKey: [
-            'external-connections',
+            'live-sources',
             params.projectUuid,
             params.connectionUuid,
             'rate-limits',
@@ -53,7 +53,7 @@ export const useUpdateLiveSourceRateLimits = (params: RateLimitParams) => {
             }),
         onSuccess: async () => {
             await queryClient.invalidateQueries({
-                queryKey: ['external-connections', params.projectUuid],
+                queryKey: ['live-sources', params.projectUuid],
             });
             showToastSuccess({ title: 'Rate limits updated' });
         },

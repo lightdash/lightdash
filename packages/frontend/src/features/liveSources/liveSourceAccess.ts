@@ -8,10 +8,10 @@ import {
     POSTHOG_TEST_QUERY,
     type ApiTestExternalConnectionRequest,
     type UpdateExternalConnection,
+    type LiveSource,
 } from '@lightdash/common';
 import { AMPLITUDE_TEST_REQUEST } from './amplitudeConnection';
 import { getLiveSource } from './liveSourceCatalog';
-import { type LiveSourceConnection } from './liveSourceRows';
 import {
     getPostHogQueryPath,
     POSTHOG_PROJECT_ID_FIELD,
@@ -50,7 +50,7 @@ type AccountField = {
 };
 
 export const getLiveSourceAccess = (
-    connection: LiveSourceConnection,
+    connection: LiveSource,
 ): LiveSourceAccess => {
     const { setup } = getLiveSource(connection.apiSource.connector);
     if (setup.kind === 'token') return { kind: 'token', form: setup.form };
@@ -106,7 +106,7 @@ export const getTokenLabel = (access: LiveSourceAccess) => {
 };
 
 export const toLiveSourceAccessValues = (
-    connection: LiveSourceConnection,
+    connection: LiveSource,
     access: LiveSourceAccess,
 ): LiveSourceAccessValues => {
     const { apiSource } = connection;
@@ -131,7 +131,7 @@ export const toLiveSourceAccessValues = (
 };
 
 export const toLiveSourceAccessUpdate = (
-    connection: LiveSourceConnection,
+    connection: LiveSource,
     access: LiveSourceAccess,
     values: LiveSourceAccessValues,
 ): UpdateExternalConnection => {
@@ -162,7 +162,7 @@ export const toLiveSourceAccessUpdate = (
  * null when the integration has none the app knows.
  */
 export const getLiveSourceTestRequest = (
-    connection: LiveSourceConnection,
+    connection: LiveSource,
     access: LiveSourceAccess,
     values: LiveSourceAccessValues,
 ): Omit<ApiTestExternalConnectionRequest, 'config'> | null => {

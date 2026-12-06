@@ -1,3 +1,4 @@
+import { type LiveSource } from '@lightdash/common';
 /**
  * One live source's settings, below its summary and explores on its
  * own page: a card per subject, most used first. Each card only reads; Edit
@@ -12,7 +13,6 @@ import { LiveSourceAuthCard } from './LiveSourceAuthCard';
 import { LiveSourceCachingCard } from './LiveSourceCachingCard';
 import { LiveSourceDetailsCard } from './LiveSourceDetailsCard';
 import { LiveSourceRateLimitsCard } from './LiveSourceRateLimits';
-import { type LiveSourceConnection } from './liveSourceRows';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceUsageCard } from './LiveSourceUsageCard';
 import { SECTION_GAP } from './settingsLayout';
@@ -20,7 +20,7 @@ import { useLiveSourceForm } from './useLiveSourceForm';
 
 export const LiveSourceSettings: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
     /** Null when this instance has no sign-in for the integration. */
     reconnect: (() => void) | null;
     onDelete: () => void;

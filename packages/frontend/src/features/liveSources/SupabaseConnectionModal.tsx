@@ -6,9 +6,9 @@ import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
 import { PasswordInput, Stack, TextInput } from '@mantine/core';
 import { type FC } from 'react';
 import MantineModal from '../../components/common/MantineModal';
-import { useCreateExternalConnection } from '../externalConnections/hooks/useCreateExternalConnection';
-import { useTestConnectionConfig } from '../externalConnections/hooks/useTestConnectionConfig';
+import { useCreateLiveSource } from './hooks/useCreateLiveSource';
 import { useNewSourceId } from './hooks/useNewSourceId';
+import { useTestLiveSourceConfig } from './hooks/useTestLiveSourceConfig';
 import { LiveSourceTitle } from './LiveSourceIcon';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceSetupCard } from './LiveSourceSetupCard';
@@ -38,8 +38,8 @@ export const SupabaseConnectionModal: FC<Props> = ({
     onCreated,
 }) => {
     const form = useSupabaseConnectionForm();
-    const createMutation = useCreateExternalConnection();
-    const testMutation = useTestConnectionConfig({ showErrorToast: false });
+    const createMutation = useCreateLiveSource();
+    const testMutation = useTestLiveSourceConfig({ showErrorToast: false });
     const sourceId = useNewSourceId({
         projectUuid,
         connector: CONNECTOR,

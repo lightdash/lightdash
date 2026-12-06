@@ -4,7 +4,7 @@ import {
     MIXPANEL_AUTH_HEADER,
     MIXPANEL_PATHS,
     MIXPANEL_REGION_ORIGINS,
-    type CreateExternalConnection,
+    type CreateLiveSource,
     type MixpanelRegion,
 } from '@lightdash/common';
 import { useForm } from '@mantine/form';
@@ -55,7 +55,7 @@ export const useMixpanelConnectionForm = () =>
  */
 export const toMixpanelCreatePayload = (
     values: MixpanelConnectionValues,
-): CreateExternalConnection => ({
+): CreateLiveSource => ({
     name: values.name.trim(),
     type: 'api_key',
     origin: MIXPANEL_REGION_ORIGINS[values.region],

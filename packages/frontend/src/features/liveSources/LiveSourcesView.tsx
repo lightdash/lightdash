@@ -1,12 +1,13 @@
+import { type LiveSource } from '@lightdash/common';
 import { Box, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconInfoCircle, IconLock, IconPlus } from '@tabler/icons-react';
 import { type FC, type KeyboardEvent, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import tableClasses from '../../components/common/sourceTable.module.css';
-import { useExternalConnections } from '../externalConnections/hooks/useExternalConnections';
 import { AddLiveSourcePicker } from './AddLiveSourceModal';
 import { useExternalConnectionApiUsage } from './hooks/useExternalConnectionApiUsage';
 import { useLiveSourceFields } from './hooks/useLiveSourceFields';
+import { useLiveSources } from './hooks/useLiveSources';
 import { useLiveSourceActions } from './liveSourceActions';
 import { LIVE_SOURCES_PITCH } from './liveSourceCatalog';
 /**
@@ -19,14 +20,11 @@ import {
     describeLiveSourceAccessRule,
     toLiveSourceRow,
     toLiveSourceRows,
-    type LiveSourceConnection,
 } from './liveSourceRows';
 import classes from './LiveSources.module.css';
 
 /** A lock beside a source that only some people can query, with its rule as a tooltip. */
-const AccessRuleBadge: FC<{ connection: LiveSourceConnection }> = ({
-    connection,
-}) => {
+const AccessRuleBadge: FC<{ connection: LiveSource }> = ({ connection }) => {
     const rule = describeLiveSourceAccessRule(connection.accessRule);
     if (!rule) return null;
     const label = `Only people whose ${rule} can query it`;
@@ -111,7 +109,7 @@ export const LiveSourcesTable: FC<{
     onOpen: (connectionUuid: string) => void;
 }> = ({ projectUuid, onOpen }) => {
     const actions = useLiveSourceActions();
-    const { data: connections } = useExternalConnections(projectUuid);
+    const { data: connections } = useLiveSources(projectUuid);
     const { data: usage } = useExternalConnectionApiUsage(projectUuid);
     if (!connections) return null;
     const rows = toLiveSourceRows(connections, usage);
@@ -236,7 +234,7 @@ const Stat: FC<{
 /** What one source reads and how it is used, above its fields. */
 export const LiveSourceSummary: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
 }> = ({ projectUuid, connection }) => {
     const { data: usage } = useExternalConnectionApiUsage(projectUuid);
     const { data: fields } = useLiveSourceFields({

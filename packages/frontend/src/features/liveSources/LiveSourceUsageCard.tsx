@@ -1,8 +1,9 @@
+import { type LiveSource } from '@lightdash/common';
 /** How much a live source is used: read-only, over the usage window. */
 import { type FC } from 'react';
 import { useExternalConnectionApiUsage } from './hooks/useExternalConnectionApiUsage';
 import { useLiveSourceFields } from './hooks/useLiveSourceFields';
-import { toLiveSourceRow, type LiveSourceConnection } from './liveSourceRows';
+import { toLiveSourceRow } from './liveSourceRows';
 import {
     SettingsCard,
     SettingsRow,
@@ -11,7 +12,7 @@ import {
 
 export const LiveSourceUsageCard: FC<{
     projectUuid: string;
-    connection: LiveSourceConnection;
+    connection: LiveSource;
 }> = ({ projectUuid, connection }) => {
     const { data: apiUsage } = useExternalConnectionApiUsage(projectUuid);
     const { data: fields } = useLiveSourceFields({
