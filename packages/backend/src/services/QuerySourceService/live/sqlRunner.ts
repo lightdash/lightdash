@@ -22,7 +22,7 @@ import {
     toLqlTableCount,
 } from './lql/compile';
 import { LqlSyntaxError, parseLql } from './lql/parse';
-import { splitLiveSql, type LiveSqlSplit } from './lql/split';
+import { getLiveSqlRename, splitLiveSql, type LiveSqlSplit } from './lql/split';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
 import { getNarrowingFields } from './pipeline/plan';
 import { getLiveMetricRegroup } from './pipeline/regroupPlan';
@@ -130,8 +130,8 @@ export type LiveSqlRun = Pick<LiveSqlQuery, 'local' | 'readsEveryRow'> & {
  * functions, CASE, arithmetic and renames. Either way the governance step
  * checks what the live query reads against what the user may see. A
  * Reports table's rows are the vendor's totals at the GROUP BY grain, so
- * there only the metric query's shape runs, with SUM, MIN and MAX over
- * additive columns; DuckDB never recombines the vendor's values.
+ * there only the metric query's shape runs, with SUM over additive
+ * columns; DuckDB never recombines the vendor's values.
  */
 export const compileLiveSql = async ({
     sql,
@@ -160,8 +160,8 @@ export const compileLiveSql = async ({
     const whole = (() => {
         try {
             const select = validateLqlStatement(tree);
-            governLiveQuery({ explore, reads: getLqlReads(select) });
-            const { metricQuery } = toLqlTableCount(
+            governLiveQuery({ explore, reads: getLqlReads(select, explore) });
+            const { metricQuery, columns } = toLqlTableCount(
                 explore,
                 compileLqlSelect(
                     select,
@@ -171,13 +171,32 @@ export const compileLiveSql = async ({
                               isAdditive: (metric) =>
                                   getLiveMetricRegroup(explore, metric)
                                       .aggregation === 'additive',
+                              weekStart:
+                                  getLiveIntegration(
+                                      explore.apiSource.integration,
+                                  ).query.weekStart ?? null,
                           }
                         : undefined,
                 ),
             );
-            return getLqlLocalAggregate(explore, metricQuery) === null
-                ? metricQuery
-                : null;
+            if (getLqlLocalAggregate(explore, metricQuery) !== null) {
+                return null;
+            }
+            // A bare column, or one named with AS, keeps the name the SQL
+            // gives it; anything else is returned under its field id
+            const hasStar = select.select_list.some(
+                (item) => item.class === 'STAR',
+            );
+            return {
+                metricQuery,
+                columns: columns.map((column, index) => {
+                    const item = select.select_list[index];
+                    return !hasStar &&
+                        (item?.alias || item?.class === 'COLUMN_REF')
+                        ? column
+                        : { ...column, name: column.fieldId };
+                }),
+            };
         } catch (e) {
             if (e instanceof LqlUnsupportedError) {
                 if (reports) {
@@ -196,12 +215,16 @@ export const compileLiveSql = async ({
         );
     }
     if (whole) {
+        const rename = getLiveSqlRename(explore, whole.columns);
         return {
             metricQuery: {
-                ...whole,
-                limit: Math.min(whole.limit, limit ?? whole.limit),
+                ...whole.metricQuery,
+                limit: Math.min(
+                    whole.metricQuery.limit,
+                    limit ?? whole.metricQuery.limit,
+                ),
             },
-            local: null,
+            local: rename && { ...rename, limit },
             readsEveryRow: false,
         };
     }

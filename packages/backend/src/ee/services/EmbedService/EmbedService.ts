@@ -126,7 +126,10 @@ import {
     getDashboardTileParameterLayer,
     getEnabledParameterControls,
 } from '../../../services/ProjectService/parameters';
-import { ProjectService } from '../../../services/ProjectService/ProjectService';
+import {
+    assertWarehouseExplore,
+    ProjectService,
+} from '../../../services/ProjectService/ProjectService';
 import { SpacePermissionService } from '../../../services/SpaceService/SpacePermissionService';
 import {
     auditAndFilterExplore,
@@ -1282,6 +1285,7 @@ export class EmbedService extends BaseService {
         if (!organizationUuid) {
             throw new ForbiddenError('Embed organization is unavailable');
         }
+        assertWarehouseExplore(explore);
         return this.projectService.warehouseClientFactory.withWarehouseClient(
             {
                 kind: 'binding',

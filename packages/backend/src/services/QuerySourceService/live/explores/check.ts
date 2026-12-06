@@ -320,6 +320,116 @@ const getJoinProblems = (
 
 const UNSUPPORTED_KEYS = ['explores', 'additional_dimensions'] as const;
 
+// Live explores carry none of these, so saving one would claim a restriction
+// that is not enforced
+const ACCESS_KEYS = [
+    'required_attributes',
+    'any_attributes',
+    'sql_filter',
+    'sql_where',
+] as const;
+const FIELD_ACCESS_KEYS = ['required_attributes', 'any_attributes'] as const;
+
+/** Every access key the model or one of its fields sets, by where it sits. */
+const getAccessKeyProblems = (model: LightdashModel): string[] => {
+    const fieldProblems = (
+        label: string,
+        field: Partial<Record<(typeof FIELD_ACCESS_KEYS)[number], unknown>>,
+    ) =>
+        FIELD_ACCESS_KEYS.filter((key) => field[key] !== undefined).map(
+            (key) => `${label} can't have ${key} in a live source model`,
+        );
+    return [
+        ...ACCESS_KEYS.filter((key) => model[key] !== undefined).map(
+            (key) => `a live source model can't have ${key}`,
+        ),
+        ...model.dimensions.flatMap((dimension) => [
+            ...fieldProblems(`dimension "${dimension.name}"`, dimension),
+            ...Object.entries(dimension.metrics ?? {}).flatMap(
+                ([name, metric]) => fieldProblems(`metric "${name}"`, metric),
+            ),
+        ]),
+        ...Object.entries(model.metrics ?? {}).flatMap(([name, metric]) =>
+            fieldProblems(`metric "${name}"`, metric),
+        ),
+    ];
+};
+
+const failModelYaml = (problems: string[]): never => {
+    throw new ParameterError(
+        `This YAML can't be saved: ${problems.join('; ')}`,
+    );
+};
+
+/** Parses a model's YAML and lists what's wrong with it without its catalog table. */
+const checkLiveSourceModelShape = ({
+    yaml,
+    exploreName,
+    sourceName,
+}: {
+    yaml: string;
+    exploreName: string;
+    sourceName: string;
+}): { model: LightdashModel; problems: string[] } => {
+    let model: LightdashModel;
+    try {
+        model = parseLightdashModel(parse(yaml), `${exploreName}.yml`);
+    } catch (error) {
+        return failModelYaml([
+            error instanceof ParseError || error instanceof Error
+                ? error.message
+                : 'it is not valid YAML',
+        ]);
+    }
+
+    const problems: string[] = [];
+    if (model.name !== exploreName) {
+        problems.push(
+            `the model is named "${model.name}", but it must stay "${exploreName}", which saved charts use`,
+        );
+    }
+    if (model.live_source !== sourceName) {
+        problems.push(`live_source must be "${sourceName}"`);
+    }
+    UNSUPPORTED_KEYS.forEach((key) => {
+        if (model[key] !== undefined) {
+            problems.push(`a live source model can't have ${key}`);
+        }
+    });
+    model.dimensions.forEach((dimension) => {
+        if (dimension.additional_dimensions !== undefined) {
+            problems.push(
+                `dimension "${dimension.name}" can't have additional_dimensions in a live source model`,
+            );
+        }
+    });
+    problems.push(...getAccessKeyProblems(model));
+    return { model, problems };
+};
+
+/**
+ * Checks YAML for a model whose table the live source's catalog doesn't
+ * know yet, as before its first Refresh: what can be checked without the
+ * table. The build uses it once a Refresh finds the table.
+ */
+export const checkUnrefreshedLiveSourceModelYaml = ({
+    table,
+    ...args
+}: {
+    yaml: string;
+    exploreName: string;
+    sourceName: string;
+    /** The table a declared model reads, known before any Refresh. */
+    table?: string;
+}): LightdashModel => {
+    const { model, problems } = checkLiveSourceModelShape(args);
+    if (table !== undefined && model.sql_from !== table) {
+        problems.push(`sql_from must be "${table}"`);
+    }
+    problems.push(...getCustomSqlProblems(model, toFields(model)));
+    return problems.length > 0 ? failModelYaml(problems) : model;
+};
+
 /**
  * Parses and checks YAML saved for one model of a live source. Returns the
  * model, or throws a ParameterError listing every problem.
@@ -346,46 +456,14 @@ export const checkLiveSourceModelYaml = ({
     /** The explore names of the source's other models, which joins may name. */
     joinable?: string[];
 }): LightdashModel => {
-    const fail = (problems: string[]): never => {
-        throw new ParameterError(
-            `This YAML can't be saved: ${problems.join('; ')}`,
-        );
-    };
-    let model: LightdashModel;
-    try {
-        model = parseLightdashModel(parse(yaml), `${exploreName}.yml`);
-    } catch (error) {
-        return fail([
-            error instanceof ParseError || error instanceof Error
-                ? error.message
-                : 'it is not valid YAML',
-        ]);
-    }
-
-    const problems: string[] = [];
-    if (model.name !== exploreName) {
-        problems.push(
-            `the model is named "${model.name}", but it must stay "${exploreName}", which saved charts use`,
-        );
-    }
-    if (model.live_source !== sourceName) {
-        problems.push(`live_source must be "${sourceName}"`);
-    }
+    const { model, problems } = checkLiveSourceModelShape({
+        yaml,
+        exploreName,
+        sourceName,
+    });
     if (model.sql_from !== table.name) {
         problems.push(`sql_from must be "${table.name}"`);
     }
-    UNSUPPORTED_KEYS.forEach((key) => {
-        if (model[key] !== undefined) {
-            problems.push(`a live source model can't have ${key}`);
-        }
-    });
-    model.dimensions.forEach((dimension) => {
-        if (dimension.additional_dimensions !== undefined) {
-            problems.push(
-                `dimension "${dimension.name}" can't have additional_dimensions in a live source model`,
-            );
-        }
-    });
 
     const fields = toFields(model);
     const currentFields = toFields(current);
@@ -425,5 +503,5 @@ export const checkLiveSourceModelYaml = ({
     if (kind === 'reports') {
         problems.push(...getRegroupProblems(fields, columns));
     }
-    return problems.length > 0 ? fail(problems) : model;
+    return problems.length > 0 ? failModelYaml(problems) : model;
 };
