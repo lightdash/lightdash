@@ -10680,6 +10680,11 @@
             },
             "LiveSourceModelAsCode": {
                 "properties": {
+                    "version": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "The model document's version, sent back as `baseVersion` on upload; 0 when it has none."
+                    },
                     "stored": {
                         "type": "boolean",
                         "description": "Whether someone saved this YAML, rather than it being generated."
@@ -10695,7 +10700,13 @@
                         "description": "The model's name, which names its file."
                     }
                 },
-                "required": ["stored", "yaml", "exploreName", "model"],
+                "required": [
+                    "version",
+                    "stored",
+                    "yaml",
+                    "exploreName",
+                    "model"
+                ],
                 "type": "object",
                 "description": "One explore's model file of a live source: the YAML saved for it, or the\ngenerated YAML while nothing is saved."
             },
@@ -13184,6 +13195,11 @@
                 "properties": {
                     "results": {
                         "properties": {
+                            "version": {
+                                "type": "number",
+                                "format": "double",
+                                "description": "The model document's version after the upload; 0 when it has none."
+                            },
                             "warnings": {
                                 "items": {
                                     "type": "string"
@@ -13202,7 +13218,7 @@
                                 ]
                             }
                         },
-                        "required": ["warnings", "action"],
+                        "required": ["version", "warnings", "action"],
                         "type": "object"
                     },
                     "status": {
@@ -13216,6 +13232,11 @@
             },
             "ApiLiveSourceModelAsCodeUpsertRequest": {
                 "properties": {
+                    "baseVersion": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "The `version` the file was downloaded at; an upload over a newer version is refused."
+                    },
                     "yaml": {
                         "type": "string"
                     }
@@ -19586,12 +19607,22 @@
                                 ],
                                 "nullable": true
                             },
+                            "version": {
+                                "type": "number",
+                                "format": "double",
+                                "description": "The model document's version, sent back as `baseVersion` when saving; 0 when it has none."
+                            },
                             "stored": {
                                 "type": "boolean",
                                 "description": "Saved by someone; false, generated from the source's settings."
                             }
                         },
-                        "required": ["missingUpstream", "lastEdit", "stored"],
+                        "required": [
+                            "missingUpstream",
+                            "lastEdit",
+                            "version",
+                            "stored"
+                        ],
                         "type": "object"
                     }
                 ],
@@ -19705,6 +19736,11 @@
             },
             "ApiSaveLiveSourceModelRequest": {
                 "properties": {
+                    "baseVersion": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "The `version` the YAML was read at; a save over a newer version is refused."
+                    },
                     "yaml": {
                         "type": "string"
                     }
@@ -46655,7 +46691,15 @@
             },
             "SemanticLayerChangeSource": {
                 "type": "string",
-                "enum": ["draft", "undo"]
+                "enum": [
+                    "draft",
+                    "undo",
+                    "edit",
+                    "as_code",
+                    "reset",
+                    "backfill"
+                ],
+                "description": "What made a change set: a published draft, an undo, or a live source model changed outside a draft (an edit, a `lightdash upload`, a reset to the integration's model, or the move from the Fields page)."
             },
             "SemanticLayerModelChange": {
                 "properties": {

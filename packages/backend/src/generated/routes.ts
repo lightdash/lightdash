@@ -10395,6 +10395,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                version: { dataType: 'double', required: true },
                 stored: { dataType: 'boolean', required: true },
                 yaml: { dataType: 'string', required: true },
                 exploreName: { dataType: 'string', required: true },
@@ -12843,6 +12844,7 @@ const models: TsoaRoute.Models = {
                 results: {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        version: { dataType: 'double', required: true },
                         warnings: {
                             dataType: 'array',
                             array: { dataType: 'string' },
@@ -12869,7 +12871,10 @@ const models: TsoaRoute.Models = {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
-            nestedProperties: { yaml: { dataType: 'string', required: true } },
+            nestedProperties: {
+                baseVersion: { dataType: 'double' },
+                yaml: { dataType: 'string', required: true },
+            },
             validators: {},
         },
     },
@@ -19156,6 +19161,7 @@ const models: TsoaRoute.Models = {
                             ],
                             required: true,
                         },
+                        version: { dataType: 'double', required: true },
                         stored: { dataType: 'boolean', required: true },
                     },
                 },
@@ -19282,7 +19288,10 @@ const models: TsoaRoute.Models = {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
-            nestedProperties: { yaml: { dataType: 'string', required: true } },
+            nestedProperties: {
+                baseVersion: { dataType: 'double' },
+                yaml: { dataType: 'string', required: true },
+            },
             validators: {},
         },
     },
@@ -51756,6 +51765,10 @@ const models: TsoaRoute.Models = {
             subSchemas: [
                 { dataType: 'enum', enums: ['draft'] },
                 { dataType: 'enum', enums: ['undo'] },
+                { dataType: 'enum', enums: ['edit'] },
+                { dataType: 'enum', enums: ['as_code'] },
+                { dataType: 'enum', enums: ['reset'] },
+                { dataType: 'enum', enums: ['backfill'] },
             ],
             validators: {},
         },
