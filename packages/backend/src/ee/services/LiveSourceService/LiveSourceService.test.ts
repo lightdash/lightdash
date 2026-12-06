@@ -3437,6 +3437,42 @@ describe('LiveSourceService live source explores', () => {
                 ).toEqual([]);
             });
 
+            it('fills in only the models with no document when asked', async () => {
+                const {
+                    service,
+                    modelDocuments,
+                    changeSets,
+                    externalConnectionModel,
+                } = await createScanned({ liveModelsInStudio: true });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const connection =
+                    await externalConnectionModel.findByUuid('conn-1');
+                expect(await service.storeGeneratedLiveModels(connection)).toBe(
+                    false,
+                );
+
+                modelDocuments.splice(0, 1, {
+                    name: 'other_model',
+                    content: 'kept',
+                    version: 3,
+                });
+                expect(await service.storeGeneratedLiveModels(connection)).toBe(
+                    true,
+                );
+                expect(changeSets.at(-1)).toMatchObject({
+                    source: { kind: 'backfill' },
+                    documents: [{ name: generated.exploreName }],
+                });
+                expect(modelDocuments).toMatchObject([
+                    { name: 'other_model', content: 'kept', version: 3 },
+                    { name: generated.exploreName, version: 1 },
+                ]);
+            });
+
             it('stores nothing while the source is off', async () => {
                 const { service, changeSets } = await createScanned();
                 await service.refreshApiSourceExplores(

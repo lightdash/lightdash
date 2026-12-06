@@ -2021,9 +2021,15 @@ export class LiveSourceService extends BaseService {
             };
         }
         const named = { ...connection, liveSourceName: sourceName };
-        // A source keeps its starting models once it read its integration; storing them rebuilds it
-        const stored =
-            !scanFailed && (await this.storeGeneratedLiveModels(named));
+        // A new source keeps its starting models once it read its integration; later Refreshes add none
+        const isNew =
+            !scanFailed &&
+            (
+                await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                    externalConnectionUuid,
+                )
+            ).length === 0;
+        const stored = isNew && (await this.storeGeneratedLiveModels(named));
         if (!stored) {
             await this.rebuildApiSourceExplores(named, apiSource);
         }
@@ -2804,10 +2810,10 @@ export class LiveSourceService extends BaseService {
     }
 
     /**
-     * Stores a live source's starting models, the generated YAML of each
-     * explore in use, as one backfill change set with no user, and rebuilds
-     * its explores from them. Only while its models are kept in Studio, and
-     * only for models with no document yet. True when it stored any.
+     * Stores the generated YAML of each explore in use that has no model
+     * document yet, as one backfill change set with no user, and rebuilds
+     * the source's explores from them. Only while its models are kept in
+     * Studio. True when it stored any.
      */
     async storeGeneratedLiveModels(
         connection: ExternalConnection,
@@ -2819,10 +2825,11 @@ export class LiveSourceService extends BaseService {
             await this.projectModelDocumentModel.findDocumentsForLiveSource(
                 externalConnectionUuid,
             );
-        // A source keeps its first models; later Refreshes leave them
-        if (documents.length > 0) return false;
-        const { generated } = await this.readLiveSourceModelFiles(connection);
-        if (generated.length === 0) return false;
+        const named = new Set(documents.map(({ name }) => name));
+        const missing = (
+            await this.readLiveSourceModelFiles(connection)
+        ).generated.filter(({ exploreName }) => !named.has(exploreName));
+        if (missing.length === 0) return false;
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
         try {
             await this.projectModelDocumentModel.createChangeSet(
@@ -2831,8 +2838,10 @@ export class LiveSourceService extends BaseService {
                     userUuid: null,
                     workspaceUuid: null,
                     source: { kind: 'backfill' },
-                    readVersions: new Map(),
-                    documents: generated.map(({ exploreName, yaml }) => ({
+                    readVersions: new Map(
+                        documents.map(({ name, version }) => [name, version]),
+                    ),
+                    documents: missing.map(({ exploreName, yaml }) => ({
                         name: exploreName,
                         content: yaml,
                     })),
