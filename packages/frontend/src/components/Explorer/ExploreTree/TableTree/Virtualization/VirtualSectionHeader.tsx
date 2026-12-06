@@ -13,7 +13,7 @@ import {
 import {
     NOT_ON_LIVE_SOURCES,
     useIsNotNativeOnLiveSource,
-} from '../../../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../../../features/liveSources/apiSourceExplore';
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
 import useApp from '../../../../../providers/App/useApp';
 import useTracking from '../../../../../providers/Tracking/useTracking';

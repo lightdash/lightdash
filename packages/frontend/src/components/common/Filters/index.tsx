@@ -36,7 +36,7 @@ import {
     getLiveSourceOperatorOptions,
     getLiveSourceSupportedOperators,
     isFilterableOnLiveSource,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import {
     type FieldsWithSuggestions,
     type FieldWithSuggestions,

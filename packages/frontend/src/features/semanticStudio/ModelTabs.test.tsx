@@ -273,7 +273,7 @@ describe('ModelCodeView', () => {
 });
 
 describe('LiveSourceCodeView', () => {
-    const LIVE = '/ee/projects/project/external-connections/conn/models';
+    const LIVE = '/ee/projects/project/live-sources/conn/models';
     const YAML =
         'type: model\nname: google_analytics_report\nlive_source: google_analytics\n';
     const liveCodeOf = (exploreName: string, canManage = true) => (

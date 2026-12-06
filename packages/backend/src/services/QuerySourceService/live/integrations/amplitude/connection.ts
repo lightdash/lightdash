@@ -57,4 +57,9 @@ export const amplitudeConnection: LiveConnection<ApiConnectorType.AMPLITUDE> = {
         return `Amplitude project${targetLabel ? ` "${targetLabel}"` : ''}, ${region} data region`;
     },
     summarizeTest: summarizeAmplitudeTest,
+    testRequest: () => ({
+        method: 'GET',
+        path: AMPLITUDE_PATHS.eventsList,
+        body: undefined,
+    }),
 };

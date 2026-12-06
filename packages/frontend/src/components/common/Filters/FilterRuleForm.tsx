@@ -29,7 +29,7 @@ import {
     getLiveSourceOperatorOptions,
     getLiveSourceSupportedOperators,
     isFilterableOnLiveSource,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import FieldSelect from '../FieldSelect';
 import MantineIcon from '../MantineIcon';
 import { FILTER_SELECT_LIMIT } from './constants';

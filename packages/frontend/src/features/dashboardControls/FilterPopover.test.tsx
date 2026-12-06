@@ -114,13 +114,10 @@ vi.mock('../../ee/providers/Embed/useEmbed', () => ({
 const mockApiSource = vi.hoisted(() => ({
     current: null as ApiSourceExplore | null,
 }));
-vi.mock(
-    '../externalConnections/liveSources/apiSourceExplore',
-    async (importOriginal) => ({
-        ...(await importOriginal<object>()),
-        useLiveSourceApiSource: () => mockApiSource.current,
-    }),
-);
+vi.mock('../liveSources/apiSourceExplore', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    useLiveSourceApiSource: () => mockApiSource.current,
+}));
 
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
     default: vi.fn((selector) =>

@@ -100,6 +100,7 @@ const makeUploadHandlerOptions = (
     skipScheduledDeliveries: true,
     skipVirtualViews: true,
     skipExternalConnections: true,
+    skipLiveSources: true,
     includeAlerts: false,
     includeGoogleSheets: false,
     includeScheduledDeliveries: false,

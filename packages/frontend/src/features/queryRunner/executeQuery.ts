@@ -7,6 +7,7 @@ import {
     type ExecuteAsyncSqlQueryRequestParams,
     type ParametersValuesMap,
     type RawResultRow,
+    fromLiveResultNoticesMetadata,
 } from '@lightdash/common';
 import { type LightdashApi } from '../../api';
 import type { ResultsAndColumns } from '../sqlRunner/hooks/useSqlQueryRun';
@@ -129,6 +130,7 @@ export const executeSqlQuery = async (
         results,
         columns: Object.values(query.columns),
         durationMs: query.metadata.performance.initialQueryExecutionMs,
+        liveResultNotices: fromLiveResultNoticesMetadata(query.metadata),
     };
 };
 

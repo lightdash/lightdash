@@ -23,7 +23,7 @@ import { type ModelSourceCompileState } from '../../hooks/useModelSourceCompileS
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
-} from '../externalConnections/liveSources/liveSourceCatalog';
+} from '../liveSources/liveSourceCatalog';
 import {
     type Explore,
     type Project,

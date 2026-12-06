@@ -954,6 +954,20 @@ const extendedCells: ExtendedCell[] = [
         successCode: 0,
     },
     {
+        name: 'live-sources',
+        args: [...downloadArgs, '--include-live-sources'],
+        target: '/code/liveSources?offset=0',
+        selected: true,
+        success: (marker) => ({
+            liveSources: [],
+            missingSlugs: [marker],
+            offset: 0,
+            total: 0,
+        }),
+        evidence: 'A live source was not found.',
+        successCode: 0,
+    },
+    {
         name: 'documents',
         args: [...downloadArgs, '--include-documents'],
         target: `/code/documents?offset=0&schemaVersion=${DOCUMENT_SCHEMA_VERSION}`,

@@ -284,7 +284,7 @@ export const ALL_PUSHDOWN_REFUSED: LiveCapabilities['pushdown'] = {
 
 /**
  * What a Reports source runs: the shared check's features refused, except
- * bins, which the composer step computes over the vendor's rows.
+ * bins, which the local step computes over the vendor's rows.
  */
 export const REPORTS_PUSHDOWN: LiveCapabilities['pushdown'] = {
     ...ALL_PUSHDOWN_REFUSED,

@@ -7,7 +7,7 @@ import {
     type PendingGoogleLiveSource,
     type PostHogOAuthSession,
     type SalesforceOAuthSession,
-} from '../ee/services/ExternalConnectionService/ExternalConnectionService';
+} from '../ee/services/LiveSourceService/LiveSourceService';
 import { type AgentConnectAttempt } from '../services/AiAccessService/AiAccessService';
 
 declare module 'express-session' {

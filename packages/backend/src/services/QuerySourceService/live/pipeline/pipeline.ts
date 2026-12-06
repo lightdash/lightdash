@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     FilterOperator,
+    getItemMap,
     ParameterError,
     QuerySourceType,
     UnexpectedServerError,
@@ -12,18 +13,15 @@ import {
     type QueryNodeId,
     type ResultColumns,
 } from '@lightdash/common';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-    toLiveResult,
-} from '../explores/build';
+import { compileLiveMetricQuery, toLiveResult } from '../explores/build';
 import type { CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
-import { joinLiveRows, type LiveJoin } from './join';
-import { finishLiveRows, groupLiveRows, type LiveRegroup } from './regroup';
-import { addLiveSqlColumns, type LiveSqlColumn } from './sql';
+import type { LiveJoin } from './join';
+import { runLiveRegroup } from './localSql';
+import type { LiveRegroup } from './regroupPlan';
+import type { LiveSqlColumn } from './sql';
 
 /**
  * A vendor fetch: an api node whose request the integration compiled from a
@@ -33,10 +31,9 @@ export type LiveFetchNode = {
     query: ApiSourceQuery & { nodeId: QueryNodeId; title: string };
     compiled: CompiledLiveQuery;
     /**
-     * The composer step combines this fetch's rows (regroups, joins), so a
-     * fetch the API cut short refuses the query instead of totalling the
-     * rows it read. A pass-through fetch keeps today's rule: only rows
-     * sorted on our side need every row.
+     * The local step combines, filters or sorts this fetch's rows, so a
+     * fetch the API cut short refuses the query instead of answering from
+     * the rows it read. A pass-through fetch returns its first rows.
      */
     needsEveryRow: boolean;
     /**
@@ -50,7 +47,7 @@ export type LiveFetchNode = {
  * A vendor fetch that runs after another: it reads the records whose
  * `key.to` field equals one of the `key.from` values in the rows of the
  * fetch it depends on, so it compiles only once those rows are read.
- * Composer joins its rows to them. It always reads every row it needs.
+ * The local step joins its rows to them. It always reads every row it needs.
  */
 export type LiveDependentFetchNode = {
     nodeId: QueryNodeId;
@@ -58,7 +55,10 @@ export type LiveDependentFetchNode = {
     connectionUuid: string;
     /** The explore of the one table the fetch reads. */
     explore: Explore;
-    /** The fetch's query before the key filter: no metrics, no sorts. */
+    /**
+     * The fetch's query before the key filter, with no sorts: no metrics on
+     * a Records table; a report's metrics at the query's grain.
+     */
     metricQuery: MetricQuery;
     key: { reads: QueryNodeId; from: FieldId; to: FieldId };
     timezone: string;
@@ -68,14 +68,14 @@ export type LiveDependentFetchNode = {
 };
 
 /**
- * The composer step over the fetches' rows: pass-through returns the one
- * fetch it reads as it is; regroup groups its rows by fewer or coarser
- * dimensions, combining each metric by its additivity, after joining the
- * rows of the fetches its joins read. DuckDB adds `derive` columns to the
- * rows before they regroup, and `compute` columns to the regrouped rows
- * before they are filtered, sorted and limited.
+ * The local step over the fetches' rows: pass-through returns the one
+ * fetch it reads as it is; regroup runs one DuckDB query over the fetches'
+ * rows (`runLiveRegroup`): it joins the rows of the fetches its joins
+ * read, adds `derive` columns, filters, bins, groups by fewer or coarser
+ * dimensions combining each metric by its additivity, adds `compute`
+ * columns, then filters the metrics, sorts and limits.
  */
-export type LiveComposeNode =
+export type LiveLocalStep =
     | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
     | ({
           kind: 'regroup';
@@ -89,13 +89,13 @@ export type LiveComposeNode =
       } & LiveRegroup);
 
 /**
- * A query on a live source explore as vendor fetches and one composer step.
+ * A query on a live source explore as vendor fetches and one local step.
  * Dependent fetches run after the fetches they depend on.
  */
 export type LivePipeline = {
     fetches: LiveFetchNode[];
     dependentFetches?: LiveDependentFetchNode[];
-    compose: LiveComposeNode;
+    local: LiveLocalStep;
 };
 
 /** Rows keyed by field id, as a live explore query returns them. */
@@ -135,14 +135,18 @@ export const toLiveFetchNode = ({
 });
 
 /** "A", "A or B", "A, B or C". */
-const toOrList = (items: string[]) =>
+export const toOrList = (items: string[]) =>
     items.length > 1
         ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`
         : (items[0] ?? '');
 
+/** Refusals that already name the fields to narrow by. */
+const narrowedRefusals = new WeakSet<ParameterError>();
+
 /**
  * A refusal for too many rows, naming the fields that would narrow the
- * fetch; any other error as it is.
+ * fetch, once: a refusal already narrowed passes through, as does any
+ * other error.
  */
 export const toNarrowedRowLimitError = (
     fetch: Pick<LiveFetchNode, 'narrowBy'>,
@@ -151,18 +155,21 @@ export const toNarrowedRowLimitError = (
     if (
         !(error instanceof ParameterError) ||
         error.data?.liveSourceErrorCode !== 'live_source.refused.row_limit' ||
+        narrowedRefusals.has(error) ||
         !fetch.narrowBy?.length
     ) {
         return error;
     }
-    return refuseLiveQuery(
+    const narrowed = refuseLiveQuery(
         'live_source.refused.row_limit',
         `${error.message} Filter by ${toOrList(fetch.narrowBy)} to narrow it.`,
     );
+    narrowedRefusals.add(narrowed);
+    return narrowed;
 };
 
 /**
- * The rows one fetch hands the composer step: every row the query needs, or
+ * The rows one fetch hands the local step: every row the query needs, or
  * a refusal, read back as the query's fields.
  */
 export const toLiveFetchRows = ({
@@ -187,12 +194,6 @@ export const toLiveFetchRows = ({
             ),
         );
     }
-    assertLiveResultComplete({
-        compiled: fetch.compiled,
-        hasMoreRows: result.hasMoreRows,
-        label,
-        maxRows,
-    });
     return toLiveResult({
         compiled: fetch.compiled,
         rows: result.rows,
@@ -200,83 +201,32 @@ export const toLiveFetchRows = ({
     });
 };
 
-/** The rows a composer step reads, with the rows its joins read joined on. */
-const getComposeRows = (
-    compose: LiveComposeNode,
-    rowsByNodeId: Record<QueryNodeId, LiveRows>,
-): LiveRows => {
-    const rows = rowsByNodeId[compose.reads];
-    if (!rows) {
-        throw new UnexpectedServerError(
-            `Live pipeline fetch "${compose.reads}" returned no rows`,
-        );
-    }
-    if (compose.kind !== 'regroup') return rows;
-    return joinLiveRows(
-        rows,
-        (compose.joins ?? []).map((join) => {
-            const joined = rowsByNodeId[join.reads];
-            if (!joined) {
-                throw new UnexpectedServerError(
-                    `Live pipeline fetch "${join.reads}" returned no rows`,
-                );
-            }
-            return { join, rows: joined };
-        }),
-    );
-};
-
-const hasSqlColumns = (compose: LiveComposeNode) =>
-    compose.kind === 'regroup' &&
-    ((compose.derive ?? []).length > 0 || (compose.compute ?? []).length > 0);
-
 /**
- * Runs the composer step over the rows of every fetch, by node id. For
- * steps without SQL columns, which run with `runLivePipeline`.
+ * Runs the local step over the rows of every fetch, by node id: a regroup
+ * runs as SQL, with Composer or without it.
  */
-export const runLiveCompose = (
-    { compose }: LivePipeline,
-    rowsByNodeId: Record<QueryNodeId, LiveRows>,
-): LiveRows => {
-    if (hasSqlColumns(compose)) {
-        throw new UnexpectedServerError(
-            'Live composer step has SQL columns, which run with runLivePipeline',
-        );
-    }
-    const rows = getComposeRows(compose, rowsByNodeId);
-    switch (compose.kind) {
-        case 'pass_through':
-            return rows;
-        case 'regroup':
-            return finishLiveRows(groupLiveRows(rows, compose), compose);
-        default:
-            return assertUnreachable(compose, 'Unknown live composer step');
-    }
-};
-
-/**
- * Runs the composer step, with its SQL columns: DuckDB adds the derived
- * columns to the rows before they regroup, and the computed ones to the
- * regrouped rows before they are filtered, sorted and limited.
- */
-const runLiveComposeWithSql = async (
-    pipeline: LivePipeline,
+export const runLiveLocalStep = (
+    { local }: LivePipeline,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): Promise<LiveRows> => {
-    const { compose } = pipeline;
-    if (compose.kind !== 'regroup' || !hasSqlColumns(compose)) {
-        return runLiveCompose(pipeline, rowsByNodeId);
+    switch (local.kind) {
+        case 'pass_through': {
+            const rows = rowsByNodeId[local.reads];
+            if (!rows) {
+                throw new UnexpectedServerError(
+                    `Live pipeline fetch "${local.reads}" returned no rows`,
+                );
+            }
+            return Promise.resolve(rows);
+        }
+        case 'regroup':
+            return runLiveRegroup(local, rowsByNodeId);
+        default:
+            return assertUnreachable(local, 'Unknown live local step');
     }
-    const derived = await addLiveSqlColumns(
-        getComposeRows(compose, rowsByNodeId),
-        compose.derive ?? [],
-    );
-    const grouped = groupLiveRows(derived, compose);
-    const computed = await addLiveSqlColumns(grouped, compose.compute ?? []);
-    return finishLiveRows({ ...computed, binIds: grouped.binIds }, compose);
 };
 
-/** A fetch the composer step combines must read every row it needs. */
+/** A fetch the local step combines must read every row it needs. */
 const assertReadsEveryRow = (fetch: LiveFetchNode) => {
     // Combining would total only the rows it reads: the fetch must refuse
     // when cut short, and hand over every row, unsorted and unsliced
@@ -292,7 +242,7 @@ const assertReadsEveryRow = (fetch: LiveFetchNode) => {
 };
 
 /**
- * Reads every fetch's result, complete or refused, before the composer step
+ * Reads every fetch's result, complete or refused, before the local step
  * sees any of them.
  */
 const readLiveFetches = ({
@@ -308,12 +258,21 @@ const readLiveFetches = ({
     label: string;
     maxRows: number;
 }): Record<QueryNodeId, LiveRows> => {
-    const { compose } = pipeline;
-    if (compose.kind === 'regroup') {
-        const fetch = pipeline.fetches.find(
-            ({ query }) => query.nodeId === compose.reads,
+    const { local } = pipeline;
+    const read = pipeline.fetches.find(
+        ({ query }) => query.nodeId === local.reads,
+    );
+    if (read && local.kind === 'regroup') assertReadsEveryRow(read);
+    // Rows the vendor can't sort or filter itself go through the local step
+    if (
+        read &&
+        local.kind === 'pass_through' &&
+        (read.compiled.localSorts.length > 0 ||
+            read.compiled.localFilters.length > 0)
+    ) {
+        throw new UnexpectedServerError(
+            `Live pipeline passes fetch "${read.query.nodeId}" through, which needs the local step`,
         );
-        if (fetch) assertReadsEveryRow(fetch);
     }
     return Object.fromEntries(
         pipeline.fetches.map((fetch) => {
@@ -332,22 +291,22 @@ const readLiveFetches = ({
 };
 
 /**
- * Reads every fetch's result, complete or refused, then runs the composer
- * step. For pipelines without dependent fetches or SQL columns.
+ * Reads every fetch's result, complete or refused, then runs the local
+ * step. For pipelines without dependent fetches.
  */
-export const composeLiveFetches = (args: {
+export const runLiveLocalStepOnFetches = (args: {
     pipeline: LivePipeline;
     resultsByNodeId: Record<QueryNodeId, LiveQueryResult>;
     fields: ItemsMap;
     label: string;
     maxRows: number;
-}): LiveRows => {
+}): Promise<LiveRows> => {
     if ((args.pipeline.dependentFetches ?? []).length > 0) {
         throw new UnexpectedServerError(
             'Live pipeline has dependent fetches, which run with runLivePipeline',
         );
     }
-    return runLiveCompose(args.pipeline, readLiveFetches(args));
+    return runLiveLocalStep(args.pipeline, readLiveFetches(args));
 };
 
 /** The `key.to` values a dependent fetch reads: the distinct keys in `rows`. */
@@ -385,26 +344,43 @@ const toDependentFetchNode = (
               ]
             : [];
     const existing = metricQuery.filters.dimensions;
+    const compiled = compileLiveMetricQuery({
+        explore: dependent.explore,
+        metricQuery: {
+            ...metricQuery,
+            filters: {
+                ...metricQuery.filters,
+                dimensions: {
+                    id: `${dependent.nodeId}_filters`,
+                    and: existing ? [existing, ...keyRules] : keyRules,
+                },
+            },
+        },
+        timezone: dependent.timezone,
+        now: dependent.now,
+        readsEveryRow: true,
+    });
+    // The local step filters only the rows it regroups, not a joined table's
+    if (compiled.localFilters.length > 0) {
+        throw refuseLiveQuery(
+            'live_source.refused.join',
+            `"${dependent.title}" can't be filtered on ${compiled.localFilters
+                .map(({ target }) => {
+                    const item = getItemMap(dependent.explore)[target.fieldId];
+                    return item && 'label' in item
+                        ? item.label
+                        : target.fieldId;
+                })
+                .join(
+                    ', ',
+                )} when it's joined. Remove the filter or query it on its own.`,
+        );
+    }
     return toLiveFetchNode({
         nodeId: dependent.nodeId,
         title: dependent.title,
         connectionUuid: dependent.connectionUuid,
-        compiled: compileLiveMetricQuery({
-            explore: dependent.explore,
-            metricQuery: {
-                ...metricQuery,
-                filters: {
-                    ...metricQuery.filters,
-                    dimensions: {
-                        id: `${dependent.nodeId}_filters`,
-                        and: existing ? [existing, ...keyRules] : keyRules,
-                    },
-                },
-            },
-            timezone: dependent.timezone,
-            now: dependent.now,
-            readsEveryRow: true,
-        }),
+        compiled,
         needsEveryRow: true,
         narrowBy: dependent.narrowBy,
     });
@@ -413,7 +389,7 @@ const toDependentFetchNode = (
 /**
  * Runs a pipeline from its fetches' results: reads them, complete or
  * refused, runs each dependent fetch through `runFetch` with the keys of
- * the rows it depends on, refusing one cut short, then runs the composer
+ * the rows it depends on, refusing one cut short, then runs the local
  * step over all of them.
  */
 export const runLivePipeline = async ({
@@ -474,7 +450,7 @@ export const runLivePipeline = async ({
             },
         ),
     );
-    return runLiveComposeWithSql(pipeline, {
+    return runLiveLocalStep(pipeline, {
         ...rowsByNodeId,
         ...Object.fromEntries(dependentRows),
     });

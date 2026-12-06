@@ -109,6 +109,7 @@ describe('compilePostHogQuery', () => {
                 c3: field('event_count'),
             },
             localSorts: [],
+            localFilters: [],
         });
     });
 

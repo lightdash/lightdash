@@ -96,7 +96,10 @@ import { Request } from 'express';
 import ExecutionContext from 'node-execution-context';
 import { v4 as uuidv4 } from 'uuid';
 import { LightdashConfig } from '../config/parseConfig';
-import { type ExternalConnectionEvent } from '../ee/analytics';
+import {
+    type ExternalConnectionEvent,
+    type LiveSourceLifecycleEvent,
+} from '../ee/analytics';
 import { type SuggestionFallbackReason } from '../ee/services/ai/agents/suggestionErrors';
 import type { AiAgentToolCallCompletedProperties } from '../ee/services/ai/analytics/toolCallEvent';
 import Logger from '../logging/logger';
@@ -5089,6 +5092,7 @@ type TypedEvent =
     | SchedulerNotificationJobEvent
     | DataAppEvent
     | ExternalConnectionEvent
+    | LiveSourceLifecycleEvent
     | AiWritebackEvent
     | SemanticStudioEvent
     | PinnedListUpdated

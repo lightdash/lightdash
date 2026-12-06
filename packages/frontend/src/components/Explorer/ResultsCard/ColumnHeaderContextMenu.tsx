@@ -42,7 +42,7 @@ import {
 import {
     isFilterableOnLiveSource,
     useApiSourceExplore,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import {
     DeleteMergeTableCalculationModal,
     MergeTableCalculationFormatModal,

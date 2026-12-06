@@ -18,12 +18,14 @@ import { CopyActionIcon } from '../../../components/common/CopyActionIcon';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useIsTruncated } from '../../../hooks/useIsTruncated';
 import scrollAreaClasses from '../../../styles/ScrollArea.module.css';
-import { type WarehouseTableField } from '../hooks/useTableFields';
 import styles from './TableFieldsList.module.css';
+
+// A column as listed: a warehouse column, or a live table's dimension or metric
+type ListedField = { name: string; type: string };
 
 const FieldRow: FC<{
     table: string;
-    field: WarehouseTableField;
+    field: ListedField;
     search: string;
 }> = memo(({ table, field, search }) => {
     const { ref: hoverRef, hovered } = useHover();
@@ -66,7 +68,7 @@ type Props = {
     pathPrefix: string | null;
     table: string;
     copyValue: string;
-    fields: WarehouseTableField[];
+    fields: ListedField[];
     isLoading: boolean;
     isReady: boolean;
     search: string;

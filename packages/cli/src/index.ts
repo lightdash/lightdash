@@ -1059,13 +1059,24 @@ const downloadCommand = program
     )
     .option(
         '--external-connections <slugs...>',
-        'specify external connection or live source slugs to download (enterprise)',
+        'specify data-app external connection slugs to download (enterprise)',
         parseRefsArgument,
         [],
     )
     .option(
         '--include-external-connections',
-        "include all of the project's data-app external connections and live sources (enterprise)",
+        "include all of the project's data-app external connections (enterprise)",
+        false,
+    )
+    .option(
+        '--live-sources <slugs...>',
+        'specify live source slugs (their explore prefixes) to download (enterprise)',
+        parseRefsArgument,
+        [],
+    )
+    .option(
+        '--include-live-sources',
+        "include all of the project's live sources (enterprise)",
         false,
     )
     .option(
@@ -1262,7 +1273,13 @@ const uploadCommand = program
     )
     .option(
         '--external-connections <slugs...>',
-        'specify external connection or live source slugs to upload (enterprise)',
+        'specify data-app external connection slugs to upload (enterprise)',
+        parseRefsArgument,
+        [],
+    )
+    .option(
+        '--live-sources <slugs...>',
+        'specify live source slugs (their explore prefixes) to upload (enterprise)',
         parseRefsArgument,
         [],
     )
@@ -1322,9 +1339,10 @@ const uploadCommand = program
     )
     .option(
         '--skip-external-connections',
-        'skip uploading external connections',
+        'skip uploading data-app external connections',
         false,
     )
+    .option('--skip-live-sources', 'skip uploading live sources', false)
     .option(
         '--concurrency <number>',
         'Number of parallel uploads (default: 1)',

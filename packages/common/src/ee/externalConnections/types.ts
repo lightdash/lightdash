@@ -719,10 +719,48 @@ export type ExternalConnection = {
     // Static non-secret headers sent on every proxied request, applied before
     // auth so the injected credential always wins (e.g. anthropic-version).
     customHeaders: Record<string, string> | null;
-    /** Optional for compatibility with older servers during rolling upgrades. */
+    /**
+     * @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources.
+     */
     kind?: ExternalConnectionKind;
-    /** Optional for compatibility with older servers during rolling upgrades. */
+    /**
+     * @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources.
+     */
     apiSource?: ExternalConnectionApiSource | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    liveSourceName?: string | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    aiHint?: string | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    tags?: string[] | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    targetLabel?: string | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    cacheTtlSeconds?: number | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    cachePurgedAt?: Date | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    accessRule?: LiveSourceAccessRule | null;
+    /** @deprecated Live sources only. Read it from a `LiveSource` (`/live-sources` routes); external connection routes stop returning live sources. */
+    adminRateLimits?: LiveSourceRateLimitSettings | null;
+    hasSecret: boolean;
+    createdByUserUuid: string | null;
+    updatedByUserUuid: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export type ExternalConnectionListItem = ExternalConnection & {
+    linkedDataAppCount: number;
+    // Custom chart types linking this connection, counted apart from data
+    // apps so the two products' usage stays distinguishable.
+    linkedChartTypeCount: number;
+};
+
+/** The fields only a live source has. */
+export type LiveSourceOnlyFields = {
+    kind: 'live_source';
+    apiSource: ExternalConnectionApiSource;
     /**
      * Prefix of a live source's explore names, such as `posthog`. Set once on
      * its first build and never changed, because saved charts reference it.
@@ -749,18 +787,46 @@ export type ExternalConnection = {
     accessRule?: LiveSourceAccessRule | null;
     /** Live sources: the lower rate limits an admin set; null when none are set. */
     adminRateLimits?: LiveSourceRateLimitSettings | null;
-    hasSecret: boolean;
-    createdByUserUuid: string | null;
-    updatedByUserUuid: string | null;
-    createdAt: Date;
-    updatedAt: Date;
 };
 
-export type ExternalConnectionListItem = ExternalConnection & {
-    linkedDataAppCount: number;
-    // Custom chart types linking this connection, counted apart from data
-    // apps so the two products' usage stays distinguishable.
-    linkedChartTypeCount: number;
+type LiveSourceFieldName =
+    | 'kind'
+    | 'apiSource'
+    | 'liveSourceName'
+    | 'aiHint'
+    | 'tags'
+    | 'targetLabel'
+    | 'cacheTtlSeconds'
+    | 'cachePurgedAt'
+    | 'accessRule'
+    | 'adminRateLimits';
+
+/**
+ * A live source. It keeps the external connection's wire shape, including
+ * `externalConnectionUuid`, until live sources move to their own table.
+ */
+export type LiveSource = Omit<ExternalConnection, LiveSourceFieldName> &
+    LiveSourceOnlyFields;
+
+export type LiveSourceListItem = Omit<
+    ExternalConnectionListItem,
+    LiveSourceFieldName
+> &
+    LiveSourceOnlyFields;
+
+export const isLiveSource = <T extends ExternalConnection>(
+    connection: T,
+): connection is T & LiveSourceOnlyFields =>
+    connection.kind === 'live_source' && !!connection.apiSource;
+
+export type ApiLiveSourceResponse = {
+    status: 'ok';
+    results: LiveSource;
+};
+
+export type ApiLiveSourceListResponse = {
+    status: 'ok';
+    results: LiveSourceListItem[];
 };
 
 export type ExternalConnectionLinkedApp = {
@@ -809,11 +875,9 @@ export type CreateExternalConnection = {
     oauthClientId?: string | null;
     oauthClientAuthMethod?: OAuthClientAuthMethod | null;
     customHeaders?: Record<string, string> | null; // static non-secret headers sent on every request
+    /** @deprecated Live sources only. Create them through `/live-sources`. */
     apiSource?: ExternalConnectionApiSource | null;
-    /**
-     * Prefix of a new live source's explore names. Defaults to one derived
-     * from the name. It is set once and can't be changed afterwards.
-     */
+    /** @deprecated Live sources only. Create them through `/live-sources`. */
     explorePrefix?: string;
     secret?: string | null; // bearer token, api key, client secret, or service-account keyfile JSON; null for type 'none'
 };
@@ -827,9 +891,33 @@ export const LIVE_SOURCE_TAG_MAX_LENGTH = 100;
 export type UpdateExternalConnection = Partial<
     Omit<CreateExternalConnection, 'explorePrefix'>
 > & {
-    /** Live sources only. Empty or null clears it. */
+    /** @deprecated Live sources only. Update them through `/live-sources`. */
     aiHint?: string | null;
-    /** Live sources only. Empty or null clears them. */
+    /** @deprecated Live sources only. Update them through `/live-sources`. */
+    tags?: string[] | null;
+};
+
+/** WRITE shape — includes the secret. */
+export type CreateLiveSource = Omit<
+    CreateExternalConnection,
+    'apiSource' | 'explorePrefix'
+> & {
+    apiSource: ExternalConnectionApiSource;
+    /**
+     * Prefix of the new source's explore names. Defaults to one derived from
+     * the name. It is set once and can't be changed afterwards.
+     */
+    explorePrefix?: string;
+};
+
+/** Omitted/blank `secret` means the stored secret is left unchanged. */
+export type UpdateLiveSource = Partial<
+    Omit<CreateExternalConnection, 'apiSource' | 'explorePrefix'>
+> & {
+    apiSource?: ExternalConnectionApiSource | null;
+    /** Empty or null clears it. */
+    aiHint?: string | null;
+    /** Empty or null clears them. */
     tags?: string[] | null;
 };
 

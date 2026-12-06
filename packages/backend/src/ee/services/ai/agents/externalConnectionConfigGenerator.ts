@@ -15,7 +15,7 @@ import Logger from '../../../../logging/logger';
 import {
     validateExternalConnectionConfig,
     type ValidatableExternalConnectionConfig,
-} from '../../ExternalConnectionService/externalConnectionConfigValidation';
+} from '../../connections/externalConnectionConfigValidation';
 import { GeneratorModelOptions } from '../models/types';
 import { getGeneratorTelemetry } from '../utils/aiCallTelemetry';
 

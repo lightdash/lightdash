@@ -12,7 +12,7 @@ import { type FC, type ReactNode } from 'react';
 import { AI_NAME } from '../../../../../components/common/aiName';
 import { TableIcon } from '../../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../../components/common/MantineIcon';
-import { LiveSourceIcon } from '../../../../../features/externalConnections/liveSources/LiveSourceIcon';
+import { LiveSourceIcon } from '../../../../../features/liveSources/LiveSourceIcon';
 import SlackSvg from '../../../../../svgs/slack.svg?react';
 import { type SetupGuideRowId } from './setupGuideModel';
 import classes from './StepArt.module.css';

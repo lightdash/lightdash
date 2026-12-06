@@ -35,7 +35,7 @@ import {
     getLiveSourceFilterGroups,
     getLiveSourceSupportedOperators,
     isFilterableOnLiveSource,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import MantineIcon from '../MantineIcon';
 import { FILTER_SELECT_LIMIT } from './constants';
 import FilterRuleForm from './FilterRuleForm';

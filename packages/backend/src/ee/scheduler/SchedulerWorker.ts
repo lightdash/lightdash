@@ -32,10 +32,11 @@ import { type AiAgentReviewClassifierModel } from '../models/AiAgentReviewClassi
 import { type AiAgentReviewNotificationModel } from '../models/AiAgentReviewNotificationModel';
 import { type AiOrganizationSettingsModel } from '../models/AiOrganizationSettingsModel';
 import { type AppStateModel } from '../models/AppStateModel';
+import { type ExternalConnectionModel } from '../models/ExternalConnectionModel';
 import {
     API_SOURCE_SCHEMA_SCAN_TIMEOUT_MS,
-    type ExternalConnectionModel,
-} from '../models/ExternalConnectionModel';
+    type LiveSourceModel,
+} from '../models/LiveSourceModel';
 import { type McpToolCallModel } from '../models/McpToolCallModel';
 import { type ScimRequestLogModel } from '../models/ScimRequestLogModel';
 import { AiAgentAdminService } from '../services/AiAgentAdminService';
@@ -49,8 +50,8 @@ import type { AnalyticsProjectService } from '../services/AnalyticsProjectServic
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
 import type { DataAppAnalysisService } from '../services/DataAppAnalysisService/DataAppAnalysisService';
 import type { EmbedService } from '../services/EmbedService/EmbedService';
-import type { ExternalConnectionService } from '../services/ExternalConnectionService/ExternalConnectionService';
 import type { ExternalSourceService } from '../services/ExternalSourceService/ExternalSourceService';
+import type { LiveSourceService } from '../services/LiveSourceService/LiveSourceService';
 import { ManagedAgentService } from '../services/ManagedAgentService/ManagedAgentService';
 import { type MobilePushNotificationService } from '../services/MobilePushNotificationService/MobilePushNotificationService';
 import { ProjectContextService } from '../services/ProjectContextService/ProjectContextService';
@@ -103,6 +104,7 @@ type CommercialSchedulerWorkerArguments = SchedulerWorkerArguments & {
     openIdIdentityModel: OpenIdIdentityModel;
     mcpToolCallModel: McpToolCallModel;
     externalConnectionModel: ExternalConnectionModel;
+    liveSourceModel: LiveSourceModel;
     scimRequestLogModel: ScimRequestLogModel;
     appStateModel: AppStateModel;
     projectHomepageService: Pick<
@@ -114,8 +116,8 @@ type CommercialSchedulerWorkerArguments = SchedulerWorkerArguments & {
         'runIngest' | 'markIngestError' | 'maintain'
     >;
     aiThreadFileService: Pick<AiThreadFileService, 'sweepExpiredUnclaimed'>;
-    externalConnectionService: Pick<
-        ExternalConnectionService,
+    liveSourceService: Pick<
+        LiveSourceService,
         'scanApiSourceSchema' | 'rebuildOutdatedApiSourceExplores'
     >;
     mobilePushNotificationService: Pick<
@@ -214,6 +216,8 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
 
     protected readonly externalConnectionModel: ExternalConnectionModel;
 
+    protected readonly liveSourceModel: LiveSourceModel;
+
     protected readonly scimRequestLogModel: ScimRequestLogModel;
 
     protected readonly appStateModel: AppStateModel;
@@ -224,7 +228,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
 
     protected readonly aiThreadFileService: CommercialSchedulerWorkerArguments['aiThreadFileService'];
 
-    protected readonly externalConnectionService: CommercialSchedulerWorkerArguments['externalConnectionService'];
+    protected readonly liveSourceService: CommercialSchedulerWorkerArguments['liveSourceService'];
 
     protected readonly mobilePushNotificationService: CommercialSchedulerWorkerArguments['mobilePushNotificationService'];
 
@@ -267,12 +271,13 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
         this.openIdIdentityModel = args.openIdIdentityModel;
         this.mcpToolCallModel = args.mcpToolCallModel;
         this.externalConnectionModel = args.externalConnectionModel;
+        this.liveSourceModel = args.liveSourceModel;
         this.scimRequestLogModel = args.scimRequestLogModel;
         this.appStateModel = args.appStateModel;
         this.projectHomepageService = args.projectHomepageService;
         this.externalSourceService = args.externalSourceService;
         this.aiThreadFileService = args.aiThreadFileService;
-        this.externalConnectionService = args.externalConnectionService;
+        this.liveSourceService = args.liveSourceService;
         this.mobilePushNotificationService = args.mobilePushNotificationService;
         this.contentReviewRequestModel = args.contentReviewRequestModel;
         this.contentReviewSettingsModel = args.contentReviewSettingsModel;
@@ -567,7 +572,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                     Date.now() - API_SOURCE_RATE_LIMIT_RETENTION_MS,
                 );
                 const deleted =
-                    await this.externalConnectionModel.deleteApiSourceRateLimitsBefore(
+                    await this.liveSourceModel.deleteApiSourceRateLimitsBefore(
                         cutoff,
                     );
                 Logger.info(
@@ -1164,7 +1169,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
             [EE_SCHEDULER_TASKS.REBUILD_OUTDATED_API_SOURCE_EXPLORES]:
                 async () => {
                     const { rebuilt, failed } =
-                        await this.externalConnectionService.rebuildOutdatedApiSourceExplores();
+                        await this.liveSourceService.rebuildOutdatedApiSourceExplores();
                     if (rebuilt > 0 || failed > 0) {
                         Logger.info(
                             `Rebuilt ${rebuilt} live sources after a code change; ${failed} failed`,
@@ -1184,16 +1189,14 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         () =>
                             scanApiSourceSchema({
                                 userService: this.userService,
-                                externalConnectionService:
-                                    this.externalConnectionService,
-                                externalConnectionModel:
-                                    this.externalConnectionModel,
+                                liveSourceService: this.liveSourceService,
+                                liveSourceModel: this.liveSourceModel,
                             })(payload),
                     ),
                     helpers.job,
                     API_SOURCE_SCHEMA_SCAN_TIMEOUT_MS,
                     async (_job, error) =>
-                        this.externalConnectionModel.setApiSourceSchema(
+                        this.liveSourceModel.setApiSourceSchema(
                             payload.externalConnectionUuid,
                             toFailedScan(error),
                         ),

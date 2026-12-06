@@ -35,12 +35,18 @@ const EXPLORE_NAMES: Record<SalesforceObject, string> = {
 };
 
 /** The object an explore definition reads. */
+/** The declared object a definition reads, if it reads one. */
+export const findSalesforceObject = (
+    definitionName: string,
+): SalesforceObject | undefined =>
+    SALESFORCE_OBJECTS.find(
+        (candidate) => EXPLORE_NAMES[candidate] === definitionName,
+    );
+
 export const toSalesforceObject = (
     definitionName: string,
 ): SalesforceObject => {
-    const object = SALESFORCE_OBJECTS.find(
-        (candidate) => EXPLORE_NAMES[candidate] === definitionName,
-    );
+    const object = findSalesforceObject(definitionName);
     if (!object) {
         throw new Error(`"${definitionName}" isn't a Salesforce object`);
     }

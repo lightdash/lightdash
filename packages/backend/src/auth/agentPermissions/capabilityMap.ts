@@ -890,9 +890,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExploreController.SetExplores': [AgentCapability.DeployUpload],
     'ExploreController.ValidateFormula': [AgentCapability.Query],
     'ExploreController.getChartsByExploreName': [AgentCapability.ReadDiscover],
-    'ExternalConnectionController.checkLiveSourceExplorePrefix': [
-        AgentCapability.Administration,
-    ],
     'ExternalConnectionController.createExternalConnection': [
         AgentCapability.Administration,
     ],
@@ -1096,6 +1093,77 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'HomepageRecommendedActionSkipsController.unskip': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.checkLiveSourceExplorePrefix': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.createLiveSource': [AgentCapability.Administration],
+    'LiveSourceController.deleteLiveSource': [
+        AgentCapability.Delete,
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSource': [AgentCapability.ReadDiscover],
+    'LiveSourceController.getLiveSourceAccess': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceApiUsage': [
+        AgentCapability.ReadDiscover,
+    ],
+    'LiveSourceController.getLiveSourceContentUsage': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceFields': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceModelHistory': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceModels': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceRateLimitUsage': [
+        AgentCapability.ReadDiscover,
+    ],
+    'LiveSourceController.getLiveSourceRefreshes': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.getLiveSourceSchema': [AgentCapability.ReadDiscover],
+    'LiveSourceController.listLiveSourceReattachCandidates': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.listLiveSources': [AgentCapability.ReadDiscover],
+    'LiveSourceController.purgeLiveSourceCache': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.reattachLiveSource': [AgentCapability.Administration],
+    'LiveSourceController.refreshLiveSourceExplores': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.resetLiveSourceModel': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.rotateLiveSourceSecret': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.saveLiveSourceModel': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.testLiveSource': [AgentCapability.Administration],
+    'LiveSourceController.testLiveSourceConfig': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.updateLiveSource': [AgentCapability.Administration],
+    'LiveSourceController.updateLiveSourceAccess': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.updateLiveSourceCache': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.updateLiveSourceFields': [
+        AgentCapability.Administration,
+    ],
+    'LiveSourceController.updateLiveSourceRateLimits': [
         AgentCapability.Administration,
     ],
     'SemanticStudioController.applyDraft': [AgentCapability.DbtWriteback],
@@ -2151,6 +2219,7 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'SqlRunnerController.deleteSqlChart': [AgentCapability.Delete],
     'SqlRunnerController.deleteVirtualView': [AgentCapability.Delete],
+    'SqlRunnerController.getLiveSqlTables': [AgentCapability.RawSql],
     'SqlRunnerController.getLocalResults': [AgentCapability.ReadDiscover],
     'SqlRunnerController.getSavedSqlChart': [AgentCapability.ReadDiscover],
     'SqlRunnerController.getSavedSqlChartBySlug': [

@@ -25,9 +25,9 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import {
-    ExternalConnectionService,
+    LiveSourceService,
     parseLiveSourceReturnTo,
-} from '../services/ExternalConnectionService/ExternalConnectionService';
+} from '../services/LiveSourceService/LiveSourceService';
 
 @Route('/api/v1/ee/projects/{projectUuid}/live-sources/google/oauth')
 @Hidden()
@@ -114,7 +114,7 @@ export class GoogleLiveSourceOAuthController extends BaseController {
         return { status: 'ok', results };
     }
 
-    private getService(): ExternalConnectionService {
-        return this.services.getExternalConnectionService<ExternalConnectionService>();
+    private getService(): LiveSourceService {
+        return this.services.getLiveSourceService<LiveSourceService>();
     }
 }

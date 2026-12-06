@@ -2,7 +2,7 @@ import { Anchor, Box, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
-import { useUpdateLiveSourceFields } from '../externalConnections/hooks/useLiveSourceFields';
+import { useUpdateLiveSourceFields } from '../liveSources/hooks/useLiveSourceFields';
 import {
     isSameDraft,
     toFieldChange,

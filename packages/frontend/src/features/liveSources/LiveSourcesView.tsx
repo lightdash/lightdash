@@ -1,0 +1,280 @@
+import { type LiveSource } from '@lightdash/common';
+import { Box, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { IconInfoCircle, IconLock, IconPlus } from '@tabler/icons-react';
+import { type FC, type KeyboardEvent, type ReactNode } from 'react';
+import MantineIcon from '../../components/common/MantineIcon';
+import tableClasses from '../../components/common/sourceTable.module.css';
+import { AddLiveSourcePicker } from './AddLiveSourceModal';
+import { useExternalConnectionApiUsage } from './hooks/useExternalConnectionApiUsage';
+import { useLiveSourceFields } from './hooks/useLiveSourceFields';
+import { useLiveSources } from './hooks/useLiveSources';
+import { useLiveSourceActions } from './liveSourceActions';
+import { LIVE_SOURCES_PITCH } from './liveSourceCatalog';
+/**
+ * Live sources on the Semantic Layer page, for the admins who manage
+ * them: the list with each source's usage, and above a source's fields what
+ * it reads, how it is used and its controls.
+ */
+import { LiveSourceIcon } from './LiveSourceIcon';
+import {
+    describeLiveSourceAccessRule,
+    toLiveSourceRow,
+    toLiveSourceRows,
+} from './liveSourceRows';
+import classes from './LiveSources.module.css';
+
+/** A lock beside a source that only some people can query, with its rule as a tooltip. */
+const AccessRuleBadge: FC<{ connection: LiveSource }> = ({ connection }) => {
+    const rule = describeLiveSourceAccessRule(connection.accessRule);
+    if (!rule) return null;
+    const label = `Only people whose ${rule} can query it`;
+    return (
+        <Tooltip label={label} withinPortal multiline maw={320}>
+            <MantineIcon
+                icon={IconLock}
+                size={14}
+                color="dimmed"
+                aria-label={label}
+            />
+        </Tooltip>
+    );
+};
+
+/**
+ * With no live source yet, the page offers the integrations right away:
+ * picking one connects it. People who can't add one see why.
+ */
+export const EmptyLiveSources: FC<{ projectUuid: string }> = ({
+    projectUuid,
+}) => {
+    const actions = useLiveSourceActions();
+    return (
+        <Stack gap="md">
+            <Text fz="sm" c="dimmed">
+                {LIVE_SOURCES_PITCH}
+            </Text>
+            <AddLiveSourcePicker
+                projectUuid={projectUuid}
+                canAdd={actions !== null}
+                onPick={(connector) => actions?.connect(connector)}
+            />
+        </Stack>
+    );
+};
+
+/**
+ * Says how far back usage goes: the query history retention window, which
+ * each usage row carries. With no usage yet, it names the window instead.
+ */
+const UsageWindowInfo: FC<{ windowDays: number | undefined }> = ({
+    windowDays,
+}) => {
+    const label =
+        windowDays === undefined
+            ? 'Usage over the query history retention window'
+            : `Usage over the last ${windowDays} days`;
+    return (
+        <Tooltip label={label} withinPortal>
+            <MantineIcon
+                icon={IconInfoCircle}
+                size={12}
+                color="dimmed"
+                className={classes.usageInfo}
+                aria-label={label}
+            />
+        </Tooltip>
+    );
+};
+
+/**
+ * How many of a source's explores are in use: the count its own page shows,
+ * from the same request, so the two can't disagree.
+ */
+const ExploresInUse: FC<{ projectUuid: string; connectionUuid: string }> = (
+    params,
+) => {
+    const { data: fields } = useLiveSourceFields(params);
+    return (
+        <>
+            {fields?.explores
+                .filter((explore) => explore.inUse)
+                .length.toLocaleString() ?? '—'}
+        </>
+    );
+};
+
+/** Every live source, with how much it was used; a row opens it. */
+export const LiveSourcesTable: FC<{
+    projectUuid: string;
+    onOpen: (connectionUuid: string) => void;
+}> = ({ projectUuid, onOpen }) => {
+    const actions = useLiveSourceActions();
+    const { data: connections } = useLiveSources(projectUuid);
+    const { data: usage } = useExternalConnectionApiUsage(projectUuid);
+    if (!connections) return null;
+    const rows = toLiveSourceRows(connections, usage);
+    if (rows.length === 0)
+        return <EmptyLiveSources projectUuid={projectUuid} />;
+    const open = (connectionUuid: string) => () => onOpen(connectionUuid);
+    const onKeyDown =
+        (connectionUuid: string) => (event: KeyboardEvent<HTMLElement>) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onOpen(connectionUuid);
+            }
+        };
+    return (
+        <Box className={tableClasses.table} role="table">
+            {/* The header a settings card has: what the card holds, and its action */}
+            <Box className={classes.listHeader}>
+                <span className={classes.listTitle}>
+                    Sources
+                    <span className={classes.listCount}>{rows.length}</span>
+                </span>
+                {actions ? (
+                    <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="gray"
+                        leftSection={<MantineIcon icon={IconPlus} />}
+                        onClick={actions.add}
+                    >
+                        Add
+                    </Button>
+                ) : null}
+            </Box>
+            <Box className={classes.row} data-head role="row">
+                <span role="columnheader">Integration</span>
+                <span role="columnheader">Name</span>
+                <span
+                    role="columnheader"
+                    className={`${tableClasses.number} ${classes.headWithInfo}`}
+                >
+                    Queries
+                    <UsageWindowInfo windowDays={usage?.[0]?.windowDays} />
+                </span>
+                <span role="columnheader" className={tableClasses.number}>
+                    Explores
+                </span>
+            </Box>
+            {rows.map(({ connection, integration, target, usage: used }) => (
+                <Box
+                    key={connection.externalConnectionUuid}
+                    className={classes.row}
+                    role="row"
+                    tabIndex={0}
+                    onClick={open(connection.externalConnectionUuid)}
+                    onKeyDown={onKeyDown(connection.externalConnectionUuid)}
+                >
+                    <Group gap={8} wrap="nowrap" miw={0} role="cell">
+                        <LiveSourceIcon
+                            connector={connection.apiSource.connector}
+                        />
+                        <Text fz={13} truncate>
+                            {integration}
+                        </Text>
+                    </Group>
+                    <Group role="cell" gap={6} wrap="nowrap" miw={0}>
+                        <Text
+                            className={tableClasses.name}
+                            miw={0}
+                            truncate
+                            title={target}
+                        >
+                            {connection.name}
+                        </Text>
+                        <AccessRuleBadge connection={connection} />
+                    </Group>
+                    {/* The same facts, in the same words, as the top of its own page */}
+                    <span role="cell" className={tableClasses.number}>
+                        {used.queries}
+                    </span>
+                    <span role="cell" className={tableClasses.number}>
+                        <ExploresInUse
+                            projectUuid={projectUuid}
+                            connectionUuid={connection.externalConnectionUuid}
+                        />
+                    </span>
+                </Box>
+            ))}
+        </Box>
+    );
+};
+
+/** A label over a value, with an optional dimmed detail after it, such as (902ms). */
+const Stat: FC<{
+    label: string;
+    value: string;
+    detail?: string | null;
+    title?: string;
+    /** Shown after the label, such as an info icon. */
+    labelExtra?: ReactNode;
+    /** Colours the value: red for a full rate limit, orange for a warning. */
+    tone?: 'danger' | 'warning';
+}> = ({ label, value, detail, title, labelExtra, tone }) => (
+    <Box className={tableClasses.stat}>
+        <span className={tableClasses.statLabel}>
+            {label}
+            {labelExtra}
+        </span>
+        <span
+            className={tableClasses.statValue}
+            data-tone={tone}
+            title={title ?? (detail ? `${value} (${detail})` : value)}
+        >
+            {value}
+            {detail && (
+                <span className={tableClasses.statDetail}> ({detail})</span>
+            )}
+        </span>
+    </Box>
+);
+
+/** What one source reads and how it is used, above its fields. */
+export const LiveSourceSummary: FC<{
+    projectUuid: string;
+    connection: LiveSource;
+}> = ({ projectUuid, connection }) => {
+    const { data: usage } = useExternalConnectionApiUsage(projectUuid);
+    const { data: fields } = useLiveSourceFields({
+        projectUuid,
+        connectionUuid: connection.externalConnectionUuid,
+    });
+    const row = toLiveSourceRow(connection, usage);
+    const explores = fields?.explores;
+    const exploresInUse = explores?.filter((explore) => explore.inUse).length;
+    return (
+        <Box className={tableClasses.summary} aria-label="Live source">
+            <Stat label="Integration" value={row.integration} />
+            <Stat
+                label="Queries"
+                value={row.usage.queries}
+                labelExtra={
+                    <UsageWindowInfo windowDays={usage?.[0]?.windowDays} />
+                }
+            />
+            <Stat
+                label="Explores"
+                value={exploresInUse?.toLocaleString() ?? '—'}
+                title={
+                    explores && exploresInUse !== undefined
+                        ? `${exploresInUse.toLocaleString()} of ${explores.length.toLocaleString()} in use`
+                        : undefined
+                }
+            />
+            <Stat
+                label="Access"
+                value={
+                    describeLiveSourceAccessRule(connection.accessRule)
+                        ? 'Restricted'
+                        : 'Everyone'
+                }
+                title={
+                    describeLiveSourceAccessRule(connection.accessRule) ??
+                    'Everyone in the project can query it'
+                }
+            />
+        </Box>
+    );
+};

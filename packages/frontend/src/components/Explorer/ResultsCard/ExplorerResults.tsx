@@ -1,4 +1,9 @@
-import { getItemLabel, getItemMap, isField } from '@lightdash/common';
+import {
+    fromLiveResultNoticesMetadata,
+    getItemLabel,
+    getItemMap,
+    isField,
+} from '@lightdash/common';
 import { Box, Text } from '@mantine/core';
 import { memo, useCallback, useMemo, useState, type FC } from 'react';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
@@ -17,7 +22,7 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
-import { LiveResultNotices } from '../../../features/externalConnections/liveSources/LiveResultNotices';
+import { LiveResultNotices } from '../../../features/liveSources/LiveResultNotices';
 import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { resolveMergeColumnOrder } from '../../../features/mergeQuery/utils/resolveMergeColumnOrder';
 import { useColumnTotalsEnabledByDefault } from '../../../hooks/useAsyncCalculateTotal';
@@ -621,7 +626,9 @@ export const ExplorerResults = memo(({ viewMode }: ExplorerResultsProps) => {
             >
                 {status === 'success' && !previous && !mergeResults && (
                     <LiveResultNotices
-                        notices={queryResults.metadata?.liveResultNotices}
+                        notices={fromLiveResultNoticesMetadata(
+                            queryResults.metadata,
+                        )}
                     />
                 )}
                 {status === 'loading' && !showGroupedView && (

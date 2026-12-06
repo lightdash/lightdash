@@ -1,5 +1,10 @@
-import { type ParameterValue } from '@lightdash/common';
+import {
+    getLiveIntegrationCatalogEntry,
+    type LiveSqlTable,
+    type ParameterValue,
+} from '@lightdash/common';
 import type { WarehouseTableFieldWithContext } from '../../hooks/useTableFields';
+import { findLiveTable, getLiveColumnNames, LIVE_SCHEMA } from '../liveTables';
 import {
     applyCasePreference,
     formatIdentifier,
@@ -53,6 +58,8 @@ export type SqlSuggestionData = {
     settings: SqlEditorPreferences | undefined;
     // Table selected in the sidebar, whose columns are already loaded
     activeTable: { schema: string; table: string } | null;
+    // Live tables SQL reads as `live.<table>`
+    liveTables: LiveSqlTable[];
 };
 
 export type SqlSuggestionInput = {
@@ -326,6 +333,101 @@ export const getSqlSuggestions = ({
         });
     };
 
+    // Live tables run in DuckDB, so their names go in unquoted, whatever the warehouse quotes
+    const plainItem = ({
+        label,
+        detail = null,
+        description,
+        documentation,
+        kind,
+        insertText,
+        sortText,
+        triggersSuggest = false,
+    }: {
+        label: string;
+        detail?: string | null;
+        description: string;
+        documentation: string | null;
+        kind: SqlSuggestionKind;
+        insertText: string;
+        sortText: string;
+        triggersSuggest?: boolean;
+    }): SqlSuggestion => ({
+        label,
+        detail,
+        description,
+        documentation,
+        kind,
+        insertText,
+        isSnippet: false,
+        filterText: null,
+        sortText,
+        range: wordRange,
+        triggersSuggest,
+    });
+
+    const liveTableItems = (withSchema: boolean): SqlSuggestion[] =>
+        prefix.openQuoteStart !== null
+            ? []
+            : data.liveTables.map((table) =>
+                  plainItem({
+                      label: table.name,
+                      description: `${LIVE_SCHEMA} · ${
+                          getLiveIntegrationCatalogEntry(table.integration)
+                              .label
+                      }`,
+                      documentation: table.description ?? table.label,
+                      kind: 'table',
+                      insertText: withSchema
+                          ? `${LIVE_SCHEMA}.${table.name}`
+                          : table.name,
+                      sortText: `1${table.name}`,
+                  }),
+              );
+
+    const liveSchemaItems = (): SqlSuggestion[] =>
+        prefix.openQuoteStart !== null || data.liveTables.length === 0
+            ? []
+            : [
+                  plainItem({
+                      label: LIVE_SCHEMA,
+                      description: 'live sources',
+                      documentation: 'Tables of your live sources',
+                      kind: 'schema',
+                      insertText: `${LIVE_SCHEMA}.`,
+                      sortText: `2${LIVE_SCHEMA}`,
+                      triggersSuggest: true,
+                  }),
+              ];
+
+    // A live table's columns, by plain name first and then by field id
+    const liveColumnItems = (
+        ref: TableReference,
+        sortGroup: string,
+    ): SqlSuggestion[] => {
+        const table = findLiveTable(data.liveTables, ref.path);
+        if (!table || prefix.openQuoteStart !== null) return [];
+        const owner = refName(ref) ?? table.name;
+        return table.columns.flatMap((column) =>
+            getLiveColumnNames(column).map((name, index) =>
+                plainItem({
+                    label: name,
+                    detail: ` ${column.type}`,
+                    description: owner,
+                    documentation: column.description
+                        ? `${column.label}: ${column.description}`
+                        : column.label,
+                    kind: 'column',
+                    insertText: name,
+                    sortText: `${sortGroup}${index}${name.toLowerCase()}`,
+                }),
+            ),
+        );
+    };
+
+    const isLiveRef = (ref: TableReference) =>
+        findLiveTable(data.liveTables, ref.path) !== undefined;
+
     const keywordItems = (keywords: string[], sortGroup: string) =>
         prefix.openQuoteStart !== null
             ? []
@@ -446,15 +548,22 @@ export const getSqlSuggestions = ({
                     data.catalog,
                     prefix.qualifiers,
                 );
-                return scoped
-                    ? catalogItems(scoped.schemas, scoped.tables)
-                    : [];
+                const isLiveSchema =
+                    prefix.qualifiers.length === 1 &&
+                    equalsIgnoreCase(prefix.qualifiers[0], LIVE_SCHEMA);
+                return [
+                    ...(isLiveSchema ? liveTableItems(false) : []),
+                    ...(scoped
+                        ? catalogItems(scoped.schemas, scoped.tables)
+                        : []),
+                ];
             }
             case 'value': {
                 const ref = resolveQualifier(prefix.qualifiers, tables);
-                return ref
-                    ? columnItems(getRefColumns(ref, data.fields), '0')
-                    : [];
+                if (!ref) return [];
+                return isLiveRef(ref)
+                    ? liveColumnItems(ref, '0')
+                    : columnItems(getRefColumns(ref, data.fields), '0');
             }
             default:
                 return [];
@@ -533,13 +642,18 @@ export const getSqlSuggestions = ({
             return [
                 ...cteItems,
                 ...tableItems,
+                ...liveTableItems(true),
                 ...schemaItems,
+                ...liveSchemaItems(),
                 ...databaseItems,
             ];
         }
         case 'value': {
-            const scopedColumns = tables.flatMap((ref) =>
-                getRefColumns(ref, data.fields),
+            const scopedColumns = tables
+                .filter((ref) => !isLiveRef(ref))
+                .flatMap((ref) => getRefColumns(ref, data.fields));
+            const liveColumns = tables.flatMap((ref) =>
+                liveColumnItems(ref, '0'),
             );
             const otherColumns = data.fields
                 .filter(
@@ -593,6 +707,7 @@ export const getSqlSuggestions = ({
                       });
             return [
                 ...columnItems(scopedColumns, '0'),
+                ...liveColumns,
                 ...columnItems(otherColumns, '1'),
                 ...qualifierItems,
                 ...keywordItems(expectation.keywords, '3'),

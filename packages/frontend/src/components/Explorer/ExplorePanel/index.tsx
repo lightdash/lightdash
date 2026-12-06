@@ -37,9 +37,9 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
-import { LiveSourceExploreBadge } from '../../../features/externalConnections/liveSources/LiveSourceExploreBadge';
 import { ExternalSourceBadge } from '../../../features/externalSources/components/ExternalSourceBadge';
 import { ExternalSourceExploreMenu } from '../../../features/externalSources/components/ExternalSourceExploreMenu';
+import { LiveSourceExploreBadge } from '../../../features/liveSources/LiveSourceExploreBadge';
 import { MergeJoinBar } from '../../../features/mergeQuery/components/MergeJoinBar';
 import { MergeQuerySidebar } from '../../../features/mergeQuery/components/MergeQuerySidebar';
 import {

@@ -1,18 +1,32 @@
 {
   "schemaVersion": "2",
-  "version": "3.532.0",
-  "previousVersion": "3.531.1",
-  "releaseDate": "2026-12-05T02:11:03.501Z",
+  "version": "3.546.0",
+  "previousVersion": "3.545.0",
+  "releaseDate": "2026-12-06T19:42:25.080Z",
   "migrations": {
-    "present": false,
-    "count": 0,
+    "present": true,
+    "count": 1,
     "coreCount": 0,
-    "eeCount": 0,
-    "files": []
+    "eeCount": 1,
+    "files": [
+      {
+        "name": "20261206120000_add_live_source_to_project_model_documents.ts",
+        "edition": "ee",
+        "tables": [
+          "external_connections",
+          "project_model_documents"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
-    "rollingUpdateSafe": true,
-    "recommendedStrategy": "RollingUpdate"
+    "rollingUpdateSafe": false,
+    "recommendedStrategy": "Recreate"
   },
   "api": {
     "rest": {
@@ -20,8 +34,13 @@
       "breaking": false,
       "changes": [],
       "breakingCount": 0,
-      "advisories": [],
-      "advisoryCount": 0
+      "advisories": [
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/models/{modelName} — added the new `as_code` enum value to the `results/allOf[#/components/schemas/SemanticLayerModelCode]/history/items/source` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/models/{modelName} — added the new `backfill` enum value to the `results/allOf[#/components/schemas/SemanticLayerModelCode]/history/items/source` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/models/{modelName} — added the new `edit` enum value to the `results/allOf[#/components/schemas/SemanticLayerModelCode]/history/items/source` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/models/{modelName} — added the new `reset` enum value to the `results/allOf[#/components/schemas/SemanticLayerModelCode]/history/items/source` response property for the response status `200`"
+      ],
+      "advisoryCount": 4
     },
     "mcp": {
       "checked": true,
