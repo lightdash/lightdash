@@ -24,6 +24,7 @@ import {
     type SessionAccount,
     type SessionUser,
 } from '@lightdash/common';
+import { uniqBy } from 'es-toolkit/compat';
 import knex, { type Knex } from 'knex';
 import { fromSession } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
@@ -172,7 +173,7 @@ let transaction: Knex.Transaction;
 let service: NotificationsService;
 let channel: RecordingChannel;
 let queuedJobs: HandleNotificationEventPayload[];
-let digests: Map<string, { key: NotificationDigestKey; runAt: Date }>;
+let digests: { key: NotificationDigestKey; runAt: Date }[];
 let queueIsDown: boolean;
 let dashboard: DashboardDAO;
 let deleted: { comment: boolean; dashboard: boolean };
@@ -200,7 +201,7 @@ beforeEach(async () => {
     await transaction(NotificationsTableName).delete();
     channel = new RecordingChannel();
     queuedJobs = [];
-    digests = new Map();
+    digests = [];
     queueIsDown = false;
     dashboard = createDashboard('tab');
     deleted = { comment: false, dashboard: false };
@@ -216,11 +217,9 @@ beforeEach(async () => {
                 queuedJobs.push(payload as HandleNotificationEventPayload);
                 return { jobId: 'job' };
             },
-            // Like the job key: one waiting job per recipient and channel
             scheduleNotificationDigest: async (key, runAt) => {
-                const id = JSON.stringify(key);
-                digests.set(id, digests.get(id) ?? { key, runAt });
-                return { jobId: id };
+                digests.push({ key, runAt });
+                return { jobId: 'digest' };
             },
         },
         userModel: {
@@ -469,7 +468,9 @@ describe('comment notifications', () => {
 
     const closeWindows = () =>
         Promise.all(
-            [...digests.values()].map(({ key }) => service.sendDigest(key)),
+            uniqBy(digests, ({ key }) => JSON.stringify(key)).map(({ key }) =>
+                service.sendDigest(key),
+            ),
         );
 
     const runQueuedJobs = async () => {
@@ -488,17 +489,17 @@ describe('comment notifications', () => {
             ).map((row) => [row.user_uuid, row.status]),
         );
 
-    const bellOf = (userUuid: string) =>
+    const inAppNotificationsOf = (userUuid: string) =>
         service.getNotifications(
             { userUuid, organizationUuid: ORGANIZATION },
             ApiNotificationResourceType.InApp,
         );
 
-    it('are only in the bell while the organization preference is off', async () => {
+    it('are only in-app while the organization preference is off', async () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        expect(await bellOf(EDITOR)).toEqual([
+        expect(await inAppNotificationsOf(EDITOR)).toEqual([
             expect.objectContaining({
                 viewed: false,
                 message: 'Weekly revenue',
@@ -526,19 +527,19 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR, VIEWER));
         await runQueuedJobs();
 
-        expect(await bellOf(EDITOR)).toHaveLength(1);
+        expect(await inAppNotificationsOf(EDITOR)).toHaveLength(1);
         expect(sentTo()).toEqual([VIEWER]);
         expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
     });
 
-    it('are only in the bell for participants, even with emails on', async () => {
+    it('are only in-app for participants, even with emails on', async () => {
         await turnOnCommentEmails();
         await service.raise(
             commentNotifying({ [EDITOR]: 'participant', [VIEWER]: 'mention' }),
         );
         await runQueuedJobs();
 
-        expect(await bellOf(EDITOR)).toEqual([
+        expect(await inAppNotificationsOf(EDITOR)).toEqual([
             expect.objectContaining({
                 metadata: expect.objectContaining({
                     title: 'Ada Lovelace commented in Orders',
@@ -553,7 +554,7 @@ describe('comment notifications', () => {
         await turnOnCommentEmails();
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
-        const [{ notificationId }] = await bellOf(EDITOR);
+        const [{ notificationId }] = await inAppNotificationsOf(EDITOR);
         await service.updateNotification(EDITOR, notificationId, {
             viewed: true,
         });
@@ -561,7 +562,7 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        expect(await bellOf(EDITOR)).toEqual([
+        expect(await inAppNotificationsOf(EDITOR)).toEqual([
             expect.objectContaining({ notificationId, viewed: true }),
         ]);
         expect(sentTo()).toEqual([EDITOR]);
@@ -572,7 +573,7 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        const [{ notificationId }] = await bellOf(EDITOR);
+        const [{ notificationId }] = await inAppNotificationsOf(EDITOR);
         expect(
             await transaction(NotificationMessagesTableName).where(
                 'organization_uuid',
@@ -658,7 +659,7 @@ describe('comment notifications', () => {
             path: '/',
         });
 
-        expect(await bellOf(EDITOR)).toHaveLength(2);
+        expect(await inAppNotificationsOf(EDITOR)).toHaveLength(2);
     });
 
     it('does not notify authors who mention themselves', async () => {
@@ -667,7 +668,7 @@ describe('comment notifications', () => {
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([EDITOR]);
-        expect(await bellOf(AUTHOR)).toEqual([]);
+        expect(await inAppNotificationsOf(AUTHOR)).toEqual([]);
     });
 
     it.each<[string, () => void]>([
@@ -708,7 +709,7 @@ describe('comment notifications', () => {
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([]);
-        expect(await bellOf(EDITOR)).toEqual([]);
+        expect(await inAppNotificationsOf(EDITOR)).toEqual([]);
     });
 
     it.each(['mention', 'participant'] as const)(
@@ -720,8 +721,8 @@ describe('comment notifications', () => {
             );
             await runQueuedJobs();
 
-            expect(await bellOf(EDITOR)).toEqual([]);
-            expect(await bellOf(VIEWER)).toHaveLength(1);
+            expect(await inAppNotificationsOf(EDITOR)).toEqual([]);
+            expect(await inAppNotificationsOf(VIEWER)).toHaveLength(1);
         },
     );
 
@@ -731,7 +732,7 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        expect(await bellOf(EDITOR)).toHaveLength(1);
+        expect(await inAppNotificationsOf(EDITOR)).toHaveLength(1);
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({ [EDITOR]: 'skipped' });
     });
@@ -798,19 +799,28 @@ describe('comment notifications', () => {
         beforeEach(turnOnCommentEmails);
 
         it('wait five minutes from the first, while in-app notifications appear at once', async () => {
+            const expectedKey = {
+                organizationUuid: ORGANIZATION,
+                userUuid: EDITOR,
+                channel: NotificationChannelId.EMAIL,
+            };
             const before = Date.now();
             await service.raise(mentionIn('first', EDITOR));
-            await handleEvents();
             await service.raise(mentionIn('second', EDITOR));
             await handleEvents();
 
-            expect(await bellOf(EDITOR)).toHaveLength(2);
+            expect(await inAppNotificationsOf(EDITOR)).toHaveLength(2);
             expect(sentTo()).toEqual([]);
             expect(await storedStatuses()).toEqual({ [EDITOR]: 'waiting' });
-            const [{ runAt }] = [...digests.values()];
-            expect(digests.size).toBe(1);
-            expect(runAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60_000);
-            expect(runAt.getTime() - Date.now()).toBeLessThanOrEqual(
+            expect(digests).toEqual([
+                { key: expectedKey, runAt: expect.any(Date) },
+                { key: expectedKey, runAt: expect.any(Date) },
+            ]);
+            const [first] = digests;
+            expect(first.runAt.getTime() - before).toBeGreaterThanOrEqual(
+                5 * 60_000,
+            );
+            expect(first.runAt.getTime() - Date.now()).toBeLessThanOrEqual(
                 5 * 60_000,
             );
         });
@@ -904,7 +914,7 @@ describe('comment notifications', () => {
                 await closeWindows();
 
                 expect(sentTo()).toEqual([]);
-                expect(await bellOf(EDITOR)).toHaveLength(1);
+                expect(await inAppNotificationsOf(EDITOR)).toHaveLength(1);
                 expect(await storedMessages()).toEqual([
                     { userUuid: EDITOR, status: 'skipped', reason },
                 ]);

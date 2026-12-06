@@ -100,9 +100,9 @@ _Avoid_: bell notification, inbox
 
 **Message**:
 One notification on one channel: the email, the in-app item, the Slack direct
-message. A message waits for its digest, then is sent, skipped, or failed.
-Skipped means deliberately not sent; failed means it was tried and did not
-arrive.
+message. A message is sent, skipped, or failed; on a switchable channel it
+first waits for its digest. Skipped means deliberately not sent; failed means
+it was tried and did not arrive.
 _Avoid_: delivery (scheduled deliveries own that word), send, dispatch
 
 **Destination**:

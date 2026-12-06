@@ -16,17 +16,17 @@ import type {
 // alone until the next blank line, so line breaks must not survive.
 const toHtml = (text: string) => escape(text).replace(/\r\n|\r|\n/g, '<br>');
 
-/** Where the subject is, as the place to group by and the part within it. */
+/** The place to group by, such as a dashboard, and the part of it, such as a tile. */
 const getPlace = (
     subject: NotificationSubject,
-): { key: string; name: string; part: string | null } => {
+): { placeId: string; placeName: string; partName: string | null } => {
     const { kind } = subject;
     switch (kind) {
         case 'dashboardTile':
             return {
-                key: subject.dashboardUuid,
-                name: subject.dashboardName,
-                part: subject.tileName,
+                placeId: subject.dashboardUuid,
+                placeName: subject.dashboardName,
+                partName: subject.tileName,
             };
         default:
             return assertUnreachable(kind, 'Unknown notification subject kind');
@@ -34,13 +34,13 @@ const getPlace = (
 };
 
 const getLocation = (subject: NotificationSubject): string => {
-    const { name, part } = getPlace(subject);
-    return part ? `${name} › ${part}` : name;
+    const { placeName, partName } = getPlace(subject);
+    return partName ? `${placeName} › ${partName}` : placeName;
 };
 
 const getActionInPart = ({ action, subject }: NotificationContent): string => {
-    const { part } = getPlace(subject);
-    return part ? `${action} in ${part}` : action;
+    const { partName } = getPlace(subject);
+    return partName ? `${action} in ${partName}` : action;
 };
 
 /** Places in the order they first appear, each with its contents in order. */
@@ -50,9 +50,12 @@ const groupByPlace = (contents: NotificationContents) => {
         { name: string; contents: NotificationContent[] }
     >();
     contents.forEach((content) => {
-        const { key, name } = getPlace(content.subject);
-        const group = groups.get(key) ?? { name, contents: [] };
-        groups.set(key, { ...group, contents: [...group.contents, content] });
+        const { placeId, placeName } = getPlace(content.subject);
+        const group = groups.get(placeId) ?? { name: placeName, contents: [] };
+        groups.set(placeId, {
+            ...group,
+            contents: [...group.contents, content],
+        });
     });
     return [...groups.values()];
 };
@@ -146,7 +149,6 @@ export class EmailChannel implements SwitchableChannel {
         };
     }
 
-    /** Grouped by place, so everything on one dashboard reads together. */
     private renderMany(contents: NotificationContents) {
         const groups = groupByPlace(contents).map((group) => ({
             name: group.name,

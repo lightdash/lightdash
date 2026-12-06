@@ -267,7 +267,6 @@ export type HandleNotificationEventPayload = TraceTaskBase & {
     event: NotificationEvent;
 };
 
-/** Whose waiting messages to send, and on which channel. */
 export type NotificationDigestKey = {
     organizationUuid: string;
     userUuid: string;

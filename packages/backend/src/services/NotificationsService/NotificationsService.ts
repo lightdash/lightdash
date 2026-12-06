@@ -225,35 +225,36 @@ export class NotificationsService extends BaseService {
         const claimedMessages = prepared.filter(({ notificationUuid }) =>
             claimed.has(notificationUuid),
         );
+        const ready = claimedMessages.flatMap((message) =>
+            message.status === 'ready' ? [message] : [],
+        );
+        const [first, ...rest] = ready;
+        if (first && recipient) {
+            await this.notificationsModel.recordMessageOutcome(
+                {
+                    channel,
+                    notificationUuids: ready.map(
+                        ({ notificationUuid }) => notificationUuid,
+                    ),
+                },
+                await this.send(digest, recipient, [
+                    first.content,
+                    ...rest.map(({ content }) => content),
+                ]),
+            );
+        }
         await Promise.all(
             claimedMessages.map(async (message) =>
                 message.status === 'skipped'
                     ? this.notificationsModel.recordMessageOutcome(
                           {
-                              channel: digest.channel,
+                              channel,
                               notificationUuids: [message.notificationUuid],
                           },
                           message,
                       )
                     : undefined,
             ),
-        );
-        const ready = claimedMessages.flatMap((message) =>
-            message.status === 'ready' ? [message] : [],
-        );
-        const [first, ...rest] = ready;
-        if (!first || !recipient) return;
-        await this.notificationsModel.recordMessageOutcome(
-            {
-                channel: digest.channel,
-                notificationUuids: ready.map(
-                    ({ notificationUuid }) => notificationUuid,
-                ),
-            },
-            await this.send(digest, recipient, [
-                first.content,
-                ...rest.map(({ content }) => content),
-            ]),
         );
     }
 
