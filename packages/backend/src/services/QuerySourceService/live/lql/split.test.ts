@@ -466,6 +466,26 @@ describe('full SQL on live tables', async () => {
                 'windows its rows',
                 'SELECT salesforce_opportunities_stage_name AS stage, ROW_NUMBER() OVER () AS n FROM live.salesforce_opportunities',
             ],
+            [
+                'windows its rows inside an expression',
+                'SELECT salesforce_opportunities_stage_name AS stage, ROW_NUMBER() OVER () + 1 AS n FROM live.salesforce_opportunities',
+            ],
+            [
+                'skips rows with OFFSET',
+                'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities GROUP BY 1 ORDER BY 1 OFFSET 1',
+            ],
+            [
+                'limits its rows by percent',
+                'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities GROUP BY 1 LIMIT 50 PERCENT',
+            ],
+            [
+                'keeps one row each with DISTINCT ON',
+                'SELECT DISTINCT ON (salesforce_opportunities_region__c) salesforce_opportunities_stage_name AS stage, salesforce_opportunities_region__c FROM live.salesforce_opportunities',
+            ],
+            [
+                'adds ROLLUP totals',
+                'SELECT salesforce_opportunities_stage_name AS stage, salesforce_opportunities_region__c FROM live.salesforce_opportunities GROUP BY ROLLUP (salesforce_opportunities_stage_name, salesforce_opportunities_region__c)',
+            ],
         ])(
             'keeps the conditions in DuckDB when the SELECT %s, which filtering first changes',
             async (_, inner) => {

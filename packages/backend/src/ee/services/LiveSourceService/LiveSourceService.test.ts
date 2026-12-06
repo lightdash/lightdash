@@ -13,6 +13,7 @@ import {
     HUBSPOT_SCHEMAS_PATH,
     NotFoundError,
     ParameterError,
+    POSTHOG_TEST_QUERY,
     PromotionAction,
     QueryExecutionContext,
     TimeoutError,
@@ -3786,6 +3787,330 @@ describe('LiveSourceService live source explores', () => {
                 ).rejects.toThrow(/it must stay "product_analytics_events"/);
             });
 
+            it('stores a model on a source not yet connected without building its explores', async () => {
+                const { service, projectModel } = buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const yaml = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                });
+
+                await expect(upload(service, yaml)).resolves.toMatchObject({
+                    action: PromotionAction.UPDATE,
+                });
+                const [stored] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(stored).toMatchObject({ yaml, stored: true });
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('stores a model read from a Refresh elsewhere before this source is refreshed', async () => {
+                const { service } = buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const model = parse(generated.yaml);
+                const yaml = stringify({
+                    ...model,
+                    dimensions: [
+                        ...model.dimensions,
+                        {
+                            name: 'browser',
+                            type: 'string',
+                            sql: '${TABLE}.browser',
+                        },
+                    ],
+                });
+
+                await expect(upload(service, yaml)).resolves.toMatchObject({
+                    action: PromotionAction.UPDATE,
+                    warnings: [expect.stringMatching(/first Refresh/)],
+                });
+                await expect(
+                    upload(service, stringify({ ...model, sql_from: 'other' })),
+                ).rejects.toThrow(/sql_from must be "events"/);
+            });
+
+            it('builds a model stored while the source was not connected once it connects', async () => {
+                const {
+                    service,
+                    connectionService,
+                    externalConnectionModel,
+                    projectModel,
+                } = buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await upload(
+                    service,
+                    stringify({
+                        ...parse(generated.yaml),
+                        label: 'Product events',
+                    }),
+                );
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).not.toHaveBeenCalled();
+                respondToScan('ok');
+                externalConnectionModel.update.mockResolvedValue(
+                    posthogConnection(),
+                );
+
+                await connectionService.update(account, 'proj-1', 'conn-1', {
+                    secret: 'phx_token',
+                });
+
+                const { calls } = projectModel.replaceApiSourceExplores.mock;
+                const explores = calls[calls.length - 1][2];
+                expect(
+                    explores.find(
+                        ({ name }: { name: string }) =>
+                            name === 'product_analytics_events',
+                    ),
+                ).toMatchObject({ label: 'Product events' });
+            });
+
+            describe('a model before the first Refresh finds its table', () => {
+                const personsYaml = (overrides: object = {}) =>
+                    stringify({
+                        type: 'model',
+                        name: 'product_analytics_persons',
+                        live_source: 'product_analytics',
+                        sql_from: 'persons',
+                        dimensions: [
+                            { name: 'id', type: 'string', sql: '${TABLE}.id' },
+                        ],
+                        ...overrides,
+                    });
+                const uploadPersons = (
+                    service: ReturnType<typeof buildService>['service'],
+                    yaml: string,
+                ) =>
+                    service.upsertLiveSourceModelAsCode(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'persons',
+                        yaml,
+                    );
+
+                it('stores it switched on, with a warning, so a restored project keeps it', async () => {
+                    const {
+                        service,
+                        liveSourceModel,
+                        projectModel,
+                        projectModelDocumentModel,
+                    } = buildService({
+                        connections: [posthogConnection({ hasSecret: false })],
+                    });
+                    const yaml = personsYaml();
+
+                    await expect(uploadPersons(service, yaml)).resolves.toEqual(
+                        {
+                            action: PromotionAction.UPDATE,
+                            version: 1,
+                            warnings: [
+                                `persons.yml: saved before the live source's first Refresh; it's built from table "persons" once a Refresh finds it, and checked in full the next time it's uploaded`,
+                            ],
+                        },
+                    );
+                    await expect(
+                        projectModelDocumentModel.findLiveDocument(
+                            'conn-1',
+                            'product_analytics_persons',
+                        ),
+                    ).resolves.toMatchObject({ content: yaml });
+                    await expect(
+                        liveSourceModel.getLiveSourceFieldState('conn-1'),
+                    ).resolves.toMatchObject({
+                        explores: { persons: { inUse: true } },
+                    });
+                    await expect(
+                        service.getLiveSourceModelHistory(
+                            account,
+                            'proj-1',
+                            'conn-1',
+                            'persons',
+                        ),
+                    ).resolves.toEqual([
+                        expect.objectContaining({
+                            source: 'as_code',
+                            contentBefore: null,
+                            contentAfter: yaml,
+                        }),
+                    ]);
+                    expect(
+                        projectModel.replaceApiSourceExplores,
+                    ).not.toHaveBeenCalled();
+                    await expect(
+                        uploadPersons(service, `${yaml}\n`),
+                    ).resolves.toEqual({
+                        action: PromotionAction.NO_CHANGES,
+                        warnings: [],
+                        version: 1,
+                    });
+                });
+
+                it('refuses what it can check without the table', async () => {
+                    const { service } = buildService({
+                        connections: [posthogConnection({ hasSecret: false })],
+                    });
+
+                    await expect(
+                        uploadPersons(
+                            service,
+                            personsYaml({
+                                name: 'persons',
+                                live_source: 'other',
+                            }),
+                        ),
+                    ).rejects.toThrow(
+                        /it must stay "product_analytics_persons".*live_source must be "product_analytics"/,
+                    );
+                });
+
+                it('refuses it once a Refresh ran and found no such table', async () => {
+                    const { service } = await createScanned();
+
+                    await expect(
+                        uploadPersons(service, personsYaml()),
+                    ).rejects.toThrow(
+                        /catalog has no table for "persons"; Refresh it/,
+                    );
+                });
+            });
+
+            it('checks YAML stored before the first Refresh when it is uploaded again', async () => {
+                const { service, liveSourceModel } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const yaml = stringify({
+                    ...parse(generated.yaml),
+                    sql_from: 'not_events',
+                });
+                await liveSourceModel.saveLiveSourceStoredModel(
+                    'conn-1',
+                    'events',
+                    { yaml, lastEdit: null },
+                );
+
+                await expect(upload(service, yaml)).rejects.toThrow(
+                    /sql_from must be/,
+                );
+            });
+
+            it('switches on an explore that was off when its model is uploaded', async () => {
+                const {
+                    service,
+                    liveSourceModel,
+                    projectModel,
+                    modelDocuments,
+                } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await liveSourceModel.updateLiveSourceEdits(
+                    'conn-1',
+                    (current: LiveSourceFieldState) => ({
+                        scan: current.scan,
+                        fields: current.fields,
+                        explores: { events: { inUse: false } },
+                    }),
+                );
+                projectModel.replaceApiSourceExplores.mockClear();
+                const before = modelDocuments.map((document) => ({
+                    ...document,
+                }));
+
+                await expect(upload(service, generated.yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    version: 1,
+                    warnings: [],
+                });
+                await expect(
+                    liveSourceModel.getLiveSourceFieldState('conn-1'),
+                ).resolves.toMatchObject({
+                    explores: { events: { inUse: true } },
+                });
+                expect(modelDocuments).toEqual(before);
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).toHaveBeenCalledTimes(1);
+            });
+
+            it('stores the YAML of an explore switched on by an upload when it has no document, so it builds', async () => {
+                const {
+                    service,
+                    liveSourceModel,
+                    projectModel,
+                    modelDocuments,
+                } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await liveSourceModel.updateLiveSourceEdits(
+                    'conn-1',
+                    (current: LiveSourceFieldState) => ({
+                        scan: current.scan,
+                        fields: current.fields,
+                        explores: { events: { inUse: false } },
+                    }),
+                );
+                modelDocuments.splice(0, modelDocuments.length);
+                projectModel.replaceApiSourceExplores.mockClear();
+
+                await expect(upload(service, generated.yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    version: 1,
+                    warnings: [],
+                });
+                await expect(
+                    liveSourceModel.getLiveSourceFieldState('conn-1'),
+                ).resolves.toMatchObject({
+                    explores: { events: { inUse: true } },
+                });
+                expect(modelDocuments).toEqual([
+                    {
+                        name: 'product_analytics_events',
+                        content: generated.yaml,
+                        version: 1,
+                    },
+                ]);
+                const explores =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2];
+                expect(
+                    explores?.map(({ name }: { name: string }) => name),
+                ).toContain('product_analytics_events');
+            });
+
             it('uploads model YAML only for people who manage the source', async () => {
                 const { service } = buildService({ canManage: false });
                 await expect(upload(service, 'type: model')).rejects.toThrow(
@@ -5160,17 +5485,54 @@ describe('LiveSourceService integration feature flags', () => {
                 liveCheck: result.liveCheck,
             });
         });
+    });
 
-        it('still tests edited settings of an integration that does not fix its request', async () => {
+    describe('the test of a saved source reads only through its own test request', () => {
+        it('sends PostHog its test query, not the one the caller writes, and returns the check alone', async () => {
             mockSecureFetch.mockResolvedValueOnce({
                 status: 200,
                 contentType: 'application/json',
                 headers: {},
-                bodyText: JSON.stringify({ results: [] }),
+                bodyText: JSON.stringify({
+                    results: [[12]],
+                    persons: [{ email: 'someone@example.test' }],
+                }),
             });
-            const { service, connectionService } = buildService();
+            const { connectionService } = buildService();
 
-            await connectionService.testConnection(
+            const result = await connectionService.testConnection(
+                account,
+                'proj-1',
+                'conn-1',
+                {
+                    method: 'POST',
+                    path: '/api/projects/303731/query/',
+                    body: {
+                        query: {
+                            kind: 'HogQLQuery',
+                            query: 'SELECT properties.email FROM persons',
+                        },
+                    },
+                },
+            );
+
+            const [url, init] = mockSecureFetch.mock.calls[0];
+            expect(new URL(url).pathname).toBe('/api/projects/303731/query/');
+            expect(JSON.parse(String(init.body))).toEqual({
+                query: { kind: 'HogQLQuery', query: POSTHOG_TEST_QUERY },
+            });
+            expect(result.body).toBeNull();
+            expect(result.headers).toEqual({});
+            expect(JSON.stringify(result)).not.toContain(
+                'someone@example.test',
+            );
+        });
+
+        it('refuses another PostHog project with the saved token before a call', async () => {
+            const { connectionService, externalConnectionModel } =
+                buildService();
+
+            const test = connectionService.testConnection(
                 account,
                 'proj-1',
                 'conn-1',
@@ -5186,9 +5548,45 @@ describe('LiveSourceService integration feature flags', () => {
                 },
             );
 
-            const [url, init] = mockSecureFetch.mock.calls[0];
-            expect(new URL(url).pathname).toBe('/api/projects/42/query/');
-            expect(init.headers?.Authorization).toBe('Bearer phx_secret');
+            await expect(test).rejects.toThrow(/Enter the token again/);
+            expect(mockSecureFetch).not.toHaveBeenCalled();
+            expect(
+                externalConnectionModel.getDecryptedSecret,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('refuses a source whose integration has no test, before a call', async () => {
+            const { connectionService, externalConnectionModel } = buildService(
+                {
+                    connections: [
+                        posthogConnection({
+                            origin: 'https://searchconsole.googleapis.com',
+                            allowedMethods: ['POST'],
+                            allowedPathPrefixes: ['/webmasters/v3/sites/'],
+                            apiSource: {
+                                connector: ApiConnectorType.SEARCH_CONSOLE,
+                                siteUrl: 'https://example.com/',
+                            },
+                        }),
+                    ],
+                },
+            );
+
+            const test = connectionService.testConnection(
+                account,
+                'proj-1',
+                'conn-1',
+                {
+                    method: 'POST',
+                    path: '/webmasters/v3/sites/https%3A%2F%2Fother.example%2F/searchAnalytics/query',
+                },
+            );
+
+            await expect(test).rejects.toThrow(/has no connection test/);
+            expect(mockSecureFetch).not.toHaveBeenCalled();
+            expect(
+                externalConnectionModel.getDecryptedSecret,
+            ).not.toHaveBeenCalled();
         });
     });
 

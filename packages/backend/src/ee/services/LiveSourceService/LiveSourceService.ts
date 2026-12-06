@@ -113,6 +113,7 @@ import {
 } from '../../../services/QuerySourceService/live/explores/build';
 import {
     checkLiveSourceModelYaml,
+    checkUnrefreshedLiveSourceModelYaml,
     getMissingUpstreamFields,
 } from '../../../services/QuerySourceService/live/explores/check';
 import { diffLiveSourceModelFiles } from '../../../services/QuerySourceService/live/explores/diff';
@@ -125,6 +126,7 @@ import {
     getRequiredFieldNames,
     isLiveExploreInUse,
     listLiveSourceFields,
+    type LiveSourceExploreEdits,
     type LiveSourceExploreModelChange,
 } from '../../../services/QuerySourceService/live/explores/fields';
 import { mergeLiveModelYaml } from '../../../services/QuerySourceService/live/explores/merge';
@@ -415,6 +417,25 @@ const LINKEDIN_ACCOUNT_CHECK_MAX_BYTES = 1024 * 1024;
 const SALESFORCE_OBJECT_CHECK_TIMEOUT_MS = 10_000;
 // A describe lists every field with its picklist values
 const SALESFORCE_OBJECT_CHECK_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Explore edits with one explore switched on. */
+const withExploreInUse = (
+    explores: LiveSourceExploreEdits,
+    model: string,
+): LiveSourceExploreEdits => ({
+    ...explores,
+    [model]: { ...getLiveExploreEdit(explores, model), inUse: true },
+});
+
+/** A live source's model files and catalog, as one read of its state makes them. */
+type LiveSourceModelFiles = ReturnType<
+    (typeof LiveSourceService)['toLiveSourceModelFiles']
+> & {
+    sourceName: string;
+    refreshed: boolean;
+    /** Whether the read switched on a model that was off. */
+    turnsOn: boolean;
+};
 
 /**
  * Live sources: sign-in flows, explores, schema scans, settings, rate limits
@@ -1004,6 +1025,16 @@ export class LiveSourceService extends BaseService {
                 ? resolveConnectionUpdate(storedConnection, req.config)
                 : storedConnection,
         );
+        // A saved secret reads only through its integration's own test
+        // request, never one the caller writes
+        if (
+            !connection.apiSource ||
+            !getLiveSourceTestRequest(connection.apiSource)
+        ) {
+            throw new ParameterError(
+                'This live source has no connection test. Run a query on it to check it.',
+            );
+        }
 
         // Method allowlist — mirror the runtime proxy so a test rejects a
         // disallowed method instead of silently sending it.
@@ -2431,13 +2462,17 @@ export class LiveSourceService extends BaseService {
      * What a live source's model files are made from: its catalog, its
      * explores in use with their generated YAML, and the YAML people saved.
      */
-    private async readLiveSourceModelFiles(connection: ExternalConnection) {
+    private async readLiveSourceModelFiles(
+        connection: ExternalConnection,
+        /** A model to count as in use, as an uploaded one is. */
+        { inUse }: { inUse?: string } = {},
+    ): Promise<LiveSourceModelFiles> {
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
         const sourceName = await this.resolveLiveSourceName(
             connection,
             apiSource,
         );
-        const [state, stored, documents] = await Promise.all([
+        const [loaded, stored, documents] = await Promise.all([
             this.liveSourceModel.getLiveSourceFieldState(
                 connection.externalConnectionUuid,
             ),
@@ -2446,8 +2481,23 @@ export class LiveSourceService extends BaseService {
                 connection.externalConnectionUuid,
             ),
         ]);
+        const state =
+            inUse === undefined
+                ? loaded
+                : {
+                      ...loaded,
+                      explores: withExploreInUse(loaded.explores, inUse),
+                  };
         return {
             sourceName,
+            refreshed: hasLiveRefresh(loaded),
+            turnsOn:
+                inUse !== undefined &&
+                getLiveSourceModels(apiSource.connector, loaded).some(
+                    ({ name, onByDefault }) =>
+                        name === inUse &&
+                        !isLiveExploreInUse(loaded.explores, name, onByDefault),
+                ),
             ...LiveSourceService.toLiveSourceModelFiles({
                 connector: apiSource.connector,
                 sourceName,
@@ -2577,8 +2627,8 @@ export class LiveSourceService extends BaseService {
 
     /**
      * Stores YAML uploaded as code for one explore in use, checked as a save
-     * is. YAML that matches the explore's file stores nothing, even forced:
-     * storing generated YAML would stop it picking up new defaults. Warns about fields saved charts use
+     * is. YAML that matches the explore's file stores nothing, unless the
+     * upload switches its explore on. Warns about fields saved charts use
      * that the upload removes or redefines, and fields whose column is
      * missing upstream.
      */
@@ -2599,17 +2649,67 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
-        const files = await this.readLiveSourceModelFiles(connection);
-        const { current } = LiveSourceService.findLiveSourceModelFile(
-            files,
-            model,
-        );
-        if (current.yaml.trimEnd() === yaml.trimEnd()) {
-            return {
-                action: PromotionAction.NO_CHANGES,
-                warnings: [],
-                version: current.version,
-            };
+        // An uploaded model is in use, so a project restored from files shows it
+        const files = await this.readLiveSourceModelFiles(connection, {
+            inUse: model,
+        });
+        const file = files.generated.find((each) => each.model === model);
+        if (!file && files.refreshed) {
+            throw new NotFoundError(
+                `This live source's catalog has no table for "${model}"; Refresh it, then upload again`,
+            );
+        }
+        const current = file && files.toFile(file);
+        if (current?.yaml.trimEnd() === yaml.trimEnd()) {
+            // YAML stored before the first Refresh gets its full check here
+            if (current.stored && files.refreshed) {
+                LiveSourceService.checkModelFile(files, model, yaml);
+            }
+            if (!files.turnsOn) {
+                return {
+                    action: PromotionAction.NO_CHANGES,
+                    warnings: [],
+                    version: current.version,
+                };
+            }
+            if (current.stored) {
+                await this.switchOnLiveSourceExplore(connection, model);
+                return {
+                    action: PromotionAction.UPDATE,
+                    warnings: [],
+                    version: current.version,
+                };
+            }
+            // Explores build only from documents, so one switched on stores its YAML
+            if (!files.refreshed) {
+                return this.storeUnrefreshedLiveSourceModelFile(account, {
+                    connection,
+                    files,
+                    model,
+                    yaml,
+                    baseVersion,
+                });
+            }
+            const { version } = await this.storeLiveSourceModelFile(account, {
+                connection,
+                files,
+                model,
+                yaml,
+                source: 'as_code',
+                switchOn: true,
+                baseVersion,
+            });
+            return { action: PromotionAction.UPDATE, warnings: [], version };
+        }
+        if (!current || !files.refreshed) {
+            return this.storeUnrefreshedLiveSourceModelFile(account, {
+                connection,
+                files,
+                model,
+                yaml,
+                declared: current?.yaml,
+                baseVersion,
+            });
         }
         const saved = await this.storeLiveSourceModelFile(account, {
             connection,
@@ -2617,6 +2717,7 @@ export class LiveSourceService extends BaseService {
             model,
             yaml,
             source: 'as_code',
+            switchOn: files.turnsOn,
             baseVersion,
         });
         const [diff] = diffLiveSourceModelFiles([current], [saved]);
@@ -2650,6 +2751,113 @@ export class LiveSourceService extends BaseService {
             warnings: [...used, ...missing],
             version: saved.version,
         };
+    }
+
+    /**
+     * Stores YAML uploaded before the live source's first Refresh: the catalog may
+     * lack its table or the columns a Refresh adds, so only what doesn't need them is checked.
+     */
+    private async storeUnrefreshedLiveSourceModelFile(
+        account: RegisteredAccount,
+        {
+            connection,
+            files,
+            model,
+            yaml,
+            declared,
+            baseVersion,
+        }: {
+            connection: ExternalConnection;
+            files: LiveSourceModelFiles;
+            model: string;
+            yaml: string;
+            /** The YAML a declared model has now; stored YAML is read otherwise. */
+            declared?: string;
+            /** The model document's version as read; unchecked when omitted. */
+            baseVersion?: number;
+        },
+    ): Promise<{
+        action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
+        warnings: string[];
+        version: number;
+    }> {
+        const exploreName = getLiveExploreName(files.sourceName, model);
+        const checked = checkUnrefreshedLiveSourceModelYaml({
+            yaml,
+            exploreName,
+            sourceName: files.sourceName,
+            table: files.tables.get(model)?.name,
+        });
+        const document = await this.projectModelDocumentModel.findLiveDocument(
+            connection.externalConnectionUuid,
+            exploreName,
+        );
+        const before = declared ?? document?.content ?? null;
+        if (before?.trimEnd() === yaml.trimEnd()) {
+            return {
+                action: PromotionAction.NO_CHANGES,
+                warnings: [],
+                version: document?.version ?? 0,
+            };
+        }
+        const { version } = await this.saveLiveSourceModelAndRebuild(
+            account,
+            connection,
+            {
+                model,
+                exploreName,
+                stored: {
+                    yaml,
+                    lastEdit: LiveSourceService.toModelEditor(account),
+                },
+                kind: 'as_code',
+                switchOn: true,
+                baseVersion,
+            },
+        );
+        return {
+            action: PromotionAction.UPDATE,
+            version,
+            warnings: [
+                `${model}.yml: saved before the live source's first Refresh; it's built from table "${checked.sql_from}" once a Refresh finds it, and checked in full the next time it's uploaded`,
+            ],
+        };
+    }
+
+    private static toModelEditor(
+        account: RegisteredAccount,
+    ): LiveSourceFieldEditor {
+        return {
+            userUuid: account.user.id,
+            userName:
+                `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
+            at: new Date().toISOString(),
+        };
+    }
+
+    /** Checks YAML for one explore in use against its catalog table, as a save does. */
+    private static checkModelFile(
+        files: LiveSourceModelFiles,
+        model: string,
+        yaml: string,
+    ): void {
+        const { file, table, current } =
+            LiveSourceService.findLiveSourceModelFile(files, model);
+        checkLiveSourceModelYaml({
+            yaml,
+            exploreName: file.exploreName,
+            sourceName: files.sourceName,
+            kind: files.kind,
+            table,
+            // Saved YAML a later schema no longer reads is replaced as if generated
+            current:
+                parseLiveSourceStoredModel(current.yaml, model) ??
+                parseLightdashModel(parse(file.yaml), `${model}.yml`),
+            // Joins name the source's other explores in use
+            joinable: files.generated
+                .filter((each) => each.model !== model)
+                .map(({ exploreName }) => exploreName),
+        });
     }
 
     /** One explore in use's model file, with the catalog table it reads. */
@@ -2687,41 +2895,22 @@ export class LiveSourceService extends BaseService {
             yaml,
             source,
             baseVersion,
+            switchOn = false,
         }: {
             connection: ExternalConnection;
-            files: Awaited<
-                ReturnType<LiveSourceService['readLiveSourceModelFiles']>
-            >;
+            files: LiveSourceModelFiles;
             model: string;
             yaml: string;
             source: Extract<LiveSourceModelChangeSource, LiveModelChangeKind>;
             baseVersion?: number;
+            switchOn?: boolean;
         },
     ): Promise<LiveSourceStoredModelFile> {
         const connectionUuid = connection.externalConnectionUuid;
         const { file, table, current } =
             LiveSourceService.findLiveSourceModelFile(files, model);
-        checkLiveSourceModelYaml({
-            yaml,
-            exploreName: file.exploreName,
-            sourceName: files.sourceName,
-            kind: files.kind,
-            table,
-            // Saved YAML a later schema no longer reads is replaced as if generated
-            current:
-                parseLiveSourceStoredModel(current.yaml, model) ??
-                parseLightdashModel(parse(file.yaml), `${model}.yml`),
-            // Joins name the source's other explores in use
-            joinable: files.generated
-                .filter((each) => each.model !== model)
-                .map(({ exploreName }) => exploreName),
-        });
-        const lastEdit: LiveSourceFieldEditor = {
-            userUuid: account.user.id,
-            userName:
-                `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
-            at: new Date().toISOString(),
-        };
+        LiveSourceService.checkModelFile(files, model, yaml);
+        const lastEdit = LiveSourceService.toModelEditor(account);
         const { version } = await this.saveLiveSourceModelAndRebuild(
             account,
             connection,
@@ -2732,6 +2921,7 @@ export class LiveSourceService extends BaseService {
                 kind: source,
                 baseVersion: baseVersion ?? current.version,
                 checked: true,
+                switchOn,
             },
         );
         return {
@@ -2889,6 +3079,7 @@ export class LiveSourceService extends BaseService {
             kind,
             baseVersion,
             checked = false,
+            switchOn = false,
         }: {
             model: string;
             exploreName: string;
@@ -2897,6 +3088,8 @@ export class LiveSourceService extends BaseService {
             /** The model document's version as read; 0 when it had none. Unchecked when omitted. */
             baseVersion?: number;
             checked?: boolean;
+            /** Switches the model's explore on in the same write. */
+            switchOn?: boolean;
         },
     ): Promise<{ version: number }> {
         const { externalConnectionUuid, projectUuid } = connection;
@@ -2905,6 +3098,15 @@ export class LiveSourceService extends BaseService {
             this.liveSourceModel.withLiveSourceBuildLock(
                 externalConnectionUuid,
                 async (lockTrx) => {
+                    if (switchOn) {
+                        await this.setLiveSourceExploreInUse(
+                            connection,
+                            model,
+                            lockTrx,
+                        );
+                    }
+                    // A live source not yet connected builds none until it connects
+                    if (!connection.hasSecret) return;
                     const explores = await this.rebuildApiSourceExplores(
                         connection,
                         apiSource,
@@ -2961,6 +3163,40 @@ export class LiveSourceService extends BaseService {
             exploreName,
         );
         return { version: written?.version ?? 0 };
+    }
+
+    private async switchOnLiveSourceExplore(
+        connection: ExternalConnection,
+        model: string,
+    ): Promise<void> {
+        const apiSource = LiveSourceService.getLiveSourceSettings(connection);
+        await this.liveSourceModel.withLiveSourceBuildLock(
+            connection.externalConnectionUuid,
+            async (trx) => {
+                await this.setLiveSourceExploreInUse(connection, model, trx);
+                // A live source not yet connected builds none until it connects
+                if (!connection.hasSecret) return;
+                await this.rebuildApiSourceExplores(connection, apiSource, {
+                    trx,
+                });
+            },
+        );
+    }
+
+    private async setLiveSourceExploreInUse(
+        connection: ExternalConnection,
+        model: string,
+        trx: Knex.Transaction,
+    ): Promise<void> {
+        await this.liveSourceModel.updateLiveSourceEdits(
+            connection.externalConnectionUuid,
+            (current) => ({
+                scan: current.scan,
+                fields: current.fields,
+                explores: withExploreInUse(current.explores, model),
+            }),
+            trx,
+        );
     }
 
     /**

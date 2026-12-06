@@ -353,6 +353,12 @@ export type LiveQuery<
      * grid in `lql/semantics.test.ts` against what the local step means.
      */
     semantics?: LqlSemantics;
+    /**
+     * The first day of the weeks in the integration's own week columns, when
+     * the vendor fixes it; unset when the vendor's settings decide. SQL's
+     * `DATE_TRUNC('week', ...)` reads those columns only on Monday weeks.
+     */
+    weekStart?: 'monday' | 'sunday';
 };
 
 /**
