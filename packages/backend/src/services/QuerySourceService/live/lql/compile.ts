@@ -35,9 +35,6 @@ import {
 /** The schema SQL reads live source tables from: `SELECT ... FROM live.<table>`. */
 export const LIVE_SQL_SCHEMA = 'live';
 
-/** What a query without LIMIT reads, as pgwire does. */
-export const LQL_DEFAULT_LIMIT = 500;
-
 /** The ad-hoc metric `COUNT(*)` compiles to before it reads as the table's Count. */
 export const LQL_ROW_COUNT_METRIC = 'lql_row_count';
 
@@ -820,6 +817,19 @@ export type LqlCompiledSelect = {
     metricQuery: MetricQuery;
     /** The result's columns in order: the field each reads, and its name in SQL. */
     columns: { fieldId: string; name: string }[];
+    /**
+     * The live query must return every row it matches, refusing past the
+     * source's cap: the SELECT has no LIMIT, or one above the cap. False
+     * when its LIMIT is within the cap, so its first rows are the answer.
+     */
+    readsEveryRow: boolean;
+};
+
+export type LqlCompileOptions = {
+    /** The most rows the source's live query reads. */
+    maxRows: number;
+    /** Set on a Reports table, whose rows are the vendor's totals. */
+    reports?: LqlReports;
 };
 
 /**
@@ -833,7 +843,7 @@ export type LqlCompiledSelect = {
 export const compileLqlSelect = (
     select: LqlSelect,
     explore: Explore,
-    reports?: LqlReports,
+    { maxRows, reports }: LqlCompileOptions,
 ): LqlCompiledSelect => {
     const ctx = toContext(explore, select.from_table, reports);
     const columns = compileSelectList(ctx, select);
@@ -873,11 +883,14 @@ export const compileLqlSelect = (
     const limitNode = select.modifiers.find(
         (modifier) => modifier.type === 'LIMIT_MODIFIER',
     );
-    const limit =
+    const written =
         limitNode?.type === 'LIMIT_MODIFIER' && limitNode.limit
             ? (getPosition(limitNode.limit) ??
               refuse('LIMIT is a whole number on live tables'))
-            : LQL_DEFAULT_LIMIT;
+            : null;
+    // Without a LIMIT within the cap, every row it matches, as on any path
+    const readsEveryRow = written === null || written > maxRows;
+    const limit = readsEveryRow ? maxRows : written;
     const dimensions = columns.flatMap(({ fieldId, kind }) =>
         kind === 'dimension' ? [fieldId] : [],
     );
@@ -904,14 +917,9 @@ export const compileLqlSelect = (
                 : {}),
         },
         columns: columns.map(({ fieldId, name }) => ({ fieldId, name })),
+        readsEveryRow,
     };
 };
-
-/** `compileLqlSelect`'s metric query. */
-export const compileLqlToMetricQuery = (
-    select: LqlSelect,
-    explore: Explore,
-): MetricQuery => compileLqlSelect(select, explore).metricQuery;
 
 /** What SQL compiles `COUNT(*)` to: an ad-hoc count of rows. */
 const isRowCount = (metric: AdditionalMetric) =>
@@ -939,17 +947,19 @@ const renameFilterTargets = (
  */
 export const toLqlTableCount = (
     explore: Explore,
-    { metricQuery, columns }: LqlCompiledSelect,
+    compiled: LqlCompiledSelect,
 ): LqlCompiledSelect => {
+    const { metricQuery, columns } = compiled;
     const rowCount = metricQuery.additionalMetrics?.find(isRowCount);
     const count = Object.values(
         explore.tables[explore.baseTable]?.metrics ?? {},
     ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
-    if (!rowCount || !count) return { metricQuery, columns };
+    if (!rowCount || !count) return compiled;
     const from = getItemId(rowCount);
     const to = getItemId(count);
     const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
     return {
+        ...compiled,
         columns: columns.map((column) => ({
             ...column,
             fieldId: rename(column.fieldId),

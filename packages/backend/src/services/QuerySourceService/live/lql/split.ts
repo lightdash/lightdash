@@ -223,11 +223,17 @@ const assertReadsOnlyItsTable = (tree: unknown, label: string) => {
 };
 
 /** The SELECT reading the live table, compiled as the metric query the vendor answers, or null. */
-const compilePushedSelect = (select: Json, explore: Explore) => {
+const compilePushedSelect = (
+    select: Json,
+    explore: Explore,
+    maxRows: number,
+) => {
     try {
         const compiled = toLqlTableCount(
             explore,
-            compileLqlSelect(validateLqlSelect(select, 'live'), explore),
+            compileLqlSelect(validateLqlSelect(select, 'live'), explore, {
+                maxRows,
+            }),
         );
         return getLqlLocalAggregate(explore, compiled.metricQuery) === null
             ? compiled
@@ -253,28 +259,24 @@ const toFetchProjection = (
         )} FROM ${ref(LIVE_SQL_FETCH_TABLE)} ORDER BY ${LIVE_ROW_ORDINAL}`;
 
 /**
- * The local step naming a whole live query's columns as its SQL does, such
- * as by their plain column names: DuckDB renames the vendor's rows and
- * computes nothing. Null when every column keeps its field id, so the rows
- * are the result as they are.
+ * The local step returning a whole live query's rows with its columns named
+ * as its SQL names them, such as by their plain column names: DuckDB
+ * renames the vendor's rows and computes nothing. Null when every column
+ * keeps its field id and `always` is unset, so the rows are the result as
+ * they are.
  */
 export const getLiveSqlRename = (
     explore: Explore,
     columns: { fieldId: string; name: string }[],
+    always = false,
 ): LiveSqlSplit['local'] | null =>
-    columns.every(({ fieldId, name }) => fieldId === name)
+    !always && columns.every(({ fieldId, name }) => fieldId === name)
         ? null
         : {
               prepare: [],
               sql: toFetchProjection(getLqlFields(explore), columns),
               fieldIds: columns.map(({ fieldId }) => fieldId),
           };
-
-const hasLimit = (select: LqlSelect) =>
-    select.modifiers.some(
-        (modifier) =>
-            modifier.type === 'LIMIT_MODIFIER' && modifier.limit !== null,
-    );
 
 /**
  * Whether a SELECT keeps only some of its rows, or computes across them, so
@@ -597,23 +599,19 @@ export const splitLiveSql = async ({
         readSelect && liveSelect !== readSelect
             ? replaceNode(input, readSelect, liveSelect)
             : input;
-    const pushed = liveSelect && compilePushedSelect(liveSelect, explore);
+    const pushed =
+        liveSelect && compilePushedSelect(liveSelect, explore, maxRows);
 
     if (liveSelect && pushed) {
         assertSumsAddUp({ tree, pushed: liveSelect, explore, findField });
-        const readsEveryRow = !hasLimit(liveSelect as LqlSelect);
         const rows = (
             (await parseLql(toFetchProjection(fields, pushed.columns))) as {
                 statements: { node: unknown }[];
             }
         ).statements[0].node;
         return {
-            metricQuery: {
-                ...pushed.metricQuery,
-                // Without its own LIMIT the SELECT reads every row it matches
-                limit: readsEveryRow ? maxRows : pushed.metricQuery.limit,
-            },
-            readsEveryRow,
+            metricQuery: pushed.metricQuery,
+            readsEveryRow: pushed.readsEveryRow,
             local: {
                 prepare: [],
                 sql: await toLqlSql(replaceNode(tree, liveSelect, rows)),
