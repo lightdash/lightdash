@@ -3355,6 +3355,45 @@ describe('LiveSourceService live source explores', () => {
                 );
             });
 
+            it('applies an explore edit to its saved YAML as an edit, keeping what was saved by hand', async () => {
+                const { service, projectModel, modelDocuments, changeSets } =
+                    await createScanned({});
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                modelDocuments[0].content = stringify({
+                    ...parse(generated.yaml),
+                    description: 'Saved by hand',
+                });
+
+                await service.updateLiveSourceFields(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    [],
+                    [{ exploreName: generated.exploreName, label: 'Tracked' }],
+                );
+
+                expect(parse(modelDocuments[0].content)).toMatchObject({
+                    label: 'Tracked',
+                    description: 'Saved by hand',
+                });
+                expect(changeSets.at(-1)).toMatchObject({
+                    source: { kind: 'edit' },
+                    userUuid: account.user.id,
+                });
+                const built =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[];
+                expect(
+                    built.find(({ name }) => name === generated.exploreName)
+                        ?.label,
+                ).toBe('Tracked');
+            });
+
             it('saves, uploads and resets a model as change sets on its document, rebuilt in their transaction', async () => {
                 const {
                     service,
@@ -5372,11 +5411,6 @@ describe('LiveSourceService explores found by a Refresh, through HubSpot custom 
         ).not.toContain('crm_subscriptions');
 
         await turnOn(service, 'crm_subscriptions');
-        // An explore turned on builds once its model is stored
-        expect(
-            lastExplores(projectModel).map(({ name }) => name),
-        ).not.toContain('crm_subscriptions');
-        await resetModels(service, ['subscriptions']);
 
         const subscriptions = lastExplores(projectModel).find(
             ({ name }) => name === 'crm_subscriptions',
@@ -5634,7 +5668,7 @@ describe('LiveSourceService explores found by a Refresh, through Supabase', () =
         mockSecureFetch.mockReset();
     });
 
-    it('turns every table on as its own explore, and leaves one turned off off once reset', async () => {
+    it('turns every table on as its own explore, and leaves one turned off off', async () => {
         const { service, projectModel } = buildService({
             connections: [supabaseConnection()],
         });
@@ -5656,15 +5690,13 @@ describe('LiveSourceService explores found by a Refresh, through Supabase', () =
             [],
             [{ exploreName: 'shop_customers', inUse: false }],
         );
+        expect(exploreNames(projectModel)).toEqual(['shop_orders']);
         mockSecureFetch.mockResolvedValueOnce(
             tableList(['orders', 'customers', 'payments']),
         );
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        // The models it started with decide what it builds
-        expect(exploreNames(projectModel)).toEqual([
-            'shop_orders',
-            'shop_customers',
-        ]);
+        // The models it has decide what it builds
+        expect(exploreNames(projectModel)).toEqual(['shop_orders']);
 
         await resetModels(service, ['customers', 'payments']);
         expect(exploreNames(projectModel)).toEqual([

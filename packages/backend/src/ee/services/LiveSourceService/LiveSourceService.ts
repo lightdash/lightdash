@@ -127,6 +127,7 @@ import {
     listLiveSourceFields,
     type LiveSourceExploreModelChange,
 } from '../../../services/QuerySourceService/live/explores/fields';
+import { mergeLiveModelYaml } from '../../../services/QuerySourceService/live/explores/merge';
 import {
     checkLiveExtension,
     getLiveExtension,
@@ -194,6 +195,7 @@ import {
 import {
     ModelDocumentsChangedError,
     type LiveModelChangeKind,
+    type ProjectModelDocument,
     type ProjectModelDocumentModel,
 } from '../../models/ProjectModelDocumentModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
@@ -3006,6 +3008,51 @@ export class LiveSourceService extends BaseService {
     }
 
     /**
+     * What edits that changed a live source's generated YAML from `before` to
+     * `after`, by explore name, change in its model documents: an explore
+     * switched off loses its document, one switched on gets the generated
+     * YAML, and the rest take the change merged into their saved YAML.
+     */
+    private static toLiveDocumentChanges({
+        documents,
+        before,
+        after,
+    }: {
+        documents: ProjectModelDocument[];
+        before: Map<string, string>;
+        after: Map<string, string>;
+    }): { name: string; content: string | null }[] {
+        const stored = new Map(
+            documents.map(({ name, content }) => [name, content]),
+        );
+        return [...new Set([...before.keys(), ...after.keys()])].flatMap(
+            (name): { name: string; content: string | null }[] => {
+                const yamlBefore = before.get(name);
+                const yamlAfter = after.get(name);
+                const content = stored.get(name);
+                if (yamlBefore === yamlAfter) return [];
+                if (yamlAfter === undefined) {
+                    return content === undefined
+                        ? []
+                        : [{ name, content: null }];
+                }
+                if (content === undefined || yamlBefore === undefined) {
+                    // A model with no document left was removed on purpose
+                    return content === undefined && yamlBefore === undefined
+                        ? [{ name, content: yamlAfter }]
+                        : [];
+                }
+                const merged = mergeLiveModelYaml({
+                    stored: content,
+                    before: yamlBefore,
+                    after: yamlAfter,
+                });
+                return merged === content ? [] : [{ name, content: merged }];
+            },
+        );
+    }
+
+    /**
      * Changes fields and explores of a live source and rebuilds its explores,
      * with the same admin check as refreshing fields. A switched-off explore
      * keeps its field edits, so switching it back on restores them.
@@ -3086,36 +3133,77 @@ export class LiveSourceService extends BaseService {
                 `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
             at: new Date().toISOString(),
         };
-        // Edits and the rebuild commit together, so a failed rebuild never leaves edits its explores lack
-        await this.liveSourceModel.withLiveSourceBuildLock(
-            connectionUuid,
-            async (trx) => {
-                await this.liveSourceModel.updateLiveSourceEdits(
-                    connectionUuid,
-                    (current) => ({
-                        ...current,
-                        fields: applyLiveSourceFieldChanges({
-                            current: current.fields,
-                            changes: keyedChanges,
-                            knownNames,
-                            requiredNames,
-                            editor,
-                        }),
-                        explores: applyLiveSourceExploreChanges({
-                            current: current.explores,
-                            changes: modelChanges,
-                            editor,
-                        }),
-                    }),
-                    trx,
-                );
-                await this.rebuildApiSourceExplores(
-                    { ...connection, liveSourceName: sourceName },
-                    apiSource,
-                    { trx },
-                );
-            },
-        );
+        const applyEdits = <
+            T extends Pick<LiveSourceFieldState, 'fields' | 'explores'>,
+        >(
+            current: T,
+        ): T => ({
+            ...current,
+            fields: applyLiveSourceFieldChanges({
+                current: current.fields,
+                changes: keyedChanges,
+                knownNames,
+                requiredNames,
+                editor,
+            }),
+            explores: applyLiveSourceExploreChanges({
+                current: current.explores,
+                changes: modelChanges,
+                editor,
+            }),
+        });
+        // Model documents alone decide what explores show, so the edits change them too
+        const documents =
+            await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                connectionUuid,
+            );
+        const render = (fieldState: LiveSourceFieldState) =>
+            new Map(
+                renderLiveSourceModels({
+                    connector: apiSource.connector,
+                    sourceName,
+                    state: fieldState,
+                }).map(({ exploreName, yaml }) => [exploreName, yaml]),
+            );
+        const documentChanges = LiveSourceService.toLiveDocumentChanges({
+            documents,
+            before: render(state),
+            after: render(applyEdits(state)),
+        });
+        // Edits, documents and the rebuild commit together, so a failed rebuild never leaves edits its explores lack
+        const saveAndRebuild = async (trx: Knex.Transaction) => {
+            await this.liveSourceModel.updateLiveSourceEdits(
+                connectionUuid,
+                applyEdits,
+                trx,
+            );
+            await this.rebuildApiSourceExplores(
+                { ...connection, liveSourceName: sourceName },
+                apiSource,
+                { trx },
+            );
+        };
+        if (documentChanges.length === 0) {
+            await this.liveSourceModel.withLiveSourceBuildLock(
+                connectionUuid,
+                saveAndRebuild,
+            );
+        } else {
+            await this.projectModelDocumentModel.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid: account.user.id,
+                    workspaceUuid: null,
+                    source: { kind: 'edit' },
+                    readVersions: new Map(
+                        documents.map(({ name, version }) => [name, version]),
+                    ),
+                    documents: documentChanges,
+                    externalConnectionUuid: connectionUuid,
+                },
+                saveAndRebuild,
+            );
+        }
         this.analytics.track({
             event: 'live_source.fields_updated',
             userId: account.user.id,
