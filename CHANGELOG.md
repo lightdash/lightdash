@@ -1,3 +1,12 @@
+## [3.543.1](https://github.com/lightdash/lightdash/compare/3.543.0...3.543.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** refuse access rules a live source model can't enforce ([#34312](https://github.com/lightdash/lightdash/issues/34312)) ([778d76a](https://github.com/lightdash/lightdash/commit/778d76ae7b72664bb7beb76cc85fcba45b62e51c))
+* **live-sources:** refuse live explores on the legacy run and field search paths ([#34313](https://github.com/lightdash/lightdash/issues/34313)) ([8d94422](https://github.com/lightdash/lightdash/commit/8d9442235511ab1c0fa73bb2daff7e69c3493eee))
+* **live-sources:** test a saved source only with its integration's own request ([#34311](https://github.com/lightdash/lightdash/issues/34311)) ([ec34f8b](https://github.com/lightdash/lightdash/commit/ec34f8bc523fdf4efe591e5d5719f04798a7ba40))
+
 # [3.543.0](https://github.com/lightdash/lightdash/compare/3.542.0...3.543.0) (2026-12-06)
 
 
