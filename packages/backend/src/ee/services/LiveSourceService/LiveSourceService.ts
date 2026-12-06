@@ -2280,7 +2280,8 @@ export class LiveSourceService extends BaseService {
                     ],
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
-                    // Until the backfill stores a model for each explore in use, those keep building as they do
+                    // Until the backfill stores a model for each explore in use, those keep building as they do, beside every model stored
+                    alsoStored: onlyStored,
                     onlyStored:
                         onlyStored &&
                         getLiveSourceModels(apiSource.connector, state).every(
@@ -2790,7 +2791,7 @@ export class LiveSourceService extends BaseService {
             ),
             this.keepsModelsInStudio(connection.organizationUuid),
         ]);
-        // Kept in Studio, a model with no document shows no explore, so a reset stores the generated YAML
+        // Kept in Studio, a model with no document shows no explore once the source is backfilled, so a reset stores the generated YAML
         const generatedYaml = inStudio
             ? (await this.readLiveSourceModelFiles(connection)).generated.find(
                   (each) => each.model === model,

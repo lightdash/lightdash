@@ -420,6 +420,7 @@ export const buildLiveExplores = ({
     tags,
     vendorSql,
     onlyStored = false,
+    alsoStored = false,
 }: {
     connectionUuid: string;
     sourceName: string;
@@ -440,13 +441,18 @@ export const buildLiveExplores = ({
     vendorSql?: Record<string, string | null>;
     /** Build only the models with stored YAML, as when the source's models are kept in Semantic Studio. */
     onlyStored?: boolean;
+    /** Also build every model with stored YAML, in use or not, while the source moves its models to Semantic Studio. */
+    alsoStored?: boolean;
 }): Explore[] => {
     const { connector } = apiSource;
-    const models = getLiveSourceModels(connector, state).filter((model) =>
-        onlyStored
-            ? Object.hasOwn(storedModels, model.name)
-            : isLiveExploreInUse(state.explores, model.name, model.onByDefault),
-    );
+    const models = getLiveSourceModels(connector, state).filter((model) => {
+        const hasStored = Object.hasOwn(storedModels, model.name);
+        if (onlyStored) return hasStored;
+        return (
+            (alsoStored && hasStored) ||
+            isLiveExploreInUse(state.explores, model.name, model.onByDefault)
+        );
+    });
     const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
         ? getLiveSourceCatalog(connector, state)
         : undefined;

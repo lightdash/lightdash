@@ -34,6 +34,7 @@ import {
 } from './build';
 import { assertLiveQuery, getLiveDefinitionName } from './definition';
 import { type LiveSourceExploreEdits } from './fields';
+import { renderLiveSourceModels } from './yaml';
 
 const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
 const SENTRY_SOURCE: SentryApiSource = {
@@ -245,6 +246,39 @@ describe('switching explores off and editing them', () => {
                 sessions: { inUse: false },
             }),
         ).toEqual([]);
+    });
+
+    it('builds a switched-off explore with stored YAML beside those in use, while models move to Semantic Studio', () => {
+        const state = getRefreshedLiveState(null, {
+            explores: { errors: { inUse: false } },
+        });
+        const storedModels = Object.fromEntries(
+            renderLiveSourceModels({
+                connector: SENTRY_SOURCE.connector,
+                sourceName: 'sentry',
+                state: { ...state, explores: {}, aiHint: null },
+            })
+                .filter(({ model }) => model === 'errors')
+                .map(({ model, yaml }) => [model, { yaml, lastEdit: null }]),
+        );
+        const names = (options: { alsoStored?: boolean }) =>
+            buildLiveExplores({
+                connectionUuid: CONNECTION_UUID,
+                sourceName: 'sentry',
+                name: 'Sentry',
+                apiSource: SENTRY_SOURCE,
+                state,
+                storedModels,
+                aiHint: [],
+                ...options,
+            }).map(({ name }) => name);
+
+        expect(names({})).toEqual(['sentry_issues', 'sentry_sessions']);
+        expect(names({ alsoStored: true })).toEqual([
+            'sentry_errors',
+            'sentry_issues',
+            'sentry_sessions',
+        ]);
     });
 
     it('adds the declared explore hint after the source hints', () => {
