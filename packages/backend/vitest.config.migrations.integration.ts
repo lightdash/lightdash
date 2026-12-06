@@ -17,6 +17,7 @@ export default defineConfig({
             'src/ee/models/ManagedAgentModel.statementTimeout.integration.test.ts',
             'src/models/MobileSignInCodeModel.integration.test.ts',
             'src/models/SpaceModel.moveToSpace.integration.test.ts',
+            'src/models/SpacePermissionModel.userFilter.integration.test.ts',
             'src/models/ComposerChartModel.uuidOrSlug.integration.test.ts',
             'src/database/entities/organizationColorPalettes.integration.test.ts',
             'src/models/QueryHistoryModel/QueryHistoryModel.resultsCacheStats.integration.test.ts',

@@ -257,6 +257,52 @@ describe('SpacePermissionModel', () => {
             );
         });
 
+        it('probes every membership table by user id when filtering by one user', async () => {
+            const userUuid = 'user-a';
+            const userIdSubquery =
+                '\\(select "user_id" from "users" where "user_uuid" = \\$\\d+\\)';
+            const probes = (table: string) =>
+                new RegExp(`"${table}"\\."user_id" = ${userIdSubquery}`);
+            tracker.on.select(/.*/).response([]);
+
+            await model.getDirectSpaceAccess(['space-uuid'], { userUuid });
+            const directSql = tracker.history.select[0].sql;
+            expect(directSql).toMatch(probes('group_memberships'));
+            expect(directSql).toMatch(probes('project_memberships'));
+            expect(directSql).toMatch(probes('organization_memberships'));
+
+            tracker.reset();
+            tracker.on.select(/.*/).response([]);
+            await model.getProjectSpaceAccess(['space-uuid'], { userUuid });
+            const projectSql = tracker.history.select[0].sql;
+            expect(projectSql).toMatch(probes('project_memberships'));
+            expect(projectSql).toMatch(probes('group_memberships'));
+
+            tracker.reset();
+            tracker.on.select(/.*/).response([]);
+            await model.getOrganizationSpaceAccess(['space-uuid'], {
+                userUuid,
+            });
+            const organizationSql = tracker.history.select[0].sql;
+            expect(organizationSql).toMatch(probes('organization_memberships'));
+            // The original filter stays, so the new predicate only repeats
+            // what the join already implies and cannot change the rows.
+            expect(organizationSql).toMatch(/"users"\."user_uuid" = \$\d+/);
+        });
+
+        it('does not add the user id probe without a single-user filter', async () => {
+            tracker.on.select(/.*/).response([]);
+
+            await model.getOrganizationSpaceAccess(['space-uuid']);
+            await model.getOrganizationSpaceAccess(['space-uuid'], {
+                userUuids: ['user-a', 'user-b'],
+            });
+
+            tracker.history.select.forEach(({ sql }) => {
+                expect(sql).not.toContain('select "user_id" from "users"');
+            });
+        });
+
         it('escapes search metacharacters and orders paginated user metadata deterministically', async () => {
             tracker.on.select(/.*/).responseOnce([
                 {
