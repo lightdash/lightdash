@@ -3,9 +3,11 @@ import {
     ApiConnectorType,
     CONTENT_AS_CODE_VERSIONS,
     ContentAsCodeType,
+    EMPTY_LIVE_SOURCE_ACCESS_RULE,
     ForbiddenError,
     getExplorePrefixError,
     getLegacyLiveSourceName,
+    isLiveSourceAccessRuleEmpty,
     LIVE_INTEGRATION_CATALOG,
     NotFoundError,
     ParameterError,
@@ -15,6 +17,7 @@ import {
     type LiveSourceAsCode,
     type LiveSourceListItem,
     type LiveSourceModelAsCode,
+    type LiveSourceRateLimitSettings,
     type RegisteredAccount,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
@@ -38,6 +41,31 @@ const getLiveSourceSettings = ({
     ...settings
 }: ExternalConnectionApiSource): Record<string, unknown> => settings;
 
+type AdminSettings = Required<
+    Pick<
+        LiveSourceAsCode,
+        'aiHint' | 'tags' | 'cacheTtlSeconds' | 'rateLimits' | 'accessRule'
+    >
+>;
+
+/** A live source's admin settings, with "not set" always as null. */
+const getAdminSettings = (
+    connection: Pick<
+        LiveSourceListItem,
+        'aiHint' | 'tags' | 'cacheTtlSeconds' | 'adminRateLimits' | 'accessRule'
+    >,
+): AdminSettings => ({
+    aiHint: connection.aiHint || null,
+    tags: connection.tags?.length ? connection.tags : null,
+    cacheTtlSeconds: connection.cacheTtlSeconds ?? null,
+    rateLimits: connection.adminRateLimits ?? null,
+    accessRule:
+        connection.accessRule &&
+        !isLiveSourceAccessRuleEmpty(connection.accessRule)
+            ? connection.accessRule
+            : null,
+});
+
 const toLiveSourceAsCode = (
     connection: LiveSourceListItem,
 ): LiveSourceAsCode => ({
@@ -50,6 +78,7 @@ const toLiveSourceAsCode = (
     // Never the credential, tokens or sign-in details
     authType: connection.type,
     settings: getLiveSourceSettings(connection.apiSource),
+    ...getAdminSettings(connection),
 });
 
 const AUTH_TYPES: readonly ExternalConnectionAuthType[] = [
@@ -99,6 +128,120 @@ const parseLiveSourceSettings = (
         );
     }
     return parsed.data;
+};
+
+const isStringArray = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isConditions = (value: unknown): value is Record<string, string[]> =>
+    isPlainObject(value) && Object.values(value).every(isStringArray);
+
+const isNullableNumber = (value: unknown): value is number | null =>
+    value === null || typeof value === 'number';
+
+/**
+ * The admin settings a document sets, checked for shape; the service checks
+ * their values. A field left out is not in the result, so it stays as is.
+ */
+const parseAdminSettings = (
+    liveSource: LiveSourceAsCode,
+): Partial<AdminSettings> => {
+    const { slug, aiHint, tags, cacheTtlSeconds, rateLimits, accessRule } =
+        liveSource;
+    const invalid = (field: string, shape: string) =>
+        new ParameterError(
+            `Live source '${slug}' has an invalid ${field}: it must be ${shape} or null`,
+        );
+    if (aiHint !== undefined && aiHint !== null && typeof aiHint !== 'string') {
+        throw invalid('aiHint', 'a string');
+    }
+    if (tags !== undefined && tags !== null && !isStringArray(tags)) {
+        throw invalid('tags', 'a list of strings');
+    }
+    if (cacheTtlSeconds !== undefined && !isNullableNumber(cacheTtlSeconds)) {
+        throw invalid('cacheTtlSeconds', 'a number of seconds');
+    }
+    if (
+        rateLimits !== undefined &&
+        rateLimits !== null &&
+        !(
+            isPlainObject(rateLimits) &&
+            isPlainObject(rateLimits.buckets) &&
+            Object.values(rateLimits.buckets).every(
+                (limit) => typeof limit === 'number',
+            ) &&
+            isNullableNumber(rateLimits.callsPerSecond ?? null) &&
+            isNullableNumber(rateLimits.concurrentCalls ?? null)
+        )
+    ) {
+        throw invalid(
+            'rateLimits',
+            'an object of buckets, callsPerSecond and concurrentCalls',
+        );
+    }
+    if (
+        accessRule !== undefined &&
+        accessRule !== null &&
+        !(
+            isPlainObject(accessRule) &&
+            isConditions(accessRule.required ?? {}) &&
+            isConditions(accessRule.any ?? {})
+        )
+    ) {
+        throw invalid(
+            'accessRule',
+            'an object of required and any attribute conditions',
+        );
+    }
+    return {
+        ...(aiHint !== undefined ? { aiHint: aiHint?.trim() || null } : {}),
+        ...(tags !== undefined ? { tags: tags?.length ? tags : null } : {}),
+        ...(cacheTtlSeconds !== undefined ? { cacheTtlSeconds } : {}),
+        ...(rateLimits !== undefined
+            ? {
+                  rateLimits: rateLimits && {
+                      buckets: rateLimits.buckets,
+                      callsPerSecond: rateLimits.callsPerSecond ?? null,
+                      concurrentCalls: rateLimits.concurrentCalls ?? null,
+                  },
+              }
+            : {}),
+        ...(accessRule !== undefined
+            ? {
+                  accessRule:
+                      accessRule &&
+                      !isLiveSourceAccessRuleEmpty({
+                          required: accessRule.required ?? {},
+                          any: accessRule.any ?? {},
+                      })
+                          ? {
+                                required: accessRule.required ?? {},
+                                any: accessRule.any ?? {},
+                            }
+                          : null,
+              }
+            : {}),
+    };
+};
+
+/** The admin settings a document changes on a live source. */
+const getChangedAdminSettings = (
+    connection: Parameters<typeof getAdminSettings>[0],
+    wanted: Partial<AdminSettings>,
+): Partial<AdminSettings> => {
+    const current = getAdminSettings(connection);
+    return Object.fromEntries(
+        Object.entries(wanted).filter(
+            ([key, value]) =>
+                !isEqual(current[key as keyof AdminSettings], value),
+        ),
+    );
+};
+
+const NO_RATE_LIMITS: LiveSourceRateLimitSettings = {
+    buckets: {},
+    callsPerSecond: null,
+    concurrentCalls: null,
 };
 
 type Dependencies = {
@@ -249,6 +392,7 @@ export class LiveSourceCoderService extends BaseService {
             );
         }
         const apiSource = parseLiveSourceSettings(liveSource);
+        const adminSettings = parseAdminSettings(liveSource);
 
         const existing = (
             await this.listLiveSources(projectUuid, organizationUuid)
@@ -269,24 +413,31 @@ export class LiveSourceCoderService extends BaseService {
                 );
             }
             const usesApiKey = liveSource.authType === 'api_key';
-            await this.liveSourceService.createDisconnectedLiveSource(
+            const created =
+                await this.liveSourceService.createDisconnectedLiveSource(
+                    account,
+                    projectUuid,
+                    {
+                        name,
+                        type: liveSource.authType,
+                        origin: liveSource.origin,
+                        apiKeyName: usesApiKey ? (apiKeyHeader ?? null) : null,
+                        apiKeyLocation: usesApiKey ? 'header' : null,
+                        oauthTokenUrl: null,
+                        oauthClientId: null,
+                        // The integration's own rules replace these
+                        allowedPathPrefixes: [],
+                        allowedMethods: [],
+                        allowedContentTypes: [],
+                        apiSource,
+                        explorePrefix: slug,
+                    },
+                );
+            await this.applyAdminSettings(
                 account,
                 projectUuid,
-                {
-                    name,
-                    type: liveSource.authType,
-                    origin: liveSource.origin,
-                    apiKeyName: usesApiKey ? (apiKeyHeader ?? null) : null,
-                    apiKeyLocation: usesApiKey ? 'header' : null,
-                    oauthTokenUrl: null,
-                    oauthClientId: null,
-                    // The integration's own rules replace these
-                    allowedPathPrefixes: [],
-                    allowedMethods: [],
-                    allowedContentTypes: [],
-                    apiSource,
-                    explorePrefix: slug,
-                },
+                created.externalConnectionUuid,
+                getChangedAdminSettings(created, adminSettings),
             );
             return { action: PromotionAction.CREATE };
         }
@@ -296,18 +447,87 @@ export class LiveSourceCoderService extends BaseService {
                 `Live source '${slug}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
             );
         }
-        const isUnchanged =
+        const changedSettings = getChangedAdminSettings(
+            existing,
+            adminSettings,
+        );
+        const isSourceUnchanged =
             existing.name === name && isEqual(existing.apiSource, apiSource);
-        if (isUnchanged && !force) {
+        if (
+            isSourceUnchanged &&
+            Object.keys(changedSettings).length === 0 &&
+            !force
+        ) {
             return { action: PromotionAction.NO_CHANGES };
         }
-        await this.liveSourceService.update(
+        if (!isSourceUnchanged || force) {
+            await this.liveSourceService.update(
+                account,
+                projectUuid,
+                existing.externalConnectionUuid,
+                { name, apiSource },
+            );
+        }
+        await this.applyAdminSettings(
             account,
             projectUuid,
             existing.externalConnectionUuid,
-            { name, apiSource },
+            changedSettings,
         );
         return { action: PromotionAction.UPDATE };
+    }
+
+    /**
+     * Saves the admin settings a document changed, each through the same
+     * call, and so the same checks, as the app's settings.
+     */
+    private async applyAdminSettings(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        {
+            aiHint,
+            tags,
+            cacheTtlSeconds,
+            rateLimits,
+            accessRule,
+        }: Partial<AdminSettings>,
+    ): Promise<void> {
+        if (aiHint !== undefined || tags !== undefined) {
+            await this.liveSourceService.update(
+                account,
+                projectUuid,
+                connectionUuid,
+                {
+                    ...(aiHint !== undefined ? { aiHint } : {}),
+                    ...(tags !== undefined ? { tags } : {}),
+                },
+            );
+        }
+        if (cacheTtlSeconds !== undefined) {
+            await this.liveSourceService.updateLiveSourceCache(
+                account,
+                projectUuid,
+                connectionUuid,
+                { ttlSeconds: cacheTtlSeconds },
+            );
+        }
+        if (rateLimits !== undefined) {
+            await this.liveSourceService.updateLiveSourceRateLimits(
+                account,
+                projectUuid,
+                connectionUuid,
+                rateLimits ?? NO_RATE_LIMITS,
+            );
+        }
+        if (accessRule !== undefined) {
+            await this.liveSourceService.updateLiveSourceAccess(
+                account,
+                projectUuid,
+                connectionUuid,
+                accessRule ?? EMPTY_LIVE_SOURCE_ACCESS_RULE,
+            );
+        }
     }
 
     /** The live source whose explore prefix is this slug, for its model files. */

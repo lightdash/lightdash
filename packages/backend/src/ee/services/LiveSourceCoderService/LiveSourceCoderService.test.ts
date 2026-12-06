@@ -90,6 +90,32 @@ const postHogAsCode: LiveSourceAsCode = {
     origin: 'https://eu.posthog.com',
     authType: 'bearer_token',
     settings: { projectId: '123' },
+    aiHint: null,
+    tags: null,
+    cacheTtlSeconds: null,
+    rateLimits: null,
+    accessRule: null,
+};
+
+const adminSettings = {
+    aiHint: 'Product analytics for the EU app',
+    tags: ['product'],
+    cacheTtlSeconds: 600,
+    rateLimits: {
+        buckets: { day: 1000 },
+        callsPerSecond: 5,
+        concurrentCalls: null,
+    },
+    accessRule: { required: { region: ['eu'] }, any: {} },
+};
+
+const configuredPostHogSource: ExternalConnection = {
+    ...postHogSource,
+    aiHint: adminSettings.aiHint,
+    tags: adminSettings.tags,
+    cacheTtlSeconds: adminSettings.cacheTtlSeconds,
+    adminRateLimits: adminSettings.rateLimits,
+    accessRule: adminSettings.accessRule,
 };
 
 const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
@@ -97,6 +123,9 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
         getProjectOrganizationUuid: vi.fn(async () => organizationUuid),
         listProjectLiveSources: vi.fn(async () => connections),
         update: vi.fn(async () => postHogSource),
+        updateLiveSourceCache: vi.fn(async () => postHogSource),
+        updateLiveSourceRateLimits: vi.fn(async () => postHogSource),
+        updateLiveSourceAccess: vi.fn(async () => ({})),
         createDisconnectedLiveSource: vi.fn(async () => postHogSource),
         getLiveSourceModelFiles: vi.fn(async () => [
             {
@@ -150,6 +179,17 @@ describe('LiveSourceCoderService downloads', () => {
         const result = await service.downloadLiveSources(account, projectUuid);
 
         expect(result.liveSources[0].slug).toBe('posthog_connuuid');
+    });
+
+    it("writes the source's admin settings", async () => {
+        const { service } = buildService([configuredPostHogSource]);
+
+        const result = await service.downloadLiveSources(account, projectUuid);
+
+        expect(result.liveSources[0]).toEqual({
+            ...postHogAsCode,
+            ...adminSettings,
+        });
     });
 
     it('writes only the auth type of a signed-in source', async () => {
@@ -482,5 +522,145 @@ describe('LiveSourceCoderService model files', () => {
                 'posthog_eu',
             ),
         ).rejects.toThrow(ForbiddenError);
+    });
+});
+
+describe('LiveSourceCoderService admin settings uploads', () => {
+    it('saves only the settings that changed, without rescanning the source', async () => {
+        const { service, liveSourceService } = buildService();
+
+        const result = await service.upsertLiveSource(
+            account,
+            projectUuid,
+            'posthog_eu',
+            { ...postHogAsCode, ...adminSettings },
+        );
+
+        expect(result).toEqual({ action: PromotionAction.UPDATE });
+        expect(liveSourceService.update).toHaveBeenCalledTimes(1);
+        expect(liveSourceService.update).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { aiHint: adminSettings.aiHint, tags: adminSettings.tags },
+        );
+        expect(liveSourceService.updateLiveSourceCache).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { ttlSeconds: 600 },
+        );
+        expect(
+            liveSourceService.updateLiveSourceRateLimits,
+        ).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            adminSettings.rateLimits,
+        );
+        expect(liveSourceService.updateLiveSourceAccess).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            adminSettings.accessRule,
+        );
+    });
+
+    it('leaves settings a document leaves out as they are', async () => {
+        const { service, liveSourceService } = buildService([
+            configuredPostHogSource,
+        ]);
+        const {
+            aiHint: _aiHint,
+            tags: _tags,
+            cacheTtlSeconds: _cacheTtlSeconds,
+            rateLimits: _rateLimits,
+            accessRule: _accessRule,
+            ...withoutSettings
+        } = postHogAsCode;
+
+        const result = await service.upsertLiveSource(
+            account,
+            projectUuid,
+            'posthog_eu',
+            withoutSettings,
+        );
+
+        expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(liveSourceService.update).not.toHaveBeenCalled();
+        expect(liveSourceService.updateLiveSourceCache).not.toHaveBeenCalled();
+        expect(
+            liveSourceService.updateLiveSourceRateLimits,
+        ).not.toHaveBeenCalled();
+        expect(liveSourceService.updateLiveSourceAccess).not.toHaveBeenCalled();
+    });
+
+    it('clears the settings a document sets to null', async () => {
+        const { service, liveSourceService } = buildService([
+            configuredPostHogSource,
+        ]);
+
+        await service.upsertLiveSource(
+            account,
+            projectUuid,
+            'posthog_eu',
+            postHogAsCode,
+        );
+
+        expect(liveSourceService.update).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { aiHint: null, tags: null },
+        );
+        expect(liveSourceService.updateLiveSourceCache).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { ttlSeconds: null },
+        );
+        expect(
+            liveSourceService.updateLiveSourceRateLimits,
+        ).toHaveBeenCalledWith(account, projectUuid, 'conn-uuid-1', {
+            buckets: {},
+            callsPerSecond: null,
+            concurrentCalls: null,
+        });
+        expect(liveSourceService.updateLiveSourceAccess).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { required: {}, any: {} },
+        );
+    });
+
+    it('gives a new source the settings its document sets', async () => {
+        const { service, liveSourceService } = buildService([]);
+
+        await service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+            ...postHogAsCode,
+            cacheTtlSeconds: 0,
+        });
+
+        expect(liveSourceService.updateLiveSourceCache).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { ttlSeconds: 0 },
+        );
+        expect(liveSourceService.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses settings of the wrong shape before saving anything', async () => {
+        const { service, liveSourceService } = buildService();
+
+        await expect(
+            service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+                ...postHogAsCode,
+                accessRule: { required: { region: 'eu' } },
+            } as unknown as LiveSourceAsCode),
+        ).rejects.toThrow("Live source 'posthog_eu' has an invalid accessRule");
+        expect(liveSourceService.updateLiveSourceAccess).not.toHaveBeenCalled();
+        expect(liveSourceService.update).not.toHaveBeenCalled();
     });
 });
