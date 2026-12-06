@@ -1,3 +1,10 @@
+# [3.542.0](https://github.com/lightdash/lightdash/compare/3.541.0...3.542.0) (2026-12-06)
+
+
+### Features
+
+* **live-sources:** live sources get their own CLI flags and as-code service ([#34309](https://github.com/lightdash/lightdash/issues/34309)) ([3c0ff01](https://github.com/lightdash/lightdash/commit/3c0ff01a1089ba4eea39af085ae7bdb4e022006e))
+
 # [3.541.0](https://github.com/lightdash/lightdash/compare/3.540.0...3.541.0) (2026-12-06)
 
 
