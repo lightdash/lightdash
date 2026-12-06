@@ -2592,6 +2592,7 @@ export class LiveSourceService extends BaseService {
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
+        version: number;
     }> {
         const connection = await this.getOwnedConnection(
             account,
@@ -2604,7 +2605,11 @@ export class LiveSourceService extends BaseService {
             model,
         );
         if (current.yaml.trimEnd() === yaml.trimEnd()) {
-            return { action: PromotionAction.NO_CHANGES, warnings: [] };
+            return {
+                action: PromotionAction.NO_CHANGES,
+                warnings: [],
+                version: current.version,
+            };
         }
         const saved = await this.storeLiveSourceModelFile(account, {
             connection,
@@ -2643,6 +2648,7 @@ export class LiveSourceService extends BaseService {
         return {
             action: PromotionAction.UPDATE,
             warnings: [...used, ...missing],
+            version: saved.version,
         };
     }
 

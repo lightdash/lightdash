@@ -169,6 +169,8 @@ export type LiveSourceModelAsCode = {
     yaml: string;
     /** Whether someone saved this YAML, rather than it being generated. */
     stored: boolean;
+    /** The model document's version, sent back as `baseVersion` on upload; 0 when it has none. */
+    version: number;
 };
 
 export type ApiLiveSourceModelsAsCodeResponse = {
@@ -180,6 +182,8 @@ export type ApiLiveSourceModelsAsCodeResponse = {
 
 export type ApiLiveSourceModelAsCodeUpsertRequest = {
     yaml: string;
+    /** The `version` the file was downloaded at; an upload over a newer version is refused. */
+    baseVersion?: number;
 };
 
 export type ApiLiveSourceModelAsCodeUpsertResponse = {
@@ -188,5 +192,7 @@ export type ApiLiveSourceModelAsCodeUpsertResponse = {
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         /** Fields saved charts use that the upload removed or redefined, and fields whose column is missing upstream. */
         warnings: string[];
+        /** The model document's version after the upload; 0 when it has none. */
+        version: number;
     };
 };

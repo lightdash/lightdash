@@ -1527,6 +1527,41 @@ const getLiveSourceModelsFolder = (slug: string, customPath?: string) =>
         slug,
     );
 
+/** Each model file's version as last downloaded or uploaded, by model, so an upload over a newer change is refused. */
+const LIVE_SOURCE_MODEL_VERSIONS_FILE = '.versions.json';
+
+const readLiveSourceModelVersions = async (
+    folder: string,
+): Promise<Record<string, number>> => {
+    try {
+        const versions: unknown = JSON.parse(
+            await fs.readFile(
+                path.join(folder, LIVE_SOURCE_MODEL_VERSIONS_FILE),
+                'utf8',
+            ),
+        );
+        return typeof versions === 'object' && versions !== null
+            ? Object.fromEntries(
+                  Object.entries(versions).filter(
+                      (entry): entry is [string, number] =>
+                          typeof entry[1] === 'number',
+                  ),
+              )
+            : {};
+    } catch {
+        return {};
+    }
+};
+
+const writeLiveSourceModelVersions = (
+    folder: string,
+    versions: Record<string, number>,
+) =>
+    fs.writeFile(
+        path.join(folder, LIVE_SOURCE_MODEL_VERSIONS_FILE),
+        `${JSON.stringify(versions, null, 4)}\n`,
+    );
+
 /**
  * Writes `lightdash/live-sources/<slug>/<model>.yml` for each explore in
  * use of a live source: the YAML saved for it, or the generated YAML while
@@ -1577,6 +1612,14 @@ const downloadLiveSourceModelFiles = async (
             fs.writeFile(path.join(folder, fileName), content),
         ),
     );
+    await writeLiveSourceModelVersions(
+        folder,
+        Object.fromEntries(
+            models
+                .filter(({ model }) => LIVE_SOURCE_MODEL_NAME.test(model))
+                .map(({ model, version }) => [model, version]),
+        ),
+    );
     const written = new Set(files.map(({ fileName }) => fileName));
     const stale = (await fs.readdir(folder)).filter(
         (fileName) => /\.ya?ml$/.test(fileName) && !written.has(fileName),
@@ -1590,7 +1633,8 @@ const downloadLiveSourceModelFiles = async (
  * Uploads `lightdash/live-sources/<slug>/<model>.yml` for each live source
  * uploaded: each file is checked against the source's catalog, stored, and
  * recorded in its history as code. A file that matches the current one
- * changes nothing, even with --force.
+ * changes nothing, even with --force. A file whose model changed since it
+ * was downloaded is refused, unless --force.
  */
 const upsertLiveSourceModels = async (
     projectId: string,
@@ -1599,6 +1643,7 @@ const upsertLiveSourceModels = async (
     customPath: string | undefined,
     /** Created by this upload, so disconnected and without explores yet. */
     isNew: boolean,
+    force: boolean,
 ): Promise<void> => {
     const folder = getLiveSourceModelsFolder(slug, customPath);
     let fileNames: string[];
@@ -1618,6 +1663,7 @@ const upsertLiveSourceModels = async (
         );
         return;
     }
+    const versions = await readLiveSourceModelVersions(folder);
     for (const fileName of fileNames) {
         const model = fileName.replace(/\.ya?ml$/, '');
         try {
@@ -1633,8 +1679,10 @@ const upsertLiveSourceModels = async (
                         path.join(folder, fileName),
                         'utf8',
                     ),
+                    baseVersion: force ? undefined : versions[model],
                 }),
             });
+            versions[model] = result.version;
             const action = `live source models ${getPromoteAction(result.action)}`;
             changes[action] = (changes[action] ?? 0) + 1;
             result.warnings.forEach((warning) =>
@@ -1650,6 +1698,7 @@ const upsertLiveSourceModels = async (
             );
         }
     }
+    await writeLiveSourceModelVersions(folder, versions);
 };
 
 /**
@@ -1880,6 +1929,7 @@ const upsertLiveSources = async (
                 changes,
                 customPath,
                 result.action === PromotionAction.CREATE,
+                force,
             );
         } catch (error) {
             const errorKey = 'live sources with errors';

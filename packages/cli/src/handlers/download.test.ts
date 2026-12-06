@@ -1475,6 +1475,7 @@ describe('live sources as code', () => {
                         exploreName: 'hubspot_eu_deals',
                         yaml: 'type: model\nname: hubspot_eu_deals',
                         stored: true,
+                        version: 3,
                     },
                 ],
             } as never);
@@ -1484,10 +1485,21 @@ describe('live sources as code', () => {
         expect(vi.mocked(lightdashApi).mock.calls[1][0].url).toBe(
             '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models',
         );
-        await expect(fs.readdir(modelsFolder)).resolves.toEqual(['deals.yml']);
+        expect((await fs.readdir(modelsFolder)).sort()).toEqual([
+            '.versions.json',
+            'deals.yml',
+        ]);
         await expect(
             fs.readFile(path.join(modelsFolder, 'deals.yml'), 'utf8'),
         ).resolves.toBe('type: model\nname: hubspot_eu_deals\n');
+        expect(
+            JSON.parse(
+                await fs.readFile(
+                    path.join(modelsFolder, '.versions.json'),
+                    'utf8',
+                ),
+            ),
+        ).toEqual({ deals: 3 });
     });
 
     it('still downloads a live source whose model files fail to load', async () => {
@@ -1594,6 +1606,10 @@ describe('live sources as code', () => {
             path.join(modelsFolder, 'tickets.yml'),
             'tickets yaml',
         );
+        await fs.writeFile(
+            path.join(modelsFolder, '.versions.json'),
+            JSON.stringify({ deals: 4 }),
+        );
         vi.mocked(lightdashApi)
             .mockResolvedValueOnce({ action: 'no changes' } as never)
             .mockResolvedValueOnce({
@@ -1601,10 +1617,12 @@ describe('live sources as code', () => {
                 warnings: [
                     'deals.yml: "amount" is removed, and 2 saved charts use it',
                 ],
+                version: 5,
             } as never)
             .mockResolvedValueOnce({
                 action: 'no changes',
                 warnings: [],
+                version: 1,
             } as never);
 
         const changes = await upsertLiveSources(
@@ -1627,10 +1645,52 @@ describe('live sources as code', () => {
         expect(deals.url).toBe(
             '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models/deals',
         );
+        // Sent with the version it was downloaded at
+        expect(JSON.parse(deals.body as string)).toEqual({
+            yaml: 'deals yaml',
+            baseVersion: 4,
+        });
+        expect(tickets.url).toMatch(/\/models\/tickets$/);
+        expect(JSON.parse(tickets.body as string)).toEqual({
+            yaml: 'tickets yaml',
+        });
+        // The next upload checks against what this one wrote
+        expect(
+            JSON.parse(
+                await fs.readFile(
+                    path.join(modelsFolder, '.versions.json'),
+                    'utf8',
+                ),
+            ),
+        ).toEqual({ deals: 5, tickets: 1 });
+    });
+
+    it('uploads model files over newer changes with --force', async () => {
+        const modelsFolder = path.join(tmpDir, 'live-sources', 'hubspot_eu');
+        await fs.mkdir(modelsFolder, { recursive: true });
+        await fs.writeFile(
+            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            liveSourceYaml,
+        );
+        await fs.writeFile(path.join(modelsFolder, 'deals.yml'), 'deals yaml');
+        await fs.writeFile(
+            path.join(modelsFolder, '.versions.json'),
+            JSON.stringify({ deals: 4 }),
+        );
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({ action: 'update' } as never)
+            .mockResolvedValueOnce({
+                action: 'update',
+                warnings: [],
+                version: 7,
+            } as never);
+
+        await upsertLiveSources('project-uuid', [], {}, true, true, tmpDir);
+
+        const deals = vi.mocked(lightdashApi).mock.calls[1][0];
         expect(JSON.parse(deals.body as string)).toEqual({
             yaml: 'deals yaml',
         });
-        expect(tickets.url).toMatch(/\/models\/tickets$/);
     });
 
     it('skips the model files of a live source the upload creates, which has no explores yet', async () => {
