@@ -129,6 +129,7 @@ import { ExternalSourceService } from './services/ExternalSourceService/External
 import { HomepageRecommendedActionSkipsService } from './services/HomepageRecommendedActionSkipsService';
 import { EnterpriseInstanceBrandService } from './services/InstanceBrandService/InstanceBrandService';
 import { EnterpriseLicenseService } from './services/LicenseService/LicenseService';
+import { LiveSourceCoderService } from './services/LiveSourceCoderService/LiveSourceCoderService';
 import { LiveSourceService } from './services/LiveSourceService/LiveSourceService';
 import { ManagedAgentService } from './services/ManagedAgentService/ManagedAgentService';
 import { McpService } from './services/McpService/McpService';
@@ -1363,6 +1364,10 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getExternalConnectionModel(),
                     externalConnectionService:
                         repository.getExternalConnectionService<ExternalConnectionService>(),
+                }),
+            liveSourceCoderService: ({ context, repository }) =>
+                new LiveSourceCoderService({
+                    lightdashConfig: context.lightdashConfig,
                     liveSourceService:
                         repository.getLiveSourceService<LiveSourceService>(),
                 }),

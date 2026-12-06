@@ -12,7 +12,7 @@ import {
     type RegisteredAccount,
 } from '@lightdash/common';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
-import { ExternalConnectionCoderService } from './ExternalConnectionCoderService';
+import { LiveSourceCoderService } from './LiveSourceCoderService';
 
 const projectUuid = 'project-uuid';
 const organizationUuid = 'organization-uuid';
@@ -93,14 +93,10 @@ const postHogAsCode: LiveSourceAsCode = {
 };
 
 const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
-    const externalConnectionModel = {
-        getProjectOrganizationUuid: vi.fn(async () => organizationUuid),
-        list: vi.fn(async () => connections),
-    };
-    const externalConnectionService = {
-        update: vi.fn(async () => postHogSource),
-    };
     const liveSourceService = {
+        getProjectOrganizationUuid: vi.fn(async () => organizationUuid),
+        listProjectLiveSources: vi.fn(async () => connections),
+        update: vi.fn(async () => postHogSource),
         createDisconnectedLiveSource: vi.fn(async () => postHogSource),
         getLiveSourceModelFiles: vi.fn(async () => [
             {
@@ -117,9 +113,7 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
             warnings: [],
         })),
     };
-    const service = new ExternalConnectionCoderService({
-        externalConnectionModel: externalConnectionModel as never,
-        externalConnectionService: externalConnectionService as never,
+    const service = new LiveSourceCoderService({
         liveSourceService: liveSourceService as never,
         lightdashConfig: lightdashConfigMock,
     });
@@ -127,24 +121,18 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
     ).mockReturnValue(liveSourceAbility);
-    return {
-        service,
-        externalConnectionModel,
-        externalConnectionService,
-        liveSourceService,
-    };
+    return { service, liveSourceService };
 };
 
-describe('ExternalConnectionCoderService live source downloads', () => {
+describe('LiveSourceCoderService downloads', () => {
     it('writes integration, name, prefix, origin, auth and settings, never the credential', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, liveSourceService } = buildService();
 
         const result = await service.downloadLiveSources(account, projectUuid);
 
-        expect(externalConnectionModel.list).toHaveBeenCalledWith(
+        expect(liveSourceService.listProjectLiveSources).toHaveBeenCalledWith(
             projectUuid,
             organizationUuid,
-            { kind: 'live_source' },
         );
         expect(result).toEqual({
             liveSources: [postHogAsCode],
@@ -207,7 +195,7 @@ describe('ExternalConnectionCoderService live source downloads', () => {
     });
 });
 
-describe('ExternalConnectionCoderService live source uploads', () => {
+describe('LiveSourceCoderService uploads', () => {
     it('creates a missing live source disconnected', async () => {
         const { service, liveSourceService } = buildService([]);
 
@@ -306,7 +294,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
     });
 
     it('reports no changes for a live source as it was downloaded', async () => {
-        const { service, externalConnectionService } = buildService();
+        const { service, liveSourceService } = buildService();
 
         const result = await service.upsertLiveSource(
             account,
@@ -316,11 +304,11 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         );
 
         expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
-        expect(externalConnectionService.update).not.toHaveBeenCalled();
+        expect(liveSourceService.update).not.toHaveBeenCalled();
     });
 
     it("updates an existing source's name and settings, leaving its sign-in alone", async () => {
-        const { service, externalConnectionService } = buildService();
+        const { service, liveSourceService } = buildService();
 
         const result = await service.upsertLiveSource(
             account,
@@ -335,7 +323,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         );
 
         expect(result).toEqual({ action: PromotionAction.UPDATE });
-        expect(externalConnectionService.update).toHaveBeenCalledWith(
+        expect(liveSourceService.update).toHaveBeenCalledWith(
             account,
             projectUuid,
             'conn-uuid-1',
@@ -388,8 +376,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
             'needs an auth type',
         ],
     ])('refuses %s', async (_, change, message) => {
-        const { service, externalConnectionService, liveSourceService } =
-            buildService();
+        const { service, liveSourceService } = buildService();
         // The path follows the file's slug unless the case is a mismatch
         const path =
             'slug' in change && change.slug !== 'other'
@@ -408,14 +395,14 @@ describe('ExternalConnectionCoderService live source uploads', () => {
                 ...change,
             }),
         ).rejects.toThrow(message);
-        expect(externalConnectionService.update).not.toHaveBeenCalled();
+        expect(liveSourceService.update).not.toHaveBeenCalled();
         expect(
             liveSourceService.createDisconnectedLiveSource,
         ).not.toHaveBeenCalled();
     });
 });
 
-describe('ExternalConnectionCoderService live source model files', () => {
+describe('LiveSourceCoderService model files', () => {
     it('downloads the model files of the source with this explore prefix', async () => {
         const { service, liveSourceService } = buildService();
 

@@ -213,7 +213,8 @@ export type DownloadHandlerOptions = {
     includeHomepages?: boolean;
     skipHomepages?: boolean;
     publish?: boolean;
-    externalConnections: string[]; // external connection slugs (enterprise)
+    externalConnections: string[]; // data-app external connection slugs (enterprise)
+    liveSources?: string[]; // live source slugs, their explore prefixes (enterprise)
     documents?: string[];
     apps?: string[]; // specific app UUIDs or URLs (enterprise); absent = no explicit selection
     chartTypes?: string[]; // specific custom chart type UUIDs or URLs (enterprise); absent = no explicit selection
@@ -251,12 +252,14 @@ export type DownloadHandlerOptions = {
     skipScheduledDeliveries: boolean;
     skipVirtualViews: boolean;
     skipExternalConnections: boolean;
+    skipLiveSources?: boolean;
     skipDocuments?: boolean;
     includeAlerts: boolean;
     includeGoogleSheets: boolean;
     includeScheduledDeliveries: boolean;
     includeVirtualViews: boolean;
     includeExternalConnections: boolean;
+    includeLiveSources?: boolean;
     includeDocuments?: boolean;
     includeAll: boolean;
     appsOnly?: boolean; // download: implies skipCharts + skipDashboards + skipSpaces; upload: apps-only filtered run
@@ -317,6 +320,7 @@ const hasContentFilters = ({
     scheduledDeliveries,
     virtualViews,
     externalConnections,
+    liveSources = [],
     documents = [],
     homepages,
     apps,
@@ -334,6 +338,7 @@ const hasContentFilters = ({
     | 'scheduledDeliveries'
     | 'virtualViews'
     | 'externalConnections'
+    | 'liveSources'
     | 'documents'
     | 'homepages'
     | 'apps'
@@ -350,6 +355,7 @@ const hasContentFilters = ({
         scheduledDeliveries,
         virtualViews,
         externalConnections,
+        liveSources,
         documents,
         homepages ?? [],
         apps ?? [],
@@ -1648,19 +1654,22 @@ const upsertLiveSourceModels = async (
 
 /**
  * Writes `lightdash/live-sources/<explore prefix>.yml`, with no credentials.
- * Null when this server or user can't download live sources: an older
- * server, OSS, or no manage:LiveSource. That never fails the download of
- * data app connections.
+ * Under --include-all, a server or user that can't download live sources
+ * (an older server, OSS, or no manage:LiveSource) warns and skips; an
+ * explicit selection fails instead.
  */
 const downloadLiveSources = async (
     projectId: string,
     slugs: string[],
+    implicit: boolean,
     customPath?: string,
-): Promise<LiveSourceAsCode[] | null> => {
+): Promise<number> => {
     const slugQuery = slugs.map((slug) => ['slugs', slug] as [string, string]);
     let offset = 0;
     let total = 0;
     const liveSources: LiveSourceAsCode[] = [];
+    // Every page repeats the same full list, so warn once after the loop
+    let missingSlugs: string[] = [];
     try {
         do {
             const query = new URLSearchParams([
@@ -1675,6 +1684,7 @@ const downloadLiveSources = async (
                 body: undefined,
             });
             liveSources.push(...results.liveSources);
+            missingSlugs = results.missingSlugs;
             assertConnectionResponse(
                 isResponseCount(results?.offset) &&
                     isResponseCount(results?.total),
@@ -1683,14 +1693,28 @@ const downloadLiveSources = async (
             total = results.total;
         } while (offset < total);
     } catch (error) {
-        if (isExternalConnectionsUnavailableError(error)) {
-            GlobalState.debug(
-                `Skipping live sources: ${getErrorMessage(error)}`,
+        if (implicit && isExternalConnectionsUnavailableError(error)) {
+            GlobalState.log(
+                styles.warning(
+                    'Skipping live sources: they require Lightdash Enterprise and the manage:LiveSource permission.',
+                ),
             );
-            return null;
+            GlobalState.debug(
+                `Could not download live sources: ${getErrorMessage(error)}`,
+            );
+            return 0;
         }
         throw error;
     }
+    missingSlugs.forEach((slug) =>
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'A live source was not found.'
+                    : `Live source "${slug}" was not found`,
+            ),
+        ),
+    );
 
     await writeCodeResourceDocuments({
         definition: LIVE_SOURCE_CODE_RESOURCE,
@@ -1708,7 +1732,7 @@ const downloadLiveSources = async (
             ),
         );
     }
-    return liveSources;
+    return liveSources.length;
 };
 
 const downloadExternalConnections = async (
@@ -1762,22 +1786,15 @@ const downloadExternalConnections = async (
         throw error;
     }
 
-    // One slug list covers both, so a slug is missing only when neither has it
-    const liveSources = await downloadLiveSources(projectId, slugs, customPath);
-    const liveSourceSlugs = new Set(
-        (liveSources ?? []).map(({ slug }) => slug),
-    );
-    missingSlugs
-        .filter((slug) => !liveSourceSlugs.has(slug))
-        .forEach((slug) =>
-            GlobalState.log(
-                styles.warning(
-                    getAgentConnectionSelection() !== null
-                        ? 'An external connection was not found.'
-                        : `External connection "${slug}" was not found`,
-                ),
+    missingSlugs.forEach((slug) =>
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'An external connection was not found.'
+                    : `External connection "${slug}" was not found`,
             ),
-        );
+        ),
+    );
 
     await writeCodeResourceDocuments({
         definition: EXTERNAL_CONNECTION_CODE_RESOURCE,
@@ -1799,7 +1816,7 @@ const downloadExternalConnections = async (
         );
     }
 
-    return connections.length + (liveSources?.length ?? 0);
+    return connections.length;
 };
 
 const readLiveSourceFiles = async (
@@ -1816,16 +1833,24 @@ const readLiveSourceFiles = async (
 /** Creates missing live sources disconnected; updates the rest. */
 const upsertLiveSources = async (
     projectId: string,
-    liveSources: LiveSourceAsCode[],
     slugs: string[],
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
     customPath?: string,
 ): Promise<Record<string, number>> => {
+    const liveSources = await readLiveSourceFiles(customPath);
     const selected = slugs.length
         ? liveSources.filter(({ slug }) => slugs.includes(slug))
         : liveSources;
+    const selectedSlugs = new Set(selected.map(({ slug }) => slug));
+    slugs
+        .filter((slug) => !selectedSlugs.has(slug))
+        .forEach((slug) =>
+            GlobalState.log(
+                styles.warning(`Live source "${slug}" was not found locally`),
+            ),
+        );
     if (selected.length > 0 && !canUpload) {
         GlobalState.log(
             styles.error(
@@ -1886,28 +1911,13 @@ const upsertExternalConnections = async (
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
-    canUploadLiveSources: boolean,
     customPath?: string,
 ): Promise<Record<string, number>> => {
-    // Live sources first: they're the connections model files point at
-    const liveSources = await readLiveSourceFiles(customPath);
-    await upsertLiveSources(
-        projectId,
-        liveSources,
-        slugs,
-        changes,
-        force,
-        canUploadLiveSources,
-        customPath,
-    );
     const connections = await readExternalConnectionFiles(customPath);
     const selected = slugs.length
         ? connections.filter(({ slug }) => slugs.includes(slug))
         : connections;
-    const selectedSlugs = new Set([
-        ...selected.map(({ slug }) => slug),
-        ...liveSources.map(({ slug }) => slug),
-    ]);
+    const selectedSlugs = new Set(selected.map(({ slug }) => slug));
     slugs
         .filter((slug) => !selectedSlugs.has(slug))
         .forEach((slug) =>
@@ -2580,6 +2590,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -2605,6 +2616,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -2624,6 +2636,7 @@ export const downloadHandler = async (
         options.scheduledDeliveries = [];
         options.virtualViews = [];
         options.externalConnections = [];
+        options.liveSources = [];
         options.documents = [];
         options.includeAgents = false;
         options.includeApps = false;
@@ -2632,6 +2645,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -3194,6 +3208,30 @@ export const downloadHandler = async (
                         options.path,
                     );
                     counts.externalConnectionsNum = total;
+                    return total;
+                },
+                detail: (total) => `${total} downloaded`,
+            });
+        }
+
+        const liveSourceSlugs = options.liveSources ?? [];
+        if (
+            includeAllOptionalContent ||
+            options.includeLiveSources ||
+            liveSourceSlugs.length > 0
+        ) {
+            await output.runItem({
+                label: 'Live sources',
+                action: async () => {
+                    const total = await downloadLiveSources(
+                        projectId,
+                        liveSourceSlugs,
+                        includeAllOptionalContent &&
+                            !options.includeLiveSources &&
+                            liveSourceSlugs.length === 0,
+                        options.path,
+                    );
+                    counts.liveSourcesNum = total;
                     return total;
                 },
                 detail: (total) => `${total} downloaded`,
@@ -4837,6 +4875,33 @@ export const uploadHandler = async (
             }
         }
 
+        const liveSourceSlugs = options.liveSources ?? [];
+        if (!options.skipLiveSources) {
+            if (hasFilters && liveSourceSlugs.length === 0) {
+                GlobalState.log(
+                    styles.warning(`No live source filters provided, skipping`),
+                );
+            } else {
+                changes = await runUploadChangesPhase({
+                    output,
+                    label: 'Live sources',
+                    changes,
+                    action: () =>
+                        upsertLiveSources(
+                            projectId,
+                            liveSourceSlugs,
+                            changes,
+                            options.force,
+                            uploadPermissions.liveSources,
+                            contentPathOption,
+                        ),
+                    onCount: (count) => {
+                        counts.liveSourcesNum = count;
+                    },
+                });
+            }
+        }
+
         // Apps resolve their external connection links by slug in the target
         // project, so connections must exist before any app is uploaded.
         if (!options.skipExternalConnections) {
@@ -4858,7 +4923,6 @@ export const uploadHandler = async (
                             changes,
                             options.force,
                             uploadPermissions.externalConnections,
-                            uploadPermissions.liveSources,
                             contentPathOption,
                         ),
                     onCount: (count) => {
@@ -5827,6 +5891,7 @@ export const testHelpers = {
     downloadAiAgents,
     downloadComposerCharts,
     downloadExternalConnections,
+    downloadLiveSources,
     isFilteredWithNoDashboards,
     readAiAgentFiles,
     readExternalConnectionFiles,
@@ -5842,6 +5907,7 @@ export const testHelpers = {
     summarizeUploadChanges,
     upsertAiAgents,
     upsertExternalConnections,
+    upsertLiveSources,
     upsertResources,
     upsertSpaces,
     upsertVirtualViews,

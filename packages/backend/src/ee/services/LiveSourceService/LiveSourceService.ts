@@ -537,11 +537,8 @@ export class LiveSourceService extends BaseService {
         }
     }
 
-    async list(
-        account: RegisteredAccount,
-        projectUuid: string,
-    ): Promise<LiveSourceListItem[]> {
-        // Derive the org from the project, not the caller, and filter by both
+    /** The project's org, derived from the project and never from the caller. */
+    async getProjectOrganizationUuid(projectUuid: string): Promise<string> {
         const organizationUuid =
             await this.externalConnectionModel.getProjectOrganizationUuid(
                 projectUuid,
@@ -549,21 +546,41 @@ export class LiveSourceService extends BaseService {
         if (!organizationUuid) {
             throw new NotFoundError('Project not found');
         }
+        return organizationUuid;
+    }
+
+    /**
+     * Every live source of the project, turned-off integrations included.
+     * Checks no permission: callers check theirs first.
+     */
+    async listProjectLiveSources(
+        projectUuid: string,
+        organizationUuid: string,
+    ): Promise<LiveSourceListItem[]> {
+        const connections = await this.externalConnectionModel.list(
+            projectUuid,
+            organizationUuid,
+            { kind: 'live_source' },
+        );
+        return connections.filter(isLiveSource);
+    }
+
+    async list(
+        account: RegisteredAccount,
+        projectUuid: string,
+    ): Promise<LiveSourceListItem[]> {
+        const organizationUuid =
+            await this.getProjectOrganizationUuid(projectUuid);
         this.assertCanManage(
             account,
             projectUuid,
             organizationUuid,
             'live_source',
         );
-        const connections = await this.withoutDisabledIntegrations(
+        return this.withoutDisabledIntegrations(
             organizationUuid,
-            await this.externalConnectionModel.list(
-                projectUuid,
-                organizationUuid,
-                { kind: 'live_source' },
-            ),
+            await this.listProjectLiveSources(projectUuid, organizationUuid),
         );
-        return connections.filter(isLiveSource);
     }
 
     async get(
