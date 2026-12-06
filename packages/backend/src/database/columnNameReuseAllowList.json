@@ -62,5 +62,9 @@
     {
         "column": "composer_charts.search_vector",
         "reason": "Generated column, never written. Previous releases select composer chart columns by name and qualify every search_vector they read, so no join with spaces, dashboards or saved charts becomes ambiguous."
+    },
+    {
+        "column": "project_model_documents.external_connection_uuid",
+        "reason": "FK named after the referenced external_connections primary key. Previous releases only join project_model_documents data to change sets, revisions, ai_prompt, users and Studio workspaces, none of which have this column, so no existing query becomes ambiguous during a rolling deploy."
     }
 ]
