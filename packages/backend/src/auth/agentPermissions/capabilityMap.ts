@@ -1095,6 +1095,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'HomepageRecommendedActionSkipsController.unskip': [
         AgentCapability.Administration,
     ],
+    'LiveSourceController.browseLiveSourceStorage': [
+        AgentCapability.Administration,
+    ],
     'LiveSourceController.checkLiveSourceExplorePrefix': [
         AgentCapability.Administration,
     ],

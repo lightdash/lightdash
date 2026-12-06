@@ -16,6 +16,7 @@ import {
     type ApiLiveSourceRefreshesResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiLiveSourceResponse,
+    type ApiLiveStorageBrowseResponse,
     type ApiReattachableLiveSourcesResponse,
     type ApiReattachLiveSourceRequest,
     type ApiSaveLiveSourceModelRequest,
@@ -581,6 +582,36 @@ export class LiveSourceController extends BaseController {
                     liveSourceUuid,
                     body,
                 ),
+        };
+    }
+
+    /**
+     * One page of a folder of a storage live source, for picking the files
+     * and folders it covers. Omit `parentId` for the root; pass the last
+     * page's `cursor` for the next one.
+     * @summary Browse a storage live source
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('{liveSourceUuid}/storage/browse')
+    @OperationId('browseLiveSourceStorage')
+    async browseLiveSourceStorage(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() liveSourceUuid: string,
+        @Query() parentId?: string,
+        @Query() cursor?: string,
+    ): Promise<ApiLiveStorageBrowseResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getLiveSourceService().browseLiveStorage(
+                req.account,
+                projectUuid,
+                liveSourceUuid,
+                { parentId: parentId ?? null, cursor: cursor ?? null },
+            ),
         };
     }
 
