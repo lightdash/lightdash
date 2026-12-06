@@ -3376,8 +3376,8 @@ describe('LiveSourceService live source explores', () => {
                     secret: 'phx_token',
                 });
 
-                const explores =
-                    projectModel.replaceApiSourceExplores.mock.calls.at(-1)[2];
+                const { calls } = projectModel.replaceApiSourceExplores.mock;
+                const explores = calls[calls.length - 1][2];
                 expect(
                     explores.find(
                         ({ name }: { name: string }) =>
