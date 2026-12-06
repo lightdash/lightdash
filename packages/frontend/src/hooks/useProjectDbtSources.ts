@@ -2,6 +2,7 @@ import {
     type ApiCreateProjectDbtSource,
     type ApiError,
     type ApiUpdateProjectDbtSource,
+    type ProjectCliDeployedExplores,
     type ProjectDbtSourceSummary,
     type ProjectDbtSourceWithConnection,
 } from '@lightdash/common';
@@ -16,6 +17,16 @@ const getProjectDbtSources = async (
 ) =>
     lightdashApi<ProjectDbtSourceSummary[]>({
         url: `/projects/${projectUuid}/dbt-sources`,
+        method: 'GET',
+        body: undefined,
+    });
+
+const getProjectCliDeployedExplores = async (
+    lightdashApi: LightdashApi,
+    projectUuid: string,
+) =>
+    lightdashApi<ProjectCliDeployedExplores | null>({
+        url: `/projects/${projectUuid}/dbt-sources/cli-deployed-explores`,
         method: 'GET',
         body: undefined,
     });
@@ -71,6 +82,19 @@ export const useProjectDbtSources = (projectUuid?: string) => {
         queryKey: ['project_dbt_sources', projectUuid],
         queryFn: () => getProjectDbtSources(lightdashApi, projectUuid!),
         enabled: !!projectUuid,
+    });
+};
+
+export const useProjectCliDeployedExplores = (
+    projectUuid: string | undefined,
+    enabled: boolean,
+) => {
+    const lightdashApi = useLightdashApi();
+    return useQuery<ProjectCliDeployedExplores | null, ApiError>({
+        queryKey: ['project_dbt_sources', projectUuid, 'cli_deployed_explores'],
+        queryFn: () =>
+            getProjectCliDeployedExplores(lightdashApi, projectUuid!),
+        enabled: enabled && !!projectUuid,
     });
 };
 

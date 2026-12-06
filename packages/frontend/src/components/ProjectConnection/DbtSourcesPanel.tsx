@@ -11,7 +11,9 @@ import {
     type WarehouseLocation,
     type DbtSourceBindings,
     type ApiError,
+    type DbtProjectConfigWithOptionalSecrets,
     isApiError,
+    sensitiveDbtCredentialsFieldNames,
 } from '@lightdash/common';
 import {
     Anchor,
@@ -24,6 +26,8 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { isEqual, omit } from 'es-toolkit/compat';
 import {
     useContext,
     useEffect,
@@ -39,9 +43,11 @@ import {
     useDbtSourceBindings,
 } from '../../hooks/useDbtSourceBindings';
 import { useMixedWarehouseConnectionsEnabled } from '../../hooks/useExploreWarehouseConnection';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import {
     useCreateProjectDbtSourceMutation,
     useDeleteProjectDbtSourceMutation,
+    useProjectCliDeployedExplores,
     useProjectDbtSource,
     useProjectDbtSources,
     useUpdateProjectDbtSourceMutation,
@@ -49,6 +55,7 @@ import {
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import useActiveJob from '../../providers/ActiveJob/useActiveJob';
+import useApp from '../../providers/App/useApp';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
@@ -58,12 +65,24 @@ import {
     PROJECT_CONNECTION_ID,
     SOURCE_SEARCH_PARAM,
 } from '../Settings/warehouseSettingsPath';
+import {
+    CLI_DEPLOYED_EXPLORES_LABEL,
+    cliDeployedExploresCount,
+    cliSourceConnection,
+    isCliSource,
+} from './cliSource';
+import {
+    CliDeployedExploresNote,
+    CliSourceIcon,
+    CliSourceNote,
+} from './CliSourceNote';
 import { CompileFeedbackContext } from './compileFeedback';
 import { CompileSaveButton } from './CompileSaveButton';
 import { failedSourcesOf } from './compileStatus';
 import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { ConnectionPills } from './ConnectionPills';
+import { boundConnectionUuid } from './connectionUsage';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
@@ -76,9 +95,15 @@ import {
     ColumnLoadFailed,
     RetryButton,
 } from './FailureStates';
+import { focusFirstControl } from './focusFirstControl';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import { HideRefreshButtonSwitch } from './HideRefreshButtonSwitch';
+import { isLightdashYamlSource } from './isLightdashYamlSource';
+import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
+import { submitOnEnter } from './keepEnterInEditor';
+import { asLightdashYamlSource } from './lightdashYamlSource';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
@@ -90,7 +115,11 @@ import {
     SettingsListSkeleton,
     type SettingsListRow,
 } from './SettingsList';
-import { ChosenSourceType, SourceTypeChooser } from './SourceTypeChooser';
+import {
+    ChosenSourceType,
+    SourceTypeChooser,
+    type SourceFormat,
+} from './SourceTypeChooser';
 import { StatusBand } from './StatusBand';
 import { useListSelection } from './useListSelection';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
@@ -128,6 +157,7 @@ const DbtSourceFields: FC<{
     nameAfterRepository?: boolean;
     hideTypePicker?: boolean;
     disabled?: boolean;
+    hideFormatPicker?: boolean;
 }> = ({
     form,
     intro,
@@ -136,12 +166,14 @@ const DbtSourceFields: FC<{
     nameAfterRepository = false,
     hideTypePicker = false,
     disabled = false,
+    hideFormatPicker = false,
 }) => (
     <FormProvider form={form}>
         <ProjectFormProvider
             isDbtSource
             progressive
             revealAfterSignIn
+            hideSemanticLayerFormat={hideFormatPicker}
             projectUuid={projectUuid}
             dbtSourceWarehouseConnectionUuid={dbtSourceWarehouseConnectionUuid}
         >
@@ -185,8 +217,32 @@ const hasRepository = (form: Form) => {
     return typeof repository === 'string' && repository.trim() !== '';
 };
 
+const readsRepository = (type: DbtProjectType) =>
+    'repository' in dbtDefaults.formValues[type];
+
 const isNameTaken = (error: ApiError) =>
     error.error.name === 'AlreadyExistsError';
+
+const REQUIRED_SECRET_FIELDS: Partial<Record<DbtProjectType, string>> = {
+    [DbtProjectType.BITBUCKET]: 'personal_access_token',
+    [DbtProjectType.GITLAB]: 'personal_access_token',
+    [DbtProjectType.AZURE_DEVOPS]: 'personal_access_token',
+    [DbtProjectType.DBT_CLOUD_IDE]: 'api_key',
+};
+
+const withoutSecrets = (connection: Partial<DbtProjectConfig>) =>
+    omit(connection, sensitiveDbtCredentialsFieldNames);
+
+const emptySecretOfChangedConnection = (
+    submitted: DbtProjectConfigWithOptionalSecrets,
+    saved: Partial<DbtProjectConfig>,
+): string | null => {
+    const field = REQUIRED_SECRET_FIELDS[submitted.type];
+    if (!field || Reflect.get(submitted, field)) return null;
+    return isEqual(withoutSecrets(submitted), withoutSecrets(saved))
+        ? null
+        : field;
+};
 
 type BindFailure = {
     sourceUuid: string;
@@ -196,6 +252,10 @@ type BindFailure = {
 };
 
 const NEW_DRAFT_KEY = '__new__';
+const CLI_DEPLOYED_EXPLORES_KEY = '__cli_deployed_explores__';
+
+const removesLastSourceOf = (sources: ProjectDbtSourceSummary[] | undefined) =>
+    (sources?.length ?? 0) <= 1;
 
 const COMPILE_RUNNING_REASON = 'A compile is running. Save once it finishes.';
 
@@ -273,6 +333,11 @@ const AddDbtSourceInline: FC<{
     const bindMutation = useBindDbtSource(projectUuid);
     const { showToastSuccess } = useToaster();
     const handleCreated = async (source: ProjectDbtSourceSummary) => {
+        if (isCliSource(source)) {
+            showToastSuccess({ title: 'Source added' });
+            onDone(source.projectDbtSourceUuid);
+            return;
+        }
         const chosen = bindings?.connections.find(
             (connection) =>
                 connection.warehouseConnectionUuid === connectionUuid,
@@ -316,18 +381,41 @@ const AddDbtSourceInline: FC<{
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [nameTakenMessage]);
 
+    const formatFirst = useIndividualDbtSourceCompileEnabled();
+    const { health } = useApp();
     const [chosenType, setChosenType] = useState<DbtProjectType | null>(null);
-    const chooseType = (type: DbtProjectType) => {
-        form.setValues({ dbt: { ...dbtDefaults.formValues[type] } });
+    const [chosenFormat, setChosenFormat] = useState<SourceFormat | null>(null);
+    const fieldsRef = useRef<HTMLDivElement>(null);
+    const authorizationMethod: unknown = Reflect.get(
+        form.values.dbt,
+        'authorization_method',
+    );
+    useEffect(() => {
+        if (chosenType !== null) focusFirstControl(fieldsRef.current);
+    }, [chosenType, authorizationMethod]);
+    const chooseType = (type: DbtProjectType, format: SourceFormat) => {
+        const defaults = { ...dbtDefaults.formValues[type] };
+        form.setValues({
+            dbt:
+                format === 'lightdash'
+                    ? asLightdashYamlSource(defaults)
+                    : defaults,
+        });
+        setChosenFormat(format);
         setChosenType(type);
     };
-    const repositoryChosen = hasRepository(form);
+    const cliChosen = chosenType === DbtProjectType.NONE;
+    const namedAfterRepository =
+        chosenType !== null && readsRepository(chosenType);
+    const readyToAdd = namedAfterRepository
+        ? hasRepository(form)
+        : chosenType !== null;
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
         createMutation.mutate({
             name: form.values.name.trim(),
-            dbtConnection: form.values.dbt,
+            dbtConnection: cliChosen ? cliSourceConnection : form.values.dbt,
             warehouseLocation: toApiLocation(form.values.warehouseLocation),
         });
     };
@@ -335,11 +423,23 @@ const AddDbtSourceInline: FC<{
     return (
         <Stack gap="md">
             {chosenType === null ? (
-                <SourceTypeChooser onChoose={chooseType} />
+                <SourceTypeChooser
+                    onChoose={chooseType}
+                    formatFirst={formatFirst}
+                    initialFormat={chosenFormat}
+                    focusOnMount
+                    allPlaces={formatFirst}
+                    localDbtAllowed={!!health.data?.localDbtEnabled}
+                />
             ) : (
                 <>
                     <ChosenSourceType
                         type={chosenType}
+                        format={
+                            formatFirst
+                                ? (chosenFormat ?? undefined)
+                                : undefined
+                        }
                         onChange={() => {
                             form.setValues({
                                 name: '',
@@ -352,15 +452,35 @@ const AddDbtSourceInline: FC<{
                             setChosenType(null);
                         }}
                     />
-                    <DbtSourceFields
-                        form={form}
-                        projectUuid={projectUuid}
-                        nameAfterRepository
-                        hideTypePicker
-                    />
+                    <Box ref={fieldsRef}>
+                        {cliChosen ? (
+                            <Stack gap="md">
+                                <TextInput
+                                    label="Name"
+                                    placeholder="e.g. marketing_cli"
+                                    required
+                                    {...form.getInputProps('name')}
+                                    onKeyDown={submitOnEnter(() => {
+                                        if (!createMutation.isLoading) {
+                                            handleSubmit();
+                                        }
+                                    })}
+                                />
+                                <CliSourceNote name={form.values.name} />
+                            </Stack>
+                        ) : (
+                            <DbtSourceFields
+                                form={form}
+                                projectUuid={projectUuid}
+                                nameAfterRepository={namedAfterRepository}
+                                hideTypePicker
+                                hideFormatPicker={formatFirst}
+                            />
+                        )}
+                    </Box>
                 </>
             )}
-            {bindings && repositoryChosen ? (
+            {bindings && readyToAdd && !cliChosen ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against
@@ -392,7 +512,7 @@ const AddDbtSourceInline: FC<{
                     message={createError.error.message}
                 />
             ) : null}
-            {repositoryChosen ? (
+            {readyToAdd ? (
                 <PanelFooter justify="flex-end">
                     <Button
                         variant="default"
@@ -407,7 +527,7 @@ const AddDbtSourceInline: FC<{
                             createMutation.isLoading || bindMutation.isLoading
                         }
                     >
-                        Add and compile
+                        {cliChosen ? 'Add' : 'Add and compile'}
                     </Button>
                 </PanelFooter>
             ) : null}
@@ -445,6 +565,7 @@ const EditDbtSourceInlineForm: FC<{
             onClose();
         },
     });
+    const sourcesInEveryPlace = useIndividualDbtSourceCompileEnabled();
     const mixedWarehouseConnectionsEnabled =
         useMixedWarehouseConnectionsEnabled();
     const { data: bindings } = useDbtSourceBindings(
@@ -488,6 +609,24 @@ const EditDbtSourceInlineForm: FC<{
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [nameTakenMessage]);
 
+    const submittedConnection = updateMutation.variables?.data.dbtConnection;
+    const refusedSecretField =
+        sourcesInEveryPlace &&
+        updateMutation.error?.error.name === 'ParameterError' &&
+        submittedConnection
+            ? emptySecretOfChangedConnection(
+                  submittedConnection,
+                  form.getInitialValues().dbt,
+              )
+            : null;
+    const refusalMessage = updateMutation.error?.error.message;
+    useEffect(() => {
+        if (refusedSecretField && refusalMessage) {
+            form.setFieldError(`dbt.${refusedSecretField}`, refusalMessage);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [refusedSecretField, refusalMessage]);
+
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
@@ -512,7 +651,9 @@ const EditDbtSourceInlineForm: FC<{
                 }
                 disabled={compiling}
             />
-            {updateMutation.error && !nameTakenMessage ? (
+            {updateMutation.error &&
+            !nameTakenMessage &&
+            !refusedSecretField ? (
                 <ErrorAlert
                     title="Couldn't save the source"
                     message={updateMutation.error.error.message}
@@ -700,6 +841,96 @@ const PrimarySourceEditor: FC<{
     );
 };
 
+const CliSourceEditor: FC<{
+    projectUuid: string;
+    source: ProjectDbtSourceSummary;
+    onClose: () => void;
+    onNameChange?: (name: string) => void;
+    saveDisabled: boolean;
+    saveDisabledReason: string | null;
+}> = ({
+    projectUuid,
+    source,
+    onClose,
+    onNameChange,
+    saveDisabled,
+    saveDisabledReason,
+}) => {
+    const [name, setName] = useState(source.name);
+    const [nameError, setNameError] = useState<string | null>(null);
+    const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
+        onSuccess: onClose,
+    });
+    const renameError = renameMutation.error;
+    const shownNameError =
+        nameError ??
+        (renameError && isNameTaken(renameError)
+            ? renameError.error.message
+            : null);
+    const renamed = name.trim() !== source.name;
+    const handleSave = () => {
+        const trimmed = name.trim();
+        const error = validateProjectDbtSourceName(trimmed);
+        if (error) {
+            setNameError(error);
+            return;
+        }
+        renameMutation.mutate({
+            projectDbtSourceUuid: source.projectDbtSourceUuid,
+            data: { name: trimmed },
+        });
+    };
+
+    return (
+        <Stack gap="md">
+            <TextInput
+                label="Name"
+                required
+                maxLength={64}
+                value={name}
+                error={shownNameError}
+                onChange={(event) => {
+                    setName(event.currentTarget.value);
+                    setNameError(null);
+                    renameMutation.reset();
+                    onNameChange?.(event.currentTarget.value);
+                }}
+                onKeyDown={submitOnEnter(() => {
+                    if (saveDisabled || !renamed || renameMutation.isLoading) {
+                        return;
+                    }
+                    handleSave();
+                })}
+            />
+            <CliSourceNote name={source.name} />
+            {renameError && !isNameTaken(renameError) ? (
+                <ErrorAlert
+                    title="Couldn't rename the source"
+                    message={renameError.error.message}
+                />
+            ) : null}
+            <PanelFooter justify="flex-end">
+                <Button
+                    variant="default"
+                    disabled={renameMutation.isLoading || !renamed}
+                    onClick={onClose}
+                >
+                    Discard changes
+                </Button>
+                <SaveButtonWithReason reason={saveDisabledReason}>
+                    <Button
+                        onClick={handleSave}
+                        loading={renameMutation.isLoading}
+                        disabled={saveDisabled || !renamed}
+                    >
+                        Save
+                    </Button>
+                </SaveButtonWithReason>
+            </PanelFooter>
+        </Stack>
+    );
+};
+
 const ExternalLink: FC<{ href?: string; children: string }> = ({
     href,
     children,
@@ -728,12 +959,16 @@ const SourceDetails: FC<{
     const folder = source.repository
         ? source.projectSubPath || '/'
         : source.projectSubPath;
+    const showsLightdashYaml =
+        isLightdashYaml ||
+        (!source.isPrimary &&
+            isNativeDbtConnection(data?.dbtConnection ?? undefined));
     return (
         <DetailsList
             items={[
                 {
                     label: 'Format',
-                    value: isLightdashYaml ? 'Lightdash YAML' : null,
+                    value: showsLightdashYaml ? 'Lightdash YAML' : null,
                 },
                 {
                     label: 'Type',
@@ -823,6 +1058,61 @@ const BindFailedNotice: FC<{
     </ErrorAlert>
 );
 
+const NoSources: FC = () => (
+    <Stack gap="xs">
+        <Text fw={600}>This project has no model sources yet.</Text>
+        <Text size="sm" c="dimmed">
+            Add a source to compile its models into tables you can explore.
+        </Text>
+        <Text size="sm" c="dimmed">
+            The CLI can also deploy to this project with{' '}
+            <Anchor
+                href="https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy"
+                target="_blank"
+                rel="noreferrer"
+                inherit
+            >
+                lightdash deploy
+            </Anchor>
+            .
+        </Text>
+    </Stack>
+);
+
+const RemoveSourceMessage: FC<{
+    source: ProjectDbtSourceSummary | null;
+    isLastSource: boolean;
+    anySourceRemovable: boolean;
+}> = ({ source, isLastSource, anySourceRemovable }) => {
+    const name = (
+        <Text span fw={600}>
+            {source?.name}
+        </Text>
+    );
+    if (!anySourceRemovable) {
+        return (
+            <Text>
+                Remove {name}? Lightdash compiles the project straight after,
+                and its models leave this project.
+            </Text>
+        );
+    }
+    return (
+        <Stack gap="xs">
+            <Text>
+                Remove {name}? This removes the source and its explores at once.
+                Charts on those explores stop working until you add a source
+                with the same models again.
+            </Text>
+            <Text>
+                {isLastSource
+                    ? 'This is the last source, so the project will have no model sources.'
+                    : 'The project keeps its other sources.'}
+            </Text>
+        </Stack>
+    );
+};
+
 const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
     primaryEditor?: ReactNode;
@@ -858,6 +1148,24 @@ const DbtSourcesPanel: FC<{
     const { projectUuid } = project;
     const compileStatus = useProjectCompileStatus(projectUuid);
     const {
+        data: sources,
+        error: sourcesError,
+        isInitialLoading,
+        isError,
+        isFetching: isFetchingSources,
+        refetch: refetchSources,
+    } = useProjectDbtSources(projectUuid);
+    const anySourceRemovable = useIndividualDbtSourceCompileEnabled();
+    const {
+        data: cliDeployedExplores,
+        isInitialLoading: isLoadingCliDeployedExplores,
+    } = useProjectCliDeployedExplores(projectUuid, anySourceRemovable);
+    const cliSourceNames = new Set(
+        anySourceRemovable
+            ? (sources ?? []).filter(isCliSource).map((source) => source.name)
+            : [],
+    );
+    const {
         mutate: compile,
         isLoading: isStartingCompile,
         error: compileStartError,
@@ -879,7 +1187,9 @@ const DbtSourcesPanel: FC<{
         : (compileStartError?.error?.message ?? null);
     const failedSources =
         compileStatus.kind === 'compiled'
-            ? failedSourcesOf(compileStatus.warnings)
+            ? failedSourcesOf(compileStatus.warnings).filter(
+                  (source) => !cliSourceNames.has(source.name),
+              )
             : [];
     const failedSourceNames = new Set(
         failedSources.map((source) => source.name),
@@ -993,15 +1303,8 @@ const DbtSourcesPanel: FC<{
             [key]: (versions[key] ?? 0) + 1,
         }));
     };
-    const {
-        data: sources,
-        error: sourcesError,
-        isInitialLoading,
-        isError,
-        isFetching: isFetchingSources,
-        refetch: refetchSources,
-    } = useProjectDbtSources(projectUuid);
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
+    const queryClient = useQueryClient();
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [isAdding, setIsAdding] = useState(false);
@@ -1029,14 +1332,9 @@ const DbtSourcesPanel: FC<{
     const connectionFor = (
         source: ProjectDbtSourceSummary,
     ): { id: string; name: string; type?: WarehouseTypes } | null => {
-        const boundUuid =
-            source.isPrimary || !bindings
-                ? undefined
-                : bindings.sources.find(
-                      (binding) =>
-                          binding.projectDbtSourceUuid ===
-                          source.projectDbtSourceUuid,
-                  )?.warehouseConnectionUuid;
+        const boundUuid = bindings
+            ? boundConnectionUuid(bindings, source, anySourceRemovable)
+            : undefined;
         const bound = boundUuid
             ? bindings?.connections.find(
                   (connection) =>
@@ -1088,6 +1386,7 @@ const DbtSourcesPanel: FC<{
 
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => {
         const key = source.projectDbtSourceUuid;
+        const cliSource = anySourceRemovable && isCliSource(source);
         const connection =
             bindingsMissing || isLoadingBindings
                 ? undefined
@@ -1113,7 +1412,17 @@ const DbtSourcesPanel: FC<{
                 {relationFor(source)}
             </RailSection>
         ) : null;
-        const editor = source.isPrimary ? (
+        const editor = cliSource ? (
+            <CliSourceEditor
+                key={`${key}-${source.name}-${formVersions[key] ?? 0}`}
+                projectUuid={projectUuid}
+                source={source}
+                onClose={() => resetForm(key)}
+                onNameChange={(name) => setDraftName(key, name)}
+                saveDisabled={disabled || compileStatus.kind === 'running'}
+                saveDisabledReason={saveDisabledReason}
+            />
+        ) : source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
                     key={source.name}
@@ -1145,22 +1454,29 @@ const DbtSourcesPanel: FC<{
                 multiConnection={project.connectionRoute === 'multi'}
             />
         );
-        const details = (
+        const details = cliSource ? (
+            <CliSourceNote name={source.name} />
+        ) : (
             <SourceDetails
                 projectUuid={projectUuid}
                 source={source}
                 primaryConnection={primaryConnection}
-                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
+                isLightdashYaml={isLightdashYamlSource(
+                    source,
+                    primaryIsLightdashYaml,
+                )}
             />
         );
         const editable = !readOnly && !source.hasCredentialError && !!editor;
         return {
             key,
             label: draftNames[key]?.trim() || source.name,
-            icon: (
+            icon: cliSource ? (
+                <CliSourceIcon size={20} />
+            ) : (
                 <img
                     src={
-                        source.isPrimary && primaryIsLightdashYaml
+                        isLightdashYamlSource(source, primaryIsLightdashYaml)
                             ? LightdashLogo
                             : DbtLogo
                     }
@@ -1176,9 +1492,9 @@ const DbtSourcesPanel: FC<{
                     Didn't compile
                 </Text>
             ) : undefined,
-            formExtras: editable ? compilesAgainst : undefined,
+            formExtras: editable && !cliSource ? compilesAgainst : undefined,
             action:
-                editable && !source.isPrimary ? (
+                editable && (anySourceRemovable || !source.isPrimary) ? (
                     <RemoveRowButton
                         label="Remove source"
                         onClick={() => setSourceToRemove(source)}
@@ -1206,19 +1522,39 @@ const DbtSourcesPanel: FC<{
             ) : (
                 <Stack gap="md">
                     {details}
-                    {compilesAgainst}
+                    {cliSource ? null : compilesAgainst}
                 </Stack>
             ),
         };
     };
 
     const listFailed = isError && !isInitialLoading && sources === undefined;
+    const sourcesOnly = anySourceRemovable && !primarySource;
 
     const orderedSources = [
         ...(primarySource ? [primarySource] : []),
         ...additionalSources,
     ];
-    const rows = orderedSources.map(rowFor);
+    const cliDeployedExploresRow: SettingsListRow | null =
+        sourcesOnly && cliDeployedExplores
+            ? {
+                  key: CLI_DEPLOYED_EXPLORES_KEY,
+                  label: CLI_DEPLOYED_EXPLORES_LABEL,
+                  icon: <CliSourceIcon size={20} />,
+                  summary: cliDeployedExploresCount(
+                      cliDeployedExplores.exploreCount,
+                  ),
+                  detail: (
+                      <CliDeployedExploresNote
+                          exploreCount={cliDeployedExplores.exploreCount}
+                      />
+                  ),
+              }
+            : null;
+    const rows = [
+        ...(cliDeployedExploresRow ? [cliDeployedExploresRow] : []),
+        ...orderedSources.map(rowFor),
+    ];
     const [selectedKey, select] = useListSelection(
         rows.map((row) => row.key),
         linkedSource ?? undefined,
@@ -1238,7 +1574,10 @@ const DbtSourcesPanel: FC<{
         <CompileFeedbackContext.Provider value={compileFeedback}>
             <Box className={classes.panel}>
                 <Stack gap="md">
-                    {isInitialLoading && <SettingsListSkeleton />}
+                    {(isInitialLoading ||
+                        (isLoadingCliDeployedExplores && !listFailed)) && (
+                        <SettingsListSkeleton />
+                    )}
 
                     {listFailed && (
                         <SettingsList
@@ -1260,7 +1599,8 @@ const DbtSourcesPanel: FC<{
                     {primaryEditor !== undefined &&
                     !isInitialLoading &&
                     !listFailed &&
-                    !primarySource
+                    !primarySource &&
+                    !sourcesOnly
                         ? primaryEditor
                         : null}
                     {primaryEditor !== undefined && listFailed ? (
@@ -1280,11 +1620,13 @@ const DbtSourcesPanel: FC<{
                     ) : null}
 
                     {!isInitialLoading &&
+                        !isLoadingCliDeployedExplores &&
                         !listFailed &&
-                        orderedSources.length > 0 && (
+                        (orderedSources.length > 0 || sourcesOnly) && (
                             <SettingsList
                                 label="Model sources"
                                 rows={rows}
+                                empty={sourcesOnly ? <NoSources /> : undefined}
                                 selectedKey={selectedKey}
                                 onSelect={(key) => {
                                     setIsAdding(false);
@@ -1374,6 +1716,15 @@ const DbtSourcesPanel: FC<{
                                 }
                             />
                         )}
+                    {sourcesOnly &&
+                    primaryEditor !== undefined &&
+                    !isInitialLoading &&
+                    !listFailed ? (
+                        <HideRefreshButtonSwitch
+                            projectUuid={projectUuid}
+                            disabled={disabled || readOnly}
+                        />
+                    ) : null}
                 </Stack>
 
                 <MantineModal
@@ -1390,25 +1741,39 @@ const DbtSourcesPanel: FC<{
                     cancelDisabled={deleteMutation.isLoading}
                     onConfirm={() => {
                         if (!sourceToRemove) return;
+                        const leavesCompiledSource =
+                            !anySourceRemovable ||
+                            (sources ?? []).some(
+                                (source) =>
+                                    source.projectDbtSourceUuid !==
+                                        sourceToRemove.projectDbtSourceUuid &&
+                                    !isCliSource(source),
+                            );
+                        const removesFirstSource = sourceToRemove.isPrimary;
                         deleteMutation.mutate(
                             sourceToRemove.projectDbtSourceUuid,
                             {
                                 onSuccess: () => {
                                     setSourceToRemove(null);
-                                    compile({ syncContent: false });
+                                    if (removesFirstSource) {
+                                        void queryClient.invalidateQueries([
+                                            'project',
+                                            projectUuid,
+                                        ]);
+                                    }
+                                    if (leavesCompiledSource) {
+                                        compile({ syncContent: false });
+                                    }
                                 },
                             },
                         );
                     }}
                 >
-                    <Text>
-                        Remove{' '}
-                        <Text span fw={600}>
-                            {sourceToRemove?.name}
-                        </Text>
-                        ? Lightdash compiles the project straight after, and its
-                        models leave this project.
-                    </Text>
+                    <RemoveSourceMessage
+                        source={sourceToRemove}
+                        isLastSource={removesLastSourceOf(sources)}
+                        anySourceRemovable={anySourceRemovable}
+                    />
                     {deleteMutation.error ? (
                         <Box mt="sm">
                             <ErrorAlert

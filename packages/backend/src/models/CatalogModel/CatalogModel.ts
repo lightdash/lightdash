@@ -46,8 +46,10 @@ import {
 } from '@lightdash/common';
 import { chunk } from 'es-toolkit/compat';
 import { Knex } from 'knex';
+import { DatabaseError } from 'pg';
 import { validate as isValidUuid } from 'uuid';
 import type { LightdashConfig } from '../../config/parseConfig';
+import { lockCatalogIndex } from '../../database/catalogIndexLock';
 import {
     CatalogTableName,
     CatalogTagsTableName,
@@ -234,6 +236,7 @@ export class CatalogModel {
         catalogInserts: DbCatalog[];
         catalogFieldMap: CatalogFieldMap;
         numberOfCategoriesApplied?: number;
+        keptCatalog?: true;
     }> {
         const cachedExplores = Object.entries(cachedExploreMap)
             .filter(
@@ -244,13 +247,14 @@ export class CatalogModel {
                 ...explore,
                 cachedExploreUuid,
             }));
+        const emptyCatalog = {
+            catalogInserts: [],
+            catalogFieldMap: {},
+            numberOfCategoriesApplied: 0,
+        };
 
         if (cachedExplores.length === 0) {
-            return {
-                catalogInserts: [],
-                catalogFieldMap: {},
-                numberOfCategoriesApplied: 0,
-            };
+            return emptyCatalog;
         }
 
         try {
@@ -280,8 +284,13 @@ export class CatalogModel {
                     const transactionInserts = await wrapSentryTransaction(
                         'indexCatalog.insert',
                         { projectUuid, catalogSize: catalogInserts.length },
-                        () =>
-                            this.database.transaction(async (trx) => {
+                        async () => {
+                            const write = async (trx: Knex.Transaction) => {
+                                await lockCatalogIndex(
+                                    trx,
+                                    projectUuid,
+                                    'shared',
+                                );
                                 await trx(CatalogTableName)
                                     .where('project_uuid', projectUuid)
                                     .delete();
@@ -349,6 +358,7 @@ export class CatalogModel {
                                         ),
                                         BATCH_SIZE,
                                     )
+                                    .transacting(trx)
                                     .returning('*');
 
                                 // Create project yaml tag insert objects depending on the ID of the catalog insert
@@ -386,9 +396,25 @@ export class CatalogModel {
                                 });
 
                                 return results;
-                            }),
+                            };
+                            return this.database
+                                .transaction(write)
+                                .catch((error: unknown) => {
+                                    if (
+                                        error instanceof DatabaseError &&
+                                        error.code === '23503' &&
+                                        error.constraint ===
+                                            'catalog_search_cached_explore_uuid_foreign'
+                                    ) {
+                                        return null;
+                                    }
+                                    throw error;
+                                });
+                        },
                     );
-
+                    if (transactionInserts === null) {
+                        return { ...emptyCatalog, keptCatalog: true as const };
+                    }
                     return {
                         catalogInserts: transactionInserts,
                         catalogFieldMap,
@@ -400,11 +426,7 @@ export class CatalogModel {
             return wrapped;
         } catch (e) {
             Logger.error(`Failed to index catalog ${projectUuid}, ${e}`);
-            return {
-                catalogInserts: [],
-                catalogFieldMap: {},
-                numberOfCategoriesApplied: 0,
-            };
+            return emptyCatalog;
         }
     }
 

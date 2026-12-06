@@ -32,12 +32,12 @@ import {
     useRef,
     useState,
     type FC,
-    type KeyboardEvent,
     type MouseEvent,
     type ReactNode,
 } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import { useProjectDbtSources } from '../../hooks/useProjectDbtSources';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import {
@@ -73,6 +73,7 @@ import {
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
+import { keepEnterInEditor } from './keepEnterInEditor';
 import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { RailSection } from './RailSection';
@@ -180,12 +181,6 @@ const SavedConnectionDetails: FC<{
             ]}
         />
     );
-};
-
-const keepEnterInEditor = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-        event.preventDefault();
-    }
 };
 
 const AddConnectionInline: FC<{
@@ -754,6 +749,7 @@ const ConnectionsPanel: FC<Props> = ({
 }) => {
     const { projectUuid } = savedProject;
     const { user } = useApp();
+    const firstSourceCanMove = useIndividualDbtSourceCompileEnabled();
     const isPreview = savedProject.type === ProjectType.PREVIEW;
     const canManageProject =
         user.data?.ability.can(
@@ -905,7 +901,7 @@ const ConnectionsPanel: FC<Props> = ({
 
     const usage =
         bindings && sources
-            ? sourcesByConnection(bindings, sources)
+            ? sourcesByConnection(bindings, sources, firstSourceCanMove)
             : undefined;
     const usedByRail = (
         usedBy: ProjectDbtSourceSummary[] | undefined,

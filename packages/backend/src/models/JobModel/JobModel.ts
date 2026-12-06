@@ -4,6 +4,7 @@ import {
     DbtError,
     DbtLog,
     getErrorMessage,
+    getSkippedSourcesFailure,
     Job,
     JobLabels,
     JobStatusType,
@@ -80,7 +81,13 @@ export class JobModel {
             .where('project_uuid', projectUuid)
             .where('job_type', JobType.COMPILE_PROJECT)
             .orderBy('created_at', 'desc')
-            .first('job_status');
+            .first('job_status', 'results');
+        if (
+            row?.job_status === JobStatusType.DONE &&
+            getSkippedSourcesFailure(row.results) !== null
+        ) {
+            return JobStatusType.ERROR;
+        }
         return row?.job_status ?? null;
     }
 

@@ -7,6 +7,7 @@ import {
     ForbiddenError,
     InvalidUser,
     JobStatusType,
+    JobType,
     NotFoundError,
     OrganizationMemberRole,
     ProjectType,
@@ -3288,6 +3289,56 @@ describe('AiAgentAdminService.pollReviewRemediationCompile', () => {
         ).toHaveBeenCalledWith(payload, expect.any(Date));
         expect(
             aiAgentModel.createWebAppThreadWithPrompt,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('fails remediation when the completed preview skipped a source required by the refresh', async () => {
+        const message = 'Source "orders" failed to compile.';
+        const jobModel = {
+            get: vi.fn().mockResolvedValue({
+                jobType: JobType.COMPILE_PROJECT,
+                jobStatus: JobStatusType.DONE,
+                jobResults: {
+                    indexCatalogJobUuid: 'index-job',
+                    skippedSources: [
+                        { kind: 'source', name: 'orders', message },
+                    ],
+                    skippedSourcesFailRefresh: true,
+                },
+            }),
+        };
+        const aiAgentReviewClassifierModel = {
+            updateReviewRemediationStatus: vi.fn().mockResolvedValue(undefined),
+            createRemediationEvent: vi.fn().mockResolvedValue(undefined),
+        };
+        const schedulerClient = { aiAgentReviewRemediationRun: vi.fn() };
+        const service = makeService({
+            jobModel,
+            aiAgentReviewClassifierModel,
+            schedulerClient,
+        });
+
+        await service.pollReviewRemediationCompile(payload);
+
+        expect(
+            aiAgentReviewClassifierModel.updateReviewRemediationStatus,
+        ).toHaveBeenCalledWith({
+            remediationUuid: REMEDIATION_UUID,
+            organizationUuid: ORGANIZATION_UUID,
+            status: 'failed',
+            errorMessage: expect.stringContaining(message),
+        });
+        expect(
+            aiAgentReviewClassifierModel.createRemediationEvent,
+        ).not.toHaveBeenCalledWith(
+            expect.objectContaining({
+                event: expect.objectContaining({
+                    eventType: 'preview_compiled',
+                }),
+            }),
+        );
+        expect(
+            schedulerClient.aiAgentReviewRemediationRun,
         ).not.toHaveBeenCalled();
     });
 

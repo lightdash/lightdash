@@ -1,5 +1,7 @@
 import {
     calculateCompilationReport,
+    COMPILATION_REPORT_LIST_LIMIT,
+    InlineErrorType,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
@@ -263,5 +265,266 @@ describe('ExploreCompilationSummary', () => {
         expect(() => summary.add(error, true)).not.toThrow();
         expect(summary.analytics.modelsWithSqlFiltersCount).toBe(0);
         expect(summary.analytics.modelsWithErrorsCount).toBe(1);
+    });
+    describe('historyReport', () => {
+        const sourced = (
+            name: string,
+            dbtSourceUuid: string | undefined,
+            overrides: Partial<Explore> = {},
+        ) =>
+            explore(
+                name,
+                name,
+                {
+                    [name]: {
+                        ...table(name, {}, {}),
+                        ...(dbtSourceUuid ? { dbtSourceUuid } : {}),
+                    },
+                },
+                overrides,
+            );
+        const skippedJoinWarning = (alias: string) => ({
+            type: InlineErrorType.SKIPPED_JOIN,
+            message: `Join "${alias}" is skipped.`,
+            skippedJoin: {
+                alias,
+                modelName: alias,
+                sources: [{ sourceUuid: 'finance', sourceName: 'Finance' }],
+            },
+        });
+
+        it('keeps the old report shape when the compile gives nothing else', () => {
+            const summary = new ExploreCompilationSummary();
+            summary.add(sourced('orders', undefined));
+
+            expect(
+                summary.historyReport({
+                    connectionWarnings: [],
+                    skippedSources: [],
+                }),
+            ).toEqual(summary.report);
+        });
+
+        it('counts the explores of each source and the explores kept for it', () => {
+            const summary = new ExploreCompilationSummary();
+            summary.add(sourced('orders', 'core'));
+            summary.add(sourced('customers', 'core'));
+            summary.add(sourced('orders', 'core'));
+            summary.add(sourced('events', 'marketing'));
+            summary.add(sourced('virtual_view', undefined));
+            summary.recordSave({
+                exploreNames: [
+                    'orders',
+                    'customers',
+                    'events',
+                    'virtual_view',
+                    'invoices',
+                    'payments',
+                    'revenue',
+                ],
+                carriedExplores: [
+                    { name: 'invoices', sourceUuid: 'finance' },
+                    { name: 'payments', sourceUuid: 'finance' },
+                    { name: 'revenue', sourceUuid: 'core' },
+                ],
+                keptJoiningExplores: [
+                    {
+                        name: 'revenue',
+                        joins: [
+                            { joinName: 'invoices', sourceName: 'Finance' },
+                        ],
+                    },
+                ],
+            });
+
+            expect(
+                summary.historyReport({
+                    connectionWarnings: [],
+                    skippedSources: [],
+                    compiledSources: {
+                        strategy: 'individual_sources',
+                        sources: [
+                            {
+                                sourceUuid: 'core',
+                                sourceName: 'Core',
+                                status: 'compiled',
+                            },
+                            {
+                                sourceUuid: 'finance',
+                                sourceName: 'Finance',
+                                status: 'skipped',
+                            },
+                            {
+                                sourceUuid: 'marketing',
+                                sourceName: 'Marketing',
+                                status: 'compiled',
+                            },
+                        ],
+                    },
+                }),
+            ).toEqual({
+                ...summary.report,
+                savedExploresCount: 7,
+                strategy: 'individual_sources',
+                sources: [
+                    {
+                        sourceUuid: 'core',
+                        sourceName: 'Core',
+                        status: 'compiled',
+                        exploreCount: 2,
+                        keptExploreCount: 1,
+                    },
+                    {
+                        sourceUuid: 'finance',
+                        sourceName: 'Finance',
+                        status: 'skipped',
+                        exploreCount: 0,
+                        keptExploreCount: 2,
+                    },
+                    {
+                        sourceUuid: 'marketing',
+                        sourceName: 'Marketing',
+                        status: 'compiled',
+                        exploreCount: 1,
+                        keptExploreCount: 0,
+                    },
+                ],
+                keptExplores: [
+                    {
+                        name: 'revenue',
+                        sourceName: 'Core',
+                        joins: [{ alias: 'invoices', sourceName: 'Finance' }],
+                    },
+                ],
+                keptJoiningExploresCount: 1,
+            });
+            expect(summary.keptExploreCount).toBe(3);
+        });
+
+        it('gives the number of skipped sources and of kept explores for analytics', () => {
+            const summary = new ExploreCompilationSummary(2);
+            summary.recordSave({ exploreNames: ['orders'] });
+            summary.recordSave({
+                carriedExplores: [{ name: 'invoices', sourceUuid: 'finance' }],
+            });
+
+            expect(summary.sourceAnalytics).toEqual({
+                skippedSourceCount: 2,
+                keptExploresCount: 1,
+            });
+            expect(
+                summary.historyReport({
+                    connectionWarnings: [],
+                    skippedSources: [],
+                }).savedExploresCount,
+            ).toBe(1);
+        });
+
+        it('caps the kept explores and the explores with warnings and keeps the full counts', () => {
+            const summary = new ExploreCompilationSummary();
+            const total = COMPILATION_REPORT_LIST_LIMIT + 3;
+            Array.from(
+                { length: total },
+                (_, index) => `model_${index}`,
+            ).forEach((name) =>
+                summary.add(
+                    sourced(name, 'core', {
+                        warnings: [
+                            skippedJoinWarning('payments'),
+                            skippedJoinWarning('refunds'),
+                        ],
+                    }),
+                ),
+            );
+            summary.recordSave({
+                keptJoiningExplores: Array.from(
+                    { length: total },
+                    (_, index) => ({
+                        name: `kept_${index}`,
+                        joins: [
+                            { joinName: 'payments', sourceName: 'Finance' },
+                        ],
+                    }),
+                ),
+            });
+
+            const report = summary.historyReport({
+                connectionWarnings: [],
+                skippedSources: [],
+            });
+
+            expect(report.keptExplores).toHaveLength(
+                COMPILATION_REPORT_LIST_LIMIT,
+            );
+            expect(report.keptJoiningExploresCount).toBe(total);
+            expect(report.exploresWithWarnings).toHaveLength(
+                COMPILATION_REPORT_LIST_LIMIT,
+            );
+            expect(report.exploresWithWarnings?.[0]).toEqual({
+                name: 'model_0',
+                warnings: [
+                    skippedJoinWarning('payments'),
+                    skippedJoinWarning('refunds'),
+                ],
+            });
+            expect(report.warningExploreCount).toBe(total);
+            expect(report.warningCount).toBe(total * 2);
+        });
+
+        it('records the deploy, the CLI version, the strategy and whether skipped sources fail the refresh', () => {
+            const summary = new ExploreCompilationSummary();
+            summary.add(sourced('orders', 'core'));
+            const skippedSources = [
+                {
+                    kind: 'source' as const,
+                    name: 'Finance',
+                    message: 'Source "Finance" failed.',
+                },
+            ];
+
+            expect(
+                summary.historyReport({
+                    connectionWarnings: ['Source "Finance" failed.'],
+                    skippedSources,
+                    failsRefresh: true,
+                    cliVersion: '0.2100.0',
+                    deploy: {
+                        sourceUuid: 'core',
+                        sourceName: 'Core',
+                        selection: 'named',
+                        complete: true,
+                    },
+                }),
+            ).toEqual({
+                ...summary.report,
+                connectionWarnings: ['Source "Finance" failed.'],
+                skippedSources,
+                failsRefresh: true,
+                cliVersion: '0.2100.0',
+                deploy: {
+                    sourceUuid: 'core',
+                    sourceName: 'Core',
+                    selection: 'named',
+                    complete: true,
+                },
+            });
+        });
+
+        it('stores no source counts for a source list it was not given', () => {
+            const summary = new ExploreCompilationSummary();
+            summary.add(sourced('orders', 'core'));
+            summary.recordSave({ exploreNames: ['orders'] });
+
+            const report = summary.historyReport({
+                connectionWarnings: [],
+                skippedSources: [],
+                cliVersion: null,
+            });
+
+            expect(report).toEqual({
+                ...summary.report,
+                savedExploresCount: 1,
+            });
+        });
     });
 });

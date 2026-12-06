@@ -619,6 +619,7 @@ export class ServiceRepository
                     githubAppService: this.getGithubAppService(),
                     pullRequestsModel: this.models.getPullRequestsModel(),
                     analytics: this.context.lightdashAnalytics,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }
@@ -2624,6 +2625,7 @@ export class ServiceRepository
                 new ProjectDbtSourcesService({
                     lightdashConfig: this.context.lightdashConfig,
                     analytics: this.context.lightdashAnalytics,
+                    getSchedulerClient: () => this.clients.getSchedulerClient(),
                     projectModel: this.models.getProjectModel(),
                     projectDbtSourcesModel:
                         this.models.getProjectDbtSourcesModel(),
@@ -2682,6 +2684,7 @@ export class ServiceRepository
                         this.models.getWarehouseConnectionModel(),
                     credentialPolicy: this.getProjectService(),
                     analytics: this.context.lightdashAnalytics,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }

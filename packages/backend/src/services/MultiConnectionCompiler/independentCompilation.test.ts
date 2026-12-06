@@ -14,19 +14,26 @@ import {
     type DbtRawModelNode,
     type Explore,
     type ExploreError,
+    type LightdashProjectConfig,
+    type PrefixedExploreNames,
     type WarehouseClient,
 } from '@lightdash/common';
 import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
+import { planPlainExploreNameOwners } from '../../models/ProjectModel/plainExploreNameOwners';
 import {
     type BoundExplore,
     type MultiConnectionCarry,
+    type ProjectModel,
     type StagedExploreWriteCheck,
 } from '../../models/ProjectModel/ProjectModel';
 import {
     type CompilableDbtSource,
     type CompileGroupPlan,
 } from '../../projectAdapters/CompileGroup';
+import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
+import { type SourceProjectFiles } from '../../types';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
+import { validExplore } from '../ProjectService/ProjectService.mock';
 import {
     connectionContextFromUser,
     WarehouseCredentialKind,
@@ -110,7 +117,13 @@ const source = (name: string, precedence: number): CompilableDbtSource => ({
     warehouseConnectionUuid: null,
     warehouseLocation: { database: null, schema: null },
     hasCredentialError: false,
-    dbtConnection: { type: DbtProjectType.NONE },
+    dbtConnection: {
+        type: DbtProjectType.GITHUB,
+        authorization_method: 'personal_access_token',
+        repository: `acme/${name}`,
+        branch: 'main',
+        project_sub_path: '/',
+    },
 });
 const collect = async <T>(stream: AsyncIterable<T>): Promise<T[]> => {
     const items: T[] = [];
@@ -235,6 +248,12 @@ const harness = ({
             dbtSourceUuid: 'primary-uuid',
             dbtSourceName: 'primary',
         })),
+        getPlainExploreNameOwners: vi.fn<
+            ProjectModel['getPlainExploreNameOwners']
+        >(async () => new Map()),
+        getPrefixedExploreNames: vi.fn(
+            async (): Promise<PrefixedExploreNames> => new Map(),
+        ),
         saveMultiConnectionExplores,
         upsertMergedManifest: vi.fn(),
         deleteMergedManifest: vi.fn(),
@@ -313,6 +332,56 @@ const harness = ({
         withWarehouseClient,
         projectModel,
         saveCompileArtifacts,
+    };
+};
+
+const primaryDbtSource = (
+    warehouseConnectionUuid: string | null = null,
+): CompilableDbtSource => ({
+    ...source('primary', 0),
+    projectDbtSourceUuid: 'primary-uuid',
+    isPrimary: true,
+    warehouseConnectionUuid,
+});
+
+const compileInputWithPrimarySource = (
+    h: ReturnType<typeof harness>,
+    primarySource = primaryDbtSource(),
+) => {
+    const fetchPrimaryAsSource = h.input.primary.fetchManifest;
+    const fetchOtherSource = h.fetchSourceManifest.getMockImplementation()!;
+    h.fetchSourceManifest.mockImplementation(
+        async (dbtSource, credentials, connection) =>
+            dbtSource.projectDbtSourceUuid ===
+            primarySource.projectDbtSourceUuid
+                ? fetchPrimaryAsSource()
+                : fetchOtherSource(dbtSource, credentials, connection),
+    );
+    h.plans
+        .find(
+            (plan) =>
+                plan.warehouseConnectionUuid ===
+                primarySource.warehouseConnectionUuid,
+        )!
+        .sources.unshift(primarySource);
+    const primaryFetch = vi.fn(async () => {
+        throw new Error('The primary source is fetched as a plan source');
+    });
+    const dbtSources = [
+        primarySource,
+        ...h.plans
+            .flatMap((plan) => plan.sources)
+            .filter((planned) => planned !== primarySource),
+    ];
+    return {
+        primaryFetch,
+        dbtSources,
+        input: {
+            ...h.input,
+            compileSourcesIndividually: true,
+            dbtSources,
+            primary: { ...h.input.primary, fetchManifest: primaryFetch },
+        },
     };
 };
 
@@ -399,7 +468,7 @@ describe('independent source compilation', () => {
             dbtSourceUuids: ['analytics-uuid'],
         });
         expect(compilation.warnings).toEqual([
-            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+            "Source \"analytics\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'shared_dimensions' which was not found",
         ]);
         expect(compilation.bindingOf(explores[2].name)).toBe('extra');
         expect(compilation.bindingOf(explores[0].name)).toBeNull();
@@ -407,6 +476,75 @@ describe('independent source compilation', () => {
         await compilation.persistArtifacts();
         expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
         expect(h.saveCompileArtifacts).toHaveBeenCalledOnce();
+    });
+
+    it('masks the secret values the compile holds in source and connection warnings', async () => {
+        const knownSecrets = () => {
+            const secretValues = new CompileSecretValues();
+            secretValues.addWarehouseCredentials({
+                ...trino,
+                password: 'SyntheticTrinoPw31',
+            } as CreateWarehouseCredentials);
+            secretValues.addDbtTarget({
+                kind: 'target',
+                target: {},
+                environment: {
+                    LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'syntheticResolvedToken02',
+                },
+            });
+            return secretValues;
+        };
+        const sourceFailure = harness();
+        sourceFailure.input.secretValues = knownSecrets();
+        sourceFailure.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                if (dbtSource.name === 'analytics')
+                    throw new DbtError(
+                        'Runtime Error: token syntheticResolvedToken02 was rejected',
+                    );
+                return {
+                    manifest: manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        credentials.type === WarehouseTypes.TRINO
+                            ? SupportedDbtAdapter.TRINO
+                            : SupportedDbtAdapter.POSTGRES,
+                    ),
+                    timings: {
+                        gitRefreshMs: null,
+                        depsMs: null,
+                        manifestMs: 0,
+                    },
+                };
+            },
+        );
+        const sourceCompilation = await sourceFailure.compiler.compile(
+            sourceFailure.input,
+        );
+        expect(sourceCompilation.warnings).toEqual([
+            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\nRuntime Error: token ***** was rejected',
+        ]);
+        expect(sourceCompilation.skippedSources).toEqual([
+            {
+                kind: 'source',
+                name: 'analytics',
+                message: sourceCompilation.warnings[0],
+            },
+        ]);
+
+        const connectionFailure = harness();
+        connectionFailure.input.secretValues = knownSecrets();
+        connectionFailure.input.loadExtraCredentials = vi
+            .fn()
+            .mockRejectedValue(
+                new Error('sign-in refused for SyntheticTrinoPw31'),
+            );
+        expect(
+            (await connectionFailure.compiler.compile(connectionFailure.input))
+                .warnings,
+        ).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: sign-in refused for *****',
+        ]);
     });
 
     it('keeps the whole failed connection and persists only successful artifacts', async () => {
@@ -425,6 +563,14 @@ describe('independent source compilation', () => {
         });
         expect(compilation.warnings).toEqual([
             'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: credentials unavailable',
+        ]);
+        expect(compilation.skippedSources).toEqual([
+            {
+                kind: 'connection',
+                name: 'Trino (tpch)',
+                message:
+                    'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: credentials unavailable',
+            },
         ]);
         await compilation.persistArtifacts();
         expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
@@ -1239,5 +1385,1702 @@ describe('generation-local source availability', () => {
             },
         });
         expect(compilation.carry).not.toHaveProperty('dbtSourceUuids');
+    });
+
+    it('fails the compile when the primary source fails and sources do not compile individually', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+
+        await expect(h.compiler.compile(h.input)).rejects.toThrow(
+            'primary_project',
+        );
+    });
+
+    it('keeps the primary source like any other source when it fails and sources compile individually', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+        const { input, primaryFetch } = compileInputWithPrimarySource(h);
+
+        const compilation = await h.compiler.compile(input);
+
+        expect(primaryFetch).not.toHaveBeenCalled();
+        expectExploreIdentities(await collect(compilation.exploreStream), [
+            calendarIdentity,
+        ]);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+            dbtSourceUuids: ['primary-uuid', 'analytics-uuid'],
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+        ]);
+        expect(compilation.warnings).toEqual([
+            "Source \"primary\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'primary_project' which was not found",
+            "Source \"analytics\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'shared_dimensions' which was not found",
+        ]);
+        await compilation.persistArtifacts();
+        expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
+    });
+
+    it('fails the compile when no source compiles', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+        h.fetchSourceManifest.mockRejectedValue(missing());
+        const { input } = compileInputWithPrimarySource(h);
+
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            'primary_project',
+        );
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            /^Every source failed to compile\.\nSource "primary" failed: [^\n]*\ndepends on a node named 'calendar' in package or project 'primary_project' which was not found\nSource "shared" failed: /,
+        );
+        expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
+    });
+
+    it('names a failed connection with the failed sources when nothing compiles', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+        h.fetchSourceManifest.mockRejectedValue(missing());
+        h.input.loadExtraCredentials = vi
+            .fn()
+            .mockRejectedValue(new Error('credentials unavailable'));
+        const { input } = compileInputWithPrimarySource(h);
+
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            /^Every source failed to compile\.\nSource "primary" failed: [^\n]*\n[^\n]*\nSource "shared" failed: [^\n]*\n[^\n]*\nConnection "Trino \(tpch\)" failed to compile, so its previous explores are kept: credentials unavailable$/,
+        );
+    });
+
+    it('compiles two Lightdash YAML sources that read the same repository and folder', async () => {
+        const h = harness();
+        const yamlManifest = (): DbtManifest => {
+            const node = {
+                ...model('lightdash_yaml_org_repo_models', 'calendar'),
+                lightdash_yaml_model: true,
+            };
+            return {
+                ...manifest(
+                    'lightdash_yaml_org_repo_models',
+                    'calendar',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                nodes: { [node.unique_id]: node },
+            };
+        };
+        h.input.primary.fetchManifest = async () => ({
+            manifest: yamlManifest(),
+            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+        });
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'analytics') throw missing();
+            return {
+                manifest: yamlManifest(),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            };
+        });
+        const { input } = compileInputWithPrimarySource(h);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(
+            explores.map((explore) => explore.dbtModelIdentity?.uniqueId),
+        ).toEqual([
+            'model.lightdash_yaml_org_repo_models.calendar',
+            'model.lightdash_yaml_org_repo_models_shareduuid.calendar',
+        ]);
+    });
+
+    it('compiles the sources of a project with no dbt connection of its own and carries its own explores', async () => {
+        const h = harness();
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => ({
+                manifest: manifest(
+                    dbtSource.name === 'shared'
+                        ? 'shared_dimensions'
+                        : 'analytics',
+                    dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                    credentials.type === WarehouseTypes.TRINO
+                        ? SupportedDbtAdapter.TRINO
+                        : SupportedDbtAdapter.POSTGRES,
+                ),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            }),
+        );
+        const primaryFetch = vi.fn(async () => {
+            throw new Error('A project with no dbt connection has no manifest');
+        });
+        const dbtSources = h.plans.flatMap((plan) => plan.sources);
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            compileSourcesIndividually: true,
+            dbtSources,
+            primary: { ...h.input.primary, fetchManifest: primaryFetch },
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(primaryFetch).not.toHaveBeenCalled();
+        expect(
+            explores.map((explore) => explore.dbtModelIdentity?.sourceUuid),
+        ).toEqual(['shared-uuid', 'analytics-uuid']);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+            dbtSourceUuids: ['primary-uuid'],
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+            'analytics-uuid',
+        ]);
+        expect(compilation.warnings).toEqual([]);
+    });
+
+    it('keeps a bare join on the project source when its connection is absent on the multi-connection path', async () => {
+        const h = harness({ providerGroup: 'extra' });
+        const orders = model('analytics', 'orders');
+        orders.meta.joins = [
+            {
+                join: 'calendar',
+                sql_on: '${orders.id} = ${calendar.id}',
+            },
+        ];
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+            manifest:
+                dbtSource.name === 'analytics'
+                    ? {
+                          ...manifest(
+                              'analytics',
+                              'orders',
+                              SupportedDbtAdapter.TRINO,
+                          ),
+                          nodes: { [orders.unique_id]: orders },
+                      }
+                    : manifest(
+                          'shared_dimensions',
+                          'calendar',
+                          SupportedDbtAdapter.TRINO,
+                      ),
+            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+        }));
+        h.projectModel.getPlainExploreNameOwners.mockImplementationOnce(
+            async (_projectUuid, primarySourceUuid, sources) =>
+                planPlainExploreNameOwners({
+                    primarySourceUuid,
+                    sources,
+                    allocations: [
+                        {
+                            name: 'calendar',
+                            model_name: 'calendar',
+                            source_key: 'primary',
+                            is_reserved: false,
+                        },
+                    ],
+                    cachedExplores: [],
+                }),
+        );
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            compileSourcesIndividually: true,
+            dbtSources: h.plans.flatMap((plan) => plan.sources),
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(
+            explores.find(
+                (explore) =>
+                    explore.dbtModelIdentity?.uniqueId ===
+                    'model.analytics.orders',
+            ),
+        ).toMatchObject({
+            joinedTables: [],
+            warnings: [
+                expect.objectContaining({
+                    message:
+                        'Join "calendar" to table "calendar" was skipped because source "primary" inventory is unavailable.',
+                }),
+            ],
+        });
+    });
+
+    describe('a source that the Lightdash CLI deploys', () => {
+        const cliSource = (): CompilableDbtSource => ({
+            ...source('marketing_cli', 3),
+            dbtConnection: { type: DbtProjectType.NONE },
+        });
+        const primaryFetch = () =>
+            vi.fn(async () => {
+                throw new Error(
+                    'A project with no dbt connection has no manifest',
+                );
+            });
+
+        it('compiles the pulled sources and keeps the explores of the CLI source', async () => {
+            const h = harness();
+            h.fetchSourceManifest.mockImplementation(
+                async (dbtSource, credentials) => {
+                    const adapter =
+                        credentials.type === WarehouseTypes.TRINO
+                            ? SupportedDbtAdapter.TRINO
+                            : SupportedDbtAdapter.POSTGRES;
+                    if (dbtSource.name !== 'shared')
+                        return {
+                            manifest: manifest('analytics', 'orders', adapter),
+                            timings: {
+                                gitRefreshMs: null,
+                                depsMs: null,
+                                manifestMs: 0,
+                            },
+                        };
+                    const joining = manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        adapter,
+                    );
+                    (
+                        joining.nodes[
+                            'model.shared_dimensions.calendar'
+                        ] as DbtRawModelNode
+                    ).meta = {
+                        joins: [
+                            {
+                                join: 'marketing_cli__campaigns',
+                                alias: 'campaigns',
+                                sql_on: '${calendar.id} = ${campaigns.id}',
+                            },
+                        ],
+                    };
+                    return {
+                        manifest: joining,
+                        timings: {
+                            gitRefreshMs: null,
+                            depsMs: null,
+                            manifestMs: 0,
+                        },
+                    };
+                },
+            );
+            const pulledSources = h.plans.flatMap((plan) => plan.sources);
+            const onSourceWarning = vi.fn(async () => undefined);
+
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                onSourceWarning,
+                compileSourcesIndividually: true,
+                dbtSources: [...pulledSources, cliSource()],
+                primary: { ...h.input.primary, fetchManifest: primaryFetch() },
+            });
+            const explores = await collect(compilation.exploreStream);
+
+            expect(h.compiler.planGroups).toHaveBeenCalledWith(
+                'project',
+                pulledSources,
+            );
+            expect(
+                h.fetchSourceManifest.mock.calls.map(
+                    ([dbtSource]) => dbtSource.name,
+                ),
+            ).not.toContain('marketing_cli');
+            expect(compilation.carry).toEqual({
+                kind: 'connections',
+                warehouseConnectionUuids: [],
+                dbtSourceUuids: ['primary-uuid', 'marketing_cli-uuid'],
+            });
+            expect(compilation.naming?.refreshedSourceUuids).toEqual([
+                'shared-uuid',
+                'analytics-uuid',
+            ]);
+            expect(compilation.warnings).toEqual([]);
+            expect(compilation.naming).not.toHaveProperty('failedSources');
+            expect(onSourceWarning).not.toHaveBeenCalled();
+            const calendar = explores.find(
+                (explore) =>
+                    explore.dbtModelIdentity?.uniqueId ===
+                    'model.shared_dimensions.calendar',
+            ) as Explore;
+            expect(calendar.joinedTables).toEqual([]);
+            expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+                'Join "campaigns" to table "marketing_cli__campaigns" was skipped because source "marketing_cli" inventory is unavailable.',
+            ]);
+        });
+
+        it('stamps a deploy to the CLI source with that source and keeps every other source', async () => {
+            const marketing = cliSource();
+            const sales = {
+                ...source('sales_cli', 4),
+                dbtConnection: { type: DbtProjectType.NONE },
+            };
+            const compiler = new MultiConnectionCompiler({
+                projectModel: {
+                    getDbtSourceIdentity: vi.fn(async () => ({
+                        dbtSourceUuid: 'primary-uuid',
+                        dbtSourceName: 'primary',
+                    })),
+                    getPrimaryDbtSourceBinding: vi.fn(),
+                },
+                projectDbtSourcesModel: {
+                    getSourcesWithBindings: vi.fn(async () => [
+                        source('shared', 1),
+                        marketing,
+                        sales,
+                    ]),
+                },
+                warehouseClientFactory: {},
+                warehouseConnectionCompileModel: {},
+            } as unknown as ConstructorParameters<
+                typeof MultiConnectionCompiler
+            >[0]);
+            const deployed: Explore = {
+                ...validExplore,
+                name: 'campaigns',
+                baseTable: 'campaigns',
+                tables: {
+                    campaigns: { ...validExplore.tables.a, name: 'campaigns' },
+                },
+            };
+
+            const prepared = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: marketing.projectDbtSourceUuid,
+                explores: [deployed],
+            });
+            const [explore] = (await collect(
+                prepared.exploreStream,
+            )) as Explore[];
+
+            expect(prepared.carry).toEqual({
+                kind: 'otherDbtSources',
+                dbtSourceUuid: 'marketing_cli-uuid',
+                warehouseConnectionUuid: null,
+            });
+            expect(explore.tables[explore.baseTable]).toMatchObject({
+                dbtSourceUuid: 'marketing_cli-uuid',
+                dbtSourceName: 'marketing_cli',
+            });
+        });
+
+        it('lists a source that the CLI deploys as not read', async () => {
+            const h = harness({ extraCredentials: postgres });
+            h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+                manifest: manifest(
+                    dbtSource.name === 'shared'
+                        ? 'shared_dimensions'
+                        : 'analytics_project',
+                    dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            }));
+
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                compileSourcesIndividually: true,
+                dbtSources: [
+                    ...h.plans.flatMap((plan) => plan.sources),
+                    cliSource(),
+                ],
+                primary: { ...h.input.primary, fetchManifest: primaryFetch() },
+            });
+
+            expect(compilation.compiledSources).toEqual({
+                strategy: 'individual_sources',
+                sources: [
+                    {
+                        sourceUuid: 'shared-uuid',
+                        sourceName: 'shared',
+                        status: 'compiled',
+                    },
+                    {
+                        sourceUuid: 'analytics-uuid',
+                        sourceName: 'analytics',
+                        status: 'compiled',
+                    },
+                    {
+                        sourceUuid: 'marketing_cli-uuid',
+                        sourceName: 'marketing_cli',
+                        status: 'not_read',
+                    },
+                ],
+            });
+        });
+
+        it('names the source that a deploy fills', async () => {
+            const marketing = cliSource();
+            const compiler = new MultiConnectionCompiler({
+                projectModel: {
+                    getDbtSourceIdentity: vi.fn(async () => ({
+                        dbtSourceUuid: 'primary-uuid',
+                        dbtSourceName: 'primary',
+                    })),
+                    getPrimaryDbtSourceBinding: vi.fn(async () => null),
+                },
+                projectDbtSourcesModel: {
+                    getSourcesWithBindings: vi.fn(async () => [marketing]),
+                },
+                warehouseClientFactory: {},
+                warehouseConnectionCompileModel: {},
+            } as unknown as ConstructorParameters<
+                typeof MultiConnectionCompiler
+            >[0]);
+
+            const named = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: marketing.projectDbtSourceUuid,
+                explores: [],
+            });
+            const primary = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: null,
+                explores: [],
+            });
+
+            expect(named.deployedSource).toEqual({
+                sourceUuid: 'marketing_cli-uuid',
+                sourceName: 'marketing_cli',
+            });
+            expect(primary.deployedSource).toEqual({
+                sourceUuid: 'primary-uuid',
+                sourceName: 'primary',
+            });
+        });
+
+        it('refuses the refresh before anything is saved when the CLI deploys every source', async () => {
+            const h = harness();
+            const fetchPrimary = primaryFetch();
+
+            await expect(
+                h.compiler.compile({
+                    ...h.input,
+                    compileSourcesIndividually: true,
+                    dbtSources: [cliSource()],
+                    primary: {
+                        ...h.input.primary,
+                        fetchManifest: fetchPrimary,
+                    },
+                }),
+            ).rejects.toThrow(
+                'The Lightdash CLI deploys every source of this project, so there is nothing to refresh. Run "lightdash deploy --source <source name>" to update its explores.',
+            );
+            expect(h.compiler.planGroups).not.toHaveBeenCalled();
+            expect(fetchPrimary).not.toHaveBeenCalled();
+            expect(h.fetchSourceManifest).not.toHaveBeenCalled();
+            expect(h.saveMultiConnectionExplores).not.toHaveBeenCalled();
+            expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
+        });
+    });
+
+    it.each(['unassigned', 'failed', 'CLI'])(
+        'publishes the extra manifest when the original connection is %s',
+        async (originalConnection) => {
+            const h = harness({ extraCredentials: postgres });
+            h.plans[0].sources =
+                originalConnection === 'failed'
+                    ? [source('unavailable', 1)]
+                    : [];
+            h.plans[1].sources = [];
+            const { input } = compileInputWithPrimarySource(
+                h,
+                primaryDbtSource('extra'),
+            );
+
+            if (originalConnection === 'CLI') {
+                input.dbtSources.push({
+                    ...source('deployed', 1),
+                    dbtConnection: { type: DbtProjectType.NONE },
+                });
+            }
+            const compilation = await h.compiler.compile(input);
+            const explores = await collect(compilation.exploreStream);
+            await compilation.persistArtifacts();
+
+            expectExploreIdentities(explores, [primaryOrdersIdentity]);
+            expect(h.saveCompileArtifacts).toHaveBeenCalledWith(
+                'project',
+                'extra',
+                expect.objectContaining({ manifest: expect.any(Buffer) }),
+            );
+            expect(h.projectModel.upsertMergedManifest).not.toHaveBeenCalled();
+            expect(h.projectModel.deleteMergedManifest).toHaveBeenCalledTimes(
+                originalConnection === 'unassigned' ? 1 : 0,
+            );
+        },
+    );
+
+    it('compiles a rebound primary source in the group of its connection', async () => {
+        const h = harness({ extraCredentials: postgres });
+        h.plans[1].sources = [];
+        const { input, primaryFetch } = compileInputWithPrimarySource(
+            h,
+            primaryDbtSource('extra'),
+        );
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(primaryFetch).not.toHaveBeenCalled();
+        expect(
+            Object.fromEntries(
+                explores.map((explore) => [
+                    explore.dbtModelIdentity?.uniqueId,
+                    compilation.bindingOf(explore.name),
+                ]),
+            ),
+        ).toEqual({
+            'model.shared_dimensions.calendar': null,
+            'model.primary_project.primary_orders': 'extra',
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+            'primary-uuid',
+        ]);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+        });
+    });
+
+    it('publishes the same explores when each source compiles on its own', async () => {
+        const run = async (compileSourcesIndividually: boolean) => {
+            const h = harness();
+            h.plans[1].sources.push(source('healthy', 3));
+            h.fetchSourceManifest.mockImplementation(
+                async (dbtSource, credentials) => {
+                    if (dbtSource.name === 'analytics') throw missing();
+                    return {
+                        manifest: manifest(
+                            dbtSource.name === 'shared'
+                                ? 'shared_dimensions'
+                                : 'healthy',
+                            dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                            credentials.type === WarehouseTypes.TRINO
+                                ? SupportedDbtAdapter.TRINO
+                                : SupportedDbtAdapter.POSTGRES,
+                        ),
+                        timings: {
+                            gitRefreshMs: null,
+                            depsMs: null,
+                            manifestMs: 0,
+                        },
+                    };
+                },
+            );
+            const primarySourceInput = compileSourcesIndividually
+                ? compileInputWithPrimarySource(h)
+                : null;
+            const compilation = await h.compiler.compile(
+                primarySourceInput?.input ?? h.input,
+            );
+            const explores = await collect(compilation.exploreStream);
+            expect(compilation.naming?.compileSourcesIndividually).toBe(
+                compileSourcesIndividually,
+            );
+            if (primarySourceInput) {
+                expect(primarySourceInput.primaryFetch).not.toHaveBeenCalled();
+                expect(h.compiler.planGroups).toHaveBeenCalledWith(
+                    'project',
+                    primarySourceInput.dbtSources,
+                );
+                expect(h.fetchSourceManifest).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        projectDbtSourceUuid: 'primary-uuid',
+                    }),
+                    postgres,
+                    expect.anything(),
+                );
+            }
+            return {
+                explores,
+                bindings: explores.map((explore) =>
+                    compilation.bindingOf(explore.name),
+                ),
+                carry: compilation.carry,
+                warnings: compilation.warnings,
+                naming: compilation.naming?.models,
+            };
+        };
+
+        const merged = await run(false);
+        const individual = await run(true);
+        const withHealthySourceName = (explore: Explore | ExploreError) =>
+            explore.dbtModelIdentity?.sourceUuid === 'healthy-uuid' &&
+            !isExploreError(explore)
+                ? {
+                      ...explore,
+                      dbtModelIdentity: {
+                          ...explore.dbtModelIdentity,
+                          sourceName: 'healthy',
+                      },
+                      tables: Object.fromEntries(
+                          Object.entries(explore.tables).map(
+                              ([name, table]) => [
+                                  name,
+                                  table.dbtSourceUuid === 'healthy-uuid'
+                                      ? { ...table, dbtSourceName: 'healthy' }
+                                      : table,
+                              ],
+                          ),
+                      ),
+                  }
+                : explore;
+
+        expect(individual.explores).toHaveLength(3);
+        expect(individual).toEqual({
+            ...merged,
+            explores: merged.explores.map(withHealthySourceName),
+            naming: merged.naming?.map((identity) =>
+                identity.sourceUuid === 'healthy-uuid'
+                    ? { ...identity, sourceName: 'healthy' }
+                    : identity,
+            ),
+        });
+    });
+});
+
+describe('join rules across connections when sources compile individually', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const manifestOf = (
+        project: string,
+        adapter: SupportedDbtAdapter,
+        nodes: (DbtRawModelNode & DbtManifest['nodes'][string])[],
+    ): DbtManifest => ({
+        ...manifest(project, nodes[0].name, adapter),
+        nodes: Object.fromEntries(nodes.map((node) => [node.unique_id, node])),
+    });
+    const ordersJoining = (base: string, qualified?: string) => {
+        const orders = model('analytics', 'orders');
+        const joinTo = (target: string) => [
+            {
+                join: target,
+                alias: 'target',
+                sql_on: '${orders.id} = ${target.id}',
+            },
+        ];
+        orders.meta = {
+            joins: joinTo(base),
+            ...(qualified
+                ? {
+                      explores: {
+                          qualified_orders: { joins: joinTo(qualified) },
+                      },
+                  }
+                : {}),
+        };
+        return orders;
+    };
+    const adapterFor = (credentials: CreateWarehouseCredentials) =>
+        credentials.type === WarehouseTypes.TRINO
+            ? SupportedDbtAdapter.TRINO
+            : SupportedDbtAdapter.POSTGRES;
+    const setUp = ({
+        orders,
+        failing = [],
+        owners = [],
+    }: {
+        orders: DbtRawModelNode & DbtManifest['nodes'][string];
+        failing?: string[];
+        owners?: [string, string][];
+    }) => {
+        const h = harness();
+        h.plans[1].sources.push(source('other', 3));
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                if (failing.includes(dbtSource.name)) throw missing();
+                const adapter = adapterFor(credentials);
+                if (dbtSource.name === 'analytics')
+                    return {
+                        manifest: manifestOf('analytics', adapter, [orders]),
+                        timings,
+                    };
+                if (dbtSource.name === 'other')
+                    return {
+                        manifest: manifestOf('other_pkg', adapter, [
+                            model('other_pkg', 'calendar'),
+                        ]),
+                        timings,
+                    };
+                return {
+                    manifest: manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        adapter,
+                    ),
+                    timings,
+                };
+            },
+        );
+        h.projectModel.getPlainExploreNameOwners.mockResolvedValue(
+            new Map(
+                owners.map(([name, sourceName]) => [
+                    name,
+                    { sourceUuid: `${sourceName}-uuid`, sourceName },
+                ]),
+            ),
+        );
+        return { h, ...compileInputWithPrimarySource(h) };
+    };
+    const compiledOrders = async (
+        h: ReturnType<typeof harness>,
+        input: Parameters<MultiConnectionCompiler['compile']>[0],
+    ) => {
+        const explores = await collect(
+            (await h.compiler.compile(input)).exploreStream,
+        );
+        return explores.filter(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId === 'model.analytics.orders',
+        ) as Explore[];
+    };
+
+    it('never re-points a bare join at a model on its own connection when another source holds the plain name', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar'),
+            owners: [['calendar', 'shared']],
+        });
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.joinedTables).toEqual([]);
+        expect(orders.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "target" was skipped: model "shared__calendar" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+            },
+        ]);
+        expect(h.projectModel.getPlainExploreNameOwners).toHaveBeenCalledWith(
+            'project',
+            'primary-uuid',
+            input.dbtSources,
+        );
+    });
+
+    it('says a join with a source name is across connections', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('primary__primary_orders'),
+        });
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.joinedTables).toEqual([]);
+        expect(orders.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "target" was skipped: model "primary__primary_orders" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+            },
+        ]);
+    });
+
+    it('skips a join to a source that failed on another connection without taking another model', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar', 'shared__calendar'),
+            failing: ['shared'],
+            owners: [['calendar', 'shared']],
+        });
+
+        const orders = await compiledOrders(h, input);
+
+        expect(orders).toHaveLength(2);
+        orders.forEach((explore) => {
+            expect(explore.joinedTables).toEqual([]);
+            expect(explore.warnings).toEqual([
+                expect.objectContaining({
+                    type: InlineErrorType.MISSING_TABLE,
+                    message:
+                        'Join "target" to table "shared__calendar" was skipped because source "shared" inventory is unavailable.',
+                }),
+            ]);
+        });
+    });
+
+    it('records the join skipped for a source that failed on another connection', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar', 'shared__calendar'),
+            failing: ['shared'],
+            owners: [['calendar', 'shared']],
+        });
+
+        const orders = await compiledOrders(h, input);
+
+        expect(orders.map((explore) => explore.warnings)).toEqual([
+            [
+                expect.objectContaining({
+                    skippedJoin: {
+                        alias: 'target',
+                        modelName: 'calendar',
+                        sources: [
+                            { sourceUuid: 'shared-uuid', sourceName: 'shared' },
+                        ],
+                    },
+                }),
+            ],
+            [
+                expect.objectContaining({
+                    skippedJoin: {
+                        alias: 'target',
+                        modelName: 'calendar',
+                        sources: [
+                            { sourceUuid: 'shared-uuid', sourceName: 'shared' },
+                        ],
+                    },
+                }),
+            ],
+        ]);
+    });
+
+    it('gives the models of a source alone on its connection its source name', async () => {
+        const { h, input } = setUp({ orders: model('analytics', 'orders') });
+        h.plans[1].sources = h.plans[1].sources.filter(
+            (planned) => planned.name === 'analytics',
+        );
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.dbtModelIdentity?.sourceName).toBe('analytics');
+        expect(orders.tables[orders.baseTable]).toMatchObject({
+            dbtSourceUuid: 'analytics-uuid',
+            dbtSourceName: 'analytics',
+        });
+    });
+});
+
+describe('names a source alone in its compile group', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const yamlManifest = (): DbtManifest => {
+        const node = {
+            ...model('lightdash_yaml_org_repo_models', 'orders'),
+            lightdash_yaml_model: true,
+        };
+        return {
+            ...manifest(
+                'lightdash_yaml_org_repo_models',
+                'orders',
+                SupportedDbtAdapter.POSTGRES,
+            ),
+            nodes: { [node.unique_id]: node },
+        };
+    };
+    const withAnalytics = (
+        h: ReturnType<typeof harness>,
+        analyticsManifest: () => DbtManifest,
+    ) => {
+        const fetchOther = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) =>
+                dbtSource.name === 'analytics'
+                    ? { manifest: analyticsManifest(), timings }
+                    : fetchOther(dbtSource, credentials, connection),
+        );
+    };
+    const namingOf = async (
+        h: ReturnType<typeof harness>,
+        input: Parameters<MultiConnectionCompiler['compile']>[0],
+        uniqueId: string,
+    ) => {
+        const compilation = await h.compiler.compile(input);
+        await collect(compilation.exploreStream);
+        return compilation.naming?.models.find(
+            (identity) => identity.uniqueId === uniqueId,
+        );
+    };
+
+    it('names the models of a dbt source alone on another connection by its source name', async () => {
+        const h = harness();
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(
+            await namingOf(h, input, 'model.analytics_pkg.orders'),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: 'analytics',
+            packageName: 'analytics_pkg',
+        });
+    });
+
+    it('names the models of a Lightdash YAML source alone on another connection by its source name', async () => {
+        const h = harness();
+        withAnalytics(h, yamlManifest);
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(
+            await namingOf(
+                h,
+                input,
+                'model.lightdash_yaml_org_repo_models.orders',
+            ),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: 'analytics',
+        });
+    });
+
+    it('names the models of the first source alone on its connection by its source name', async () => {
+        const h = harness({ providerGroup: 'extra' });
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(h.plans[0].sources.map(({ name }) => name)).toEqual(['primary']);
+        expect(
+            await namingOf(h, input, 'model.primary_project.primary_orders'),
+        ).toMatchObject({
+            sourceUuid: 'primary-uuid',
+            sourceName: 'primary',
+            packageName: 'primary_project',
+        });
+    });
+
+    it('keeps the package namespace for a source alone on its connection when sources do not compile individually', async () => {
+        const h = harness();
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+
+        expect(
+            await namingOf(h, h.input, 'model.analytics_pkg.orders'),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: null,
+            packageName: 'analytics_pkg',
+        });
+    });
+});
+
+describe('project config when sources compile individually on several connections', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const configWithCategory = (
+        category: string,
+        contextId: string,
+    ): SourceProjectFiles => ({
+        lightdashProjectConfig: {
+            spotlight: {
+                default_visibility: 'show',
+                categories: { [category]: { label: category } },
+            },
+        },
+        projectContext: [
+            {
+                id: contextId,
+                kind: 'context',
+                content: `About ${contextId}`,
+                terms: [],
+                objects: [],
+            },
+        ],
+    });
+    const sourceSetups: Record<
+        string,
+        {
+            project: string;
+            model: string;
+            usesCategory: string;
+            projectFiles: SourceProjectFiles;
+        }
+    > = {
+        primary: {
+            project: 'primary_project',
+            model: 'primary_orders',
+            usesCategory: 'from_later',
+            projectFiles: configWithCategory('from_primary', 'primary_context'),
+        },
+        analytics: {
+            project: 'analytics',
+            model: 'orders',
+            usesCategory: 'from_later',
+            projectFiles: configWithCategory(
+                'from_analytics',
+                'analytics_context',
+            ),
+        },
+        shared: {
+            project: 'shared_dimensions',
+            model: 'calendar',
+            usesCategory: 'from_analytics',
+            projectFiles: configWithCategory('from_later', 'later_context'),
+        },
+    };
+    const threeConnections = () => {
+        const h = harness({ providerGroup: 'later' });
+        const { input } = compileInputWithPrimarySource(h);
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                const setup = sourceSetups[dbtSource.name];
+                const fetched = manifest(
+                    setup.project,
+                    setup.model,
+                    credentials.type === WarehouseTypes.TRINO
+                        ? SupportedDbtAdapter.TRINO
+                        : SupportedDbtAdapter.POSTGRES,
+                );
+                const node = Object.values(fetched.nodes)[0] as DbtRawModelNode;
+                node.meta = {
+                    spotlight: { categories: [setup.usesCategory] },
+                };
+                return {
+                    manifest: fetched,
+                    timings: {
+                        gitRefreshMs: null,
+                        depsMs: null,
+                        manifestMs: 0,
+                    },
+                    projectFiles: setup.projectFiles,
+                };
+            },
+        );
+        return { h, input };
+    };
+    const failCatalogOn = (
+        h: ReturnType<typeof harness>,
+        type: CreateWarehouseCredentials['type'],
+    ) => {
+        const withClient = h.withWarehouseClient.getMockImplementation()!;
+        h.withWarehouseClient.mockImplementation(
+            async (request, context, callback) =>
+                withClient(request, context, async (connection) =>
+                    callback(
+                        connection.connectionCredentials.type === type
+                            ? {
+                                  ...connection,
+                                  warehouseClient: {
+                                      ...connection.warehouseClient,
+                                      getCatalog: vi.fn(async () => {
+                                          throw new Error(
+                                              'catalog unavailable',
+                                          );
+                                      }),
+                                  },
+                              }
+                            : connection,
+                    ),
+                ),
+        );
+    };
+    const categoryErrors = (explores: (Explore | ExploreError)[]) =>
+        Object.fromEntries(
+            explores.map((explore) => [
+                explore.dbtModelIdentity?.modelName,
+                isExploreError(explore)
+                    ? explore.errors.map(({ message }) => message)
+                    : [],
+            ]),
+        );
+
+    it('compiles every connection with the config of every source', async () => {
+        const { h, input } = threeConnections();
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            orders: [],
+            calendar: [],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_analytics: { label: 'from_analytics' },
+                    from_later: { label: 'from_later' },
+                },
+            },
+        });
+    });
+
+    it('takes no config from a connection that fails after its sources were fetched', async () => {
+        const { h, input } = threeConnections();
+        failCatalogOn(h, WarehouseTypes.TRINO);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(compilation.warnings).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: catalog unavailable',
+        ]);
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [expect.stringContaining('Invalid spotlight categories')],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_later: { label: 'from_later' },
+                },
+            },
+        });
+        expect(
+            (await compilation.originalAdapter.getProjectContext()).map(
+                ({ id }) => id,
+            ),
+        ).toEqual(['primary_context', 'later_context']);
+    });
+
+    it('takes no config from a source that fails to load', async () => {
+        const { h, input } = threeConnections();
+        const fetchSource = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) => {
+                if (dbtSource.name === 'analytics') throw missing();
+                return fetchSource(dbtSource, credentials, connection);
+            },
+        );
+
+        const compilation = await h.compiler.compile(input);
+
+        expect(
+            Object.keys(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories ?? {},
+            ),
+        ).toEqual(['from_primary', 'from_later']);
+    });
+
+    const lastSavedConfig: LightdashProjectConfig = {
+        spotlight: {
+            default_visibility: 'show',
+            categories: {
+                from_primary: { label: 'Old primary label', color: 'gray' },
+                from_analytics: { label: 'from_analytics', color: 'gray' },
+                from_later: { label: 'from_later', color: 'gray' },
+            },
+        },
+    };
+
+    it('keeps the last saved config of the sources of a connection that fails', async () => {
+        const { h, input } = threeConnections();
+        failCatalogOn(h, WarehouseTypes.TRINO);
+        const loadLastSavedProjectConfig = vi.fn(async () => lastSavedConfig);
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig,
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(compilation.warnings).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept and the project config of its sources from the last successful refresh is still in use: catalog unavailable',
+        ]);
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_later: { label: 'from_later' },
+                    from_analytics: { label: 'from_analytics', color: 'gray' },
+                },
+            },
+        });
+        expect(loadLastSavedProjectConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the last saved config of a source that fails to load on another connection', async () => {
+        const { h, input } = threeConnections();
+        const fetchSource = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) => {
+                if (dbtSource.name === 'analytics') throw missing();
+                return fetchSource(dbtSource, credentials, connection);
+            },
+        );
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig: async () => lastSavedConfig,
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [],
+        });
+        expect(
+            Object.keys(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories ?? {},
+            ),
+        ).toEqual(['from_primary', 'from_later', 'from_analytics']);
+    });
+
+    it('reads no saved config when every connection compiles', async () => {
+        const { h, input } = threeConnections();
+        const loadLastSavedProjectConfig = vi.fn(async () => lastSavedConfig);
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig,
+        });
+        await collect(compilation.exploreStream);
+
+        expect(loadLastSavedProjectConfig).not.toHaveBeenCalled();
+    });
+
+    const deployedCliSource = (): CompilableDbtSource => ({
+        ...source('marketing_cli', 3),
+        dbtConnection: { type: DbtProjectType.NONE },
+    });
+
+    it.each([
+        {
+            kind: 'a project with no dbt connection of its own',
+            withPrimary: false,
+            cliSources: [],
+        },
+        {
+            kind: 'a project with a source that the Lightdash CLI deploys',
+            withPrimary: true,
+            cliSources: [deployedCliSource()],
+        },
+    ])(
+        'keeps the deployed config of $kind when every source compiles',
+        async ({ withPrimary, cliSources }) => {
+            const { h, input } = threeConnections();
+            const loadLastSavedProjectConfig = vi.fn(async () => ({
+                spotlight: {
+                    default_visibility: 'show' as const,
+                    categories: {
+                        deployed: { label: 'Deployed', color: 'blue' },
+                    },
+                },
+            }));
+            const listedSources = withPrimary
+                ? input.dbtSources
+                : input.dbtSources.filter((planned) => !planned.isPrimary);
+            if (!withPrimary)
+                h.plans.splice(
+                    0,
+                    h.plans.length,
+                    ...h.plans.map((plan) => ({
+                        ...plan,
+                        sources: plan.sources.filter(
+                            (planned) => !planned.isPrimary,
+                        ),
+                    })),
+                );
+
+            const compilation = await h.compiler.compile({
+                ...input,
+                dbtSources: [...listedSources, ...cliSources],
+                loadLastSavedProjectConfig,
+            });
+            await collect(compilation.exploreStream);
+
+            expect(loadLastSavedProjectConfig).toHaveBeenCalledTimes(1);
+            expect(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories?.deployed,
+            ).toEqual({ label: 'Deployed', color: 'blue' });
+        },
+    );
+});
+
+describe('explores that join a source that failed', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const calendarJoiningPrimary = () => {
+        const joining = manifest(
+            'shared_dimensions',
+            'calendar',
+            SupportedDbtAdapter.POSTGRES,
+        );
+        (
+            joining.nodes['model.shared_dimensions.calendar'] as DbtRawModelNode
+        ).meta = {
+            joins: [
+                {
+                    join: 'primary_orders',
+                    sql_on: '${calendar.id} = ${primary_orders.id}',
+                },
+            ],
+        };
+        return joining;
+    };
+    const failingPrimaryInput = (h: ReturnType<typeof harness>) => {
+        const { input } = compileInputWithPrimarySource(h);
+        h.projectModel.getPlainExploreNameOwners.mockResolvedValue(
+            new Map([
+                [
+                    'primary_orders',
+                    { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+                ],
+            ]),
+        );
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'primary')
+                throw new DbtError('The primary repository is broken');
+            if (dbtSource.name === 'shared')
+                return { manifest: calendarJoiningPrimary(), timings };
+            return {
+                manifest: manifest(
+                    'analytics_project',
+                    'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+        return input;
+    };
+
+    it('names each source that failed in the naming of the save', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+        const calendar = explores.find(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId ===
+                'model.shared_dimensions.calendar',
+        ) as Explore;
+
+        expect(calendar.joinedTables).toEqual([]);
+        expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+            'Join "primary_orders" to table "primary_orders" was skipped because source "primary" inventory is unavailable.',
+        ]);
+        expect(compilation.naming?.failedSources).toEqual([
+            { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+        ]);
+
+        await h.compiler.save('project', compilation);
+        expect(h.saveMultiConnectionExplores).toHaveBeenCalledWith(
+            'project',
+            expect.anything(),
+            compilation.carry,
+            undefined,
+            expect.objectContaining({
+                failedSources: [
+                    { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+                ],
+            }),
+        );
+    });
+
+    it('names the sources of a connection that failed', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'shared')
+                return { manifest: calendarJoiningPrimary(), timings };
+            return {
+                manifest: manifest(
+                    'primary_project',
+                    'primary_orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+        await collect(compilation.exploreStream);
+
+        expect(compilation.carry).toMatchObject({
+            warehouseConnectionUuids: ['extra'],
+        });
+        expect(compilation.naming?.failedSources).toEqual([
+            { sourceUuid: 'analytics-uuid', sourceName: 'analytics' },
+        ]);
+    });
+
+    it('keeps the first source by identity when its new connection fails', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const { input } = compileInputWithPrimarySource(h, {
+            ...primaryDbtSource(),
+            warehouseConnectionUuid: 'extra',
+        });
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+
+        expect(await collect(compilation.exploreStream)).not.toHaveLength(0);
+        expect(compilation.carry).toMatchObject({
+            kind: 'connections',
+            warehouseConnectionUuids: ['extra'],
+            dbtSourceUuids: expect.arrayContaining(['primary-uuid']),
+        });
+    });
+
+    it('names no source when every source compiles', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+            manifest:
+                dbtSource.name === 'shared'
+                    ? calendarJoiningPrimary()
+                    : manifest(
+                          dbtSource.name === 'primary'
+                              ? 'primary_project'
+                              : 'analytics_project',
+                          dbtSource.name === 'primary'
+                              ? 'primary_orders'
+                              : 'orders',
+                          SupportedDbtAdapter.POSTGRES,
+                      ),
+            timings,
+        }));
+
+        const compilation = await h.compiler.compile(input);
+        await collect(compilation.exploreStream);
+
+        expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
+
+    it('lists every source with its status when sources compile individually', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+
+        const compilation = await h.compiler.compile(input);
+
+        expect(compilation.compiledSources).toEqual({
+            strategy: 'individual_sources',
+            sources: [
+                {
+                    sourceUuid: 'primary-uuid',
+                    sourceName: 'primary',
+                    status: 'skipped',
+                },
+                {
+                    sourceUuid: 'shared-uuid',
+                    sourceName: 'shared',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'analytics-uuid',
+                    sourceName: 'analytics',
+                    status: 'compiled',
+                },
+            ],
+        });
+    });
+
+    it('lists the project source and the sources of each connection when sources merge', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const offline = source('offline', 3);
+        h.plans[0].sources.push(offline);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'offline')
+                throw new DbtError('Synthetic manifest failure');
+            return {
+                manifest:
+                    dbtSource.name === 'shared'
+                        ? manifest(
+                              'shared_dimensions',
+                              'calendar',
+                              SupportedDbtAdapter.POSTGRES,
+                          )
+                        : manifest(
+                              'analytics_project',
+                              'orders',
+                              SupportedDbtAdapter.POSTGRES,
+                          ),
+                timings,
+            };
+        });
+
+        const compilation = await h.compiler.compile(h.input);
+
+        expect(compilation.compiledSources).toEqual({
+            strategy: 'merged_manifest',
+            sources: [
+                {
+                    sourceUuid: 'primary-uuid',
+                    sourceName: 'primary',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'shared-uuid',
+                    sourceName: 'shared',
+                    status: 'compiled',
+                },
+                {
+                    sourceUuid: 'offline-uuid',
+                    sourceName: 'offline',
+                    status: 'skipped',
+                },
+                {
+                    sourceUuid: 'analytics-uuid',
+                    sourceName: 'analytics',
+                    status: 'compiled',
+                },
+            ],
+        });
+    });
+
+    it('lists the sources of a connection that failed as skipped', async () => {
+        const h = harness({ extraCredentials: postgres });
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+
+        expect(compilation.compiledSources?.sources).toEqual([
+            {
+                sourceUuid: 'primary-uuid',
+                sourceName: 'primary',
+                status: 'compiled',
+            },
+            {
+                sourceUuid: 'shared-uuid',
+                sourceName: 'shared',
+                status: 'compiled',
+            },
+            {
+                sourceUuid: 'analytics-uuid',
+                sourceName: 'analytics',
+                status: 'skipped',
+            },
+        ]);
+    });
+
+    it('names no source when sources do not compile individually', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const offline = source('offline', 3);
+        h.plans[0].sources.push(offline);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'offline')
+                throw new DbtError('Synthetic manifest failure');
+            return {
+                manifest:
+                    dbtSource.name === 'shared'
+                        ? manifest(
+                              'shared_dimensions',
+                              'calendar',
+                              SupportedDbtAdapter.POSTGRES,
+                          )
+                        : manifest(
+                              'analytics_project',
+                              'orders',
+                              SupportedDbtAdapter.POSTGRES,
+                          ),
+                timings,
+            };
+        });
+
+        const compilation = await h.compiler.compile(h.input);
+        await collect(compilation.exploreStream);
+
+        expect(compilation.carry).toMatchObject({
+            dbtSourceUuids: ['offline-uuid'],
+        });
+        expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
+});
+
+describe('a bare join to a model of another source saved with a source prefix', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+
+    it('skips the join and names the prefixed name', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const { input } = compileInputWithPrimarySource(h);
+        h.projectModel.getPrefixedExploreNames.mockResolvedValue(
+            new Map([
+                [
+                    'primary_orders',
+                    [
+                        {
+                            sourceUuid: 'primary-uuid',
+                            exploreName: 'primary__primary_orders',
+                        },
+                    ],
+                ],
+            ]),
+        );
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'shared') {
+                const joining = manifest(
+                    'shared_dimensions',
+                    'calendar',
+                    SupportedDbtAdapter.POSTGRES,
+                );
+                (
+                    joining.nodes[
+                        'model.shared_dimensions.calendar'
+                    ] as DbtRawModelNode
+                ).meta = {
+                    joins: [
+                        {
+                            join: 'primary_orders',
+                            sql_on: '${calendar.id} = ${primary_orders.id}',
+                        },
+                    ],
+                };
+                return { manifest: joining, timings };
+            }
+            return {
+                manifest: manifest(
+                    dbtSource.name === 'primary'
+                        ? 'primary_project'
+                        : 'analytics_project',
+                    dbtSource.name === 'primary' ? 'primary_orders' : 'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+
+        const explores = await collect(
+            (await h.compiler.compile(input)).exploreStream,
+        );
+        const calendar = explores.find(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId ===
+                'model.shared_dimensions.calendar',
+        ) as Explore;
+
+        expect(calendar.joinedTables).toEqual([]);
+        expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+            'Join "primary_orders" to table "primary_orders" was skipped because a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: primary__primary_orders.',
+        ]);
+        expect(h.projectModel.getPrefixedExploreNames).toHaveBeenCalledWith(
+            'project',
+            'primary-uuid',
+            input.dbtSources,
+        );
     });
 });

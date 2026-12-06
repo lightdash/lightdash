@@ -19,6 +19,7 @@ import {
 import { useOrganization } from '../../../../hooks/organization/useOrganization';
 import { useGetSlack } from '../../../../hooks/slack/useSlack';
 import { useExplores } from '../../../../hooks/useExplores';
+import { useModelSourceCompileState } from '../../../../hooks/useModelSourceCompileState';
 import { useProject } from '../../../../hooks/useProject';
 import { useProjects } from '../../../../hooks/useProjects';
 import useApp from '../../../../providers/App/useApp';
@@ -60,9 +61,6 @@ const integrationFlags = (health: HealthState | undefined) => ({
 });
 
 type DbtConnection = Project['dbtConnection'] | undefined;
-
-const hasDbtConnection = (dbtConnection: DbtConnection): boolean =>
-    !!dbtConnection && dbtConnection.type !== DbtProjectType.NONE;
 
 export type ActionStatus = {
     isVisible: boolean;
@@ -157,6 +155,7 @@ const sourceControlStatus = ({
     isGithubConnected,
     isGitlabConnected,
     dbtConnection,
+    compilesModelSources,
 }: {
     projectUuid: string | null;
     hasGithub: boolean;
@@ -164,12 +163,10 @@ const sourceControlStatus = ({
     isGithubConnected: boolean;
     isGitlabConnected: boolean;
     dbtConnection: DbtConnection;
+    compilesModelSources: boolean;
 }): ActionStatus => ({
     isVisible: hasGithub || hasGitlab,
-    isComplete:
-        isGithubConnected ||
-        isGitlabConnected ||
-        hasDbtConnection(dbtConnection),
+    isComplete: isGithubConnected || isGitlabConnected || compilesModelSources,
     annotation: sourceControlAnnotation(
         isGithubConnected,
         isGitlabConnected,
@@ -236,6 +233,7 @@ const useActionStatuses = (
     ]);
 
     const dbtConnection = projectQuery.data?.dbtConnection;
+    const compileState = useModelSourceCompileState(projectUuid ?? undefined);
 
     return {
         isLoading,
@@ -262,6 +260,8 @@ const useActionStatuses = (
                 isGithubConnected,
                 isGitlabConnected: gitlabQuery.isSuccess,
                 dbtConnection,
+                compilesModelSources:
+                    compileState !== undefined && compileState !== 'cli_only',
             }),
             'connect-slack': slackStatus(hasSlack, slackQuery),
         },

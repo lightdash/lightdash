@@ -12,6 +12,7 @@ import {
 } from '@lightdash/common';
 import knex, { Knex } from 'knex';
 import { getTracker, MockClient, Tracker } from 'knex-mock-client';
+import { DatabaseError } from 'pg';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import {
     MetricsTreeEdgesTableName,
@@ -177,6 +178,73 @@ describe('CatalogModel', () => {
         tracker.reset();
         vi.restoreAllMocks();
         vi.clearAllMocks();
+    });
+
+    describe('indexCatalog', () => {
+        const indexOrders = () =>
+            model.indexCatalog(
+                MOCK_PROJECT_UUID,
+                { 'cached-orders': buildExplore('orders') },
+                [],
+                undefined,
+            );
+
+        beforeEach(() => {
+            tracker.on
+                .select('pg_advisory_xact_lock_shared')
+                .response({ rows: [{}] });
+            tracker.on.delete('catalog_search').response(1);
+        });
+
+        test('takes the source removal lock in the index transaction before deleting catalog rows', async () => {
+            tracker.on.insert('catalog_search').response([]);
+            tracker.on.delete('metrics_tree_edges').response(0);
+
+            await indexOrders();
+
+            expect(
+                tracker.history.all.slice(0, 3).map(({ sql }) => sql),
+            ).toEqual([
+                'SELECT pg_advisory_xact_lock_shared($1, project_id) FROM "projects" WHERE project_uuid = $2',
+                'delete from "catalog_search" where "project_uuid" = $1',
+                expect.stringContaining('insert into "catalog_search"'),
+            ]);
+            expect(tracker.history.all[0].bindings).toEqual([
+                7,
+                MOCK_PROJECT_UUID,
+            ]);
+            expect(loggerMocks.error).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['23503', 'catalog_search_cached_explore_uuid_foreign', false],
+            ['23503', 'catalog_search_project_uuid_foreign', true],
+            ['40P01', undefined, true],
+        ])(
+            'handles database error %s on %s from the index write',
+            async (code, constraint, shouldLog) => {
+                const error = new DatabaseError(
+                    'index write failed',
+                    0,
+                    'error',
+                );
+                error.code = code;
+                error.constraint = constraint;
+                tracker.on.insert('catalog_search').simulateErrorOnce(error);
+
+                await expect(indexOrders()).resolves.toEqual({
+                    catalogInserts: [],
+                    catalogFieldMap: {},
+                    numberOfCategoriesApplied: 0,
+                    ...(shouldLog ? {} : { keptCatalog: true }),
+                });
+
+                expect(tracker.history.insert).toHaveLength(1);
+                expect(loggerMocks.error).toHaveBeenCalledTimes(
+                    shouldLog ? 1 : 0,
+                );
+            },
+        );
     });
 
     describe('search instrumentation', () => {

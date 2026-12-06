@@ -38,6 +38,7 @@ import {
     ForbiddenError,
     getErrorMessage,
     getReviewItemProjectContextEntry,
+    getSkippedSourcesFailure,
     isAiAdminScopedProjectType,
     isDbtWriteToolName,
     isHiddenAiAgentReviewRootCause,
@@ -3321,7 +3322,16 @@ export class AiAgentAdminService extends BaseService {
 
             const job = await this.jobModel.get(compileJobUuid);
             switch (job.jobStatus) {
-                case JobStatusType.DONE:
+                case JobStatusType.DONE: {
+                    const skippedSourcesFailure = getSkippedSourcesFailure(
+                        job.jobResults,
+                    );
+                    if (skippedSourcesFailure !== null) {
+                        await failRemediation(
+                            `Preview project failed to compile: ${skippedSourcesFailure}`,
+                        );
+                        return;
+                    }
                     if (assertPublishAllowed) await assertPublishAllowed();
                     await this.aiAgentReviewClassifierModel.createRemediationEvent(
                         {
@@ -3342,6 +3352,7 @@ export class AiAgentAdminService extends BaseService {
                         assertPublishAllowed,
                     });
                     return;
+                }
                 case JobStatusType.ERROR:
                     await failRemediation('Preview project failed to compile');
                     return;

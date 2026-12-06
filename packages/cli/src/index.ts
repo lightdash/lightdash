@@ -1651,6 +1651,11 @@ ${styles.bold('Examples:')}
 `,
     )
     .option('--verbose', undefined, false)
+    .option(
+        '--ignore-source-errors',
+        'Allows refresh to succeed when a source fails to compile and is skipped',
+        false,
+    )
     .action(refreshHandler);
 
 program

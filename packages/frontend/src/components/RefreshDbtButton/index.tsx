@@ -14,7 +14,10 @@ import {
 } from '@mantine/core';
 import { IconChevronDown, IconRefresh } from '@tabler/icons-react';
 import { useEffect, useState, type FC } from 'react';
+import { Link } from 'react-router';
 import { useContentAsCodeSettings } from '../../features/contentAsCode/hooks/useContentAsCodeSettings';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
+import { useModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import { useProject } from '../../hooks/useProject';
 import { useProjectUuid } from '../../hooks/useProjectUuid';
 import { useRefreshServer } from '../../hooks/useRefreshServer';
@@ -113,6 +116,9 @@ const RefreshDbtButton: FC<{
     const [isLoading, setIsLoading] = useState(false);
     const ability = useAbilityContext();
     const isGitProject = useIsGitProject(projectUuid ?? '');
+    const compileState = useModelSourceCompileState(projectUuid);
+    const individualDbtSourceCompileEnabled =
+        useIndividualDbtSourceCompileEnabled();
     const { data: contentAsCodeSettings } =
         useContentAsCodeSettings(projectUuid);
     const [mode, setMode] = useState<RefreshMode>(() =>
@@ -148,7 +154,8 @@ const RefreshDbtButton: FC<{
         return null;
 
     if (
-        data?.dbtConnection?.type === DbtProjectType.NONE ||
+        (data?.dbtConnection?.type === DbtProjectType.NONE &&
+            compileState !== 'model_sources') ||
         data?.dbtConnection?.type === DbtProjectType.MANIFEST
     ) {
         if (data?.dbtConnection.hideRefreshButton) {
@@ -169,44 +176,69 @@ const RefreshDbtButton: FC<{
                     </Box>
                 </Popover.Target>
                 <Popover.Dropdown>
-                    <Text>
-                        This project is deployed using the CLI.
-                        <br />
-                        To keep your Lightdash project in sync with your source
-                        files,
-                        <br /> you need to either{' '}
-                        <Anchor
-                            href={
-                                'https://docs.lightdash.com/get-started/setup-lightdash/connect-project#2-import-a-dbt-project'
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            change your connection type
-                        </Anchor>
-                        , setup a{' '}
-                        <Anchor
-                            href={
-                                'https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy#automatically-deploy-your-changes-to-lightdash-using-a-github-action'
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            GitHub action
-                        </Anchor>
-                        <br />
-                        or, run{' '}
-                        <Anchor
-                            href={
-                                'https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy#lightdash-deploy-syncs-the-changes-in-your-dbt-project-to-lightdash'
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            lightdash deploy
-                        </Anchor>
-                        from your command line.
-                    </Text>
+                    {individualDbtSourceCompileEnabled &&
+                    compileState === 'cli_only' ? (
+                        <Text>
+                            Lightdash reads no model sources for this project.
+                            Add one in{' '}
+                            <Anchor
+                                component={Link}
+                                to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`}
+                            >
+                                project settings
+                            </Anchor>
+                            , or deploy with the{' '}
+                            <Anchor
+                                href={
+                                    'https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy#lightdash-deploy-syncs-the-changes-in-your-dbt-project-to-lightdash'
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                Lightdash CLI
+                            </Anchor>
+                            .
+                        </Text>
+                    ) : (
+                        <Text>
+                            This project is deployed using the CLI.
+                            <br />
+                            To keep your Lightdash project in sync with your
+                            source files,
+                            <br /> you need to either{' '}
+                            <Anchor
+                                href={
+                                    'https://docs.lightdash.com/get-started/setup-lightdash/connect-project#2-import-a-dbt-project'
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                change your connection type
+                            </Anchor>
+                            , setup a{' '}
+                            <Anchor
+                                href={
+                                    'https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy#automatically-deploy-your-changes-to-lightdash-using-a-github-action'
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                GitHub action
+                            </Anchor>
+                            <br />
+                            or, run{' '}
+                            <Anchor
+                                href={
+                                    'https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy#lightdash-deploy-syncs-the-changes-in-your-dbt-project-to-lightdash'
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                lightdash deploy
+                            </Anchor>
+                            from your command line.
+                        </Text>
+                    )}
                 </Popover.Dropdown>
             </Popover>
         );

@@ -1856,6 +1856,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ProjectDbtSourcesController.getProjectDbtSource': [
         AgentCapability.ReadDiscover,
     ],
+    'ProjectDbtSourcesController.getProjectCliDeployedExplores': [
+        AgentCapability.ReadDiscover,
+    ],
     'ProjectDbtSourcesController.listProjectDbtSources': [
         AgentCapability.ReadDiscover,
     ],

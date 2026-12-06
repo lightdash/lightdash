@@ -5,6 +5,7 @@ import {
 } from '@lightdash/common';
 import { TextInput, Flex, Stack, Title, Avatar, Box } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
 import DocumentationHelpButton from '../DocumentationHelpButton';
@@ -71,6 +72,7 @@ export const ProjectForm: FC<Props> = ({
 }) => {
     const form = useFormContext();
     const { savedProject } = useProjectFormContext();
+    const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
     const warehouse = form.values.warehouse.type;
     const isNative = isNativeDbtConnection(form.values.dbt);
 
@@ -232,7 +234,8 @@ export const ProjectForm: FC<Props> = ({
                         savedProject.dbtConnection,
                     )}
                     addDisabledReason={
-                        isNativeDbtConnection(savedProject.dbtConnection)
+                        isNativeDbtConnection(savedProject.dbtConnection) &&
+                        !sourcesCanBeLightdashYaml
                             ? 'More sources need dbt projects. A Lightdash YAML project has one source for now.'
                             : undefined
                     }

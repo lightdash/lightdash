@@ -3,9 +3,22 @@ import {
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
 
+export const boundConnectionUuid = (
+    bindings: DbtSourceBindings,
+    source: ProjectDbtSourceSummary,
+    firstSourceCanMove: boolean,
+): string | undefined =>
+    source.isPrimary && !firstSourceCanMove
+        ? undefined
+        : (bindings.sources.find(
+              (binding) =>
+                  binding.projectDbtSourceUuid === source.projectDbtSourceUuid,
+          )?.warehouseConnectionUuid ?? undefined);
+
 export const sourcesByConnection = (
     bindings: DbtSourceBindings,
     sources: ProjectDbtSourceSummary[],
+    firstSourceCanMove: boolean,
 ): Map<string, ProjectDbtSourceSummary[]> => {
     const originalUuid = bindings.connections.find(
         (connection) => connection.isOriginal,
@@ -17,14 +30,9 @@ export const sourcesByConnection = (
         ]),
     );
     sources.forEach((source) => {
-        const boundUuid = source.isPrimary
-            ? undefined
-            : bindings.sources.find(
-                  (binding) =>
-                      binding.projectDbtSourceUuid ===
-                      source.projectDbtSourceUuid,
-              )?.warehouseConnectionUuid;
-        const connectionUuid = boundUuid ?? originalUuid;
+        const connectionUuid =
+            boundConnectionUuid(bindings, source, firstSourceCanMove) ??
+            originalUuid;
         if (connectionUuid) usage.get(connectionUuid)?.push(source);
     });
     return usage;

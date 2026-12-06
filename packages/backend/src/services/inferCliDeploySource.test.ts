@@ -1,4 +1,10 @@
-import { ConflictError, WarehouseTypes, type Explore } from '@lightdash/common';
+import {
+    ConflictError,
+    InlineErrorType,
+    WarehouseTypes,
+    type Explore,
+    type ExploreError,
+} from '@lightdash/common';
 import { inferCliDeploySource } from './inferCliDeploySource';
 import { validExplore } from './ProjectService/ProjectService.mock';
 
@@ -36,6 +42,9 @@ const setup = () => {
                 type: WarehouseTypes.POSTGRES,
                 dbname: 'warehouse',
             }),
+            getPrimaryDbtSourceBinding: vi
+                .fn()
+                .mockResolvedValue(null as string | null),
         },
         projectDbtSourcesModel: {
             getSourcesWithBindings: vi.fn().mockResolvedValue([
@@ -59,7 +68,10 @@ const setup = () => {
         projectUuid: 'project',
         explores: [explore('orders')],
         dbtModelNames: undefined as string[] | undefined,
-        cliDeploy: { sourceUuid: null, target: null },
+        cliDeploy: {
+            sourceUuid: null as string | null,
+            target: null,
+        },
     };
     return { models, args };
 };
@@ -599,5 +611,359 @@ test('uses server-verified legacy primary names as source evidence', async () =>
     await expect(inferCliDeploySource(models, args)).resolves.toMatchObject({
         sourceUuid: 'primary',
         method: 'package_match',
+    });
+});
+
+describe('a project whose models are only in its sources', () => {
+    const modelSourcesMessage = (
+        reason: string,
+    ) => `This deploy was not saved and nothing in the project changed.
+The project has several dbt sources and Lightdash could not tell which one these explores belong to: ${reason}.
+
+This project has no dbt connection of its own, so each deploy must match one of its sources. To fix it, add the repository you deploy from as a source in the project settings: Lightdash then compiles it, and you do not need to deploy it. To keep deploying it with the Lightdash CLI, add a source that the Lightdash CLI deploys in the project settings, then deploy with --source <source name>. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
+
+Sources in this project: Replica models.`;
+
+    test('lists only the sources that exist when no source matches', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({});
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: modelSourcesMessage(
+                'no source in this project provides the dbt project analytics',
+            ),
+        });
+    });
+
+    test('keeps the project own CLI explores as a deploy target, like a CLI project with sources', async () => {
+        const { models, args } = setup();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({
+            sourceUuid: 'primary',
+            method: 'package_match',
+        });
+        expect(loadCompileState).not.toHaveBeenCalled();
+    });
+
+    test('keeps the old text for a CLI project with sources when the flag is off', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({});
+        const loadCompileState = vi.fn(async () => 'cli_only' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'no source in this project provides the dbt project analytics',
+            ),
+        });
+    });
+});
+
+describe('a source that the Lightdash CLI deploys', () => {
+    const cliRow = {
+        projectDbtSourceUuid: 'marketing-cli',
+        name: 'marketing_cli',
+        warehouseConnectionUuid: null,
+        warehouseLocation: { database: null, schema: null },
+        dbtConnection: { type: 'none' },
+    };
+    const pulledRow = {
+        projectDbtSourceUuid: 'extra',
+        name: 'Replica models',
+        warehouseConnectionUuid: null,
+        warehouseLocation: { database: 'other', schema: null },
+    };
+    const withCliRow = () => {
+        const { models, args } = setup();
+        models.projectDbtSourcesModel.getSourcesWithBindings.mockResolvedValue([
+            pulledRow,
+            cliRow,
+        ]);
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'extra'),
+        });
+        args.explores = [explore('campaigns', undefined, 'marketing')];
+        return { models, args };
+    };
+
+    test('takes the first deploy when it names the CLI source', async () => {
+        const { models, args } = withCliRow();
+
+        await expect(
+            inferCliDeploySource(models, {
+                ...args,
+                cliDeploy: { sourceUuid: 'marketing-cli', target: null },
+            }),
+        ).resolves.toMatchObject({
+            sourceUuid: 'marketing-cli',
+            method: 'explicit',
+            droppedExploreCount: 0,
+        });
+    });
+
+    test('finds the CLI source from its saved explores when a later deploy names no source', async () => {
+        const { models, args } = withCliRow();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'extra'),
+            campaigns: explore('campaigns', 'marketing-cli', 'marketing'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            {
+                sourceUuid: 'marketing-cli',
+                method: 'package_match',
+            },
+        );
+    });
+
+    test('refuses a first deploy that names no source, and says how to add a CLI source', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                'add a source that the Lightdash CLI deploys in the project settings, then deploy with --source <source name>',
+            ),
+        });
+    });
+
+    const cliSourcesAdvice =
+        'To deploy to a source that the Lightdash CLI deploys, run "lightdash deploy --source <source name>". Sources that the Lightdash CLI deploys: marketing_cli.';
+
+    test('names the CLI sources when it refuses a deploy while the project has its own dbt connection', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => true);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: `This deploy was not saved and nothing in the project changed.
+The project has several dbt sources and Lightdash could not tell which one these explores belong to: no source in this project provides the dbt project marketing.
+
+To fix it, make sure each dbt project has a distinct name in its dbt_project.yml, and that the repository you are deploying from is added as a dbt source in the project settings. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
+
+${cliSourcesAdvice}
+
+Sources in this project: Core models, Replica models, marketing_cli.`,
+        });
+    });
+
+    test('names the CLI sources when it refuses a deploy to a project whose models are only in its sources', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => true);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                `then deploy again.\n\n${cliSourcesAdvice}\n\nSources in this project: Replica models, marketing_cli.`,
+            ),
+        });
+    });
+
+    test('keeps the old text for a CLI source row when the flag is off', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => false);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'no source in this project provides the dbt project marketing',
+            ).replace('Replica models.', 'Replica models, marketing_cli.'),
+        });
+    });
+});
+
+describe('a project whose first source was removed', () => {
+    const withoutFirstSource = () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            refunds: explore('refunds', 'extra', 'finance'),
+        });
+        args.explores = [explore('orders', undefined, 'unlisted')];
+        args.cliDeploy = { sourceUuid: 'primary', target: null };
+        return { models, args };
+    };
+
+    test('refuses a deploy that names the first source when no source provides its dbt project', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                'no source in this project provides the dbt project unlisted',
+            ),
+        });
+    });
+
+    test('keeps the deploy that names the first source while the project has its own dbt connection', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({ sourceUuid: 'primary', method: 'explicit' });
+    });
+
+    test('keeps the deploy that names the first source when the flag is off', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(async () => 'cli_only' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({ sourceUuid: 'primary', method: 'explicit' });
+    });
+});
+
+describe('a first source bound to another connection', () => {
+    const tiedOnPackage = (individualDbtSourceCompile: boolean) => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            old: explore('old', 'primary'),
+            extra: explore('extra', 'extra'),
+        });
+        models.projectModel.getPrimaryDbtSourceBinding.mockResolvedValue(
+            'finance-connection',
+        );
+        models.warehouseConnectionModel.getProject.mockResolvedValue({
+            projectUuid: 'project',
+        });
+        models.warehouseConnectionModel.getCredentials.mockResolvedValue({
+            type: WarehouseTypes.POSTGRES,
+            dbname: 'finance_db',
+        });
+        args.explores = [explore('new_model')];
+        args.explores[0].tables.new_model.database = 'finance_db';
+        return {
+            models: {
+                ...models,
+                isIndividualDbtSourceCompileEnabled: vi
+                    .fn()
+                    .mockResolvedValue(individualDbtSourceCompile),
+            },
+            args,
+        };
+    };
+
+    test('breaks a package tie with the database of the bound connection', async () => {
+        const { models, args } = tiedOnPackage(true);
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            { sourceUuid: 'primary', method: 'database_tiebreak' },
+        );
+        expect(
+            models.warehouseConnectionModel.getCredentials,
+        ).toHaveBeenCalledWith(
+            { projectUuid: 'project' },
+            'finance-connection',
+        );
+    });
+
+    test('keeps the original connection database when the flag is off', async () => {
+        const { models, args } = tiedOnPackage(false);
+
+        await expect(inferCliDeploySource(models, args)).rejects.toMatchObject({
+            statusCode: 409,
+        });
+        expect(
+            models.warehouseConnectionModel.getCredentials,
+        ).not.toHaveBeenCalled();
+    });
+});
+
+describe("another source's name conflict", () => {
+    const conflictExplore = (
+        name: string,
+        sourceUuid?: string,
+    ): ExploreError & { dbtSourceUuid?: string } => ({
+        name,
+        label: name,
+        errors: [
+            {
+                type: InlineErrorType.EXPLORE_NAME_COLLISION,
+                message: 'Model "customers" cannot use explore name.',
+            },
+        ],
+        ...(sourceUuid ? { dbtSourceUuid: sourceUuid } : {}),
+    });
+
+    test('takes a deploy that names no source when the conflict error explores carry their source', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'primary'),
+            extra__customers__conflict: conflictExplore(
+                'extra__customers__conflict',
+                'extra',
+            ),
+            joiner: conflictExplore('joiner', 'extra'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            { sourceUuid: 'primary', method: 'package_match' },
+        );
+    });
+
+    test('still refuses a deploy that names no source while saved conflict error explores carry no source', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'primary'),
+            joiner: conflictExplore('joiner'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'the saved explores do not identify their dbt source; refresh the project in Lightdash',
+            ),
+        });
     });
 });
