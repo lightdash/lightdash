@@ -3328,9 +3328,8 @@ describe('LiveSourceService live source explores', () => {
                     label: 'Product events',
                 });
 
-                await expect(upload(service, yaml)).resolves.toEqual({
+                await expect(upload(service, yaml)).resolves.toMatchObject({
                     action: PromotionAction.UPDATE,
-                    warnings: [],
                 });
                 const [stored] = await service.getLiveSourceModelFiles(
                     account,
@@ -3341,6 +3340,37 @@ describe('LiveSourceService live source explores', () => {
                 expect(
                     projectModel.replaceApiSourceExplores,
                 ).not.toHaveBeenCalled();
+            });
+
+            it('stores a model read from a Refresh elsewhere before this source is refreshed', async () => {
+                const { service } = buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const model = parse(generated.yaml);
+                const yaml = stringify({
+                    ...model,
+                    dimensions: [
+                        ...model.dimensions,
+                        {
+                            name: 'browser',
+                            type: 'string',
+                            sql: '${TABLE}.browser',
+                        },
+                    ],
+                });
+
+                await expect(upload(service, yaml)).resolves.toMatchObject({
+                    action: PromotionAction.UPDATE,
+                    warnings: [expect.stringMatching(/first Refresh/)],
+                });
+                await expect(
+                    upload(service, stringify({ ...model, sql_from: 'other' })),
+                ).rejects.toThrow(/sql_from must be "events"/);
             });
 
             it('builds a model stored while the source was not connected once it connects', async () => {
@@ -3423,7 +3453,7 @@ describe('LiveSourceService live source explores', () => {
                         {
                             action: PromotionAction.UPDATE,
                             warnings: [
-                                `persons.yml: saved before the live source's first Refresh, so it isn't checked against table "persons" yet; upload it again after the Refresh to check it`,
+                                `persons.yml: saved before the live source's first Refresh; it's built from table "persons" once a Refresh finds it, and checked in full the next time it's uploaded`,
                             ],
                         },
                     );

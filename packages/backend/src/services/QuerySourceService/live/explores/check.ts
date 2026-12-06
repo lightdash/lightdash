@@ -376,12 +376,20 @@ const checkLiveSourceModelShape = ({
  * know yet, as before its first Refresh: what can be checked without the
  * table. The build uses it once a Refresh finds the table.
  */
-export const checkUnrefreshedLiveSourceModelYaml = (args: {
+export const checkUnrefreshedLiveSourceModelYaml = ({
+    table,
+    ...args
+}: {
     yaml: string;
     exploreName: string;
     sourceName: string;
+    /** The table a declared model reads, known before any Refresh. */
+    table?: string;
 }): LightdashModel => {
     const { model, problems } = checkLiveSourceModelShape(args);
+    if (table !== undefined && model.sql_from !== table) {
+        problems.push(`sql_from must be "${table}"`);
+    }
     problems.push(...getCustomSqlProblems(model, toFields(model)));
     return problems.length > 0 ? failModelYaml(problems) : model;
 };
