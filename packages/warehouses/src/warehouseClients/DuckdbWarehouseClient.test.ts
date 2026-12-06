@@ -20,6 +20,9 @@ import {
 } from './DuckdbWarehouseClient';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 
+const CANARY_FILE_READ_SQL =
+    "SELECT * FROM read_text('/tmp/lightdash-canary/../canary.txt')";
+
 const createInstanceMock = vi.fn();
 
 const duckdbS3Credentials = {
@@ -3270,8 +3273,16 @@ describe('DuckdbWarehouseClient', () => {
             'current_setting',
             'duckdb_settings',
             'duckdb_secrets',
+            'which_secret',
             'query',
             'query_table',
+            'json_serialize_sql',
+            'json_deserialize_sql',
+            'json_execute_serialized_sql',
+            'write_log',
+            'enable_logging',
+            'disable_logging',
+            'truncate_duckdb_logs',
         ])('should reject queries with %s()', async (blockedFunction) => {
             const streamMock = vi.fn(async () =>
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
@@ -3304,10 +3315,12 @@ describe('DuckdbWarehouseClient', () => {
             'read_text',
             'read_blob',
             'read_xlsx',
+            'read_duckdb',
             'parquet_scan',
             'parquet_metadata',
             'parquet_schema',
             'parquet_file_metadata',
+            'parquet_full_metadata',
             'parquet_kv_metadata',
             'parquet_bloom_probe',
             'sniff_csv',
@@ -3332,6 +3345,97 @@ describe('DuckdbWarehouseClient', () => {
                 client.runQuery(`SELECT * FROM ${blockedFunction}('/tmp/a')`),
             ).rejects.toThrow(
                 `SQL validation error: function '${blockedFunction}' is not allowed`,
+            );
+            expect(extractStatementsMock).not.toHaveBeenCalled();
+            expect(streamMock).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            {
+                name: 'a serialized file read',
+                sql: "SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM read_text(''/tmp/lightdash-canary'')'))",
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a chr()-encoded serialized file read',
+                sql: `SELECT * FROM json_execute_serialized_sql(json_serialize_sql(${[
+                    ...CANARY_FILE_READ_SQL,
+                ]
+                    .map((char) => `chr(${char.charCodeAt(0)})`)
+                    .join(' || ')}))`,
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a pre-built serialized tree',
+                sql: `SELECT * FROM json_execute_serialized_sql('{"error":false,"statements":[]}')`,
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a deserialized tree',
+                sql: `SELECT json_deserialize_sql('{"error":false,"statements":[]}')`,
+                blockedFunction: 'json_deserialize_sql',
+            },
+            {
+                name: 'a quoted, schema-qualified, mixed-case wrapper',
+                sql: `SELECT * FROM main."JSON_Execute_Serialized_SQL"('{}')`,
+                blockedFunction: 'JSON_Execute_Serialized_SQL',
+            },
+            {
+                name: 'a secret lookup',
+                sql: "SELECT * FROM which_secret('s3://lightdash-canary/x', 's3')",
+                blockedFunction: 'which_secret',
+            },
+        ])(
+            'should reject $name before DuckDB parses it',
+            async ({ sql, blockedFunction }) => {
+                const streamMock = vi.fn(async () =>
+                    getMockStreamResult(
+                        [[{ val: 1 }]],
+                        [DUCKDB_TYPE_IDS.INTEGER],
+                    ),
+                );
+                const extractStatementsMock = createMockExtractStatements();
+
+                createInstanceMock.mockResolvedValue(
+                    createMockConnection(streamMock, vi.fn(), {
+                        extractStatements: extractStatementsMock,
+                    }),
+                );
+
+                const client = new DuckdbWarehouseClient();
+                await expect(client.runQuery(sql)).rejects.toThrow(
+                    `SQL validation error: function '${blockedFunction}' is not allowed`,
+                );
+                expect(extractStatementsMock).not.toHaveBeenCalled();
+                expect(streamMock).not.toHaveBeenCalled();
+            },
+        );
+
+        it('should reject serialized SQL wrappers on pre-aggregate clients', async () => {
+            const streamMock = vi.fn(async () =>
+                getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
+            );
+            const extractStatementsMock = createMockExtractStatements();
+
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(streamMock, vi.fn(), {
+                    extractStatements: extractStatementsMock,
+                }),
+            );
+
+            const client =
+                DuckdbWarehouseClient.createForPreAggregate(
+                    duckdbS3Credentials,
+                );
+            await expect(
+                client.runQuery(
+                    `SELECT * FROM json_execute_serialized_sql(json_serialize_sql('${CANARY_FILE_READ_SQL.replace(
+                        /'/g,
+                        "''",
+                    )}'))`,
+                ),
+            ).rejects.toThrow(
+                "SQL validation error: function 'json_execute_serialized_sql' is not allowed",
             );
             expect(extractStatementsMock).not.toHaveBeenCalled();
             expect(streamMock).not.toHaveBeenCalled();
