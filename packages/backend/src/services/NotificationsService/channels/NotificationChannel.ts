@@ -22,12 +22,20 @@ export type NotificationContent = NotificationWords & {
     subject: NotificationSubject;
 };
 
+/** In the order they happened. */
+export type NotificationContents = [
+    NotificationContent,
+    ...NotificationContent[],
+];
+
 export interface SwitchableChannel {
+    /** A recipient's messages wait this long after the first one, then go out together. */
+    readonly digestWindowMinutes: number;
     isAvailable(organizationUuid: UUID): Promise<boolean>;
-    /** Throwing means the message failed. */
+    /** Throwing means the messages failed. */
     send(
         recipient: SessionUser,
-        content: NotificationContent,
+        contents: NotificationContents,
     ): Promise<Exclude<NotificationMessageOutcome, { status: 'failed' }>>;
 }
 

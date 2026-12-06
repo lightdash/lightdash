@@ -17,6 +17,7 @@ import {
     type DashboardDAO,
     type HandleNotificationEventPayload,
     type LightdashUser,
+    type NotificationDigestKey,
     type NotificationEvent,
     type NotificationPreference,
     type PossibleAbilities,
@@ -39,6 +40,7 @@ import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { InAppChannel } from './channels/InAppChannel';
 import type {
     NotificationContent,
+    NotificationContents,
     SwitchableChannel,
 } from './channels/NotificationChannel';
 import { NotificationsService } from './NotificationsService';
@@ -141,19 +143,26 @@ const spacePermissionService = {
 };
 
 class RecordingChannel implements SwitchableChannel {
+    readonly digestWindowMinutes = 5;
+
     available = true;
 
     failsFor: string | null = null;
 
-    sent: { userUuid: string; content: NotificationContent }[] = [];
+    whileSending: (() => Promise<void>) | null = null;
+
+    sent: { userUuid: string; contents: NotificationContent[] }[] = [];
 
     async isAvailable() {
         return this.available;
     }
 
-    async send({ userUuid }: SessionUser, content: NotificationContent) {
+    async send({ userUuid }: SessionUser, contents: NotificationContents) {
         if (userUuid === this.failsFor) throw new Error('Mailbox is full');
-        this.sent.push({ userUuid, content });
+        const { whileSending } = this;
+        this.whileSending = null;
+        await whileSending?.();
+        this.sent.push({ userUuid, contents });
         return { status: 'sent' as const };
     }
 }
@@ -163,6 +172,7 @@ let transaction: Knex.Transaction;
 let service: NotificationsService;
 let channel: RecordingChannel;
 let queuedJobs: HandleNotificationEventPayload[];
+let digests: Map<string, { key: NotificationDigestKey; runAt: Date }>;
 let queueIsDown: boolean;
 let dashboard: DashboardDAO;
 let deleted: { comment: boolean; dashboard: boolean };
@@ -190,6 +200,7 @@ beforeEach(async () => {
     await transaction(NotificationsTableName).delete();
     channel = new RecordingChannel();
     queuedJobs = [];
+    digests = new Map();
     queueIsDown = false;
     dashboard = createDashboard('tab');
     deleted = { comment: false, dashboard: false };
@@ -204,6 +215,12 @@ beforeEach(async () => {
                 if (queueIsDown) throw new Error('Queue is down');
                 queuedJobs.push(payload as HandleNotificationEventPayload);
                 return { jobId: 'job' };
+            },
+            // Like the job key: one waiting job per recipient and channel
+            scheduleNotificationDigest: async (key, runAt) => {
+                const id = JSON.stringify(key);
+                digests.set(id, digests.get(id) ?? { key, runAt });
+                return { jobId: id };
             },
         },
         userModel: {
@@ -447,8 +464,18 @@ describe('comment notifications', () => {
     const turnOnCommentEmails = () =>
         service.updateOrganizationPreference(admin, commentEmails(true));
 
-    const runQueuedJobs = () =>
+    const handleEvents = () =>
         Promise.all(queuedJobs.map((job) => service.handleEvent(job)));
+
+    const closeWindows = () =>
+        Promise.all(
+            [...digests.values()].map(({ key }) => service.sendDigest(key)),
+        );
+
+    const runQueuedJobs = async () => {
+        await handleEvents();
+        await closeWindows();
+    };
 
     const sentTo = () => channel.sent.map(({ userUuid }) => userUuid).sort();
 
@@ -562,7 +589,10 @@ describe('comment notifications', () => {
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([EDITOR, VIEWER].sort());
-        expect(channel.sent[0].content).toEqual({
+        expect(channel.sent.map(({ contents }) => contents.length)).toEqual([
+            1, 1,
+        ]);
+        expect(channel.sent[0].contents[0]).toEqual({
             action: 'Ada Lovelace mentioned you',
             title: 'Ada Lovelace mentioned you in "Weekly revenue"',
             body: 'Is this right?',
@@ -593,7 +623,7 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        expect(channel.sent[0].content.link.path).toBe(
+        expect(channel.sent[0].contents[0].link.path).toBe(
             '/projects/project/dashboards/dashboard/view?tileUuid=tile',
         );
     });
@@ -745,6 +775,141 @@ describe('comment notifications', () => {
         ).resolves.toBeUndefined();
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({});
+    });
+
+    describe('by email', () => {
+        const mentionIn = (commentUuid: string, userUuid: string) => ({
+            ...commentMentioning(userUuid),
+            eventKey: notificationEventKeySchema.parse(commentUuid),
+            source: { commentUuid },
+        });
+
+        const storedMessages = async () =>
+            (
+                await transaction(NotificationMessagesTableName)
+                    .where({ organization_uuid: ORGANIZATION })
+                    .orderBy('status')
+            ).map(({ user_uuid, status, status_reason }) => ({
+                userUuid: user_uuid,
+                status,
+                reason: status_reason,
+            }));
+
+        beforeEach(turnOnCommentEmails);
+
+        it('wait five minutes from the first, while in-app notifications appear at once', async () => {
+            const before = Date.now();
+            await service.raise(mentionIn('first', EDITOR));
+            await handleEvents();
+            await service.raise(mentionIn('second', EDITOR));
+            await handleEvents();
+
+            expect(await bellOf(EDITOR)).toHaveLength(2);
+            expect(sentTo()).toEqual([]);
+            expect(await storedStatuses()).toEqual({ [EDITOR]: 'waiting' });
+            const [{ runAt }] = [...digests.values()];
+            expect(digests.size).toBe(1);
+            expect(runAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60_000);
+            expect(runAt.getTime() - Date.now()).toBeLessThanOrEqual(
+                5 * 60_000,
+            );
+        });
+
+        it('go out as one email listing every mention in the window', async () => {
+            await Promise.all(
+                ['first', 'second', 'third'].map((comment) =>
+                    service.raise(mentionIn(comment, EDITOR)),
+                ),
+            );
+            await runQueuedJobs();
+
+            expect(channel.sent).toEqual([
+                {
+                    userUuid: EDITOR,
+                    contents: [
+                        expect.objectContaining({ body: 'Is this right?' }),
+                        expect.objectContaining({ body: 'Is this right?' }),
+                        expect.objectContaining({ body: 'Is this right?' }),
+                    ],
+                },
+            ]);
+            expect(await storedMessages()).toEqual(
+                Array(3).fill({
+                    userUuid: EDITOR,
+                    status: 'sent',
+                    reason: null,
+                }),
+            );
+        });
+
+        it('put a mention that arrives while sending in the next email', async () => {
+            await service.raise(mentionIn('first', EDITOR));
+            await runQueuedJobs();
+            await service.raise(mentionIn('second', EDITOR));
+            await handleEvents();
+            channel.whileSending = async () => {
+                await service.raise(mentionIn('third', EDITOR));
+                await handleEvents();
+            };
+
+            await closeWindows();
+            expect(await storedMessages()).toEqual([
+                { userUuid: EDITOR, status: 'sent', reason: null },
+                { userUuid: EDITOR, status: 'sent', reason: null },
+                { userUuid: EDITOR, status: 'waiting', reason: null },
+            ]);
+            await closeWindows();
+            await closeWindows();
+
+            expect(channel.sent.map(({ contents }) => contents.length)).toEqual(
+                [1, 1, 1],
+            );
+            expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+        });
+
+        it.each<[string, () => Promise<void>, string]>([
+            [
+                'the recipient turned emails off',
+                async () => {
+                    await service.updateUserPreference(
+                        accountOf(EDITOR),
+                        commentEmails(false),
+                    );
+                },
+                'turned_off',
+            ],
+            [
+                'the organization turned emails off',
+                async () => {
+                    await service.updateOrganizationPreference(
+                        admin,
+                        commentEmails(false),
+                    );
+                },
+                'turned_off',
+            ],
+            [
+                'the comment was deleted',
+                async () => {
+                    deleted.comment = true;
+                },
+                'content_deleted',
+            ],
+        ])(
+            'are skipped when %s during the window',
+            async (_, change, reason) => {
+                await service.raise(mentionIn('first', EDITOR));
+                await handleEvents();
+                await change();
+                await closeWindows();
+
+                expect(sentTo()).toEqual([]);
+                expect(await bellOf(EDITOR)).toHaveLength(1);
+                expect(await storedMessages()).toEqual([
+                    { userUuid: EDITOR, status: 'skipped', reason },
+                ]);
+            },
+        );
     });
 
     it('does not fail the caller when the queue is down', async () => {

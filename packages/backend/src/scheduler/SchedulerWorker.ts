@@ -1092,6 +1092,9 @@ export class SchedulerWorker extends SchedulerTask {
             [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: async (payload) => {
                 await this.notificationsService.handleEvent(payload);
             },
+            [SCHEDULER_TASKS.SEND_NOTIFICATION_DIGEST]: async (payload) => {
+                await this.notificationsService.sendDigest(payload);
+            },
             [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: async (
                 payload,
             ) => {

@@ -55,6 +55,7 @@ import {
     type AgentWorkMarker,
     type CompactUsageEventsPayload,
     type DownloadAsyncQueryResultsPayload,
+    type NotificationDigestKey,
     type PreAggregateSchedulerDetails,
     type SchedulerCreateProjectWithCompilePayload,
     type SchedulerIndexCatalogJobPayload,
@@ -1637,6 +1638,23 @@ export class SchedulerClient {
             },
         });
 
+        return { jobId };
+    }
+
+    /** An earlier run time for the same recipient and channel stays, so later messages join it. */
+    async scheduleNotificationDigest(key: NotificationDigestKey, runAt: Date) {
+        const graphileClient = await this.graphileUtils;
+        const { id: jobId } = await graphileClient.addJob(
+            SCHEDULER_TASKS.SEND_NOTIFICATION_DIGEST,
+            key,
+            {
+                runAt,
+                maxAttempts: 3,
+                priority: JobPriority.LOW,
+                jobKey: `notification-digest:${key.channel}:${key.organizationUuid}:${key.userUuid}`,
+                jobKeyMode: 'preserve_run_at',
+            },
+        );
         return { jobId };
     }
 

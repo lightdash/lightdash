@@ -7,6 +7,8 @@ import {
     NotificationContentReview,
     NotificationDashboardComment,
     NotificationInApp,
+    type NotificationDigestKey,
+    type NotificationEvent,
     type NotificationEventKey,
     type NotificationReason,
     type NotificationSubjectRef,
@@ -46,11 +48,6 @@ export type RecordNotification = {
     title: string;
     message: string;
     path: string;
-};
-
-export type NotificationMessageKey = {
-    notificationUuid: UUID;
-    channel: SwitchableChannelId;
 };
 
 export class NotificationsModel {
@@ -282,42 +279,84 @@ export class NotificationsModel {
         });
     }
 
-    /** Returns false when an earlier run already claimed the message. */
-    async claimMessage({
+    /** Adding the same message again keeps the first one. */
+    async addWaitingMessage({
         notificationUuid,
-        channel,
-        organizationUuid,
-        userUuid,
-    }: NotificationMessageKey & {
-        organizationUuid: UUID;
-        userUuid: UUID;
-    }): Promise<boolean> {
-        const claimed = await this.database(NotificationMessagesTableName)
+        event,
+        ...recipient
+    }: NotificationDigestKey & {
+        notificationUuid: UUID;
+        event: NotificationEvent;
+    }): Promise<void> {
+        await this.database(NotificationMessagesTableName)
             .insert({
                 notification_uuid: notificationUuid,
-                channel,
-                organization_uuid: organizationUuid,
-                user_uuid: userUuid,
-                status: 'sending',
+                channel: recipient.channel,
+                organization_uuid: recipient.organizationUuid,
+                user_uuid: recipient.userUuid,
+                status: 'waiting',
                 status_reason: null,
+                event: JSON.stringify(event),
             })
             .onConflict(['notification_uuid', 'channel'])
-            .ignore()
+            .ignore();
+    }
+
+    async getWaitingMessages(
+        recipient: NotificationDigestKey,
+    ): Promise<{ notificationUuid: UUID; event: unknown }[]> {
+        const rows = await this.database(NotificationMessagesTableName)
+            .select('notification_uuid', 'event')
+            .where(NotificationsModel.toDigestColumns(recipient))
+            .andWhere('status', 'waiting')
+            .orderBy('created_at');
+        return rows.map((row) => ({
+            notificationUuid: row.notification_uuid,
+            event: row.event,
+        }));
+    }
+
+    /** Returns the messages this call claimed, leaving out any claimed elsewhere. */
+    async claimMessages(
+        recipient: NotificationDigestKey,
+        notificationUuids: UUID[],
+    ): Promise<UUID[]> {
+        const claimed = await this.database(NotificationMessagesTableName)
+            .where(NotificationsModel.toDigestColumns(recipient))
+            .andWhere('status', 'waiting')
+            .whereIn('notification_uuid', notificationUuids)
+            .update({ status: 'sending', claimed_at: new Date() })
             .returning('notification_uuid');
-        return claimed.length > 0;
+        return claimed.map((row) => row.notification_uuid);
     }
 
     async recordMessageOutcome(
-        { notificationUuid, channel }: NotificationMessageKey,
+        {
+            channel,
+            notificationUuids,
+        }: { channel: SwitchableChannelId; notificationUuids: UUID[] },
         outcome: NotificationMessageOutcome,
     ): Promise<void> {
         await this.database(NotificationMessagesTableName)
-            .where({ notification_uuid: notificationUuid, channel })
+            .where({ channel })
+            .whereIn('notification_uuid', notificationUuids)
             .update({
                 status: outcome.status,
                 status_reason:
                     outcome.status === 'sent' ? null : outcome.reason,
             });
+    }
+
+    private static toDigestColumns({
+        organizationUuid,
+        userUuid,
+        channel,
+    }: NotificationDigestKey) {
+        return {
+            organization_uuid: organizationUuid,
+            user_uuid: userUuid,
+            channel,
+        };
     }
 
     async updateNotification(

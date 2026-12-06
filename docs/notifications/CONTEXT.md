@@ -4,10 +4,10 @@
 > (see [in-app notifications](../in-app-notifications.md)), which comments use,
 > and a few feature-specific types. Comment mentions can also arrive by email,
 > once an admin turns the organization default on, and users can turn those
-> emails off for themselves. Participants are notified in-app only, and for now a
-> participant is anyone who commented earlier on the same tile of the same
-> dashboard. Owners, other channels, destinations, digests and required
-> categories are not built yet.
+> emails off for themselves. Those emails arrive as a digest with a five-minute
+> window. Participants are notified in-app only, and for now a participant is
+> anyone who commented earlier on the same tile of the same dashboard. Owners,
+> other channels, destinations and required categories are not built yet.
 
 Telling people that something happened in the product, on the channels they
 have agreed to. Any feature can raise a notification event; who hears about
@@ -100,8 +100,9 @@ _Avoid_: bell notification, inbox
 
 **Message**:
 One notification on one channel: the email, the in-app item, the Slack direct
-message. A message is sent, skipped, or failed. Skipped means deliberately
-not sent; failed means it was tried and did not arrive.
+message. A message waits for its digest, then is sent, skipped, or failed.
+Skipped means deliberately not sent; failed means it was tried and did not
+arrive.
 _Avoid_: delivery (scheduled deliveries own that word), send, dispatch
 
 **Destination**:

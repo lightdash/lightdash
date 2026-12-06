@@ -66,5 +66,13 @@
     {
         "column": "dashboard_tile_comments.dashboard_uuid",
         "reason": "Previous releases join dashboard_tile_comments only with users and user_avatars, which have no dashboard_uuid column, and its correlated dashboard subqueries qualify dashboard_uuid."
+    },
+    {
+        "column": "notification_messages.event",
+        "reason": "Previous releases only insert into notification_messages and update it by its primary key, never joining it to another table, so no query becomes ambiguous."
+    },
+    {
+        "column": "notification_messages.claimed_at",
+        "reason": "Previous releases only insert into notification_messages and update it by its primary key, never joining it to another table, so no query becomes ambiguous."
     }
 ]

@@ -4,7 +4,10 @@ import * as nodemailer from 'nodemailer';
 import EmailClient from '../../../clients/EmailClient/EmailClient';
 import { lightdashConfigWithBasicSMTP } from '../../../clients/EmailClient/EmailClient.mock';
 import { EmailChannel } from './EmailChannel';
-import type { NotificationContent } from './NotificationChannel';
+import type {
+    NotificationContent,
+    NotificationContents,
+} from './NotificationChannel';
 
 const outbox: {
     to: { address: string }[];
@@ -65,8 +68,8 @@ const channel = new EmailChannel({
     siteUrl: 'https://analytics.example.com/',
 });
 
-const sendAndOpen = async (content: NotificationContent) => {
-    await expect(channel.send(recipient, content)).resolves.toEqual({
+const sendAndOpen = async (...contents: NotificationContents) => {
+    await expect(channel.send(recipient, contents)).resolves.toEqual({
         status: 'sent',
     });
     const [email] = outbox;
@@ -162,12 +165,71 @@ describe('EmailChannel', () => {
         );
     });
 
+    it('lists several in one email, grouped by dashboard in the order they came', async () => {
+        const onTile = (
+            tileName: string,
+            dashboard: { uuid: string; name: string },
+            author: string,
+        ): NotificationContent => ({
+            ...item,
+            action: `${author} mentioned you`,
+            title: `${author} mentioned you in "${dashboard.name}"`,
+            body: `About ${tileName}?`,
+            subject: {
+                ...item.subject,
+                dashboardUuid: dashboard.uuid,
+                dashboardName: dashboard.name,
+                tileName,
+            },
+            link: { ...item.link, path: `/${tileName}` },
+        });
+        const revenue = { uuid: 'revenue', name: 'Weekly revenue' };
+        const churn = { uuid: 'churn', name: 'Churn' };
+
+        const { email, document } = await sendAndOpen(
+            onTile('Orders', revenue, 'Ada Lovelace'),
+            onTile('Plans', churn, 'Grace Hopper'),
+            onTile('Refunds', revenue, 'Ada Lovelace'),
+        );
+
+        expect(outbox).toHaveLength(1);
+        expect(email.subject).toBe(
+            'Ada Lovelace mentioned you in "Weekly revenue", and 2 more',
+        );
+        expect(
+            [...document.querySelectorAll('h3, strong, blockquote, a')].map(
+                (element) => element.textContent,
+            ),
+        ).toEqual([
+            'Weekly revenue',
+            'Ada Lovelace mentioned you in Orders',
+            'About Orders?',
+            'View comment',
+            'Ada Lovelace mentioned you in Refunds',
+            'About Refunds?',
+            'View comment',
+            'Churn',
+            'Grace Hopper mentioned you in Plans',
+            'About Plans?',
+            'View comment',
+            'Manage notifications',
+        ]);
+        expect(
+            [...document.querySelectorAll('a')].map((link) => link.href),
+        ).toEqual([
+            'https://analytics.example.com/Orders',
+            'https://analytics.example.com/Refunds',
+            'https://analytics.example.com/Plans',
+            'https://analytics.example.com/generalSettings/notifications',
+        ]);
+    });
+
     it.each([
         ['unverified', { isEmailVerified: false }],
         ['inactive', { isActive: false }],
     ])('skips a recipient who is %s', async (_, change) => {
         await expect(
-            channel.send({ ...recipient, ...change }, item),
+            channel.send({ ...recipient, ...change }, [item]),
         ).resolves.toMatchObject({ status: 'skipped' });
         expect(outbox).toEqual([]);
     });

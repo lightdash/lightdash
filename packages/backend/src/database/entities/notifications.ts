@@ -76,7 +76,11 @@ export const NotificationMessagesTableName = 'notification_messages';
 export type NotificationSkipReason =
     | 'recipient_inactive'
     | 'recipient_email_not_verified'
-    | 'channel_unavailable';
+    | 'recipient_not_found'
+    | 'channel_unavailable'
+    | 'turned_off'
+    | 'content_deleted'
+    | 'unknown_event';
 
 export type NotificationMessageOutcome =
     | { status: 'sent' }
@@ -88,14 +92,22 @@ type DbNotificationMessage = {
     channel: SwitchableChannelId;
     organization_uuid: string;
     user_uuid: string;
-    /** Stays `sending` when the job was interrupted: the message may have arrived. */
-    status: 'sending' | NotificationMessageOutcome['status'];
+    /**
+     * `waiting` until its window closes. Stays `sending` when the job was
+     * interrupted after `claimed_at`: the message may have arrived.
+     */
+    status: 'waiting' | 'sending' | NotificationMessageOutcome['status'];
     status_reason: string | null;
+    /** The event as addressed to this recipient, loaded again when sent. */
+    event: unknown;
     created_at: Date;
+    claimed_at: Date | null;
 };
 
 export type NotificationMessagesTable = Knex.CompositeTableType<
     DbNotificationMessage,
-    Omit<DbNotificationMessage, 'created_at'>,
-    Pick<DbNotificationMessage, 'status' | 'status_reason'>
+    Omit<DbNotificationMessage, 'created_at' | 'claimed_at'>,
+    Partial<
+        Pick<DbNotificationMessage, 'status' | 'status_reason' | 'claimed_at'>
+    >
 >;

@@ -13,6 +13,7 @@ import {
     SCHEDULER_TASKS,
     type HandleNotificationEventPayload,
     type NotificationCategory,
+    type NotificationDigestKey,
     type NotificationEvent,
     type NotificationPreference,
     type NotificationReason,
@@ -27,18 +28,19 @@ import {
     type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
-import type { NotificationMessageOutcome } from '../../database/entities/notifications';
+import type {
+    NotificationMessageOutcome,
+    NotificationSkipReason,
+} from '../../database/entities/notifications';
 import type { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
-import {
-    NotificationsModel,
-    type NotificationMessageKey,
-} from '../../models/NotificationsModel/NotificationsModel';
+import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { UserModel } from '../../models/UserModel';
 import type { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { BaseService } from '../BaseService';
 import type {
     NotificationChannels,
     NotificationContent,
+    NotificationContents,
 } from './channels/NotificationChannel';
 import type { NotificationLoaders } from './NotificationLoaders';
 
@@ -58,7 +60,10 @@ type NotificationsServiceArguments = {
     notificationsModel: NotificationsModel;
     notificationPreferencesModel: NotificationPreferencesModel;
     userModel: Pick<UserModel, 'findSessionUserAndOrgByUuid'>;
-    schedulerClient: Pick<SchedulerClient, 'scheduleTask'>;
+    schedulerClient: Pick<
+        SchedulerClient,
+        'scheduleTask' | 'scheduleNotificationDigest'
+    >;
     loaders: NotificationLoaders;
     channels: NotificationChannels;
 };
@@ -160,31 +165,121 @@ export class NotificationsService extends BaseService {
         const notificationUuid = await this.channels[
             NotificationChannelId.IN_APP
         ].send(recipient, event, reason, content);
-        const messageChannels = NotificationsService.MESSAGE_CHANNELS[reason];
         await Promise.all(
-            messageChannels.map(async (channel) => {
-                const recipientAndChannel = {
-                    organizationUuid,
-                    userUuid,
-                    channel,
-                };
-                const isOn =
-                    await this.notificationPreferencesModel.isChannelOn({
-                        ...recipientAndChannel,
-                        category,
-                        reason,
+            NotificationsService.MESSAGE_CHANNELS[reason].map(
+                async (channel) => {
+                    const digest = { organizationUuid, userUuid, channel };
+                    const isOn =
+                        await this.notificationPreferencesModel.isChannelOn({
+                            ...digest,
+                            category,
+                            reason,
+                        });
+                    if (!isOn) return;
+                    await this.notificationsModel.addWaitingMessage({
+                        ...digest,
+                        notificationUuid,
+                        event: { ...event, recipients: { [userUuid]: reason } },
                     });
-                if (!isOn) return;
-                const message = { ...recipientAndChannel, notificationUuid };
-                if (!(await this.notificationsModel.claimMessage(message))) {
-                    return;
-                }
-                await this.notificationsModel.recordMessageOutcome(
-                    message,
-                    await this.send(message, recipient, content),
-                );
-            }),
+                    const { digestWindowMinutes } = this.channels[channel];
+                    await this.schedulerClient.scheduleNotificationDigest(
+                        digest,
+                        new Date(Date.now() + digestWindowMinutes * 60_000),
+                    );
+                },
+            ),
         );
+    }
+
+    /** Safe to run more than once: each message is claimed by one run only. */
+    async sendDigest({
+        organizationUuid,
+        userUuid,
+        channel,
+    }: NotificationDigestKey): Promise<void> {
+        const digest = { organizationUuid, userUuid, channel };
+        const waiting =
+            await this.notificationsModel.getWaitingMessages(digest);
+        if (waiting.length === 0) return;
+        const recipient = await this.findRecipient(
+            digest.userUuid,
+            digest.organizationUuid,
+        );
+        const prepared = await Promise.all(
+            waiting.map(async ({ notificationUuid, event }) => ({
+                notificationUuid,
+                ...(recipient
+                    ? await this.prepareMessage(digest, event)
+                    : ({
+                          status: 'skipped',
+                          reason: 'recipient_not_found',
+                      } as const)),
+            })),
+        );
+        const claimed = new Set(
+            await this.notificationsModel.claimMessages(
+                digest,
+                prepared.map(({ notificationUuid }) => notificationUuid),
+            ),
+        );
+        const claimedMessages = prepared.filter(({ notificationUuid }) =>
+            claimed.has(notificationUuid),
+        );
+        await Promise.all(
+            claimedMessages.map(async (message) =>
+                message.status === 'skipped'
+                    ? this.notificationsModel.recordMessageOutcome(
+                          {
+                              channel: digest.channel,
+                              notificationUuids: [message.notificationUuid],
+                          },
+                          message,
+                      )
+                    : undefined,
+            ),
+        );
+        const ready = claimedMessages.flatMap((message) =>
+            message.status === 'ready' ? [message] : [],
+        );
+        const [first, ...rest] = ready;
+        if (!first || !recipient) return;
+        await this.notificationsModel.recordMessageOutcome(
+            {
+                channel: digest.channel,
+                notificationUuids: ready.map(
+                    ({ notificationUuid }) => notificationUuid,
+                ),
+            },
+            await this.send(digest, recipient, [
+                first.content,
+                ...rest.map(({ content }) => content),
+            ]),
+        );
+    }
+
+    /** Everything that can fail and be retried, before the message is claimed. */
+    private async prepareMessage(
+        digest: NotificationDigestKey,
+        storedEvent: unknown,
+    ): Promise<
+        | { status: 'ready'; content: NotificationContent }
+        | { status: 'skipped'; reason: NotificationSkipReason }
+    > {
+        const { data: event } = notificationEventSchema.safeParse(storedEvent);
+        const reason = event?.recipients[digest.userUuid];
+        if (!event || !reason) {
+            return { status: 'skipped', reason: 'unknown_event' };
+        }
+        const isOn = await this.notificationPreferencesModel.isChannelOn({
+            ...digest,
+            category: event.category,
+            reason,
+        });
+        if (!isOn) return { status: 'skipped', reason: 'turned_off' };
+        const notification = await this.load(event);
+        if (!notification)
+            return { status: 'skipped', reason: 'content_deleted' };
+        return { status: 'ready', content: notification.getContent(reason) };
     }
 
     private async findRecipient(
@@ -247,19 +342,21 @@ export class NotificationsService extends BaseService {
     }
 
     private async send(
-        message: NotificationMessageKey & { organizationUuid: UUID },
+        digest: NotificationDigestKey,
         recipient: SessionUser,
-        content: NotificationContent,
+        contents: NotificationContents,
     ): Promise<NotificationMessageOutcome> {
-        const channel = this.channels[message.channel];
+        const channel = this.channels[digest.channel];
         try {
-            if (!(await channel.isAvailable(message.organizationUuid))) {
+            if (!(await channel.isAvailable(digest.organizationUuid))) {
                 return { status: 'skipped', reason: 'channel_unavailable' };
             }
-            return await channel.send(recipient, content);
+            return await channel.send(recipient, contents);
         } catch (error) {
-            this.logger.error('Failed to send notification message', {
-                ...message,
+            this.logger.error('Failed to send notification messages', {
+                organizationUuid: digest.organizationUuid,
+                userUuid: digest.userUuid,
+                channel: digest.channel,
                 error: getErrorMessage(error),
             });
             return { status: 'failed', reason: getErrorMessage(error) };

@@ -23,6 +23,7 @@ import { type UUID } from './api/uuid';
 import { type SchedulerIndexCatalogJobPayload } from './catalog';
 import { type UploadGsheetPayload } from './gdrive';
 import { type NotificationEvent } from './notificationEvents';
+import { type SwitchableChannelId } from './notificationPreferences';
 import { type RenameResourcesPayload } from './rename';
 import {
     type BackfillDefaultUserSpacesPayload,
@@ -266,10 +267,18 @@ export type HandleNotificationEventPayload = TraceTaskBase & {
     event: NotificationEvent;
 };
 
+/** Whose waiting messages to send, and on which channel. */
+export type NotificationDigestKey = {
+    organizationUuid: string;
+    userUuid: string;
+    channel: SwitchableChannelId;
+};
+
 export const SCHEDULER_TASKS = {
     NOTIFY_RECIPIENTS: 'notifyRecipients',
     // Queued by the previous release; remove one release after NOTIFY_RECIPIENTS
     HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
+    SEND_NOTIFICATION_DIGEST: 'sendNotificationDigest',
     NOTIFY_SCHEDULER_PAUSE_IN_APP: 'notifySchedulerPauseInApp',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
     NOTIFY_SHEETS_PAUSE_IN_APP: 'notifySheetsPauseInApp',
@@ -337,6 +346,8 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.COMPILE_SEMANTIC_STUDIO_BRANCH]: CompileSemanticStudioBranchPayload;
     [SCHEDULER_TASKS.NOTIFY_RECIPIENTS]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: HandleNotificationEventPayload;
+    [SCHEDULER_TASKS.SEND_NOTIFICATION_DIGEST]: NotificationDigestKey &
+        Partial<TraceTaskBase>;
     [SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY]: ScheduledDeliveryPayload;
     // Legacy individual notification tasks (deprecated)
     [SCHEDULER_TASKS.SEND_SLACK_NOTIFICATION]: SlackNotificationPayload;
