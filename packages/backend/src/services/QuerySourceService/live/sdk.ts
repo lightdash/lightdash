@@ -38,6 +38,7 @@ export type {
     LiveRunArgs,
     LiveRunResult,
     LiveRuntime,
+    LiveStorageHost,
     LiveTestSummary,
 } from './types';
 
@@ -135,6 +136,7 @@ export {
     type StorageSystem,
 } from './storage/system';
 export { CSV_FORMAT } from './storage/formats/csv';
+export { PARQUET_FORMAT } from './storage/formats/parquet';
 export { STORAGE_FORMATS } from './storage/formats';
 export { XLSX_FORMAT } from './storage/formats/xlsx';
 export { defineStorageIntegration } from './storage/integration';
