@@ -225,38 +225,13 @@ const assertReadsOnlyItsTable = (tree: unknown, label: string) => {
 /** The SELECT reading the live table, compiled as the metric query the vendor answers, or null. */
 const compilePushedSelect = (select: Json, explore: Explore) => {
     try {
-        // Names given with AS are the local SQL's: the metric query reads fields
-        const unnamed = validateLqlSelect(
-            {
-                ...select,
-                select_list: (select.select_list as Json[]).map((item) => ({
-                    ...item,
-                    alias: '',
-                })),
-            },
-            'live',
-        );
         const compiled = toLqlTableCount(
             explore,
-            compileLqlSelect(unnamed, explore),
+            compileLqlSelect(validateLqlSelect(select, 'live'), explore),
         );
-        if (getLqlLocalAggregate(explore, compiled.metricQuery) !== null) {
-            return null;
-        }
-        const names = (select.select_list as LqlExpression[]).map(
-            ({ alias }) => alias,
-        );
-        // `*` expands to many columns, none renamed
-        return {
-            ...compiled,
-            columns: compiled.columns.map((column, index) => ({
-                ...column,
-                name:
-                    (names.length === compiled.columns.length &&
-                        names[index]) ||
-                    column.name,
-            })),
-        };
+        return getLqlLocalAggregate(explore, compiled.metricQuery) === null
+            ? compiled
+            : null;
     } catch (e) {
         if (e instanceof LqlUnsupportedError) return null;
         throw e;

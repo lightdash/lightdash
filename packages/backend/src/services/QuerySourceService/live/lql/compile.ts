@@ -715,19 +715,23 @@ const compileSelectList = (ctx: Context, select: LqlSelect): Column[] =>
             refuse(
                 `${describe(node)} isn't a column of ${ctx.explore.label}. Expressions over columns aren't supported on live tables`,
             );
-        // Rows come back under each column's key, so a name given with AS would be lost
-        if (
-            node.alias &&
-            node.alias.toLowerCase() !== column.fieldId.toLowerCase()
-        ) {
-            return refuse(
-                `"${node.alias}" renames ${column.fieldId}. Live tables return each column under its column key, so select it without AS`,
-            );
-        }
         return [{ ...column, name: node.alias || column.name }];
     });
 
-/** A GROUP BY or ORDER BY item: a position in the SELECT list, or a column of it. */
+/** The SELECT list's column a bare name in GROUP BY or ORDER BY names, such as an AS name. */
+const findNamedColumn = (columns: Column[], node: LqlExpression) => {
+    if (node.class !== 'COLUMN_REF' || node.column_names.length !== 1) {
+        return undefined;
+    }
+    const name = node.column_names[0].toLowerCase();
+    return columns.find((column) => column.name.toLowerCase() === name);
+};
+
+/**
+ * A GROUP BY or ORDER BY item: a position in the SELECT list, a name it
+ * gives with AS, or a column of it. As in DuckDB, ORDER BY reads a name
+ * given with AS before a column, and GROUP BY a column before a name.
+ */
 const resolveListItem = (
     ctx: Context,
     columns: Column[],
@@ -741,8 +745,18 @@ const resolveListItem = (
             refuse(`${clause} ${position} isn't a position in the SELECT list`)
         );
     }
+    const named = findNamedColumn(columns, node);
+    if (named && clause === 'ORDER BY') return named;
+    const resolveColumnItem = () => {
+        try {
+            return resolveColumnExpression(ctx, node);
+        } catch (e) {
+            if (named && e instanceof LqlUnsupportedError) return named;
+            throw e;
+        }
+    };
     const column =
-        resolveColumnExpression(ctx, node) ??
+        resolveColumnItem() ??
         refuse(`${clause} on ${describe(node)} isn't supported on live tables`);
     if (!columns.some(({ fieldId }) => fieldId === column.fieldId)) {
         return refuse(
