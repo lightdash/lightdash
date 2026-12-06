@@ -5,7 +5,6 @@ import {
 } from '@lightdash/common';
 import { makeWorkerUtils, type WorkerUtils } from 'graphile-worker';
 import { randomUUID } from 'node:crypto';
-import { type LightdashConfig } from '../config/parseConfig';
 import Logger from '../logging/logger';
 import { SchedulerClient } from './SchedulerClient';
 
@@ -48,13 +47,11 @@ describe('notification digest jobs with PostgreSQL', () => {
         schema = `notification_digest_${randomUUID().replaceAll('-', '')}`;
         utils = await makeWorkerUtils({ connectionString, schema });
         await utils.migrate();
-        client = new SchedulerClient({
-            lightdashConfig: {
-                database: { connectionUri: connectionString },
-            } as LightdashConfig,
-        } as ConstructorParameters<typeof SchedulerClient>[0]);
-        await (await client.graphileUtils).release();
-        client.graphileUtils = Promise.resolve(utils);
+        // Skips the constructor, which connects to the default Graphile schema
+        client = Object.assign(
+            Object.create(SchedulerClient.prototype) as SchedulerClient,
+            { graphileUtils: Promise.resolve(utils) },
+        );
     });
 
     afterEach(async () => {
