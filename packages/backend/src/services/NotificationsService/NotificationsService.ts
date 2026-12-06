@@ -181,11 +181,7 @@ export class NotificationsService extends BaseService {
                         notificationUuid,
                         event: { ...event, recipients: { [userUuid]: reason } },
                     });
-                    const { digestWindowMinutes } = this.channels[channel];
-                    await this.schedulerClient.scheduleNotificationDigest(
-                        digest,
-                        new Date(Date.now() + digestWindowMinutes * 60_000),
-                    );
+                    await this.scheduleDigest(digest, new Date());
                 },
             ),
         );
@@ -198,9 +194,23 @@ export class NotificationsService extends BaseService {
         channel,
     }: NotificationDigestKey): Promise<void> {
         const digest = { organizationUuid, userUuid, channel };
-        const waiting =
+        const allWaiting =
             await this.notificationsModel.getWaitingMessages(digest);
-        if (waiting.length === 0) return;
+        if (allWaiting.length === 0) return;
+        // A late run sends only the first window; later messages open the next one
+        const closesAt = this.getDigestCloseTime(
+            digest,
+            allWaiting[0].createdAt,
+        );
+        const waiting = allWaiting.filter(
+            ({ createdAt }) => createdAt <= closesAt,
+        );
+        const nextWindow = allWaiting.find(
+            ({ createdAt }) => createdAt > closesAt,
+        );
+        if (nextWindow) {
+            await this.scheduleDigest(digest, nextWindow.createdAt);
+        }
         const recipient = await this.findRecipient(
             digest.userUuid,
             digest.organizationUuid,
@@ -255,6 +265,24 @@ export class NotificationsService extends BaseService {
                       )
                     : undefined,
             ),
+        );
+    }
+
+    private getDigestCloseTime(
+        { channel }: NotificationDigestKey,
+        opensAt: Date,
+    ): Date {
+        const { digestWindowMinutes } = this.channels[channel];
+        return new Date(opensAt.getTime() + digestWindowMinutes * 60_000);
+    }
+
+    private async scheduleDigest(
+        digest: NotificationDigestKey,
+        opensAt: Date,
+    ): Promise<void> {
+        await this.schedulerClient.scheduleNotificationDigest(
+            digest,
+            this.getDigestCloseTime(digest, opensAt),
         );
     }
 

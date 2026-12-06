@@ -34,6 +34,7 @@ in-app always comes first is in
 - **Channels send digests.** A channel declares its window as data
   (`digestWindowMinutes`). It opens with the recipient's first waiting message and
   does not move when more arrive, because the job key keeps the first run time.
+  A job that runs late sends only that window and opens a new one for the rest.
   The digest job loads every message again and checks the preferences again, so
   an edit, a deletion or an opt-out inside the window counts; access is checked
   only when the event is handled. A message that arrives while a digest is being

@@ -877,6 +877,32 @@ describe('comment notifications', () => {
             expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
         });
 
+        it('leave a mention from after the window closed for the next email, when the job runs late', async () => {
+            await service.raise(mentionIn('first', EDITOR));
+            await handleEvents();
+            await transaction(NotificationMessagesTableName)
+                .where({ user_uuid: EDITOR })
+                .update({ created_at: new Date(Date.now() - 6 * 60_000) });
+            await service.raise(mentionIn('second', EDITOR));
+            await handleEvents();
+
+            await closeWindows();
+            expect(channel.sent.map(({ contents }) => contents.length)).toEqual(
+                [1],
+            );
+            expect(await storedMessages()).toEqual([
+                { userUuid: EDITOR, status: 'sent', reason: null },
+                { userUuid: EDITOR, status: 'waiting', reason: null },
+            ]);
+            const next = digests[digests.length - 1].runAt.getTime();
+            expect(next - Date.now()).toBeGreaterThan(4 * 60_000);
+
+            await closeWindows();
+            expect(channel.sent.map(({ contents }) => contents.length)).toEqual(
+                [1, 1],
+            );
+        });
+
         it.each<[string, () => Promise<void>, string]>([
             [
                 'the recipient turned emails off',

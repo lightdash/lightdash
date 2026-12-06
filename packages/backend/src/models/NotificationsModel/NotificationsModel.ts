@@ -304,15 +304,16 @@ export class NotificationsModel {
 
     async getWaitingMessages(
         recipient: NotificationDigestKey,
-    ): Promise<{ notificationUuid: UUID; event: unknown }[]> {
+    ): Promise<{ notificationUuid: UUID; event: unknown; createdAt: Date }[]> {
         const rows = await this.database(NotificationMessagesTableName)
-            .select('notification_uuid', 'event')
+            .select('notification_uuid', 'event', 'created_at')
             .where(NotificationsModel.toDigestColumns(recipient))
             .andWhere('status', 'waiting')
             .orderBy('created_at');
         return rows.map((row) => ({
             notificationUuid: row.notification_uuid,
             event: row.event,
+            createdAt: row.created_at,
         }));
     }
 
