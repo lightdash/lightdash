@@ -9,6 +9,7 @@ import { compileLqlSelect } from './lql/compile';
 import { parseLql } from './lql/parse';
 import { validateLqlStatement } from './lql/tree';
 import { getSingleLiveFetch, planLiveQuery } from './pipeline/plan';
+import { getLiveIntegration } from './registry';
 import {
     compileLiveSql,
     compileLiveSqlRows,
@@ -250,7 +251,8 @@ describe('SQL on SQL-kind live tables', async () => {
                     nullsFirst: false,
                 },
             ],
-            limit: 500,
+            limit: getLiveIntegration(OPPORTUNITIES.apiSource!.integration)
+                .query.limits.maxRows,
             filters: {
                 dimensions: {
                     and: [
@@ -645,8 +647,8 @@ describe("DATE_TRUNC('week', ...) on live tables", async () => {
 
         expect(() =>
             compileLqlSelect(select, REPORT, {
-                isAdditive: () => true,
-                weekStart: null,
+                maxRows: 10_000,
+                reports: { isAdditive: () => true, weekStart: null },
             }),
         ).toThrow(
             "Report's weeks may not start on Monday, as DATE_TRUNC('week', ...) does. Select google_analytics_report_date_week for its own weeks",
@@ -665,12 +667,12 @@ describe('plain column names on live tables', async () => {
 
     it('reads plain names as their fields, returning bare columns under the names SQL gives them', async () => {
         const byName = await compileLiveSql({
-            sql: `SELECT date, SUM(clicks) FROM ${table} GROUP BY 1`,
+            sql: `SELECT date, SUM(clicks) FROM ${table} GROUP BY 1 LIMIT 10`,
             explore: PERFORMANCE,
             limit: 10,
         });
         const byFieldId = await toVendorQuery(
-            `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1`,
+            `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1 LIMIT 10`,
             PERFORMANCE,
             10,
         );
@@ -814,5 +816,55 @@ describe('AS names on live tables', async () => {
         expect(metricQuery.dimensions).toContain('hubspot_deals_dealstage');
         expect(local?.sql).toContain('stage');
         expect(local?.sql).toContain('deals');
+    });
+});
+
+describe('row reads on live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const table = `live.${PERFORMANCE.name}`;
+    const { maxRows } = getLiveIntegration(PERFORMANCE.apiSource!.integration)
+        .query.limits;
+    const run = (sql: string, limit?: number) =>
+        compileLiveSql({ sql, explore: PERFORMANCE, limit });
+
+    it('reads every row up to the cap without a LIMIT, with or without an alias', async () => {
+        const plain = await run(`SELECT query, clicks FROM ${table}`);
+        const aliased = await run(
+            `SELECT query AS q, clicks AS c FROM ${table}`,
+        );
+
+        expect(plain.metricQuery.limit).toBe(maxRows);
+        expect(plain.readsEveryRow).toBe(true);
+        expect(aliased.metricQuery).toEqual(plain.metricQuery);
+        expect(aliased.readsEveryRow).toBe(true);
+    });
+
+    it('keeps a LIMIT at or below the cap', async () => {
+        const { metricQuery, readsEveryRow } = await run(
+            `SELECT query AS q, clicks FROM ${table} LIMIT 25`,
+        );
+
+        expect(metricQuery.limit).toBe(25);
+        expect(readsEveryRow).toBe(false);
+    });
+
+    it('reads every row up to the cap, or refuses, for a LIMIT above it', async () => {
+        const { metricQuery, readsEveryRow } = await run(
+            `SELECT query, clicks FROM ${table} LIMIT ${maxRows + 1}`,
+        );
+
+        expect(metricQuery.limit).toBe(maxRows);
+        expect(readsEveryRow).toBe(true);
+    });
+
+    it('shows the display limit in DuckDB without narrowing the read', async () => {
+        const { metricQuery, local, readsEveryRow } = await run(
+            `SELECT query, clicks FROM ${table}`,
+            10,
+        );
+
+        expect(metricQuery.limit).toBe(maxRows);
+        expect(readsEveryRow).toBe(true);
+        expect(local).toMatchObject({ prepare: [], limit: 10 });
     });
 });

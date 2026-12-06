@@ -157,16 +157,17 @@ export const compileLiveSql = async ({
         throw e;
     });
     const reports = isReportsLiveExplore(explore);
+    const { maxRows } = getLiveIntegration(explore.apiSource.integration).query
+        .limits;
     const whole = (() => {
         try {
             const select = validateLqlStatement(tree);
             governLiveQuery({ explore, reads: getLqlReads(select, explore) });
-            const { metricQuery, columns } = toLqlTableCount(
+            const { metricQuery, columns, readsEveryRow } = toLqlTableCount(
                 explore,
-                compileLqlSelect(
-                    select,
-                    explore,
-                    reports
+                compileLqlSelect(select, explore, {
+                    maxRows,
+                    reports: reports
                         ? {
                               isAdditive: (metric) =>
                                   getLiveMetricRegroup(explore, metric)
@@ -177,7 +178,7 @@ export const compileLiveSql = async ({
                                   ).query.weekStart ?? null,
                           }
                         : undefined,
-                ),
+                }),
             );
             if (getLqlLocalAggregate(explore, metricQuery) !== null) {
                 return null;
@@ -189,6 +190,7 @@ export const compileLiveSql = async ({
             );
             return {
                 metricQuery,
+                readsEveryRow,
                 columns: columns.map((column, index) => {
                     const item = select.select_list[index];
                     return !hasStar &&
@@ -215,26 +217,28 @@ export const compileLiveSql = async ({
         );
     }
     if (whole) {
-        const rename = getLiveSqlRename(explore, whole.columns);
+        // A query reading every row it matches reads them all, or refuses;
+        // a shorter display limit then applies to its rows in DuckDB
+        const showsFewer =
+            whole.readsEveryRow &&
+            limit !== undefined &&
+            limit < whole.metricQuery.limit;
+        const rename = getLiveSqlRename(explore, whole.columns, showsFewer);
         return {
-            metricQuery: {
-                ...whole.metricQuery,
-                limit: Math.min(
-                    whole.metricQuery.limit,
-                    limit ?? whole.metricQuery.limit,
-                ),
-            },
+            metricQuery: whole.readsEveryRow
+                ? whole.metricQuery
+                : {
+                      ...whole.metricQuery,
+                      limit: Math.min(
+                          whole.metricQuery.limit,
+                          limit ?? whole.metricQuery.limit,
+                      ),
+                  },
             local: rename && { ...rename, limit },
-            readsEveryRow: false,
+            readsEveryRow: whole.readsEveryRow,
         };
     }
-    const split = await splitLiveSql({
-        tree,
-        explore,
-        label,
-        maxRows: getLiveIntegration(explore.apiSource.integration).query.limits
-            .maxRows,
-    });
+    const split = await splitLiveSql({ tree, explore, label, maxRows });
     governLiveQuery({
         explore,
         reads: getMetricQueryReads(split.metricQuery),
