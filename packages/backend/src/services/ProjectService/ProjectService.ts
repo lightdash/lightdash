@@ -955,6 +955,20 @@ type WarehouseTableFields = {
     nativeTypes: Record<string, string>;
 };
 
+/**
+ * A live source explore names a vendor table no warehouse has, so SQL built
+ * from it runs against whatever table of that name the warehouse holds
+ */
+export const assertWarehouseExplore = (
+    explore: Pick<Explore, 'type' | 'label'>,
+): void => {
+    if (explore.type === ExploreType.API_SOURCE) {
+        throw new ParameterError(
+            `"${explore.label}" is a live source; its queries run on its integration, not as SQL.`,
+        );
+    }
+};
+
 export class ProjectService
     extends BaseService
     implements WarehouseCredentialSource
@@ -10305,11 +10319,7 @@ export class ProjectService
             'explore' in args
                 ? args.explore
                 : await this.getExplore(account, projectUuid, args.exploreName);
-        if (sourceExplore.type === ExploreType.API_SOURCE) {
-            throw new ParameterError(
-                `"${sourceExplore.label}" is a live source; its queries run on its integration, not as SQL.`,
-            );
-        }
+        assertWarehouseExplore(sourceExplore);
         auditMetricQueryAttributeAccess({
             account,
             projectUuid,
@@ -12544,6 +12554,7 @@ export class ProjectService
                             projectUuid,
                             exploreName,
                         ));
+                    assertWarehouseExplore(explore);
                     auditMetricQueryAttributeAccess({
                         account,
                         projectUuid,
@@ -13626,6 +13637,8 @@ export class ProjectService
                 cached: false,
             };
         }
+        // Live fields search through the async field-values query instead
+        assertWarehouseExplore(explore);
 
         const [
             availableParameterDefinitions,

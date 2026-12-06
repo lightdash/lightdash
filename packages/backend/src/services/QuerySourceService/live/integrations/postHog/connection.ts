@@ -3,6 +3,7 @@ import {
     LIVE_INTEGRATION_CATALOG,
     ParameterError,
     POSTHOG_REGION_ORIGINS,
+    POSTHOG_TEST_QUERY,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
@@ -85,4 +86,9 @@ export const postHogConnection: LiveConnection<ApiConnectorType.POSTHOG> = {
         return `PostHog project ${project}${region ? `, ${region.toUpperCase()} region` : ''}`;
     },
     summarizeTest: summarizePostHogTest,
+    testRequest: ({ projectId }) => ({
+        method: 'POST',
+        path: getPostHogQueryPath(projectId),
+        body: { query: { kind: 'HogQLQuery', query: POSTHOG_TEST_QUERY } },
+    }),
 };
