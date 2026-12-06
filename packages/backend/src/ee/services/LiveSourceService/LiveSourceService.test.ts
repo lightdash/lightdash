@@ -3380,7 +3380,7 @@ describe('LiveSourceService live source explores', () => {
                         {
                             action: PromotionAction.UPDATE,
                             warnings: [
-                                "persons.yml: saved before the live source's first Refresh, which checks it against the table it reads",
+                                `persons.yml: saved before the live source's first Refresh, so it isn't checked against table "persons" yet; upload it again after the Refresh to check it`,
                             ],
                         },
                     );
@@ -3444,6 +3444,28 @@ describe('LiveSourceService live source explores', () => {
                         /catalog has no table for "persons"; Refresh it/,
                     );
                 });
+            });
+
+            it('checks YAML stored before the first Refresh when it is uploaded again', async () => {
+                const { service, liveSourceModel } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const yaml = stringify({
+                    ...parse(generated.yaml),
+                    sql_from: 'not_events',
+                });
+                await liveSourceModel.saveLiveSourceStoredModel(
+                    'conn-1',
+                    'events',
+                    { yaml, lastEdit: null },
+                );
+
+                await expect(upload(service, yaml)).rejects.toThrow(
+                    /sql_from must be/,
+                );
             });
 
             it('switches on an explore that was off when its model is uploaded', async () => {

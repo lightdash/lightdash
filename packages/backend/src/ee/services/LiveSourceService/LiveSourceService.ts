@@ -2559,6 +2559,10 @@ export class LiveSourceService extends BaseService {
             model,
         );
         if (current.yaml.trimEnd() === yaml.trimEnd()) {
+            // YAML stored before the first Refresh is checked against its table on the next upload
+            if (current.stored) {
+                LiveSourceService.checkModelFile(files, model, yaml);
+            }
             if (!files.switchedOn) {
                 return { action: PromotionAction.NO_CHANGES, warnings: [] };
             }
@@ -2634,7 +2638,7 @@ export class LiveSourceService extends BaseService {
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
     }> {
-        checkUnrefreshedLiveSourceModelYaml({
+        const checked = checkUnrefreshedLiveSourceModelYaml({
             yaml,
             exploreName: getLiveExploreName(sourceName, model),
             sourceName,
@@ -2668,7 +2672,7 @@ export class LiveSourceService extends BaseService {
         return {
             action: PromotionAction.UPDATE,
             warnings: [
-                `${model}.yml: saved before the live source's first Refresh, which checks it against the table it reads`,
+                `${model}.yml: saved before the live source's first Refresh, so it isn't checked against table "${checked.sql_from}" yet; upload it again after the Refresh to check it`,
             ],
         };
     }
@@ -2683,6 +2687,33 @@ export class LiveSourceService extends BaseService {
                 `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
             at: new Date().toISOString(),
         };
+    }
+
+    /** Checks YAML for one explore in use against its catalog table, as a save does. */
+    private static checkModelFile(
+        files: Awaited<
+            ReturnType<LiveSourceService['readLiveSourceModelFiles']>
+        >,
+        model: string,
+        yaml: string,
+    ): void {
+        const { file, table, current } =
+            LiveSourceService.findLiveSourceModelFile(files, model);
+        checkLiveSourceModelYaml({
+            yaml,
+            exploreName: file.exploreName,
+            sourceName: files.sourceName,
+            kind: files.kind,
+            table,
+            // Saved YAML a later schema no longer reads is replaced as if generated
+            current:
+                parseLiveSourceStoredModel(current.yaml, model) ??
+                parseLightdashModel(parse(file.yaml), `${model}.yml`),
+            // Joins name the source's other explores in use
+            joinable: files.generated
+                .filter((each) => each.model !== model)
+                .map(({ exploreName }) => exploreName),
+        });
     }
 
     /** One explore in use's model file, with the catalog table it reads. */
@@ -2735,21 +2766,7 @@ export class LiveSourceService extends BaseService {
         const connectionUuid = connection.externalConnectionUuid;
         const { file, table, current } =
             LiveSourceService.findLiveSourceModelFile(files, model);
-        checkLiveSourceModelYaml({
-            yaml,
-            exploreName: file.exploreName,
-            sourceName: files.sourceName,
-            kind: files.kind,
-            table,
-            // Saved YAML a later schema no longer reads is replaced as if generated
-            current:
-                parseLiveSourceStoredModel(current.yaml, model) ??
-                parseLightdashModel(parse(file.yaml), `${model}.yml`),
-            // Joins name the source's other explores in use
-            joinable: files.generated
-                .filter((each) => each.model !== model)
-                .map(({ exploreName }) => exploreName),
-        });
+        LiveSourceService.checkModelFile(files, model, yaml);
         const lastEdit = LiveSourceService.toModelEditor(account);
         await this.saveLiveSourceModelAndRebuild(
             connection,
