@@ -266,6 +266,7 @@ import { CatalogService } from '../CatalogService/CatalogService';
 import { DeployService } from '../DeployService';
 import { PermissionsService } from '../PermissionsService/PermissionsService';
 import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
+import { buildFixtureExplores } from '../QuerySourceService/live/liveExplores.fixtures';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { UserService } from '../UserService';
 import { buildAiServiceAccountCredentials } from '../WarehouseClientFactory/aiServiceAccountCredentialResolvers';
@@ -1287,6 +1288,49 @@ describe('ProjectService', () => {
                 ),
             ).rejects.toThrow(ParameterError);
             expect(withWarehouseClient).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('getLiveSqlTables', () => {
+        test('refuses a user who cannot use the SQL runner', async () => {
+            const findExplores = vi.spyOn(service, 'findExplores');
+            await expect(
+                service.getLiveSqlTables(viewerAccount, projectUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(findExplores).not.toHaveBeenCalled();
+            findExplores.mockRestore();
+        });
+
+        test('lists only the live explores the user may read', async () => {
+            const [performance] = await buildFixtureExplores('Search Console');
+            (
+                projectModel.getAllExploreSummaries as import('vitest').Mock
+            ).mockImplementationOnce(async () => [
+                {
+                    name: performance.name,
+                    apiSourceIntegration: 'search_console',
+                },
+                { name: 'denied_live', apiSourceIntegration: 'search_console' },
+                { name: 'orders' },
+            ]);
+            // User attributes deny `denied_live`, which findExplores omits
+            const findExplores = vi
+                .spyOn(service, 'findExplores')
+                .mockResolvedValueOnce({ [performance.name]: performance });
+
+            const tables = await service.getLiveSqlTables(
+                developerAccount,
+                projectUuid,
+            );
+
+            expect(findExplores).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    exploreNames: [performance.name, 'denied_live'],
+                    omitDeniedExplores: true,
+                }),
+            );
+            expect(tables.map(({ name }) => name)).toEqual([performance.name]);
+            findExplores.mockRestore();
         });
     });
 
