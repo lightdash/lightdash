@@ -11,6 +11,7 @@ import {
     HUBSPOT_SCHEMAS_PATH,
     NotFoundError,
     ParameterError,
+    POSTHOG_TEST_QUERY,
     PromotionAction,
     QueryExecutionContext,
     TimeoutError,
@@ -4686,17 +4687,54 @@ describe('LiveSourceService integration feature flags', () => {
                 liveCheck: result.liveCheck,
             });
         });
+    });
 
-        it('still tests edited settings of an integration that does not fix its request', async () => {
+    describe('the test of a saved source reads only through its own test request', () => {
+        it('sends PostHog its test query, not the one the caller writes, and returns the check alone', async () => {
             mockSecureFetch.mockResolvedValueOnce({
                 status: 200,
                 contentType: 'application/json',
                 headers: {},
-                bodyText: JSON.stringify({ results: [] }),
+                bodyText: JSON.stringify({
+                    results: [[12]],
+                    persons: [{ email: 'someone@example.test' }],
+                }),
             });
-            const { service, connectionService } = buildService();
+            const { connectionService } = buildService();
 
-            await connectionService.testConnection(
+            const result = await connectionService.testConnection(
+                account,
+                'proj-1',
+                'conn-1',
+                {
+                    method: 'POST',
+                    path: '/api/projects/303731/query/',
+                    body: {
+                        query: {
+                            kind: 'HogQLQuery',
+                            query: 'SELECT properties.email FROM persons',
+                        },
+                    },
+                },
+            );
+
+            const [url, init] = mockSecureFetch.mock.calls[0];
+            expect(new URL(url).pathname).toBe('/api/projects/303731/query/');
+            expect(JSON.parse(String(init.body))).toEqual({
+                query: { kind: 'HogQLQuery', query: POSTHOG_TEST_QUERY },
+            });
+            expect(result.body).toBeNull();
+            expect(result.headers).toEqual({});
+            expect(JSON.stringify(result)).not.toContain(
+                'someone@example.test',
+            );
+        });
+
+        it('refuses another PostHog project with the saved token before a call', async () => {
+            const { connectionService, externalConnectionModel } =
+                buildService();
+
+            const test = connectionService.testConnection(
                 account,
                 'proj-1',
                 'conn-1',
@@ -4712,9 +4750,45 @@ describe('LiveSourceService integration feature flags', () => {
                 },
             );
 
-            const [url, init] = mockSecureFetch.mock.calls[0];
-            expect(new URL(url).pathname).toBe('/api/projects/42/query/');
-            expect(init.headers?.Authorization).toBe('Bearer phx_secret');
+            await expect(test).rejects.toThrow(/Enter the token again/);
+            expect(mockSecureFetch).not.toHaveBeenCalled();
+            expect(
+                externalConnectionModel.getDecryptedSecret,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('refuses a source whose integration has no test, before a call', async () => {
+            const { connectionService, externalConnectionModel } = buildService(
+                {
+                    connections: [
+                        posthogConnection({
+                            origin: 'https://searchconsole.googleapis.com',
+                            allowedMethods: ['POST'],
+                            allowedPathPrefixes: ['/webmasters/v3/sites/'],
+                            apiSource: {
+                                connector: ApiConnectorType.SEARCH_CONSOLE,
+                                siteUrl: 'https://example.com/',
+                            },
+                        }),
+                    ],
+                },
+            );
+
+            const test = connectionService.testConnection(
+                account,
+                'proj-1',
+                'conn-1',
+                {
+                    method: 'POST',
+                    path: '/webmasters/v3/sites/https%3A%2F%2Fother.example%2F/searchAnalytics/query',
+                },
+            );
+
+            await expect(test).rejects.toThrow(/has no connection test/);
+            expect(mockSecureFetch).not.toHaveBeenCalled();
+            expect(
+                externalConnectionModel.getDecryptedSecret,
+            ).not.toHaveBeenCalled();
         });
     });
 

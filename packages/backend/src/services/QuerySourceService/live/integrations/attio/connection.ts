@@ -51,4 +51,10 @@ export const attioConnection: LiveConnection<ApiConnectorType.ATTIO> = {
     },
     describeTarget: () =>
         'Attio workspace: companies, people, deals, users, workspaces and custom objects',
+    testRequest: () => ({
+        method: 'GET',
+        path: getAttioAttributesPath('companies'),
+        query: { limit: '1' },
+        body: undefined,
+    }),
 };
