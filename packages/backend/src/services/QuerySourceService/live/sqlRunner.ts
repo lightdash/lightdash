@@ -182,19 +182,20 @@ export const compileLiveSql = async ({
             if (getLqlLocalAggregate(explore, metricQuery) !== null) {
                 return null;
             }
-            // A bare column keeps the name the SQL gives it; anything else
-            // is returned under its field id
+            // A bare column, or one named with AS, keeps the name the SQL
+            // gives it; anything else is returned under its field id
             const hasStar = select.select_list.some(
                 (item) => item.class === 'STAR',
             );
             return {
                 metricQuery,
-                columns: columns.map((column, index) =>
-                    !hasStar &&
-                    select.select_list[index]?.class === 'COLUMN_REF'
+                columns: columns.map((column, index) => {
+                    const item = select.select_list[index];
+                    return !hasStar &&
+                        (item?.alias || item?.class === 'COLUMN_REF')
                         ? column
-                        : { ...column, name: column.fieldId },
-                ),
+                        : { ...column, name: column.fieldId };
+                }),
             };
         } catch (e) {
             if (e instanceof LqlUnsupportedError) {

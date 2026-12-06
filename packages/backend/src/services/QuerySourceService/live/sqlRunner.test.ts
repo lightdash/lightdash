@@ -730,3 +730,59 @@ describe('plain column names on live tables', async () => {
         expect(local?.sql).toContain('AS "amount"');
     });
 });
+
+describe('AS names on live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const DEALS = findExplore(
+        await buildFixtureExplores('HubSpot'),
+        'hubspot_deals',
+    );
+    const table = `live.${PERFORMANCE.name}`;
+    const field = (name: string) => `${PERFORMANCE.name}_${name}`;
+
+    it('returns a Reports table’s columns under their AS names, grouped and sorted by them', async () => {
+        const named = await compileLiveSql({
+            sql: `SELECT date AS day, SUM(clicks) AS total FROM ${table} GROUP BY day ORDER BY total DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+        const { metricQuery } = await compileLiveSql({
+            sql: `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1 ORDER BY 2 DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(named.metricQuery).toEqual(metricQuery);
+        expect(named.local?.fieldIds).toEqual([field('date'), field('clicks')]);
+        expect(named.local?.sql).toContain('AS "day"');
+        expect(named.local?.sql).toContain('AS "total"');
+    });
+
+    it('sorts by an AS name before a column of the same name, as DuckDB does', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT clicks AS impressions, impressions AS clicks FROM ${table} ORDER BY clicks DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(metricQuery.sorts).toEqual([
+            { fieldId: field('impressions'), descending: true },
+        ]);
+        expect(local?.fieldIds).toEqual([
+            field('clicks'),
+            field('impressions'),
+        ]);
+    });
+
+    it('groups a Records table by an AS name, sending the vendor the field', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: 'SELECT dealstage AS stage, COUNT(*) AS deals FROM live.hubspot_deals GROUP BY stage ORDER BY deals DESC',
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(metricQuery.dimensions).toContain('hubspot_deals_dealstage');
+        expect(local?.sql).toContain('stage');
+        expect(local?.sql).toContain('deals');
+    });
+});
