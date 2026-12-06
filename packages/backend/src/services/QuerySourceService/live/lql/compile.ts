@@ -77,7 +77,9 @@ export type LqlReports = {
 };
 
 /** Aggregates a Reports table runs: one value per group, so each is the column itself. */
-const REPORTS_AGGREGATES = new Set(['sum', 'min', 'max']);
+const REPORTS_AGGREGATES = new Set(['sum']);
+
+const MIN_MAX: Record<string, string> = { min: 'smallest', max: 'largest' };
 
 const refuse = (message: string): never => {
     throw new LqlUnsupportedError(message);
@@ -341,14 +343,19 @@ const resolveReportsAggregate = (
     }
     const column = argument.column_names.join('.');
     const resolved = resolveColumn(ctx, argument);
-    if (node.distinct || !REPORTS_AGGREGATES.has(name)) {
+    if (node.distinct || !(REPORTS_AGGREGATES.has(name) || name in MIN_MAX)) {
         return refuse(
-            `${expression(column)} would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${column} under GROUP BY for the vendor's value`,
+            `${expression(column)} would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${column} under GROUP BY for the vendor's value`,
         );
     }
     if (resolved.kind === 'dimension') {
         return refuse(
             `${expression(column)} aggregates ${column}, which isn't a vendor total. Group by ${column} instead`,
+        );
+    }
+    if (name in MIN_MAX) {
+        return refuse(
+            `${expression(column)} would read each group's total, not its ${MIN_MAX[name]}: Reports columns are already totals per group. Use SUM(${column}) or select ${column}`,
         );
     }
     if (!reports.isAdditive(resolved.field)) {
@@ -550,8 +557,15 @@ const compileFilter = (
             const children = node.children.map((child) =>
                 compileFilter(ctx, child, clause),
             );
+            // A nested AND, such as BETWEEN's, joins the surrounding AND,
+            // which sources without nested groups can still apply
             return node.type === 'CONJUNCTION_AND'
-                ? { id: ctx.nextFilterId(), and: children }
+                ? {
+                      id: ctx.nextFilterId(),
+                      and: children.flatMap((child) =>
+                          'and' in child ? child.and : [child],
+                      ),
+                  }
                 : { id: ctx.nextFilterId(), or: children };
         }
         case 'COMPARISON': {

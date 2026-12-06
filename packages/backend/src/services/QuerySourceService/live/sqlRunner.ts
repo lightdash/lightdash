@@ -130,8 +130,8 @@ export type LiveSqlRun = Pick<LiveSqlQuery, 'local' | 'readsEveryRow'> & {
  * functions, CASE, arithmetic and renames. Either way the governance step
  * checks what the live query reads against what the user may see. A
  * Reports table's rows are the vendor's totals at the GROUP BY grain, so
- * there only the metric query's shape runs, with SUM, MIN and MAX over
- * additive columns; DuckDB never recombines the vendor's values.
+ * there only the metric query's shape runs, with SUM over additive
+ * columns; DuckDB never recombines the vendor's values.
  */
 export const compileLiveSql = async ({
     sql,

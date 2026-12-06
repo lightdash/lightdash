@@ -263,16 +263,12 @@ describe('SQL on SQL-kind live tables', async () => {
                             caseSensitive: false,
                         },
                         {
-                            and: [
-                                {
-                                    operator: 'greaterThanOrEqual',
-                                    values: ['2026-01-01'],
-                                },
-                                {
-                                    operator: 'lessThanOrEqual',
-                                    values: ['2026-03-31'],
-                                },
-                            ],
+                            operator: 'greaterThanOrEqual',
+                            values: ['2026-01-01'],
+                        },
+                        {
+                            operator: 'lessThanOrEqual',
+                            values: ['2026-03-31'],
                         },
                         { operator: 'notEquals', values: ['EMEA'] },
                         {
@@ -485,7 +481,7 @@ describe('SQL on Reports live tables', async () => {
         );
     });
 
-    it.each(['MIN', 'MAX', 'SUM'])(
+    it.each(['SUM'])(
         'reads %s over an additive column as its value at the grain',
         async (aggregate) => {
             const { metricQuery } = await compile(
@@ -507,6 +503,30 @@ describe('SQL on Reports live tables', async () => {
             });
         },
     );
+
+    it('reads BETWEEN beside another condition as rules of one AND group', async () => {
+        const { metricQuery } = await toVendorQuery(
+            `SELECT ${field('country')}, ${field('clicks')}
+             FROM ${table}
+             WHERE ${field('date')} BETWEEN '2026-11-01' AND '2026-11-07' AND ${field('country')} = 'gbr'
+             GROUP BY 1`,
+            PERFORMANCE,
+        );
+
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [
+                {
+                    target: { fieldId: field('date') },
+                    operator: 'greaterThanOrEqual',
+                },
+                {
+                    target: { fieldId: field('date') },
+                    operator: 'lessThanOrEqual',
+                },
+                { target: { fieldId: field('country') }, operator: 'equals' },
+            ],
+        });
+    });
 
     it("reads a bare non-additive column under GROUP BY as the vendor's value at that grain", async () => {
         const { metricQuery } = await toVendorQuery(
@@ -535,19 +555,29 @@ describe('SQL on Reports live tables', async () => {
             `SUM(${field('ctr')}) combines ${field('ctr')} across rows, and ${field('ctr')} isn't additive. Select ${field('ctr')} without an aggregate for the vendor's value at the GROUP BY grain`,
         ],
         [
-            'MAX over a non-additive column in HAVING',
+            'MIN over an additive column, which would read its total',
+            `SELECT ${field('country')}, MIN(${field('impressions')}) FROM ${table} GROUP BY 1`,
+            `MIN(${field('impressions')}) would read each group's total, not its smallest: Reports columns are already totals per group. Use SUM(${field('impressions')}) or select ${field('impressions')}`,
+        ],
+        [
+            'MAX in HAVING',
             `SELECT ${field('date')}, ${field('position')} FROM ${table} GROUP BY 1 HAVING MAX(${field('position')}) < 3`,
-            `MAX(${field('position')}) combines ${field('position')} across rows, and ${field('position')} isn't additive. Select ${field('position')} without an aggregate for the vendor's value at the GROUP BY grain`,
+            `MAX(${field('position')}) would read each group's total, not its largest: Reports columns are already totals per group. Use SUM(${field('position')}) or select ${field('position')}`,
         ],
         [
             'AVG',
             `SELECT ${field('date')}, AVG(${field('clicks')}) FROM ${table} GROUP BY 1`,
-            `AVG(${field('clicks')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
+            `AVG(${field('clicks')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
         ],
         [
             'COUNT(DISTINCT)',
             `SELECT ${field('date')}, COUNT(DISTINCT ${field('query')}) FROM ${table} GROUP BY 1`,
-            `COUNT(DISTINCT ${field('query')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+            `COUNT(DISTINCT ${field('query')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+        ],
+        [
+            'MIN over a dimension',
+            `SELECT MIN(${field('date')}) FROM ${table}`,
+            `MIN(${field('date')}) aggregates ${field('date')}, which isn't a vendor total. Group by ${field('date')} instead`,
         ],
         [
             'SUM over a dimension',

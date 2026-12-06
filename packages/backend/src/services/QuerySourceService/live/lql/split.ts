@@ -276,6 +276,34 @@ const hasLimit = (select: LqlSelect) =>
             modifier.type === 'LIMIT_MODIFIER' && modifier.limit !== null,
     );
 
+/**
+ * Whether a SELECT keeps only some of its rows, or computes across them, so
+ * that a WHERE outside it filters other rows than the same WHERE inside it:
+ * LIMIT, OFFSET, LIMIT PERCENT, DISTINCT ON, QUALIFY, window functions
+ * anywhere in its columns, and grouping sets such as ROLLUP.
+ */
+const limitsItsRows = (select: Json): boolean => {
+    const modifiers = (select.modifiers ?? []) as Json[];
+    let hasWindow = false;
+    walk(select.select_list, (node) => {
+        if (node.class === 'WINDOW') hasWindow = true;
+    });
+    return (
+        hasWindow ||
+        Boolean(select.qualify) ||
+        (Array.isArray(select.group_sets) && select.group_sets.length > 1) ||
+        modifiers.some(
+            (modifier) =>
+                (modifier.type === 'LIMIT_MODIFIER' &&
+                    (modifier.limit !== null || modifier.offset !== null)) ||
+                modifier.type === 'LIMIT_PERCENT_MODIFIER' ||
+                (modifier.type === 'DISTINCT_MODIFIER' &&
+                    Array.isArray(modifier.distinct_on_targets) &&
+                    modifier.distinct_on_targets.length > 0),
+        )
+    );
+};
+
 /** The last name part of every column reference under `node`, lower-cased. */
 const getColumnNames = (node: unknown): string[] => {
     const names: string[] = [];
@@ -377,15 +405,8 @@ const withOuterFilters = ({
     fields: LqlFields;
     findField: (name: string) => Field | undefined;
 }): Json => {
-    const select = liveSelect as Json & LqlSelect;
     const selectList = liveSelect.select_list as Json[];
-    if (
-        hasLimit(select) ||
-        liveSelect.qualify ||
-        selectList.some((item) => item.class === 'WINDOW')
-    ) {
-        return liveSelect;
-    }
+    if (limitsItsRows(liveSelect)) return liveSelect;
     // The CTE it is, if any
     let cteName: string | null = null;
     walk(tree, (node) => {
