@@ -5,7 +5,7 @@ import {
     type AiRouterDecisionCandidate,
     type AiRouterRouteResponseResult,
 } from '@lightdash/common';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useAiRouterCommit, useAiRouterRoute } from './useAiRouter';
 
 type AiAgentRouterPhase =
@@ -52,9 +52,12 @@ export type CreateThreadForAgent = (args: {
     toolHints: string[];
 }) => Promise<{ uuid: string }>;
 
-export type AiAgentRouterErrorArgs = AiAgentRouterSubmitArgs & {
-    fallbackAgent?: AiAgentSummary;
+type HeldSubmission = {
+    resolve: () => void;
+    reject: (reason: unknown) => void;
 };
+
+const PICK_ABANDONED = 'The agent pick was abandoned';
 
 export type AiAgentRouterCandidate = AiRouterDecisionCandidate & {
     agent: AiAgentSummary | undefined;
@@ -95,12 +98,23 @@ export const useAiAgentRouterFlow = ({
 }: {
     agents: AiAgentSummary[];
     createThreadForAgent: CreateThreadForAgent;
-    onRouteError?: (args: AiAgentRouterErrorArgs) => void;
+    onRouteError?: (message: string) => void;
     projectUuid: string | undefined;
 }) => {
     const [phase, dispatch] = useReducer(aiAgentRouterReducer, {
         kind: 'idle',
     });
+    // The submitter waiting at the picker; leaving rejects it.
+    const heldSubmissionRef = useRef<HeldSubmission | null>(null);
+    const isUnmountedRef = useRef(false);
+    useEffect(() => {
+        isUnmountedRef.current = false;
+        return () => {
+            isUnmountedRef.current = true;
+            heldSubmissionRef.current?.reject(new Error(PICK_ABANDONED));
+            heldSubmissionRef.current = null;
+        };
+    }, []);
     const { mutateAsync: routePrompt } = useAiRouterRoute();
     const { mutate: commitDecisionMutate } = useAiRouterCommit();
 
@@ -144,74 +158,87 @@ export const useAiAgentRouterFlow = ({
         [commitDecisionMutate, createThreadForAgent],
     );
 
-    const handleSubmit = useCallback(
-        async ({
-            message,
-            toolHints,
-            context,
-            optimisticContext,
-            createThreadForAgent: createThreadForAgentOverride,
-        }: AiAgentRouterSubmitArgs) => {
-            if (!projectUuid) return;
+    const submit = useCallback(
+        async (args: AiAgentRouterSubmitArgs, untilCreated: boolean) => {
+            if (!projectUuid) throw new Error('No project to send it in');
 
-            let hasRouted = false;
             dispatch({ type: 'routing' });
+            let result: AiRouterRouteResponseResult | null;
             try {
-                const result = await routePrompt({
-                    prompt: message,
+                result = await routePrompt({
+                    prompt: args.message,
                     projectUuid,
-                    context,
+                    context: args.context,
                 });
-                hasRouted = true;
-
-                if (result.nextAction === 'create_thread') {
-                    await createAndCommitThread({
-                        agentUuid: result.decision.suggestedAgentUuid,
-                        decisionUuid: result.decision.decisionUuid,
-                        message,
-                        context,
-                        optimisticContext,
-                        createThreadForAgent: createThreadForAgentOverride,
-                        toolHints,
-                    });
-                } else {
-                    dispatch({
-                        type: 'picker',
-                        context,
-                        decision: result,
-                        optimisticContext,
-                        createThreadForAgent: createThreadForAgentOverride,
-                        prompt: message,
-                        toolHints,
-                    });
-                }
             } catch {
-                dispatch({ type: 'idle' });
-                if (hasRouted) {
+                result = null;
+            }
+
+            try {
+                if (!result) {
+                    onRouteError?.(args.message);
+                    const fallbackAgent = agents[0];
+                    if (!fallbackAgent)
+                        throw new Error('No agent could take the message');
+                    await createAndCommitThread({
+                        ...args,
+                        agentUuid: fallbackAgent.uuid,
+                    });
                     return;
                 }
-                onRouteError?.({
-                    context,
-                    fallbackAgent: agents[0],
-                    message,
-                    optimisticContext,
-                    ...(createThreadForAgentOverride
-                        ? {
-                              createThreadForAgent:
-                                  createThreadForAgentOverride,
-                          }
-                        : {}),
-                    toolHints,
-                });
+                if (result.nextAction === 'create_thread') {
+                    await createAndCommitThread({
+                        ...args,
+                        agentUuid: result.decision.suggestedAgentUuid,
+                        decisionUuid: result.decision.decisionUuid,
+                    });
+                    return;
+                }
+            } catch (error) {
+                dispatch({ type: 'idle' });
+                throw error;
             }
+
+            // Left while routing: nobody can pick.
+            if (isUnmountedRef.current) throw new Error(PICK_ABANDONED);
+
+            dispatch({
+                type: 'picker',
+                context: args.context,
+                decision: result,
+                optimisticContext: args.optimisticContext,
+                createThreadForAgent: args.createThreadForAgent,
+                prompt: args.message,
+                toolHints: args.toolHints,
+            });
+            if (!untilCreated) return;
+            await new Promise<void>((resolve, reject) => {
+                heldSubmissionRef.current?.reject(new Error(PICK_ABANDONED));
+                heldSubmissionRef.current = { resolve, reject };
+            });
         },
         [agents, createAndCommitThread, onRouteError, projectUuid, routePrompt],
+    );
+
+    /** Settles once the router has answered; creation reports its own failure. */
+    const handleSubmit = useCallback(
+        (args: AiAgentRouterSubmitArgs) =>
+            submit(args, false).catch(() => undefined),
+        [submit],
+    );
+
+    /** Resolves once the conversation exists; rejects when it never will. */
+    const submitUntilCreated = useCallback(
+        (args: AiAgentRouterSubmitArgs) => submit(args, true),
+        [submit],
     );
 
     const confirmPick = useCallback(
         (agentUuid: string) => {
             if (phase.kind !== 'picker') return;
-            void createAndCommitThread({
+            const held = heldSubmissionRef.current;
+            heldSubmissionRef.current = null;
+            createAndCommitThread({
                 agentUuid,
                 context: phase.context,
                 decisionUuid: phase.decision.decision.decisionUuid,
@@ -219,7 +246,13 @@ export const useAiAgentRouterFlow = ({
                 optimisticContext: phase.optimisticContext,
                 createThreadForAgent: phase.createThreadForAgent,
                 toolHints: phase.toolHints,
-            });
+            }).then(
+                () => held?.resolve(),
+                (error: unknown) => {
+                    dispatch({ type: 'idle' });
+                    held?.reject(error);
+                },
+            );
         },
         [createAndCommitThread, phase],
     );
@@ -253,5 +286,6 @@ export const useAiAgentRouterFlow = ({
         isRouting,
         phase,
         sortedCandidates,
+        submitUntilCreated,
     };
 };

@@ -124,7 +124,7 @@ export const useBubbleConversations = (
                 <LauncherAgentPicker
                     candidates={picker.candidates}
                     onPick={picker.onPick}
-                    waitingPrompt={null}
+                    waiting={null}
                 />
             ) : null;
         }

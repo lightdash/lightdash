@@ -4,6 +4,7 @@ import {
     FeatureFlags,
     type AiAccessRefusal,
     type AiAgentSummary,
+    type AiPromptContextItem,
 } from '@lightdash/common';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { type ComponentProps, type PropsWithChildren } from 'react';
@@ -15,13 +16,25 @@ import { store } from '../../store';
 import { LAUNCHER_AUTO_AGENT } from './launcherAgentSelection';
 import { LauncherPanel } from './LauncherPanel';
 
-const state = vi.hoisted(() => ({
-    refusal: null as AiAccessRefusal | null,
+type LauncherTestState = {
+    refusal: AiAccessRefusal | null;
+    isLoading: boolean;
+    submit: ReturnType<typeof vi.fn>;
+    login: ReturnType<typeof vi.fn>;
+    isPickingAgent: boolean;
+    untilCreated: boolean | undefined;
+    waitingPrompt: string | null;
+    waitingImages: Extract<AiPromptContextItem, { type: 'thread_image' }>[];
+};
+const state = vi.hoisted((): LauncherTestState => ({
+    refusal: null,
     isLoading: false,
     submit: vi.fn(),
     login: vi.fn(),
     isPickingAgent: false,
-    waitingPrompt: null as string | null,
+    untilCreated: undefined,
+    waitingPrompt: null,
+    waitingImages: [],
 }));
 vi.mock('../../../../../features/aiAccess/api', () => ({
     useMyAiAccess: () => ({
@@ -111,23 +124,28 @@ vi.mock('./useLauncherDock', () => ({
     useLauncherDock: () => ({ addItem: vi.fn() }),
 }));
 vi.mock('./useAiAgentLauncherRouter', () => ({
-    useAiAgentLauncherRouter: () => ({
-        handleSubmit: state.submit,
-        isLocked: state.isPickingAgent,
-        isPickingAgent: state.isPickingAgent,
-        sortedCandidates: state.isPickingAgent
-            ? [
-                  {
-                      agentUuid: 'agent-2',
-                      name: 'Finance agent',
-                      description: null,
-                      agent: undefined,
-                      isRecommended: true,
-                  },
-              ]
-            : [],
-        waitingPrompt: state.waitingPrompt,
-    }),
+    useAiAgentLauncherRouter: ({ untilCreated }: { untilCreated: boolean }) => {
+        state.untilCreated = untilCreated;
+        return {
+            handleSubmit: state.submit,
+            isLocked: state.isPickingAgent,
+            isPickingAgent: state.isPickingAgent,
+            sortedCandidates: state.isPickingAgent
+                ? [
+                      {
+                          agentUuid: 'agent-2',
+                          name: 'Finance agent',
+                          description: null,
+                          agent: undefined,
+                          isRecommended: true,
+                      },
+                  ]
+                : [],
+            waiting: state.waitingPrompt
+                ? { prompt: state.waitingPrompt, images: state.waitingImages }
+                : null,
+        };
+    },
 }));
 vi.mock('./LauncherPanelFrame', () => ({
     LauncherPanelFrame: ({ children }: PropsWithChildren) => children,
@@ -163,6 +181,7 @@ describe('LauncherPanel AI access', () => {
         state.isLoading = false;
         state.isPickingAgent = false;
         state.waitingPrompt = null;
+        state.waitingImages = [];
         state.refusal = {
             code: 'ai_access_refused',
             reason: AiAccessRefusalReason.NEEDS_SIGN_IN,
@@ -173,12 +192,17 @@ describe('LauncherPanel AI access', () => {
         };
     });
 
-    it('gates images in the new-conversation Auto composer', () => {
+    it('allows images in the new-conversation Auto composer', async () => {
         state.refusal = null;
         renderWithProviders(panel(null, LAUNCHER_AUTO_AGENT));
-        expect(
-            screen.getByLabelText('Attachments').getAttribute('accept'),
-        ).not.toContain('image/');
+        await waitFor(() =>
+            expect(screen.getByLabelText('Attachments')).toHaveAttribute(
+                'accept',
+                expect.stringContaining('image/'),
+            ),
+        );
+        // Or the composer would let go of the images at the picker.
+        expect(state.untilCreated).toBe(true);
     });
 
     it.each([null, 'thread-1'])(
@@ -261,6 +285,7 @@ describe('LauncherPanel agent picker', () => {
         state.refusal = null;
         state.isPickingAgent = true;
         state.waitingPrompt = 'Why did revenue drop in March?';
+        state.waitingImages = [];
     });
 
     it('shows the message waiting for an agent above the choices', () => {
@@ -275,5 +300,21 @@ describe('LauncherPanel agent picker', () => {
         expect(
             screen.getByRole('button', { name: /Finance agent/ }),
         ).toBeInTheDocument();
+    });
+
+    it('shows the images held with the waiting message', () => {
+        state.waitingImages = [
+            {
+                type: 'thread_image',
+                fileUuid: 'image-1',
+                fileName: 'march-revenue.png',
+                sizeBytes: 1024,
+                mediaType: 'image/png',
+                width: 800,
+                height: 600,
+            },
+        ];
+        renderWithProviders(panel(null, LAUNCHER_AUTO_AGENT));
+        expect(screen.getByText('march-revenue.png')).toBeInTheDocument();
     });
 });

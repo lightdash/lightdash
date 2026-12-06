@@ -297,12 +297,24 @@ export const useCsvSourceAttachment = ({
         );
     }, []);
 
+    const releaseSources = useCallback(
+        (sourceUuids: string[]) => {
+            sourceUuids.forEach((sourceUuid) => {
+                if (mountedRef.current)
+                    disposableSourceUuidsRef.current.add(sourceUuid);
+                else void deleteSource(sourceUuid);
+            });
+        },
+        [deleteSource],
+    );
+
     return {
         attachFile,
         attachFiles,
         discardSource,
         isPreparing: pendingFiles.length > 0,
         pendingFiles,
+        releaseSources,
         retainSources,
     };
 };

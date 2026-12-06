@@ -528,6 +528,7 @@ export const AgentChatInput = ({
         discardSource: discardCsvSource,
         isPreparing: isPreparingCsv,
         pendingFiles: pendingCsvFiles,
+        releaseSources: releaseCsvSources,
         retainSources: retainCsvSources,
     } = useCsvSourceAttachment({
         projectUuid,
@@ -900,9 +901,10 @@ export const AgentChatInput = ({
             const fileUuids = threadFileAttachments.map(
                 ({ fileUuid }) => fileUuid,
             );
-            retainCsvSources(
-                externalSourceAttachments.map(({ sourceUuid }) => sourceUuid),
+            const sourceUuids = externalSourceAttachments.map(
+                ({ sourceUuid }) => sourceUuid,
             );
+            retainCsvSources(sourceUuids);
             retainThreadFiles(fileUuids);
             const complete = () => {
                 if (!composerMountedRef.current) return;
@@ -931,6 +933,7 @@ export const AgentChatInput = ({
                     await submit(args);
                     complete();
                 } catch {
+                    releaseCsvSources(sourceUuids);
                     releaseThreadFiles(fileUuids);
                 } finally {
                     imageSubmissionRef.current = false;
@@ -943,6 +946,7 @@ export const AgentChatInput = ({
         [
             threadFileAttachments,
             externalSourceAttachments,
+            releaseCsvSources,
             retainCsvSources,
             retainThreadFiles,
             disableElementPicker,

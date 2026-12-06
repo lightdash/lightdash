@@ -610,6 +610,21 @@ describe('validatePromptContextAccess for images', () => {
         );
     });
 
+    it("looks for the images among the sender's own uploads in the agent's organisation", async () => {
+        const { validate, aiThreadFileModel } = buildService([], [], {
+            imagesEnabled: true,
+            threadFiles: [ownImage],
+        });
+        await expect(validate(context)).resolves.toEqual(context);
+        expect(
+            aiThreadFileModel.findClaimableByUser,
+        ).toHaveBeenCalledExactlyOnceWith({
+            fileUuids: [ownImage.uuid],
+            userUuid: USER_UUID,
+            organizationUuid: agent.organizationUuid,
+        });
+    });
+
     it('rejects images belonging to another uploader', async () => {
         const { validate } = buildService([], [], {
             imagesEnabled: true,
