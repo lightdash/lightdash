@@ -92,30 +92,30 @@ const postHogAsCode: LiveSourceAsCode = {
     settings: { projectId: '123' },
     aiHint: null,
     tags: null,
-    cacheTtlSeconds: null,
+    cache: { ttlSeconds: null },
     rateLimits: null,
-    accessRule: null,
+    access: null,
 };
 
 const adminSettings = {
     aiHint: 'Product analytics for the EU app',
     tags: ['product'],
-    cacheTtlSeconds: 600,
+    cache: { ttlSeconds: 600 },
     rateLimits: {
         buckets: { day: 1000 },
         callsPerSecond: null,
         concurrentCalls: 2,
     },
-    accessRule: { required: { region: ['eu'] }, any: {} },
+    access: { required: { region: ['eu'] }, any: {} },
 };
 
 const configuredPostHogSource: ExternalConnection = {
     ...postHogSource,
     aiHint: adminSettings.aiHint,
     tags: adminSettings.tags,
-    cacheTtlSeconds: adminSettings.cacheTtlSeconds,
+    cacheTtlSeconds: adminSettings.cache.ttlSeconds,
     adminRateLimits: adminSettings.rateLimits,
-    accessRule: adminSettings.accessRule,
+    accessRule: adminSettings.access,
 };
 
 const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
@@ -565,7 +565,7 @@ describe('LiveSourceCoderService admin settings uploads', () => {
             account,
             projectUuid,
             'conn-uuid-1',
-            adminSettings.accessRule,
+            adminSettings.access,
         );
     });
 
@@ -576,9 +576,9 @@ describe('LiveSourceCoderService admin settings uploads', () => {
         const {
             aiHint: _aiHint,
             tags: _tags,
-            cacheTtlSeconds: _cacheTtlSeconds,
+            cache: _cache,
             rateLimits: _rateLimits,
-            accessRule: _accessRule,
+            access: _access,
             ...withoutSettings
         } = postHogAsCode;
 
@@ -637,12 +637,36 @@ describe('LiveSourceCoderService admin settings uploads', () => {
         );
     });
 
+    it('resets every cache setting when the cache section is null, and keeps them when it is empty', async () => {
+        const { service, liveSourceService } = buildService([
+            configuredPostHogSource,
+        ]);
+        const withSettings = { ...postHogAsCode, ...adminSettings };
+
+        await service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+            ...withSettings,
+            cache: {},
+        });
+        expect(liveSourceService.updateLiveSourceCache).not.toHaveBeenCalled();
+
+        await service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+            ...withSettings,
+            cache: null,
+        });
+        expect(liveSourceService.updateLiveSourceCache).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            { ttlSeconds: null },
+        );
+    });
+
     it('gives a new source the settings its document sets', async () => {
         const { service, liveSourceService } = buildService([]);
 
         await service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
             ...postHogAsCode,
-            cacheTtlSeconds: 0,
+            cache: { ttlSeconds: 0 },
         });
 
         expect(liveSourceService.updateLiveSourceCache).toHaveBeenCalledWith(
@@ -660,7 +684,7 @@ describe('LiveSourceCoderService admin settings uploads', () => {
         await expect(
             service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
                 ...postHogAsCode,
-                cacheTtlSeconds: 600,
+                cache: { ttlSeconds: 600 },
                 rateLimits: {
                     buckets: {},
                     callsPerSecond: 5,
@@ -681,7 +705,7 @@ describe('LiveSourceCoderService admin settings uploads', () => {
             service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
                 ...postHogAsCode,
                 aiHint: 'Product analytics',
-                accessRule: { required: { team: ['data'] }, any: {} },
+                access: { required: { team: ['data'] }, any: {} },
             }),
         ).rejects.toThrow(
             '"team" is not a user attribute in this organization',
@@ -696,9 +720,9 @@ describe('LiveSourceCoderService admin settings uploads', () => {
         await expect(
             service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
                 ...postHogAsCode,
-                accessRule: { required: { region: 'eu' } },
+                access: { required: { region: 'eu' } },
             } as unknown as LiveSourceAsCode),
-        ).rejects.toThrow("Live source 'posthog_eu' has an invalid accessRule");
+        ).rejects.toThrow("Live source 'posthog_eu' has an invalid access");
         expect(liveSourceService.updateLiveSourceAccess).not.toHaveBeenCalled();
         expect(liveSourceService.update).not.toHaveBeenCalled();
     });

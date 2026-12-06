@@ -18,6 +18,7 @@ import {
     PromotionAction,
     type ExternalConnectionApiSource,
     type ExternalConnectionAuthType,
+    type LiveSourceAccessRule,
     type LiveSourceAsCode,
     type LiveSourceListItem,
     type LiveSourceModelAsCode,
@@ -49,12 +50,14 @@ const getLiveSourceSettings = ({
     ...settings
 }: ExternalConnectionApiSource): Record<string, unknown> => settings;
 
-type AdminSettings = Required<
-    Pick<
-        LiveSourceAsCode,
-        'aiHint' | 'tags' | 'cacheTtlSeconds' | 'rateLimits' | 'accessRule'
-    >
->;
+/** A live source's admin settings as one flat record, "not set" as null. */
+type AdminSettings = {
+    aiHint: string | null;
+    tags: string[] | null;
+    cacheTtlSeconds: number | null;
+    rateLimits: LiveSourceRateLimitSettings | null;
+    accessRule: LiveSourceAccessRule | null;
+};
 
 /** A live source's admin settings, with "not set" always as null. */
 const getAdminSettings = (
@@ -74,6 +77,23 @@ const getAdminSettings = (
             : null,
 });
 
+const toAdminSettingsAsCode = ({
+    aiHint,
+    tags,
+    cacheTtlSeconds,
+    rateLimits,
+    accessRule,
+}: AdminSettings): Pick<
+    LiveSourceAsCode,
+    'aiHint' | 'tags' | 'cache' | 'rateLimits' | 'access'
+> => ({
+    aiHint,
+    tags,
+    cache: { ttlSeconds: cacheTtlSeconds },
+    rateLimits,
+    access: accessRule,
+});
+
 const toLiveSourceAsCode = (
     connection: LiveSourceListItem,
 ): LiveSourceAsCode => ({
@@ -86,7 +106,7 @@ const toLiveSourceAsCode = (
     // Never the credential, tokens or sign-in details
     authType: connection.type,
     settings: getLiveSourceSettings(connection.apiSource),
-    ...getAdminSettings(connection),
+    ...toAdminSettingsAsCode(getAdminSettings(connection)),
 });
 
 const AUTH_TYPES: readonly ExternalConnectionAuthType[] = [
@@ -154,8 +174,14 @@ const isNullableNumber = (value: unknown): value is number | null =>
 const parseAdminSettings = (
     liveSource: LiveSourceAsCode,
 ): Partial<AdminSettings> => {
-    const { slug, aiHint, tags, cacheTtlSeconds, rateLimits, accessRule } =
-        liveSource;
+    const {
+        slug,
+        aiHint,
+        tags,
+        cache,
+        rateLimits,
+        access: accessRule,
+    } = liveSource;
     const invalid = (field: string, shape: string) =>
         new ParameterError(
             `Live source '${slug}' has an invalid ${field}: it must be ${shape} or null`,
@@ -166,9 +192,19 @@ const parseAdminSettings = (
     if (tags !== undefined && tags !== null && !isStringArray(tags)) {
         throw invalid('tags', 'a list of strings');
     }
-    if (cacheTtlSeconds !== undefined && !isNullableNumber(cacheTtlSeconds)) {
-        throw invalid('cacheTtlSeconds', 'a number of seconds');
+    if (
+        cache !== undefined &&
+        cache !== null &&
+        !(
+            isPlainObject(cache) &&
+            (cache.ttlSeconds === undefined ||
+                isNullableNumber(cache.ttlSeconds))
+        )
+    ) {
+        throw invalid('cache', 'an object with ttlSeconds as a number');
     }
+    // A null section resets every cache setting
+    const cacheTtlSeconds = cache === null ? null : cache?.ttlSeconds;
     if (
         rateLimits !== undefined &&
         rateLimits !== null &&
@@ -197,7 +233,7 @@ const parseAdminSettings = (
         )
     ) {
         throw invalid(
-            'accessRule',
+            'access',
             'an object of required and any attribute conditions',
         );
     }
