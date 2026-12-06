@@ -6663,11 +6663,12 @@ export default class SchedulerTask {
                           payload.projectUuid,
                       )
                     : payload;
-                const { catalogFieldMap } =
+                const { catalogFieldMap, keptCatalog } =
                     await this.catalogService.indexCatalog(
                         payload.projectUuid,
                         payload.userUuid,
                     );
+                if (keptCatalog) return {};
 
                 await this.catalogService.migrateCatalogItemTags(
                     payload.projectUuid,

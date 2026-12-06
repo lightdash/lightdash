@@ -236,6 +236,7 @@ export class CatalogModel {
         catalogInserts: DbCatalog[];
         catalogFieldMap: CatalogFieldMap;
         numberOfCategoriesApplied?: number;
+        keptCatalog?: true;
     }> {
         const cachedExplores = Object.entries(cachedExploreMap)
             .filter(
@@ -411,7 +412,9 @@ export class CatalogModel {
                                 });
                         },
                     );
-                    if (transactionInserts === null) return emptyCatalog;
+                    if (transactionInserts === null) {
+                        return { ...emptyCatalog, keptCatalog: true as const };
+                    }
                     return {
                         catalogInserts: transactionInserts,
                         catalogFieldMap,
