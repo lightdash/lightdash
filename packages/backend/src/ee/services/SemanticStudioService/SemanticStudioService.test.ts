@@ -261,7 +261,7 @@ const setup = ({
     >[0][] = [];
     const commit = async <T>(
         args: Parameters<ProjectModelDocumentModel['createChangeSet']>[0],
-        deploy: () => Promise<T>,
+        deploy: (trx: typeof TRX) => Promise<T>,
     ) => {
         commitCalls.push(args);
         if (stale > 0) {
@@ -271,7 +271,7 @@ const setup = ({
         // Stands in for the transaction: a throw here writes nothing.
         await args.withSettled?.(TRX);
         upsert(args.projectUuid, args.documents, args.userUuid);
-        return { changeSetUuid: 'change-set', deployed: await deploy() };
+        return { changeSetUuid: 'change-set', deployed: await deploy(TRX) };
     };
     const compileQuery = vi.fn(
         async ({
