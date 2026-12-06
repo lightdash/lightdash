@@ -623,3 +623,110 @@ describe("DATE_TRUNC('week', ...) on live tables", async () => {
         );
     });
 });
+
+describe('plain column names on live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const DEALS = findExplore(
+        await buildFixtureExplores('HubSpot'),
+        'hubspot_deals',
+    );
+    const table = `live.${PERFORMANCE.name}`;
+    const field = (name: string) => `${PERFORMANCE.name}_${name}`;
+
+    it('reads plain names as their fields, returning bare columns under the names SQL gives them', async () => {
+        const byName = await compileLiveSql({
+            sql: `SELECT date, SUM(clicks) FROM ${table} GROUP BY 1`,
+            explore: PERFORMANCE,
+            limit: 10,
+        });
+        const byFieldId = await toVendorQuery(
+            `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1`,
+            PERFORMANCE,
+            10,
+        );
+
+        expect(byName.metricQuery).toEqual(byFieldId.metricQuery);
+        expect(byName.local).toMatchObject({
+            prepare: [],
+            fieldIds: [field('date'), field('clicks')],
+            limit: 10,
+        });
+        expect(byName.local?.sql).toContain('AS "date"');
+        expect(byName.local?.sql).toContain(`AS "${field('clicks')}"`);
+    });
+
+    it.each([
+        ['an alias', `SELECT t.clicks FROM ${table} AS t`],
+        ['the table', `SELECT ${table}.clicks FROM ${table}`],
+    ])('reads a plain name qualified by %s', async (_, sql) => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(metricQuery.metrics).toEqual([field('clicks')]);
+        expect(local?.fieldIds).toEqual([field('clicks')]);
+    });
+
+    it('refuses a plain name that fields of two joined tables share, naming both', async () => {
+        const base = PERFORMANCE.tables[PERFORMANCE.baseTable];
+        const rename = <T extends { table: string }>(
+            items: Record<string, T>,
+        ): Record<string, T> =>
+            Object.fromEntries(
+                Object.entries(items).map(([name, item]) => [
+                    name,
+                    { ...item, table: 'other' },
+                ]),
+            );
+        const joined: Explore = {
+            ...PERFORMANCE,
+            tables: {
+                ...PERFORMANCE.tables,
+                other: {
+                    ...base,
+                    name: 'other',
+                    dimensions: rename(base.dimensions),
+                    metrics: rename(base.metrics),
+                },
+            },
+        };
+        const refusal = await refusalOf(() =>
+            compileLiveSql({
+                sql: `SELECT clicks FROM ${table}`,
+                explore: joined,
+                limit: undefined,
+            }),
+        );
+
+        expect(refusal.message).toBe(
+            `Can't run this SQL on Search Console: "clicks" names ${field('clicks')}, other_clicks. Select the one you mean by its field id.`,
+        );
+    });
+
+    it('reads plain names on a Records table, grouped locally', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT dealstage, COUNT(*) AS deals FROM live.hubspot_deals WHERE created_at > '2026-01-01' GROUP BY dealstage`,
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(metricQuery.dimensions).toContain('hubspot_deals_dealstage');
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [{ target: { fieldId: 'hubspot_deals_created_at' } }],
+        });
+        expect(local?.sql).toContain('dealstage');
+    });
+
+    it('returns plain-named columns of a Records table row by row under their names', async () => {
+        const { local } = await compileLiveSql({
+            sql: 'SELECT dealstage, amount FROM live.hubspot_deals',
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(local?.sql).toContain('AS "dealstage"');
+        expect(local?.sql).toContain('AS "amount"');
+    });
+});

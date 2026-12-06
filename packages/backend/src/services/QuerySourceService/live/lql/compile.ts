@@ -22,6 +22,7 @@ import {
     type MetricQuery,
     type SortField,
 } from '@lightdash/common';
+import { findLqlField, getLqlFields, type LqlFields } from './fields';
 import {
     getLqlLiteral,
     LqlUnsupportedError,
@@ -51,6 +52,8 @@ type Context = {
     explore: Explore;
     /** Visible fields of the explore, by lower-cased field id. */
     fields: Map<string, Field>;
+    /** The same fields by the names SQL may call them. */
+    names: LqlFields;
     /** Names a column reference may qualify itself with. */
     tableNames: Set<string>;
     additionalMetrics: AdditionalMetric[];
@@ -130,7 +133,7 @@ const getFields = (explore: Explore): Map<string, Field> =>
 
 const getFieldId = ({ field }: Field) => getItemId(field);
 
-/** A column reference as the field it reads: `col`, `t.col` or `live.t.col`. */
+/** A column reference as the field it reads, by plain name or field id: `col`, `t.col` or `live.t.col`. */
 const resolveColumn = (ctx: Context, ref: LqlColumnRef): Field => {
     const names = ref.column_names;
     const column = names[names.length - 1];
@@ -146,8 +149,9 @@ const resolveColumn = (ctx: Context, ref: LqlColumnRef): Field => {
             `"${names.join('.')}" doesn't name a column of ${ctx.explore.label}`,
         );
     }
+    const field = findLqlField(ctx.names, column);
     return (
-        ctx.fields.get(column.toLowerCase()) ??
+        (field && ctx.fields.get(getItemId(field).toLowerCase())) ??
         refuse(`"${column}" isn't a column of ${ctx.explore.label}`)
     );
 };
@@ -757,6 +761,7 @@ const toContext = (
     return {
         explore,
         fields: getFields(explore),
+        names: getLqlFields(explore),
         tableNames: new Set(
             [from.table_name, from.alias]
                 .filter(Boolean)

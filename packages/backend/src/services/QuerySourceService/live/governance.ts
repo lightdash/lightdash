@@ -7,6 +7,7 @@ import {
     type FieldId,
     type MetricQuery,
 } from '@lightdash/common';
+import { findLqlField, getLqlFields } from './lql/fields';
 import { getLqlColumnRefs, type LqlSelect } from './lql/tree';
 import { refuseLiveQuery } from './query/refuse';
 
@@ -70,10 +71,21 @@ export const getMetricQueryReads = (
 };
 
 /**
- * The tables and columns a validated LQL query reads; columns are field
- * ids. A bare name the SELECT list gives a column with AS reads that column.
+ * The tables and columns a validated LQL query reads on `explore`, the
+ * table as the user may see it; columns are field ids, read from a plain
+ * column name where the SQL uses one. A name no visible field has is read
+ * as it is written, so it refuses like a column that doesn't exist. A bare
+ * name the SELECT list gives a column with AS reads that column.
  */
-export const getLqlReads = (select: LqlSelect): LiveQueryReads => {
+export const getLqlReads = (
+    select: LqlSelect,
+    explore: Explore,
+): LiveQueryReads => {
+    const fields = getLqlFields(explore);
+    const toFieldId = (name: string) => {
+        const field = findLqlField(fields, name);
+        return field ? getItemId(field) : name;
+    };
     const aliases = new Set(
         select.select_list.flatMap(({ alias }) =>
             alias ? [alias.toLowerCase()] : [],
@@ -86,7 +98,7 @@ export const getLqlReads = (select: LqlSelect): LiveQueryReads => {
                 getLqlColumnRefs(select).flatMap(({ column_names: names }) =>
                     names.length === 1 && aliases.has(names[0].toLowerCase())
                         ? []
-                        : [names[names.length - 1]],
+                        : [toFieldId(names[names.length - 1])],
                 ),
             ),
         ],

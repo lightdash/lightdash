@@ -22,7 +22,7 @@ import {
     toLqlTableCount,
 } from './lql/compile';
 import { LqlSyntaxError, parseLql } from './lql/parse';
-import { splitLiveSql, type LiveSqlSplit } from './lql/split';
+import { getLiveSqlRename, splitLiveSql, type LiveSqlSplit } from './lql/split';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
 import { getNarrowingFields } from './pipeline/plan';
 import { getLiveMetricRegroup } from './pipeline/regroupPlan';
@@ -160,8 +160,8 @@ export const compileLiveSql = async ({
     const whole = (() => {
         try {
             const select = validateLqlStatement(tree);
-            governLiveQuery({ explore, reads: getLqlReads(select) });
-            const { metricQuery } = toLqlTableCount(
+            governLiveQuery({ explore, reads: getLqlReads(select, explore) });
+            const { metricQuery, columns } = toLqlTableCount(
                 explore,
                 compileLqlSelect(
                     select,
@@ -179,9 +179,23 @@ export const compileLiveSql = async ({
                         : undefined,
                 ),
             );
-            return getLqlLocalAggregate(explore, metricQuery) === null
-                ? metricQuery
-                : null;
+            if (getLqlLocalAggregate(explore, metricQuery) !== null) {
+                return null;
+            }
+            // A bare column keeps the name the SQL gives it; anything else
+            // is returned under its field id
+            const hasStar = select.select_list.some(
+                (item) => item.class === 'STAR',
+            );
+            return {
+                metricQuery,
+                columns: columns.map((column, index) =>
+                    !hasStar &&
+                    select.select_list[index]?.class === 'COLUMN_REF'
+                        ? column
+                        : { ...column, name: column.fieldId },
+                ),
+            };
         } catch (e) {
             if (e instanceof LqlUnsupportedError) {
                 if (reports) {
@@ -200,12 +214,16 @@ export const compileLiveSql = async ({
         );
     }
     if (whole) {
+        const rename = getLiveSqlRename(explore, whole.columns);
         return {
             metricQuery: {
-                ...whole,
-                limit: Math.min(whole.limit, limit ?? whole.limit),
+                ...whole.metricQuery,
+                limit: Math.min(
+                    whole.metricQuery.limit,
+                    limit ?? whole.metricQuery.limit,
+                ),
             },
-            local: null,
+            local: rename && { ...rename, limit },
             readsEveryRow: false,
         };
     }
