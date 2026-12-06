@@ -713,7 +713,7 @@ describe('getMetadata live source tables', () => {
         ]);
 
         expect(output.result).toContain(
-            "  warehouse table: live.sales\n  live SQL: a Reports table: one SELECT of its field ids as columns FROM this one table, with no CTEs, subqueries or window functions; GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM, MIN and MAX aggregate only additive columns; COUNT(*), AVG and COUNT(DISTINCT) refuse\n",
+            "  warehouse table: live.sales\n  live SQL: a Reports table: one SELECT of its field ids as columns FROM this one table, with no CTEs, subqueries or window functions; GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM aggregates only additive columns; MIN, MAX, COUNT(*), AVG and COUNT(DISTINCT) refuse\n",
         );
         expect(output.structuredContent).toMatchObject({
             explores: [

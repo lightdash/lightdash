@@ -1,8 +1,6 @@
 import {
     DimensionType,
-    getDimensions,
     getItemId,
-    getMetrics,
     MetricType,
     type CompiledDimension,
     type CompiledMetric,
@@ -26,6 +24,12 @@ import {
     LIVE_SQL_SCHEMA,
     toLqlTableCount,
 } from './compile';
+import {
+    findLqlField,
+    getLqlFields,
+    type LqlField,
+    type LqlFields,
+} from './fields';
 import { parseLql, toLqlSql } from './parse';
 import {
     LqlUnsupportedError,
@@ -114,17 +118,21 @@ const replaceNode = (tree: unknown, from: unknown, to: unknown): unknown => {
     );
 };
 
-type Field = CompiledDimension | CompiledMetric;
+type Field = LqlField;
 
-const getVisibleFields = (explore: Explore): Map<string, Field> =>
-    new Map(
-        [...getDimensions(explore), ...getMetrics(explore)]
-            .filter(({ hidden }) => !hidden)
-            .map((field): [string, Field] => [
-                getItemId(field).toLowerCase(),
-                field,
-            ]),
-    );
+/** The visible field a column name reads, by plain name or field id; refuses a name joined tables share. */
+const toFieldFinder =
+    (fields: LqlFields, label: string) =>
+    (name: string): Field | undefined => {
+        try {
+            return findLqlField(fields, name);
+        } catch (e) {
+            if (e instanceof LqlUnsupportedError) {
+                throw refuseSql(label, e.message);
+            }
+            throw e;
+        }
+    };
 
 /** How the local SQL reads a fetched column, typed as its field is. */
 const toTypedRef = (field: Field): string => {
@@ -217,49 +225,84 @@ const assertReadsOnlyItsTable = (tree: unknown, label: string) => {
 /** The SELECT reading the live table, compiled as the metric query the vendor answers, or null. */
 const compilePushedSelect = (select: Json, explore: Explore) => {
     try {
-        // Names given with AS are the local SQL's: the metric query reads fields
-        const unnamed = validateLqlSelect(
-            {
-                ...select,
-                select_list: (select.select_list as Json[]).map((item) => ({
-                    ...item,
-                    alias: '',
-                })),
-            },
-            'live',
-        );
         const compiled = toLqlTableCount(
             explore,
-            compileLqlSelect(unnamed, explore),
+            compileLqlSelect(validateLqlSelect(select, 'live'), explore),
         );
-        if (getLqlLocalAggregate(explore, compiled.metricQuery) !== null) {
-            return null;
-        }
-        const names = (select.select_list as LqlExpression[]).map(
-            ({ alias }) => alias,
-        );
-        // `*` expands to many columns, none renamed
-        return {
-            ...compiled,
-            columns: compiled.columns.map((column, index) => ({
-                ...column,
-                name:
-                    (names.length === compiled.columns.length &&
-                        names[index]) ||
-                    column.name,
-            })),
-        };
+        return getLqlLocalAggregate(explore, compiled.metricQuery) === null
+            ? compiled
+            : null;
     } catch (e) {
         if (e instanceof LqlUnsupportedError) return null;
         throw e;
     }
 };
 
+/** DuckDB SQL reading the live query's rows as columns named as SQL names them. */
+const toFetchProjection = (
+    fields: LqlFields,
+    columns: { fieldId: string; name: string }[],
+) =>
+    `SELECT ${columns
+        .map(({ fieldId, name }) => {
+            const field = fields.byId.get(fieldId.toLowerCase());
+            return `${field ? toTypedRef(field) : ref(fieldId)} AS ${ref(name)}`;
+        })
+        .join(
+            ', ',
+        )} FROM ${ref(LIVE_SQL_FETCH_TABLE)} ORDER BY ${LIVE_ROW_ORDINAL}`;
+
+/**
+ * The local step naming a whole live query's columns as its SQL does, such
+ * as by their plain column names: DuckDB renames the vendor's rows and
+ * computes nothing. Null when every column keeps its field id, so the rows
+ * are the result as they are.
+ */
+export const getLiveSqlRename = (
+    explore: Explore,
+    columns: { fieldId: string; name: string }[],
+): LiveSqlSplit['local'] | null =>
+    columns.every(({ fieldId, name }) => fieldId === name)
+        ? null
+        : {
+              prepare: [],
+              sql: toFetchProjection(getLqlFields(explore), columns),
+              fieldIds: columns.map(({ fieldId }) => fieldId),
+          };
+
 const hasLimit = (select: LqlSelect) =>
     select.modifiers.some(
         (modifier) =>
             modifier.type === 'LIMIT_MODIFIER' && modifier.limit !== null,
     );
+
+/**
+ * Whether a SELECT keeps only some of its rows, or computes across them, so
+ * that a WHERE outside it filters other rows than the same WHERE inside it:
+ * LIMIT, OFFSET, LIMIT PERCENT, DISTINCT ON, QUALIFY, window functions
+ * anywhere in its columns, and grouping sets such as ROLLUP.
+ */
+const limitsItsRows = (select: Json): boolean => {
+    const modifiers = (select.modifiers ?? []) as Json[];
+    let hasWindow = false;
+    walk(select.select_list, (node) => {
+        if (node.class === 'WINDOW') hasWindow = true;
+    });
+    return (
+        hasWindow ||
+        Boolean(select.qualify) ||
+        (Array.isArray(select.group_sets) && select.group_sets.length > 1) ||
+        modifiers.some(
+            (modifier) =>
+                (modifier.type === 'LIMIT_MODIFIER' &&
+                    (modifier.limit !== null || modifier.offset !== null)) ||
+                modifier.type === 'LIMIT_PERCENT_MODIFIER' ||
+                (modifier.type === 'DISTINCT_MODIFIER' &&
+                    Array.isArray(modifier.distinct_on_targets) &&
+                    modifier.distinct_on_targets.length > 0),
+        )
+    );
+};
 
 /** The last name part of every column reference under `node`, lower-cased. */
 const getColumnNames = (node: unknown): string[] => {
@@ -295,18 +338,18 @@ const assertSumsAddUp = ({
     tree,
     pushed,
     explore,
-    fields,
+    findField,
 }: {
     tree: unknown;
     pushed: Json;
     explore: Explore;
-    fields: Map<string, Field>;
+    findField: (name: string) => Field | undefined;
 }) => {
     const nonAdditive = new Map<string, CompiledMetric>();
     (pushed.select_list as Json[]).forEach((item) => {
         if (item.class !== 'COLUMN_REF') return;
         const names = item.column_names as string[];
-        const field = fields.get(names[names.length - 1].toLowerCase());
+        const field = findField(names[names.length - 1]);
         if (
             field?.fieldType === 'metric' &&
             !isLiveMetricAdditive(explore, field)
@@ -353,22 +396,17 @@ const withOuterFilters = ({
     table,
     explore,
     fields,
+    findField,
 }: {
     tree: unknown;
     liveSelect: Json;
     table: Json & LqlBaseTable;
     explore: Explore;
-    fields: Map<string, Field>;
+    fields: LqlFields;
+    findField: (name: string) => Field | undefined;
 }): Json => {
-    const select = liveSelect as Json & LqlSelect;
     const selectList = liveSelect.select_list as Json[];
-    if (
-        hasLimit(select) ||
-        liveSelect.qualify ||
-        selectList.some((item) => item.class === 'WINDOW')
-    ) {
-        return liveSelect;
-    }
+    if (limitsItsRows(liveSelect)) return liveSelect;
     // The CTE it is, if any
     let cteName: string | null = null;
     walk(tree, (node) => {
@@ -422,11 +460,11 @@ const withOuterFilters = ({
     );
     // What each column it returns reads: a dimension, unchanged
     const isDimension = (name: string) =>
-        fields.get(name)?.fieldType === 'dimension';
+        findField(name)?.fieldType === 'dimension';
     const sources = new Map<string, string>();
     selectList.forEach((item) => {
         if (item.class === 'STAR' && !liveSelect.group_expressions) {
-            fields.forEach((field, name) => {
+            fields.byId.forEach((field, name) => {
                 if (field.fieldType === 'dimension') sources.set(name, name);
             });
         }
@@ -542,7 +580,8 @@ export const splitLiveSql = async ({
         throw refuseSql(label, 'run one query at a time');
     }
     const table = assertReadsOnlyItsTable(input, label);
-    const fields = getVisibleFields(explore);
+    const fields = getLqlFields(explore);
+    const findField = toFieldFinder(fields, label);
     const readSelect = findLiveSelect(input, table);
     const liveSelect =
         readSelect &&
@@ -552,6 +591,7 @@ export const splitLiveSql = async ({
             table,
             explore,
             fields,
+            findField,
         });
     const tree =
         readSelect && liveSelect !== readSelect
@@ -560,19 +600,12 @@ export const splitLiveSql = async ({
     const pushed = liveSelect && compilePushedSelect(liveSelect, explore);
 
     if (liveSelect && pushed) {
-        assertSumsAddUp({ tree, pushed: liveSelect, explore, fields });
+        assertSumsAddUp({ tree, pushed: liveSelect, explore, findField });
         const readsEveryRow = !hasLimit(liveSelect as LqlSelect);
         const rows = (
-            (await parseLql(
-                `SELECT ${pushed.columns
-                    .map(({ fieldId, name }) => {
-                        const field = fields.get(fieldId.toLowerCase());
-                        return `${field ? toTypedRef(field) : ref(fieldId)} AS ${ref(name)}`;
-                    })
-                    .join(
-                        ', ',
-                    )} FROM ${ref(LIVE_SQL_FETCH_TABLE)} ORDER BY ${LIVE_ROW_ORDINAL}`,
-            )) as { statements: { node: unknown }[] }
+            (await parseLql(toFetchProjection(fields, pushed.columns))) as {
+                statements: { node: unknown }[];
+            }
         ).statements[0].node;
         return {
             metricQuery: {
@@ -592,19 +625,31 @@ export const splitLiveSql = async ({
     // Row grain: the fields the query reads, one row each
     const scope = liveSelect ?? tree;
     const read = new Set(getColumnNames(scope));
-    const metric = [...read].find(
-        (name) => fields.get(name)?.fieldType === 'metric',
-    );
+    const metric = [...read]
+        .map(findField)
+        .find((field) => field?.fieldType === 'metric');
     if (metric !== undefined) {
         throw refuseSql(
             label,
-            `${fields.get(metric)?.label} is a total ${label} computes over a group of rows, so the SELECT reading it from ${LIVE_SQL_SCHEMA}.${explore.name} can only select fields, filter, group and sort: read it in a CTE, and compute the rest over that`,
+            `${metric.label} is a total ${label} computes over a group of rows, so the SELECT reading it from ${LIVE_SQL_SCHEMA}.${explore.name} can only select fields, filter, group and sort: read it in a CTE, and compute the rest over that`,
         );
     }
-    const dimensions = [...fields.values()].filter(
+    // Each column the SQL reads, under the names it reads it by
+    const namesByFieldId = new Map<string, string[]>();
+    read.forEach((name) => {
+        const field = findField(name);
+        if (!field) return;
+        const fieldId = getItemId(field);
+        namesByFieldId.set(fieldId, [
+            ...(namesByFieldId.get(fieldId) ?? []),
+            name,
+        ]);
+    });
+    const star = hasStar(scope);
+    const dimensions = [...fields.byId.values()].filter(
         (field): field is CompiledDimension =>
             field.fieldType === 'dimension' &&
-            (hasStar(scope) || read.has(getItemId(field).toLowerCase())),
+            (star || namesByFieldId.has(getItemId(field))),
     );
     const counts = Object.values(
         explore.tables[explore.baseTable]?.metrics ?? {},
@@ -640,10 +685,14 @@ export const splitLiveSql = async ({
                   },
               )
             : [];
-    const columns = dimensions.map(
-        (dimension) =>
-            `${toTypedRef(dimension)} AS ${ref(getItemId(dimension))}`,
-    );
+    const columns = dimensions.flatMap((dimension) => {
+        const fieldId = getItemId(dimension);
+        const names = new Set(namesByFieldId.get(fieldId));
+        if (star || names.size === 0) names.add(fieldId);
+        return [...names].map(
+            (name) => `${toTypedRef(dimension)} AS ${ref(name)}`,
+        );
+    });
     return {
         metricQuery: {
             exploreName: explore.name,

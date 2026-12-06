@@ -1,3 +1,34 @@
+# [3.544.0](https://github.com/lightdash/lightdash/compare/3.543.2...3.544.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** accept inclusive date bounds on PostHog live tables ([#34353](https://github.com/lightdash/lightdash/issues/34353)) ([a72e781](https://github.com/lightdash/lightdash/commit/a72e78168796b6c4344240cfe2694a23c5f35900))
+* **live-sources:** keep outer filters, BETWEEN and Reports MIN/MAX correct in SQL on live tables ([#34357](https://github.com/lightdash/lightdash/issues/34357)) ([ab0b3aa](https://github.com/lightdash/lightdash/commit/ab0b3aaafff48e49865acc2c043b13fdafdee32a))
+* **live-sources:** read Monday week columns for DATE_TRUNC week on Reports live tables ([#34354](https://github.com/lightdash/lightdash/issues/34354)) ([d5d44d8](https://github.com/lightdash/lightdash/commit/d5d44d8a0c1b96d6182d50142297566a7028c878))
+
+
+### Features
+
+* **live-sources:** read plain column names in SQL on live tables ([#34355](https://github.com/lightdash/lightdash/issues/34355)) ([3043678](https://github.com/lightdash/lightdash/commit/3043678bb5611fa3917466288d46b06586f2b39c))
+* **live-sources:** return AS names in SQL on live tables ([#34356](https://github.com/lightdash/lightdash/issues/34356)) ([96fb95e](https://github.com/lightdash/lightdash/commit/96fb95eb9649f5ea6c097ab2827a8fffb5c2c1b8))
+
+## [3.543.2](https://github.com/lightdash/lightdash/compare/3.543.1...3.543.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** keep live source models uploaded before the source is connected ([#34316](https://github.com/lightdash/lightdash/issues/34316)) ([9e9bc06](https://github.com/lightdash/lightdash/commit/9e9bc064cfb5a08991acaf7bf50336a03abb5031))
+
+## [3.543.1](https://github.com/lightdash/lightdash/compare/3.543.0...3.543.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** refuse access rules a live source model can't enforce ([#34312](https://github.com/lightdash/lightdash/issues/34312)) ([778d76a](https://github.com/lightdash/lightdash/commit/778d76ae7b72664bb7beb76cc85fcba45b62e51c))
+* **live-sources:** refuse live explores on the legacy run and field search paths ([#34313](https://github.com/lightdash/lightdash/issues/34313)) ([8d94422](https://github.com/lightdash/lightdash/commit/8d9442235511ab1c0fa73bb2daff7e69c3493eee))
+* **live-sources:** test a saved source only with its integration's own request ([#34311](https://github.com/lightdash/lightdash/issues/34311)) ([ec34f8b](https://github.com/lightdash/lightdash/commit/ec34f8bc523fdf4efe591e5d5719f04798a7ba40))
+
 # [3.543.0](https://github.com/lightdash/lightdash/compare/3.542.0...3.543.0) (2026-12-06)
 
 

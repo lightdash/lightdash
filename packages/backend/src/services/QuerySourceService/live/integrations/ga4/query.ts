@@ -38,6 +38,8 @@ export const ga4Query: LiveQuery<ApiConnectorType.GA4, Ga4Request> = {
             label: LABEL,
             resource: `property ${propertyId}`,
         }),
+    // Its week columns are ISO weeks (isoYearIsoWeek)
+    weekStart: 'monday',
     capabilities: {
         filters: {
             operators: {
