@@ -302,6 +302,7 @@ import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
 import { LIVE_SOURCES } from '../QuerySourceService/live/explores/liveSources.fixtures';
 import { runLiveSqlLocalStep } from '../QuerySourceService/live/pipeline/sqlQuery';
 import { tooManyRowsError } from '../QuerySourceService/live/query/rows';
+import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import {
     compileLiveSql,
     compileLiveSqlRows,
@@ -15162,7 +15163,10 @@ describe('AsyncQueryService', () => {
                             exploreName: events.name,
                             dimensions: [`${events.name}_event`],
                             metrics: [`${events.name}_event_count`],
-                            limit: 500,
+                            // Without a LIMIT it reads every row up to the cap
+                            limit: getLiveIntegration(
+                                events.apiSource!.integration,
+                            ).query.limits.maxRows,
                         }),
                     }),
                 );
