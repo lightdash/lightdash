@@ -33,11 +33,18 @@ const mergeNamedLists = (
         return [itemBefore ? mergeItem(item, itemBefore, itemAfter) : item];
     });
     const storedNames = new Set(stored.map(({ name }) => name));
-    // Only entries new in `after`: one the YAML dropped by hand stays dropped
-    const added = after.filter(
-        ({ name }) => !storedNames.has(name) && !was.has(name),
-    );
-    return [...kept, ...added];
+    // Only entries new in `after`, each after the entry it follows there: one the YAML dropped by hand stays dropped
+    return after.reduce<YamlObject[]>((merged, item, index) => {
+        if (storedNames.has(item.name) || was.has(item.name)) return merged;
+        const previous = after
+            .slice(0, index)
+            .reverse()
+            .find(({ name }) => merged.some((each) => each.name === name));
+        const at = previous
+            ? merged.findIndex(({ name }) => name === previous.name) + 1
+            : 0;
+        return [...merged.slice(0, at), item, ...merged.slice(at)];
+    }, kept);
 };
 
 const mergeObjects: Merge = (stored, before, after) => {

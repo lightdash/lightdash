@@ -57,6 +57,18 @@ describe('mergeLiveModelYaml', () => {
         });
     });
 
+    it('adds a field switched on after the field it follows in the generated YAML', () => {
+        const after = edit(
+            '  - name: browser\n',
+            '  - name: os\n    label: OS\n    type: string\n  - name: browser\n',
+        );
+        expect(
+            merge(generated, after).dimensions.map(
+                ({ name }: { name: string }) => name,
+            ),
+        ).toEqual(['event', 'os', 'browser']);
+    });
+
     it('removes a field switched off and adds one switched on', () => {
         const after = edit(
             '  - name: browser\n    label: Browser\n    type: string\n',
