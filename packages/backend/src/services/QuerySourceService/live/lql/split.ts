@@ -9,7 +9,7 @@ import {
     type FilterGroupItem,
     type MetricQuery,
 } from '@lightdash/common';
-import { getNarrowingFields } from '../pipeline/plan';
+import { getNarrowingFields, listsLiveRecords } from '../pipeline/plan';
 import { isLiveMetricAdditive } from '../pipeline/regroupPlan';
 import {
     LIVE_ROW_ORDINAL,
@@ -233,6 +233,8 @@ const compilePushedSelect = (
             explore,
             compileLqlSelect(validateLqlSelect(select, 'live'), explore, {
                 maxRows,
+                listsRecords: (metricQuery) =>
+                    listsLiveRecords(explore, metricQuery),
             }),
         );
         return getLqlLocalAggregate(explore, compiled.metricQuery) === null
@@ -647,22 +649,9 @@ export const splitLiveSql = async ({
     const dimensions = [...fields.byId.values()].filter(
         (field): field is CompiledDimension =>
             field.fieldType === 'dimension' &&
-            (star || namesByFieldId.has(getItemId(field))),
+            ((star && field.table === explore.baseTable) ||
+                namesByFieldId.has(getItemId(field))),
     );
-    const counts = Object.values(
-        explore.tables[explore.baseTable]?.metrics ?? {},
-    ).filter(({ type }) => type === MetricType.COUNT);
-    // Its Count, or else its one count of rows (PostHog's Events)
-    const count =
-        counts.find(({ name }) => name === 'count') ??
-        (counts.length === 1 ? counts[0] : undefined);
-    if (!count) {
-        throw refuseSql(
-            label,
-            `${explore.label} has no Count to read its rows with. Select its metrics, or add a Count to its model`,
-        );
-    }
-    const countId = getItemId(count);
     const where: FilterGroupItem[] =
         liveSelect && liveSelect.where_clause
             ? getConjuncts(liveSelect.where_clause as LqlExpression).flatMap(
@@ -683,28 +672,69 @@ export const splitLiveSql = async ({
                   },
               )
             : [];
+    // Each column under every name the SQL reads it by; `*` reads plain names
     const columns = dimensions.flatMap((dimension) => {
         const fieldId = getItemId(dimension);
         const names = new Set(namesByFieldId.get(fieldId));
-        if (star || names.size === 0) names.add(fieldId);
+        if (star && dimension.table === explore.baseTable) {
+            names.add(dimension.name);
+        }
+        if (names.size === 0) names.add(fieldId);
         return [...names].map(
             (name) => `${toTypedRef(dimension)} AS ${ref(name)}`,
         );
     });
+    const rowsTable = {
+        ...table,
+        schema_name: '',
+        table_name: LIVE_SQL_ROWS_TABLE,
+        alias: table.alias || table.table_name,
+    };
+    const listing: MetricQuery = {
+        exploreName: explore.name,
+        dimensions: dimensions.map(getItemId),
+        metrics: [],
+        filters:
+            where.length > 0
+                ? { dimensions: { id: 'lql_where', and: where } }
+                : {},
+        sorts: [],
+        limit: maxRows,
+        tableCalculations: [],
+        additionalMetrics: [],
+    };
+    // A vendor listing its records sends one row each, so nothing counts them
+    if (dimensions.length > 0 && listsLiveRecords(explore, listing)) {
+        return {
+            metricQuery: listing,
+            readsEveryRow: true,
+            local: {
+                prepare: [
+                    `CREATE TABLE ${ref(LIVE_SQL_ROWS_TABLE)} AS SELECT ${columns.join(
+                        ', ',
+                    )} FROM ${ref(LIVE_SQL_FETCH_TABLE)} ORDER BY ${LIVE_ROW_ORDINAL}`,
+                ],
+                fieldIds: listing.dimensions,
+                sql: await toLqlSql(replaceNode(tree, table, rowsTable)),
+            },
+        };
+    }
+    const counts = Object.values(
+        explore.tables[explore.baseTable]?.metrics ?? {},
+    ).filter(({ type }) => type === MetricType.COUNT);
+    // Its Count, or else its one count of rows (PostHog's Events)
+    const count =
+        counts.find(({ name }) => name === 'count') ??
+        (counts.length === 1 ? counts[0] : undefined);
+    if (!count) {
+        throw refuseSql(
+            label,
+            `${explore.label} has no Count to read its rows with. Select its metrics, or add a Count to its model`,
+        );
+    }
+    const countId = getItemId(count);
     return {
-        metricQuery: {
-            exploreName: explore.name,
-            dimensions: dimensions.map(getItemId),
-            metrics: [countId],
-            filters:
-                where.length > 0
-                    ? { dimensions: { id: 'lql_where', and: where } }
-                    : {},
-            sorts: [],
-            limit: maxRows,
-            tableCalculations: [],
-            additionalMetrics: [],
-        },
+        metricQuery: { ...listing, metrics: [countId] },
         readsEveryRow: true,
         local: {
             // Each group of identical rows back to as many rows as it counts
@@ -723,14 +753,7 @@ export const splitLiveSql = async ({
                 maxRows,
                 narrowBy: getNarrowingFields(explore, explore.baseTable, []),
             },
-            sql: await toLqlSql(
-                replaceNode(tree, table, {
-                    ...table,
-                    schema_name: '',
-                    table_name: LIVE_SQL_ROWS_TABLE,
-                    alias: table.alias || table.table_name,
-                }),
-            ),
+            sql: await toLqlSql(replaceNode(tree, table, rowsTable)),
         },
     };
 };

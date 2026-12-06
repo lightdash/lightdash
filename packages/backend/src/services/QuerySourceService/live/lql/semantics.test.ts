@@ -144,7 +144,7 @@ describe('the semantics grid', async () => {
                 expect(await hogql(`\${a} = 'X'`)).toBe(`(\${a}) = ('X')`);
                 expect(
                     await toVendorQuery(
-                        `SELECT posthog_events_event FROM live.posthog_events WHERE posthog_events_browser = 'Chrome'`,
+                        `SELECT posthog_events_event FROM live.posthog_events WHERE posthog_events_browser = 'Chrome' GROUP BY 1`,
                         EVENTS,
                     ),
                 ).toContain(`IN ('Chrome')`);
@@ -171,7 +171,7 @@ describe('the semantics grid', async () => {
             // Same order: ORDER BY writes no NULLS clause
             nullOrder: async () => {
                 const query = await toVendorQuery(
-                    `SELECT posthog_events_event FROM live.posthog_events ORDER BY posthog_events_event DESC`,
+                    `SELECT posthog_events_event FROM live.posthog_events GROUP BY 1 ORDER BY posthog_events_event DESC`,
                     EVENTS,
                 );
                 expect(query).toContain('ORDER BY c0 DESC');
