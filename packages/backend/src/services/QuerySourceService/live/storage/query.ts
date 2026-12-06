@@ -1,4 +1,6 @@
 import {
+    ForbiddenError,
+    NotFoundError,
     ParameterError,
     SupportedDbtAdapter,
     UnexpectedServerError,
@@ -11,6 +13,7 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { compileMetricQuery } from '../../../../queryCompiler';
 import { MetricQueryBuilder } from '../../../../utils/QueryBuilder/MetricQueryBuilder';
 import { type LiveCompiledRequest } from '../explores/definition';
+import { formatVendorDetail, readVendorDetail } from '../httpErrors';
 import { ALL_PUSHDOWN_REFUSED } from '../integration';
 import { type LiveQuery } from '../types';
 import { STORAGE_FILTERS_BY_TYPE } from './catalog';
@@ -115,8 +118,29 @@ export const defineStorageQuery = <C extends ApiConnectorType>(
             limit: Math.min(limit, STORAGE_MAX_QUERY_ROWS),
         });
     },
-    toError: ({ status }) =>
-        new UnexpectedServerError(`${label} answered with status ${status}`),
+    toError: ({ status, body }) => {
+        // The vendor's own words say why, such as a Sheet too large to export
+        const detail = formatVendorDetail(readVendorDetail(body));
+        const withDetail = (sentence: string) =>
+            detail ? `${sentence}: ${detail}` : sentence;
+        if (status === 404) {
+            return new NotFoundError(
+                withDetail(
+                    `${label} can't find the file or folder, or no longer shares it with this source`,
+                ),
+            );
+        }
+        if (status === 401 || status === 403) {
+            return new ForbiddenError(
+                withDetail(
+                    `${label} refused to share the file with this source; check its sign-in can still read it`,
+                ),
+            );
+        }
+        return new UnexpectedServerError(
+            withDetail(`${label} answered with status ${status}`),
+        );
+    },
     capabilities: {
         filters: {
             operators: {

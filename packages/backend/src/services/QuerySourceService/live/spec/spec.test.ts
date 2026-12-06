@@ -83,6 +83,10 @@ describe('live integration specs', () => {
               "rating": "hard",
               "score": 1,
             },
+            "google_drive": {
+              "rating": "easy",
+              "score": 6,
+            },
             "hubspot": {
               "rating": "easy",
               "score": 6,

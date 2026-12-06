@@ -4090,6 +4090,7 @@ export class LiveSourceService extends BaseService {
                             query: request.query,
                             rawQuery: request.rawQuery,
                             body: request.body,
+                            binary: request.binary,
                         },
                         {
                             account,
@@ -5286,6 +5287,7 @@ export class LiveSourceService extends BaseService {
                     targetLabel: choices.find(({ value }) => value === current)
                         ?.label,
                     connectionUuid: existing.externalConnectionUuid,
+                    existingApiSource: existing.apiSource,
                 }),
             };
         }
@@ -5397,6 +5399,8 @@ export class LiveSourceService extends BaseService {
             choice: string;
             targetLabel: string | undefined;
             connectionUuid: string | null;
+            /** On a reconnect: the source's settings, which a reconnect keeps. */
+            existingApiSource?: ExternalConnectionApiSource | null;
         },
     ): Promise<ExternalConnection> {
         const client = this.getGoogleClient();
@@ -5414,7 +5418,7 @@ export class LiveSourceService extends BaseService {
             type: 'oauth_authorization_code',
             origin: google.origin,
             secret: serializeStoredOAuthTokens(args.tokens),
-            apiSource: google.toApiSource(args.choice),
+            apiSource: google.toApiSource(args.choice, args.existingApiSource),
             oauthTokenUrl: GOOGLE_TOKEN_URL,
             oauthClientId: client.clientId,
             oauthClientAuthMethod: null,
