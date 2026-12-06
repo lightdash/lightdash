@@ -69,6 +69,8 @@ type Context = {
  */
 export type LqlReports = {
     isAdditive: (metric: CompiledMetric) => boolean;
+    /** The first day of the vendor's own week columns; null when its settings decide. */
+    weekStart: 'monday' | 'sunday' | null;
 };
 
 /** Aggregates a Reports table runs: one value per group, so each is the column itself. */
@@ -83,6 +85,7 @@ const DATE_TRUNC_FRAMES: Record<string, TimeFrames> = {
     year: TimeFrames.YEAR,
     quarter: TimeFrames.QUARTER,
     month: TimeFrames.MONTH,
+    week: TimeFrames.WEEK,
     day: TimeFrames.DAY,
     hour: TimeFrames.HOUR,
     minute: TimeFrames.MINUTE,
@@ -272,6 +275,20 @@ const resolveDatePart = (ctx: Context, node: LqlFunction): Column | null => {
             each.field.timeIntervalBaseDimensionName === base &&
             each.field.timeInterval === frame,
     );
+    // DuckDB's weeks start on Monday: a week is the vendor's own only when
+    // its weeks start then too, and is never computed here
+    if (frame === TimeFrames.WEEK) {
+        if (!match) {
+            return refuse(
+                `${ctx.explore.label} has no week column to read DATE_TRUNC('week', ...) from`,
+            );
+        }
+        if (ctx.reports?.weekStart !== 'monday') {
+            return refuse(
+                `${ctx.explore.label}'s weeks may not start on Monday, as DATE_TRUNC('week', ...) does. Select ${getFieldId(match)} for its own weeks`,
+            );
+        }
+    }
     if (match) return { fieldId: getFieldId(match), kind: 'dimension', name };
     // No time frame of its own: a custom dimension, as the model compiler writes one
     const config = timeFrameConfigs[frame];
