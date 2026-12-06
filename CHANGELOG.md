@@ -1,3 +1,10 @@
+## [3.543.2](https://github.com/lightdash/lightdash/compare/3.543.1...3.543.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **live-sources:** keep live source models uploaded before the source is connected ([#34316](https://github.com/lightdash/lightdash/issues/34316)) ([9e9bc06](https://github.com/lightdash/lightdash/commit/9e9bc064cfb5a08991acaf7bf50336a03abb5031))
+
 ## [3.543.1](https://github.com/lightdash/lightdash/compare/3.543.0...3.543.1) (2026-12-06)
 
 
