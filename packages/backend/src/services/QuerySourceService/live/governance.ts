@@ -82,23 +82,26 @@ export const getLqlReads = (
     explore: Explore,
 ): LiveQueryReads => {
     const fields = getLqlFields(explore);
-    const toFieldId = (name: string) => {
-        const field = findLqlField(fields, name);
-        return field ? getItemId(field) : name;
-    };
     const aliases = new Set(
         select.select_list.flatMap(({ alias }) =>
             alias ? [alias.toLowerCase()] : [],
         ),
     );
+    // A name a field has reads that field, even where SQL also gives it with AS
+    const toFieldIds = (names: string[]): string[] => {
+        const name = names[names.length - 1];
+        const field = findLqlField(fields, name);
+        if (field) return [getItemId(field)];
+        return names.length === 1 && aliases.has(name.toLowerCase())
+            ? []
+            : [name];
+    };
     return {
         tables: [select.from_table.table_name],
         fieldIds: [
             ...new Set(
                 getLqlColumnRefs(select).flatMap(({ column_names: names }) =>
-                    names.length === 1 && aliases.has(names[0].toLowerCase())
-                        ? []
-                        : [toFieldId(names[names.length - 1])],
+                    toFieldIds(names),
                 ),
             ),
         ],

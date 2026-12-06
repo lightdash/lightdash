@@ -187,6 +187,23 @@ describe('live query governance', async () => {
             });
         });
 
+        it('reads a field an AS name shadows, so the name never hides it', async () => {
+            const select = validateLqlStatement(
+                await parseLql(
+                    `SELECT stage_name AS region__c FROM live.salesforce_opportunities WHERE region__c = 'EMEA'`,
+                ),
+            );
+
+            expect(getLqlReads(select, OPPORTUNITIES).fieldIds).toEqual([
+                'salesforce_opportunities_stage_name',
+                'salesforce_opportunities_region__c',
+            ]);
+            // Without the field, the name is only the AS name
+            expect(getLqlReads(select, withoutRegion).fieldIds).toEqual([
+                'salesforce_opportunities_stage_name',
+            ]);
+        });
+
         it('refuses a query that reads another table', () => {
             expect(
                 refusalOf(() =>
