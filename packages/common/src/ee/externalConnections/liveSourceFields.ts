@@ -75,6 +75,8 @@ export type LiveSourceModelFile = {
 export type LiveSourceStoredModelFile = LiveSourceModelFile & {
     /** Saved by someone; false, generated from the source's settings. */
     stored: boolean;
+    /** The model document's version, sent back as `baseVersion` when saving; 0 when it has none. */
+    version: number;
     lastEdit: LiveSourceFieldEditor | null;
     /** Fields whose catalog column a Refresh no longer finds, by name. */
     missingUpstream: string[];
@@ -87,6 +89,8 @@ export type ApiLiveSourceModelsResponse = {
 
 export type ApiSaveLiveSourceModelRequest = {
     yaml: string;
+    /** The `version` the YAML was read at; a save over a newer version is refused. */
+    baseVersion?: number;
 };
 
 export type ApiLiveSourceModelResponse = {

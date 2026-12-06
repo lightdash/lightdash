@@ -1022,7 +1022,8 @@ export class ProjectModelDocumentModel {
             /** Runs in the same transaction once the draft's rows are settled; a throw writes nothing. */
             withSettled?: (trx: Knex.Transaction) => Promise<void>;
         },
-        deploy: () => Promise<T>,
+        /** Runs in the change set's transaction, so it reads the documents as written. */
+        deploy: (trx: Knex.Transaction) => Promise<T>,
     ): Promise<{ changeSetUuid: string; deployed: T }> {
         const { projectUuid, userUuid } = owner;
         return this.database.transaction(async (trx) => {
@@ -1166,7 +1167,7 @@ export class ProjectModelDocumentModel {
             }
 
             // Deploy inside the lock so two writers never deploy out of order.
-            return { changeSetUuid, deployed: await deploy() };
+            return { changeSetUuid, deployed: await deploy(trx) };
         });
     }
 }

@@ -35,6 +35,7 @@ const file = (
     exploreName: 'crm_deals',
     yaml: stringify(model),
     stored: false,
+    version: 0,
     lastEdit: null,
     missingUpstream: [],
     ...overrides,
