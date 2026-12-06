@@ -11,7 +11,7 @@ import {
     resetChartState,
     setChartConfig,
 } from '../components/DataViz/store/actions/commonChartActions';
-import { useLiveSourcesAvailability } from '../features/externalConnections/hooks/useLiveSourcesAvailability';
+import { useLiveSourcesAvailability } from '../features/liveSources/hooks/useLiveSourcesAvailability';
 import { SqlRunnerSidebar } from '../features/sqlRunner';
 import { ContentPanel } from '../features/sqlRunner/components/ContentPanel';
 import { Header } from '../features/sqlRunner/components/Header';

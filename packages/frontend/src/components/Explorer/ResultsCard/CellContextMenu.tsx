@@ -18,7 +18,7 @@ import { useCallback, useMemo, type FC } from 'react';
 import {
     NOT_ON_LIVE_SOURCES,
     useApiSourceExplore,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { useMergeQuickFilter } from '../../../features/mergeQuery/hooks/useMergeQuickFilter';
 import { useMergeSourceCell } from '../../../features/mergeQuery/hooks/useMergeSourceCell';

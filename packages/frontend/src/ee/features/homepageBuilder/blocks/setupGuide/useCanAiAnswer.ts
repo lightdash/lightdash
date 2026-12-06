@@ -1,5 +1,5 @@
 import { useExternalConnections } from '../../../../../features/externalConnections/hooks/useExternalConnections';
-import { useLiveSourcesAvailability } from '../../../../../features/externalConnections/hooks/useLiveSourcesAvailability';
+import { useLiveSourcesAvailability } from '../../../../../features/liveSources/hooks/useLiveSourcesAvailability';
 import { type RecommendedActionsState } from '../useRecommendedActions';
 
 // Live sources compile into explores, so AI can answer before a warehouse

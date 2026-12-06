@@ -28,7 +28,7 @@ import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     getLiveSourceOperatorOptions,
     useLiveSourceApiSource,
-} from '../../externalConnections/liveSources/apiSourceExplore';
+} from '../../liveSources/apiSourceExplore';
 import classes from './FilterValueSection.module.css';
 import {
     getFilterRuleWithDefaultValueEnabled,

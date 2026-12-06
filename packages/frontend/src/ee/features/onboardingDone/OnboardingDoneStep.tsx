@@ -10,7 +10,7 @@ import { DocumentTitle } from '../../../components/common/DocumentTitle';
 import MantineIcon from '../../../components/common/MantineIcon';
 import OnboardingLayout from '../../../components/common/OnboardingLayout';
 import { WarehouseTypeLabels } from '../../../components/ProjectConnection/ProjectConnectFlow/utils';
-import { LiveSourceIcon } from '../../../features/externalConnections/liveSources/LiveSourceIcon';
+import { LiveSourceIcon } from '../../../features/liveSources/LiveSourceIcon';
 import { WAREHOUSE_SOURCE_ID } from '../../../features/semanticStudio/realProject';
 import { getSemanticStudioSourceUrl } from '../../../features/semanticStudio/urls';
 import { useProject } from '../../../hooks/useProject';

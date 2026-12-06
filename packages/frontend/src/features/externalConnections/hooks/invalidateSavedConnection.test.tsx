@@ -9,8 +9,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { type FC, type PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockedLightdashApi } from '../../../testing/mockedLightdashApi';
+import { useFinishGoogleLiveSource } from '../../liveSources/hooks/usePendingGoogleLiveSource';
 import { useCreateExternalConnection } from './useCreateExternalConnection';
-import { useFinishGoogleLiveSource } from './usePendingGoogleLiveSource';
 import { useUpdateExternalConnection } from './useUpdateExternalConnection';
 
 vi.mock('../../../api');

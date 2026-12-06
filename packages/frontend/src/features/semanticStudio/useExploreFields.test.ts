@@ -16,7 +16,7 @@ vi.mock('../../hooks/useExplore', () => ({
         error: enabled ? { error: { message: 'Explore not found' } } : null,
     }),
 }));
-vi.mock('../externalConnections/hooks/useLiveSourceFields', () => ({
+vi.mock('../liveSources/hooks/useLiveSourceFields', () => ({
     useLiveSourceFields: () => ({ data: undefined }),
 }));
 

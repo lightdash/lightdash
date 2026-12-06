@@ -136,7 +136,7 @@ import {
 import { openDemoBookCallPrompt } from '../../features/demoMode/openDemoBookCallPrompt';
 import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import { ExportToGoogleSheet } from '../../features/export';
-import { LiveResultNoticesOnTile } from '../../features/externalConnections/liveSources/LiveResultNotices';
+import { LiveResultNoticesOnTile } from '../../features/liveSources/LiveResultNotices';
 import {
     applyDashboardFiltersToMergedChart,
     getExploreFromHereUrl,

@@ -12,7 +12,7 @@ import MantineIcon from '../../../components/common/MantineIcon';
 import {
     getLiveSourceOperatorOptions,
     useLiveSourceApiSource,
-} from '../../externalConnections/liveSources/apiSourceExplore';
+} from '../../liveSources/apiSourceExplore';
 import classes from './OperatorPicker.module.css';
 
 type Props = {

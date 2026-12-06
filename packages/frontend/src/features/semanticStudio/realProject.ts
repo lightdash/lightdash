@@ -22,7 +22,7 @@ import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectCon
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
-} from '../externalConnections/liveSources/liveSourceCatalog';
+} from '../liveSources/liveSourceCatalog';
 import {
     type Explore,
     type Project,
