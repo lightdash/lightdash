@@ -2021,15 +2021,9 @@ export class LiveSourceService extends BaseService {
             };
         }
         const named = { ...connection, liveSourceName: sourceName };
-        // A new source keeps its starting models once it read its integration; later Refreshes add none
-        const isNew =
-            !scanFailed &&
-            (
-                await this.projectModelDocumentModel.findDocumentsForLiveSource(
-                    externalConnectionUuid,
-                )
-            ).length === 0;
-        const stored = isNew && (await this.storeGeneratedLiveModels(named));
+        // Each explore in use keeps a model from the first read that worked; storing them rebuilds it
+        const stored =
+            !scanFailed && (await this.storeGeneratedLiveModels(named));
         if (!stored) {
             await this.rebuildApiSourceExplores(named, apiSource);
         }
@@ -2286,7 +2280,18 @@ export class LiveSourceService extends BaseService {
                     ],
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
-                    onlyStored,
+                    // Until the backfill stores a model for each explore in use, those keep building as they do
+                    onlyStored:
+                        onlyStored &&
+                        getLiveSourceModels(apiSource.connector, state).every(
+                            (model) =>
+                                Object.hasOwn(storedModels, model.name) ||
+                                !isLiveExploreInUse(
+                                    state.explores,
+                                    model.name,
+                                    model.onByDefault,
+                                ),
+                        ),
                 };
                 // Composed fields run in the vendor's dialect where their LQL translates
                 const local = buildLiveExplores(buildArgs);
@@ -2363,6 +2368,13 @@ export class LiveSourceService extends BaseService {
         for (const source of sources) {
             const { externalConnectionUuid } = source;
             try {
+                // Stores a model for each explore in use without one, once its organization keeps them in Studio
+                const backfill = await this.externalConnectionModel.findByUuid(
+                    externalConnectionUuid,
+                );
+                if (backfill?.apiSource) {
+                    await this.storeGeneratedLiveModels(backfill);
+                }
                 const built = stored[externalConnectionUuid] ?? [];
                 const hashes = built.flatMap(({ definitionHash }) =>
                     definitionHash ? [definitionHash] : [],
@@ -2819,7 +2831,9 @@ export class LiveSourceService extends BaseService {
      * Stores the generated YAML of each explore in use that has no model
      * document yet, as one backfill change set with no user, and rebuilds
      * the source's explores from them. Only while its models are kept in
-     * Studio. True when it stored any.
+     * Studio. A source that has explores keeps the models only when the
+     * rebuild makes the same explores and fields; otherwise nothing is
+     * stored and the mismatch is logged. True when it stored any.
      */
     async storeGeneratedLiveModels(
         connection: ExternalConnection,
@@ -2837,6 +2851,18 @@ export class LiveSourceService extends BaseService {
         ).generated.filter(({ exploreName }) => !named.has(exploreName));
         if (missing.length === 0) return false;
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
+        const [builtNames, builtFieldIds] = await Promise.all([
+            this.projectModel.getApiSourceExploreNames(
+                projectUuid,
+                externalConnectionUuid,
+            ),
+            this.projectModel.getApiSourceFieldIds(
+                projectUuid,
+                externalConnectionUuid,
+            ),
+        ]);
+        const sorted = (values: string[]) => [...values].sort();
+        const mismatch = new Error('mismatch');
         try {
             await this.projectModelDocumentModel.createChangeSet(
                 {
@@ -2853,14 +2879,45 @@ export class LiveSourceService extends BaseService {
                     })),
                     externalConnectionUuid,
                 },
-                (trx) =>
-                    this.rebuildApiSourceExplores(connection, apiSource, {
-                        trx,
-                    }),
+                async (trx) => {
+                    const explores = await this.rebuildApiSourceExplores(
+                        connection,
+                        apiSource,
+                        { trx, keepFields: builtNames.length > 0 },
+                    ).catch((error) => {
+                        // Refused for dropping fields charts can use
+                        throw error instanceof UnexpectedServerError
+                            ? mismatch
+                            : error;
+                    });
+                    // A new source has nothing to match
+                    if (builtNames.length === 0) return;
+                    const same =
+                        isEqual(
+                            sorted(explores.map(({ name }) => name)),
+                            sorted(builtNames),
+                        ) &&
+                        isEqual(
+                            sorted(
+                                explores.flatMap(({ apiSource: built }) =>
+                                    Object.keys(built?.fields ?? {}),
+                                ),
+                            ),
+                            sorted(builtFieldIds),
+                        );
+                    // Rolls the models and the rebuild back
+                    if (!same) throw mismatch;
+                },
             );
         } catch (error) {
             // Another Refresh stored them first
             if (error instanceof ModelDocumentsChangedError) return false;
+            if (error === mismatch) {
+                this.logger.warn(
+                    `Live source ${externalConnectionUuid} keeps building from its settings: its models would build different explores than it has`,
+                );
+                return false;
+            }
             throw error;
         }
         return true;

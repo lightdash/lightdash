@@ -487,6 +487,9 @@ const buildService = ({
                             args.readVersions.get(name) === version,
                     );
                 if (!unchanged) throw new ModelDocumentsChangedError();
+                const before = modelDocuments.map((document) => ({
+                    ...document,
+                }));
                 args.documents.forEach(({ name, content }) => {
                     const index = modelDocuments.findIndex(
                         (document) => document.name === name,
@@ -497,11 +500,18 @@ const buildService = ({
                         modelDocuments.push({ name, content, version });
                     }
                 });
-                changeSets.push({ ...args, trx: changeSetTrx });
-                return {
-                    changeSetUuid: `change-set-${changeSets.length}`,
-                    deployed: await deploy(changeSetTrx as never),
-                };
+                try {
+                    const deployed = await deploy(changeSetTrx as never);
+                    changeSets.push({ ...args, trx: changeSetTrx });
+                    return {
+                        changeSetUuid: `change-set-${changeSets.length}`,
+                        deployed,
+                    };
+                } catch (error) {
+                    // A throw writes nothing
+                    modelDocuments.splice(0, modelDocuments.length, ...before);
+                    throw error;
+                }
             },
         ),
     };
@@ -2400,6 +2410,19 @@ describe('LiveSourceService live source explores', () => {
         const createScanned = async (options = {}) => {
             respondToScan('ok');
             const built = buildService(options);
+            // The source's explores are whatever it built last
+            const { projectModel } = built;
+            const lastBuilt = () =>
+                (projectModel.replaceApiSourceExplores.mock.calls.at(-1)?.[2] ??
+                    []) as Explore[];
+            projectModel.getApiSourceExploreNames.mockImplementation(async () =>
+                lastBuilt().map(({ name }) => name),
+            );
+            projectModel.getApiSourceFieldIds.mockImplementation(async () =>
+                lastBuilt().flatMap(({ apiSource }) =>
+                    Object.keys(apiSource?.fields ?? {}),
+                ),
+            );
             await built.connectionService.create(
                 account,
                 'proj-1',
@@ -3418,23 +3441,22 @@ describe('LiveSourceService live source explores', () => {
                 );
                 expect(changeSets).toHaveLength(1);
 
-                // A model with no document shows no explore
-                modelDocuments.splice(0, 1, {
-                    name: `${generated.exploreName}_gone`,
-                    content: generated.yaml,
-                    version: 1,
-                });
-                await service.refreshApiSourceExplores(
+                // Its documents decide: an explore switched off still shows while it has one
+                await service.updateLiveSourceFields(
                     account,
                     'proj-1',
                     'conn-1',
+                    [],
+                    [{ exploreName: generated.exploreName, inUse: false }],
                 );
                 expect(changeSets).toHaveLength(1);
                 expect(
-                    projectModel.replaceApiSourceExplores.mock.calls.at(
-                        -1,
-                    )?.[2],
-                ).toEqual([]);
+                    (
+                        projectModel.replaceApiSourceExplores.mock.calls.at(
+                            -1,
+                        )?.[2] as Explore[]
+                    ).map(({ name }) => name),
+                ).toEqual([generated.exploreName]);
             });
 
             it('fills in only the models with no document when asked', async () => {
@@ -3443,6 +3465,7 @@ describe('LiveSourceService live source explores', () => {
                     modelDocuments,
                     changeSets,
                     externalConnectionModel,
+                    projectModel,
                 } = await createScanned({ liveModelsInStudio: true });
                 const [generated] = await service.getLiveSourceModelFiles(
                     account,
@@ -3451,6 +3474,18 @@ describe('LiveSourceService live source explores', () => {
                 );
                 const connection =
                     await externalConnectionModel.findByUuid('conn-1');
+                // What the source has built now
+                const built =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[];
+                const fieldIds = built.flatMap(({ apiSource }) =>
+                    Object.keys(apiSource?.fields ?? {}),
+                );
+                projectModel.getApiSourceExploreNames.mockResolvedValue(
+                    built.map(({ name }) => name),
+                );
+                projectModel.getApiSourceFieldIds.mockResolvedValue(fieldIds);
                 expect(await service.storeGeneratedLiveModels(connection)).toBe(
                     false,
                 );
@@ -3471,6 +3506,19 @@ describe('LiveSourceService live source explores', () => {
                     { name: 'other_model', content: 'kept', version: 3 },
                     { name: generated.exploreName, version: 1 },
                 ]);
+
+                // Models that would build other fields than the source has are not kept
+                modelDocuments.splice(1, 1);
+                projectModel.getApiSourceFieldIds.mockResolvedValue([
+                    ...fieldIds,
+                    'posthog_events_field_only_settings_have',
+                ]);
+                const stored = changeSets.length;
+                expect(await service.storeGeneratedLiveModels(connection)).toBe(
+                    false,
+                );
+                expect(changeSets).toHaveLength(stored);
+                expect(modelDocuments).toMatchObject([{ name: 'other_model' }]);
             });
 
             it('stores nothing while the source is off', async () => {
