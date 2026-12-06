@@ -4,7 +4,7 @@ import {
     WeekDay,
     type WarehouseTypes,
 } from '@lightdash/common';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApiClient, Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
 import { getAvailableWarehouseConfigs } from '../helpers/projects';
@@ -479,6 +479,9 @@ const remoteWarehouses = getAvailableWarehouseConfigs({
     includeDatabricks: false,
 });
 
+const UNREACHABLE_HOST =
+    /status code (499|502|503|504)\b|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket hang up/;
+
 describe('Semi-additive and level of detail metrics', () => {
     describe('postgres (seed project)', () => {
         let admin: ApiClient;
@@ -499,11 +502,29 @@ describe('Semi-additive and level of detail metrics', () => {
         describe(name, { retry: 2 }, () => {
             let admin: ApiClient;
             let projectUuid: string;
+            let unreachable: string | undefined;
 
             beforeAll(async () => {
                 admin = await login();
-                projectUuid = await useSharedWarehouseProject(admin, name);
+                try {
+                    projectUuid = await useSharedWarehouseProject(admin, name);
+                } catch (error) {
+                    if (
+                        name !== 'trino' ||
+                        !(error instanceof Error) ||
+                        !UNREACHABLE_HOST.test(error.message)
+                    )
+                        throw error;
+                    unreachable = error.message;
+                }
             }, 420_000);
+
+            beforeEach((ctx) => {
+                if (unreachable)
+                    ctx.skip(
+                        `The ${name} host is not reachable: ${unreachable}`,
+                    );
+            });
 
             registerGrainMetricTests(() => ({
                 client: admin,
