@@ -836,6 +836,30 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
+        // A deleted source keeps its row, so its models leave as a change set, which history shows
+        const documents =
+            await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                connectionUuid,
+            );
+        if (documents.length > 0) {
+            await this.projectModelDocumentModel.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid: account.user.id,
+                    workspaceUuid: null,
+                    source: { kind: 'edit' },
+                    readVersions: new Map(
+                        documents.map(({ name, version }) => [name, version]),
+                    ),
+                    documents: documents.map(({ name }) => ({
+                        name,
+                        content: null,
+                    })),
+                    externalConnectionUuid: connectionUuid,
+                },
+                async () => undefined,
+            );
+        }
         await this.externalConnectionModel.softDelete(connectionUuid);
         await this.deleteLiveSourceExplores(projectUuid, connectionUuid);
         this.trackLiveSourceLifecycle(account, 'deleted', existing);
@@ -1169,32 +1193,15 @@ export class LiveSourceService extends BaseService {
         return enabled;
     }
 
-    private async keepsModelsInStudio(
-        organizationUuid: string,
-    ): Promise<boolean> {
-        const { enabled } = await this.featureFlagModel.get({
-            user: { organizationUuid },
-            featureFlagId: FeatureFlags.LiveModelsInStudio,
-        });
-        return enabled;
-    }
-
     /** The model YAML a source keeps, by model name: its model documents once they live in Studio, else its settings. */
     private async findLiveSourceStoredModels(
         connection: ExternalConnection,
         sourceName: string,
         trx?: Knex,
     ): Promise<LiveSourceStoredModels> {
-        const { externalConnectionUuid, organizationUuid } = connection;
-        if (!(await this.keepsModelsInStudio(organizationUuid))) {
-            return this.liveSourceModel.getLiveSourceStoredModels(
-                externalConnectionUuid,
-                trx,
-            );
-        }
         return toLiveSourceStoredModels(
             await this.projectModelDocumentModel.findDocumentsForLiveSource(
-                externalConnectionUuid,
+                connection.externalConnectionUuid,
                 trx,
             ),
             sourceName,
@@ -2699,7 +2706,7 @@ export class LiveSourceService extends BaseService {
                 `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
             at: new Date().toISOString(),
         };
-        const { version, inStudio } = await this.saveLiveSourceModelAndRebuild(
+        const { version } = await this.saveLiveSourceModelAndRebuild(
             account,
             connection,
             {
@@ -2711,16 +2718,6 @@ export class LiveSourceService extends BaseService {
                 checked: true,
             },
         );
-        if (!inStudio) {
-            await this.liveSourceModel.recordLiveSourceModelChanges({
-                externalConnectionUuid: connectionUuid,
-                source,
-                userUuid: account.user.id,
-                changes: [
-                    { model, contentBefore: current.yaml, contentAfter: yaml },
-                ],
-            });
-        }
         return {
             ...file,
             yaml,
@@ -2751,40 +2748,12 @@ export class LiveSourceService extends BaseService {
             connection,
             apiSource,
         );
-        const saved = (
-            await this.findLiveSourceStoredModels(connection, sourceName)
-        )[model];
-        const { inStudio } = await this.saveLiveSourceModelAndRebuild(
-            account,
-            connection,
-            {
-                model,
-                exploreName: getLiveExploreName(sourceName, model),
-                stored: null,
-                kind: 'reset',
-            },
-        );
-        if (!saved || inStudio) return;
-        // History only: a source that can't render its YAML still resets
-        const generated = await this.readLiveSourceModelFiles(connection)
-            .then((files) =>
-                files.generated.find((each) => each.model === model),
-            )
-            .catch(() => undefined);
-        if (generated) {
-            await this.liveSourceModel.recordLiveSourceModelChanges({
-                externalConnectionUuid: connectionUuid,
-                source: 'reset',
-                userUuid: account.user.id,
-                changes: [
-                    {
-                        model,
-                        contentBefore: saved.yaml,
-                        contentAfter: generated.yaml,
-                    },
-                ],
-            });
-        }
+        await this.saveLiveSourceModelAndRebuild(account, connection, {
+            model,
+            exploreName: getLiveExploreName(sourceName, model),
+            stored: null,
+            kind: 'reset',
+        });
     }
 
     /**
@@ -2792,9 +2761,8 @@ export class LiveSourceService extends BaseService {
      * from it, together: a failed rebuild leaves both as they were, as does
      * custom SQL in a `checked` explore that DuckDB can't run.
      *
-     * Once the source has model documents, the write is also one change set
-     * on them, refused when the model's document moved past `baseVersion`.
-     * With its models kept in Studio, the documents are the only copy.
+     * The write is one change set on the source's model documents, refused
+     * when the model's document moved past `baseVersion`.
      */
     private async saveLiveSourceModelAndRebuild(
         account: RegisteredAccount,
@@ -2815,23 +2783,13 @@ export class LiveSourceService extends BaseService {
             baseVersion?: number;
             checked?: boolean;
         },
-    ): Promise<{ version: number; inStudio: boolean }> {
-        const { externalConnectionUuid, projectUuid, organizationUuid } =
-            connection;
+    ): Promise<{ version: number }> {
+        const { externalConnectionUuid, projectUuid } = connection;
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
-        const inStudio = await this.keepsModelsInStudio(organizationUuid);
         const rebuild = (trx?: Knex.Transaction) =>
             this.liveSourceModel.withLiveSourceBuildLock(
                 externalConnectionUuid,
                 async (lockTrx) => {
-                    if (!inStudio) {
-                        await this.liveSourceModel.saveLiveSourceStoredModel(
-                            externalConnectionUuid,
-                            model,
-                            stored,
-                            lockTrx,
-                        );
-                    }
                     const explores = await this.rebuildApiSourceExplores(
                         connection,
                         apiSource,
@@ -2859,12 +2817,10 @@ export class LiveSourceService extends BaseService {
             throw stale;
         }
         const content = stored?.yaml ?? null;
-        // A source not moved to model documents keeps its models in its settings only
-        const unmoved = !inStudio && documents.length === 0;
         // Removing a model that has no document leaves the documents as they are
-        if (unmoved || (content === null && !current)) {
+        if (content === null && !current) {
             await rebuild();
-            return { version: current?.version ?? 0, inStudio };
+            return { version: 0 };
         }
         try {
             await this.projectModelDocumentModel.createChangeSet(
@@ -2889,7 +2845,7 @@ export class LiveSourceService extends BaseService {
             externalConnectionUuid,
             exploreName,
         );
-        return { version: written?.version ?? 0, inStudio };
+        return { version: written?.version ?? 0 };
     }
 
     /**
@@ -2907,12 +2863,6 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
-        if (!(await this.keepsModelsInStudio(connection.organizationUuid))) {
-            return this.liveSourceModel.getLiveSourceModelHistory(
-                connectionUuid,
-                model,
-            );
-        }
         const sourceName = await this.resolveLiveSourceName(
             connection,
             LiveSourceService.getLiveSourceSettings(connection),
