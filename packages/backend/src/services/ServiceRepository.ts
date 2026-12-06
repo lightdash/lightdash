@@ -85,6 +85,7 @@ import { MetricsExplorerService } from './MetricsExplorerService/MetricsExplorer
 import { MobileAppService } from './MobileAppService/MobileAppService';
 import { MobileSignInService } from './MobileSignInService/MobileSignInService';
 import { EmailChannel } from './NotificationsService/channels/EmailChannel';
+import { InAppChannel } from './NotificationsService/channels/InAppChannel';
 import { NotificationsService } from './NotificationsService/NotificationsService';
 import { createDashboardTileLoader } from './NotificationsService/subjects/createDashboardTileLoader';
 import { ManagedSignInService } from './OAuthService/managedSignIn/ManagedSignInService';
@@ -506,7 +507,6 @@ export class ServiceRepository
                     analytics: this.context.lightdashAnalytics,
                     dashboardModel: this.models.getDashboardModel(),
                     commentModel: this.models.getCommentModel(),
-                    notificationsModel: this.models.getNotificationsModel(),
                     notificationsService: this.getNotificationService(),
                     userModel: this.models.getUserModel(),
                     spacePermissionService: this.getSpacePermissionService(),
@@ -811,6 +811,10 @@ export class ServiceRepository
                         },
                     },
                     channels: {
+                        [NotificationChannelId.IN_APP]: new InAppChannel({
+                            notificationsModel:
+                                this.models.getNotificationsModel(),
+                        }),
                         [NotificationChannelId.EMAIL]: new EmailChannel({
                             emailClient: this.clients.getEmailClient(),
                             siteUrl: this.context.lightdashConfig.siteUrl,

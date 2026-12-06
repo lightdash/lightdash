@@ -227,6 +227,7 @@ export class CommentModel {
                 text,
                 text_html: sanitizeHtml(unsafeTextHtml),
                 dashboard_tile_uuid: dashboardTileUuid,
+                dashboard_uuid: dashboardUuid,
                 reply_to: replyTo ?? null,
                 user_uuid: user.userUuid,
                 saved_chart_uuid: savedChartUuid ?? null,
@@ -317,17 +318,16 @@ export class CommentModel {
     }
 
     async findUsersThatCommentedInDashboardTile(
+        dashboardUuid: string,
         dashboardTileUuid: string,
-    ): Promise<Pick<LightdashUser, 'userUuid'>[]> {
-        const usersThatCommentedInDashboardTile = await this.database(
-            DashboardTileCommentsTableName,
-        )
+    ): Promise<string[]> {
+        return this.database(DashboardTileCommentsTableName)
             .distinct('user_uuid')
-            .where('dashboard_tile_uuid', dashboardTileUuid);
-
-        return usersThatCommentedInDashboardTile.map((comment) => ({
-            userUuid: comment.user_uuid,
-        }));
+            .where({
+                dashboard_uuid: dashboardUuid,
+                dashboard_tile_uuid: dashboardTileUuid,
+            })
+            .pluck('user_uuid');
     }
 
     async resolveComment(

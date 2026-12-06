@@ -47,7 +47,7 @@ it('tries all unread items with bounded concurrency, then refreshes the affected
             resourceType: type,
             url: undefined,
             message: 'A message',
-            metadata: { title: 'A notice' },
+            metadata: { title: 'A notice', subject: null },
         }),
     );
     let active = 0;

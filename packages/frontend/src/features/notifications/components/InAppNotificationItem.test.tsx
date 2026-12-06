@@ -38,7 +38,7 @@ function renderNotice({
                             viewed: false,
                             message,
                             url,
-                            metadata: { title, severity },
+                            metadata: { title, severity, subject: null },
                         }}
                     />
                 </Menu.Dropdown>

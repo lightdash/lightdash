@@ -7,8 +7,8 @@ import {
 import { escape } from 'es-toolkit/compat';
 import type EmailClient from '../../../clients/EmailClient/EmailClient';
 import type {
-    NotificationChannel,
     NotificationContent,
+    SwitchableChannel,
 } from './NotificationChannel';
 
 // The email body is rendered as markdown. Text inside an HTML block is left
@@ -27,7 +27,7 @@ const getLocation = (subject: NotificationSubject): string => {
     }
 };
 
-export class EmailChannel implements NotificationChannel {
+export class EmailChannel implements SwitchableChannel {
     private readonly emailClient: Pick<
         EmailClient,
         'canSendEmail' | 'sendGenericNotificationEmail'
@@ -53,7 +53,7 @@ export class EmailChannel implements NotificationChannel {
     async send(
         recipient: SessionUser,
         content: NotificationContent,
-    ): ReturnType<NotificationChannel['send']> {
+    ): ReturnType<SwitchableChannel['send']> {
         if (!recipient.isActive) {
             return { status: 'skipped', reason: 'recipient_inactive' };
         }

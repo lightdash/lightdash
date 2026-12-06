@@ -31,7 +31,7 @@ Use a stable, feature-prefixed event key. A job replay with the same organizatio
 
 The call writes directly to the existing notifications table. The bell polls for new items every three minutes. If notice delivery needs to survive a worker crash, the producer owns that retry boundary. For example, Sheets enqueues a bell job in the same database transaction that pauses the sync. The worker can retry the write independently of email and Slack.
 
-For a new title/message/link notice, add the producer call and test its recipient, event key, copy and destination. The existing AI review and dashboard comment types still support their specialized actions. A producer using the standard notice needs no new notification type, endpoint or menu component.
+For a new title/message/link notice, add the producer call and test its recipient, event key, copy and destination. The existing AI review type still supports its specialized actions, and comment notices from before comments used the standard notice keep their own type. A producer using the standard notice needs no new notification type, endpoint or menu component.
 
 ## Scheduled Sheets warnings
 

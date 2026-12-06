@@ -72,7 +72,7 @@ const notificationEvents = {
             category: NotificationCategory.COMMENTS,
             type: 'created',
             subject: subjectKinds.dashboardTile.ref,
-            reasons: ['mention'],
+            reasons: ['mention', 'participant'],
             source: { commentUuid: z.string() },
         }),
     ],

@@ -2420,6 +2420,8 @@ export class ProjectModel {
                         text: comment.text,
                         text_html: comment.text_html,
                         dashboard_tile_uuid: to,
+                        // Its author did not comment on the copy
+                        dashboard_uuid: null,
                         reply_to: comment.reply_to
                             ? (clonedIds.get(comment.reply_to) ?? null)
                             : null,

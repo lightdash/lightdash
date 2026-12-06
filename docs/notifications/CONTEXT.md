@@ -1,11 +1,13 @@
 # Notifications
 
 > **Status: partly built.** In-app notifications exist: a shared standard one
-> (see [in-app notifications](../in-app-notifications.md)) and a few
-> feature-specific types. Comment mentions can also arrive by email, once an
-> admin turns the organization default on, and users can turn those emails off
-> for themselves. Participants, owners, other channels, destinations, digests
-> and required categories are not built yet.
+> (see [in-app notifications](../in-app-notifications.md)), which comments use,
+> and a few feature-specific types. Comment mentions can also arrive by email,
+> once an admin turns the organization default on, and users can turn those
+> emails off for themselves. Participants are notified in-app only, and for now a
+> participant is anyone who commented earlier on the same tile of the same
+> dashboard. Owners, other channels, destinations, digests and required
+> categories are not built yet.
 
 Telling people that something happened in the product, on the channels they
 have agreed to. Any feature can raise a notification event; who hears about
@@ -84,10 +86,16 @@ A medium a notification can arrive through: in-app, email, Slack, mobile
 push.
 _Avoid_: target, integration, provider, "Slack channel" for the medium
 
+**Switchable channel**:
+A channel that admins and users can turn on or off: every channel except
+in-app.
+_Avoid_: optional channel, external channel
+
 **In-app**:
 The channel that lists notifications inside the product, behind the bell in
-the navigation bar. Every notification arrives here; it is the record of the
-notification and the one channel nobody can switch off.
+the navigation bar. Every notification arrives here first; its item is the
+record of the notification, which messages on other channels point at. It is
+the one channel that is not switchable.
 _Avoid_: bell notification, inbox
 
 **Message**:
@@ -118,7 +126,8 @@ _Avoid_: setting, subscription, opt-in
 **Organization default**:
 The organization's preference. Until an admin chooses, the channel's own
 default applies; email starts off. A user can turn off what the organization
-has on, never the reverse.
+has on, never the reverse. It only covers the reasons sent on that channel: for
+comment emails, mentions.
 _Avoid_: org setting, global preference
 
 **Required category**:

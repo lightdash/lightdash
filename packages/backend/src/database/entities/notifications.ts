@@ -1,9 +1,11 @@
 import {
     type NotificationAiCreditAllowance,
     type NotificationAiReview,
-    type NotificationChannelId,
     type NotificationContentReview,
     type NotificationInApp,
+    type NotificationReason,
+    type NotificationSubjectRef,
+    type SwitchableChannelId,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -24,10 +26,15 @@ export type DbNotificationDashboardTileCommentMetadata = {
     dashboard_tile_name: string;
 };
 
-export type DbInAppNotificationMetadata = NotificationInApp['metadata'] & {
+export type DbInAppNotificationMetadata = Omit<
+    NotificationInApp['metadata'],
+    'subject'
+> & {
     organizationUuid: string;
     message: string;
     path: string | null;
+    /** Missing on notices that no notification event raised. */
+    event?: { reason: NotificationReason; subject: NotificationSubjectRef };
 };
 
 type DbNotifications = {
@@ -67,8 +74,6 @@ export type NotificationsTable = Knex.CompositeTableType<
 export const NotificationMessagesTableName = 'notification_messages';
 
 export type NotificationSkipReason =
-    | 'content_deleted'
-    | 'recipient_cannot_view'
     | 'recipient_inactive'
     | 'recipient_email_not_verified'
     | 'channel_unavailable';
@@ -80,7 +85,7 @@ export type NotificationMessageOutcome =
 
 type DbNotificationMessage = {
     notification_uuid: string;
-    channel: NotificationChannelId;
+    channel: SwitchableChannelId;
     organization_uuid: string;
     user_uuid: string;
     /** Stays `sending` when the job was interrupted: the message may have arrived. */

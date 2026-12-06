@@ -69,10 +69,21 @@ export type NotificationAiCreditAllowance = NotificationBase & {
     };
 };
 
+export type NotificationInAppSubject = {
+    kind: 'dashboardTile';
+    dashboardUuid: string;
+    dashboardTileUuid: string;
+};
+
 export type NotificationInApp = NotificationBase & {
     resourceType: ApiNotificationResourceType.InApp;
     message: string;
-    metadata: { title: string; severity?: 'warning' };
+    metadata: {
+        title: string;
+        severity?: 'warning';
+        /** Null for notices that are not about one piece of content. */
+        subject: NotificationInAppSubject | null;
+    };
 };
 
 export type Notification =

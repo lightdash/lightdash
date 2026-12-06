@@ -14,7 +14,6 @@ import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { LightdashConfig } from '../../config/parseConfig';
 import { CommentModel } from '../../models/CommentModel/CommentModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
-import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
 import type { NotificationsService } from '../NotificationsService/NotificationsService';
@@ -25,7 +24,6 @@ type CommentServiceArguments = {
     analytics: LightdashAnalytics;
     dashboardModel: DashboardModel;
     commentModel: CommentModel;
-    notificationsModel: NotificationsModel;
     notificationsService: Pick<NotificationsService, 'raise'>;
     userModel: UserModel;
     spacePermissionService: SpacePermissionService;
@@ -40,8 +38,6 @@ export class CommentService extends BaseService {
 
     commentModel: CommentModel;
 
-    notificationsModel: NotificationsModel;
-
     notificationsService: CommentServiceArguments['notificationsService'];
 
     userModel: UserModel;
@@ -53,7 +49,6 @@ export class CommentService extends BaseService {
         analytics,
         dashboardModel,
         commentModel,
-        notificationsModel,
         notificationsService,
         userModel,
         spacePermissionService,
@@ -63,7 +58,6 @@ export class CommentService extends BaseService {
         this.analytics = analytics;
         this.dashboardModel = dashboardModel;
         this.commentModel = commentModel;
-        this.notificationsModel = notificationsModel;
         this.notificationsService = notificationsService;
         this.userModel = userModel;
         this.spacePermissionService = spacePermissionService;
@@ -130,58 +124,6 @@ export class CommentService extends BaseService {
             throw new ForbiddenError('Feature not enabled');
     }
 
-    private async createCommentNotification({
-        userUuid,
-        comment,
-        dashboard,
-        dashboardTileUuid,
-    }: {
-        userUuid: string;
-        comment: Comment;
-        dashboard: DashboardDAO;
-        dashboardTileUuid: string;
-    }) {
-        const commentingUsersInTile =
-            await this.commentModel.findUsersThatCommentedInDashboardTile(
-                dashboardTileUuid,
-            );
-
-        const taggedUsers = comment.mentions.map((mention) => ({
-            userUuid: mention,
-            tagged: true,
-        }));
-
-        const commentingUsers = commentingUsersInTile
-            // Filter out users that have just been tagged to avoid duplicate notifications
-            .filter((u) => !taggedUsers.some((t) => t.userUuid === u.userUuid))
-            .map((user) => ({
-                userUuid: user.userUuid,
-                tagged: false,
-            }));
-
-        const usersToNotify = [...taggedUsers, ...commentingUsers];
-
-        if (usersToNotify.length === 0) return;
-
-        const dashboardTile = dashboard.tiles.find(
-            (t) => t.uuid === dashboardTileUuid,
-        );
-
-        if (!dashboardTile) return;
-
-        const commentAuthor =
-            await this.userModel.getUserDetailsByUuid(userUuid);
-
-        await this.notificationsModel.createDashboardCommentNotification({
-            userUuid,
-            commentAuthor,
-            comment,
-            usersToNotify,
-            dashboard,
-            dashboardTile,
-        });
-    }
-
     async createComment(
         user: SessionUser,
         dashboardUuid: string,
@@ -235,7 +177,7 @@ export class CommentService extends BaseService {
         });
 
         const comment = await this.commentModel.createComment(
-            dashboardUuid,
+            dashboard.uuid,
             dashboardTileUuid,
             text,
             unsafeTextHtml,
@@ -248,12 +190,11 @@ export class CommentService extends BaseService {
             throw new Error('Failed to create comment');
         }
 
-        await this.createCommentNotification({
-            userUuid: user.userUuid,
-            comment,
-            dashboard,
-            dashboardTileUuid,
-        });
+        const participants =
+            await this.commentModel.findUsersThatCommentedInDashboardTile(
+                dashboard.uuid,
+                dashboardTileUuid,
+            );
 
         await this.notificationsService.raise({
             category: NotificationCategory.COMMENTS,
@@ -268,9 +209,15 @@ export class CommentService extends BaseService {
                 dashboardTileUuid,
             },
             source: { commentUuid: comment.commentId },
-            recipients: Object.fromEntries(
-                comment.mentions.map((userUuid) => [userUuid, 'mention']),
-            ),
+            // A mentioned participant is told about the mention
+            recipients: {
+                ...Object.fromEntries(
+                    participants.map((userUuid) => [userUuid, 'participant']),
+                ),
+                ...Object.fromEntries(
+                    comment.mentions.map((userUuid) => [userUuid, 'mention']),
+                ),
+            },
         });
 
         return comment.commentId;

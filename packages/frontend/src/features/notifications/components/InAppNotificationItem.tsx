@@ -3,10 +3,13 @@ import { Menu } from '@mantine/core';
 import {
     IconAlertTriangle,
     IconBell,
+    IconMessageCircle,
     IconPlayerPause,
 } from '@tabler/icons-react';
 import { type FC, type MouseEvent } from 'react';
-import { useHref } from 'react-router';
+import { useHref, useNavigate } from 'react-router';
+import useTracking from '../../../providers/Tracking/useTracking';
+import { EventName } from '../../../types/Events';
 import { isRootRelativePath } from '../../../utils/redirectUrl';
 import { useUpdateNotification } from '../hooks/useNotifications';
 import { NotificationRowContent } from './NotificationRowContent';
@@ -15,6 +18,9 @@ export const InAppNotificationItem: FC<{
     notification: NotificationInApp;
 }> = ({ notification }) => {
     const { mutateAsync } = useUpdateNotification();
+    const { track } = useTracking();
+    const navigate = useNavigate();
+    const { title, severity, subject } = notification.metadata;
     const path = isRootRelativePath(notification.url) ? notification.url : null;
     const href = useHref(path ?? '/');
     const canNavigate = path !== null && isRootRelativePath(href);
@@ -23,8 +29,13 @@ export const InAppNotificationItem: FC<{
         : null;
     const isSheetsSync =
         params?.get('isSync') === 'true' && !!params.get('scheduler_uuid');
-    const defaultIcon = isSheetsSync ? IconPlayerPause : IconBell;
-    const isWarning = notification.metadata.severity === 'warning';
+    const isWarning = severity === 'warning';
+    const getLook = () => {
+        if (isWarning) return { icon: IconAlertTriangle, color: 'orange' };
+        if (isSheetsSync) return { icon: IconPlayerPause, color: 'orange' };
+        if (subject) return { icon: IconMessageCircle, color: 'blue' };
+        return { icon: IconBell, color: 'gray' };
+    };
     return (
         <Menu.Item
             p={0}
@@ -33,6 +44,15 @@ export const InAppNotificationItem: FC<{
             onClick={(
                 event: MouseEvent<HTMLAnchorElement | HTMLButtonElement>,
             ) => {
+                if (subject) {
+                    track({
+                        name: EventName.NOTIFICATIONS_COMMENTS_ITEM_CLICKED,
+                        properties: {
+                            dashboardUuid: subject.dashboardUuid,
+                            dashboardTileUuid: subject.dashboardTileUuid,
+                        },
+                    });
+                }
                 const markViewed = mutateAsync({
                     notificationId: notification.notificationId,
                     resourceType: notification.resourceType,
@@ -50,15 +70,15 @@ export const InAppNotificationItem: FC<{
                 }
                 event.preventDefault();
                 // Remount editors that read the scheduler deep link only when they open.
-                const openLink = () => window.location.assign(href);
+                const openLink = () =>
+                    subject ? navigate(path) : window.location.assign(href);
                 void markViewed.then(openLink, openLink);
             }}
         >
             <NotificationRowContent
-                icon={isWarning ? IconAlertTriangle : defaultIcon}
+                {...getLook()}
                 iconLabel={isWarning ? 'Warning' : undefined}
-                color={isWarning || isSheetsSync ? 'orange' : 'gray'}
-                title={notification.metadata.title}
+                title={title}
                 description={notification.message}
                 viewed={notification.viewed}
                 createdAt={notification.createdAt}
