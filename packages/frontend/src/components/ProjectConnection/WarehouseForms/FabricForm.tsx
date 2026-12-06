@@ -126,7 +126,7 @@ const FabricForm: FC<{
                             disabled={disabled}
                         />
 
-                        {/* No DataTimezoneField: non-UTC timezones aren't supported on Fabric yet */}
+                        {/* No DataTimezoneField: Fabric credentials carry no data timezone yet */}
                         <StartOfWeekSelect disabled={disabled} />
                     </Stack>
                 </FormSection>

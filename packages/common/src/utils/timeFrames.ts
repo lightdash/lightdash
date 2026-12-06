@@ -3,6 +3,7 @@ import { ParseError } from '../types/errors';
 import { DimensionType, type TimestampDomain } from '../types/field';
 import { type WarehouseTypes } from '../types/projects';
 import { DateGranularity, TimeFrames } from '../types/timeFrames';
+import { getWindowsTimeZone } from './windowsTimeZones';
 
 export enum WeekDay {
     MONDAY,
@@ -207,11 +208,19 @@ const trinoToProjectTz = (sql: string, tz: string) =>
 const trinoToProjectTzFromInstant = (instantSql: string, tz: string) =>
     `CAST(with_timezone(${instantSql}, 'UTC') AT TIME ZONE '${tz}' AS timestamp)`;
 
-const fabricUnsupportedTimezone = (_sql: string, tz: string): string => {
-    throw new ParseError(
-        `Microsoft Fabric projects only support the UTC timezone, but "${tz}" was requested`,
-    );
-};
+// datetime2 carries no zone and Fabric has no session timezone, so every
+// conversion names both zones. AT TIME ZONE attaches the first zone to the
+// naive value and shifts to the second; the cast drops the offset again,
+// leaving a naive wall clock. Zones must be Windows names.
+const fabricConvertTimezone = (sql: string, from: string, to: string) =>
+    `CAST((${sql}) AT TIME ZONE '${getWindowsTimeZone(from)}' AT TIME ZONE '${getWindowsTimeZone(to)}' AS datetime2(6))`;
+const fabricToProjectTz = (sql: string, tz: string, sourceTimezone = 'UTC') =>
+    fabricConvertTimezone(sql, sourceTimezone, tz);
+const fabricToProjectTzFromInstant = (instantSql: string, tz: string) =>
+    fabricConvertTimezone(instantSql, 'UTC', tz);
+// The "instant" form is a naive-UTC datetime2, as on Trino.
+const fabricCastNaiveToInstant = (sql: string, z: string) =>
+    fabricConvertTimezone(sql, z, 'UTC');
 
 export const dateTruncTimezoneConversions: Record<
     SupportedDbtAdapter,
@@ -348,16 +357,14 @@ export const dateTruncTimezoneConversions: Record<
         castAwareToInstant: null,
         freezeInstantOutput: null,
     },
-    // datetime2 carries no zone and AT TIME ZONE only takes Windows zone
-    // names, so a non-UTC project or data timezone cannot be compiled yet.
     [SupportedDbtAdapter.FABRIC]: {
-        toProjectTz: fabricUnsupportedTimezone,
-        toProjectTzFromInstant: fabricUnsupportedTimezone,
-        toUTC: fabricUnsupportedTimezone,
+        toProjectTz: fabricToProjectTz,
+        toProjectTzFromInstant: fabricToProjectTzFromInstant,
+        toUTC: fabricCastNaiveToInstant,
         castAsDate: (sql) => `CAST(${sql} AS DATE)`,
         castToInstant: identityCastToInstant,
-        castNaiveToInstant: null,
-        castNaiveAggregateToInstant: null,
+        castNaiveToInstant: fabricCastNaiveToInstant,
+        castNaiveAggregateToInstant: fabricCastNaiveToInstant,
         castAwareToInstant: null,
         freezeInstantOutput: null,
     },
@@ -449,8 +456,8 @@ export const dateExtractsTimezoneConversions: Record<
         toExtractInputTzFromInstant: trinoToProjectTzFromInstant,
     },
     [SupportedDbtAdapter.FABRIC]: {
-        toExtractInputTz: fabricUnsupportedTimezone,
-        toExtractInputTzFromInstant: fabricUnsupportedTimezone,
+        toExtractInputTz: fabricToProjectTz,
+        toExtractInputTzFromInstant: fabricToProjectTzFromInstant,
     },
     [SupportedDbtAdapter.CLICKHOUSE]: {
         toExtractInputTz: (sql, tz) => `toTimeZone(${sql}, '${tz}')`,

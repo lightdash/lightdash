@@ -74,8 +74,8 @@ describe('Fabric time frames', () => {
             );
         });
 
-        test('a non-UTC timezone is rejected instead of compiled wrongly', () => {
-            expect(() =>
+        test('a non-UTC timezone truncates in that zone and returns to UTC', () => {
+            expect(
                 getSqlForTruncatedDate(
                     FABRIC,
                     TimeFrames.DAY,
@@ -84,7 +84,40 @@ describe('Fabric time frames', () => {
                     null,
                     'America/New_York',
                 ),
-            ).toThrow('only support the UTC timezone');
+            ).toBe(
+                `CAST((DATETRUNC(day, CAST((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Eastern Standard Time' AS datetime2(6)))) AT TIME ZONE 'Eastern Standard Time' AT TIME ZONE 'UTC' AS datetime2(6))`,
+            );
+        });
+
+        test('a data timezone is read explicitly', () => {
+            expect(
+                getSqlForTruncatedDate(
+                    FABRIC,
+                    TimeFrames.DAY,
+                    col,
+                    DimensionType.TIMESTAMP,
+                    null,
+                    'Europe/London',
+                    'Asia/Kolkata',
+                    undefined,
+                    true,
+                ),
+            ).toBe(
+                `CAST(DATETRUNC(day, CAST((${col}) AT TIME ZONE 'India Standard Time' AT TIME ZONE 'GMT Standard Time' AS datetime2(6))) AS DATE)`,
+            );
+        });
+
+        test('a zone with no Windows equivalent is rejected', () => {
+            expect(() =>
+                getSqlForTruncatedDate(
+                    FABRIC,
+                    TimeFrames.DAY,
+                    col,
+                    DimensionType.TIMESTAMP,
+                    null,
+                    'Antarctica/Troll',
+                ),
+            ).toThrow('has no Windows time zone equivalent');
         });
 
         test('UTC needs no conversion', () => {

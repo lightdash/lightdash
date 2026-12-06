@@ -161,6 +161,16 @@ first run. Read them. They show the SQL the adapter produces.
 
 Formula dialect (`packages/formula`) is separate. Athena added it later
 (#22392). Add it in the first PR, or hide formulas for the adapter.
+A dialect is one record in `src/codegen/dialects.ts`; adding its name to
+`Dialect` and `SUPPORTED_DIALECTS` turns the formula UI on for it. An
+engine with no boolean type sets `booleans` so the generator converts
+between predicates and values (see `FABRIC_CONFIG`).
+
+Timezones: fill in `dateTruncTimezoneConversions` and
+`dateExtractsTimezoneConversions` in `src/utils/timeFrames.ts`. An engine
+that does not take IANA zone names needs a name map; Transact-SQL uses
+`getWindowsTimeZone` (`src/utils/windowsTimeZones.ts`, from CLDR
+`windowsZones`).
 
 ## Layer 4: Backend (`packages/backend`)
 
