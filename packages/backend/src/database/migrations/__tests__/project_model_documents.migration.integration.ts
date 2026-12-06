@@ -205,6 +205,26 @@ describe('Project model documents on PostgreSQL', () => {
                 async () => 'deployed',
             );
 
+        test('deploys in the change set transaction, reading the documents as written', async () => {
+            const stripe = await liveSource('stripe-deploy');
+            const { deployed } = await model.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid,
+                    workspaceUuid: null,
+                    source: { kind: 'edit' },
+                    readVersions: new Map(),
+                    documents: [{ name: 'stripe_refunds', content: 'r1' }],
+                    externalConnectionUuid: stripe,
+                },
+                (trx) => model.findDocumentsForLiveSource(stripe, trx),
+            );
+
+            expect(deployed).toEqual([
+                { name: 'stripe_refunds', content: 'r1', version: 1 },
+            ]);
+        });
+
         test('a live source finds only its own models, by name in the caller transaction', async () => {
             const stripe = await liveSource('stripe');
             const hubspot = await liveSource('hubspot');

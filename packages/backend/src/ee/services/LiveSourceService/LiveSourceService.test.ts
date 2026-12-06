@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     AlreadyExistsError,
     ApiConnectorType,
+    ConflictError,
     FeatureFlags,
     ForbiddenError,
     getHubspotSearchPath,
@@ -48,6 +49,10 @@ import {
     type DeletedLiveSource,
     type LiveSourceEdits,
 } from '../../models/LiveSourceModel';
+import {
+    ModelDocumentsChangedError,
+    type ProjectModelDocumentModel,
+} from '../../models/ProjectModelDocumentModel';
 import { ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
 import { LiveSourceService } from './LiveSourceService';
 
@@ -436,8 +441,69 @@ const buildService = ({
     };
     const modelDocuments: { name: string; content: string; version: number }[] =
         [];
+    const changeSets: (Parameters<
+        ProjectModelDocumentModel['createChangeSet']
+    >[0] & { trx: unknown })[] = [];
+    const changeSetTrx = { id: 'change-set-trx' };
+    // Stands in for the document store: versions count up, a stale read is refused
     const projectModelDocumentModel = {
-        findDocumentsForLiveSource: vi.fn(async () => modelDocuments),
+        findDocumentsForLiveSource: vi.fn(
+            async (_uuid: string, _trx?: unknown) =>
+                modelDocuments.map((document) => ({ ...document })),
+        ),
+        findLiveDocument: vi.fn(async (_uuid: string, name: string) =>
+            modelDocuments.find((document) => document.name === name),
+        ),
+        findModelHistory: vi.fn(async (_projectUuid: string, name: string) =>
+            changeSets
+                .filter(({ documents }) =>
+                    documents.some((document) => document.name === name),
+                )
+                .reverse()
+                .map(({ source }, index) => ({
+                    changeSetUuid: `change-set-${index}`,
+                    source: source.kind,
+                    question: null,
+                    reverted: false,
+                    createdAt: new Date(0),
+                    contentBefore: null,
+                    contentAfter: null,
+                    otherModels: [],
+                    by: 'Ada Lovelace',
+                    byUserUuid: 'user-1',
+                })),
+        ),
+        createChangeSet: vi.fn(
+            async <T>(
+                args: Parameters<
+                    ProjectModelDocumentModel['createChangeSet']
+                >[0],
+                deploy: (trx: never) => Promise<T>,
+            ) => {
+                const unchanged =
+                    modelDocuments.length === args.readVersions.size &&
+                    modelDocuments.every(
+                        ({ name, version }) =>
+                            args.readVersions.get(name) === version,
+                    );
+                if (!unchanged) throw new ModelDocumentsChangedError();
+                args.documents.forEach(({ name, content }) => {
+                    const index = modelDocuments.findIndex(
+                        (document) => document.name === name,
+                    );
+                    const version = (modelDocuments[index]?.version ?? 0) + 1;
+                    if (index >= 0) modelDocuments.splice(index, 1);
+                    if (content !== null) {
+                        modelDocuments.push({ name, content, version });
+                    }
+                });
+                changeSets.push({ ...args, trx: changeSetTrx });
+                return {
+                    changeSetUuid: `change-set-${changeSets.length}`,
+                    deployed: await deploy(changeSetTrx as never),
+                };
+            },
+        ),
     };
     const serviceArgs = {
         featureFlagModel,
@@ -486,6 +552,8 @@ const buildService = ({
         featureFlagModel,
         projectModelDocumentModel,
         modelDocuments,
+        changeSets,
+        changeSetTrx,
     };
 };
 
@@ -3193,8 +3261,98 @@ describe('LiveSourceService live source explores', () => {
                 );
             });
 
-            it('refuses saving, uploading or resetting a model through the source', async () => {
-                const { service, liveSourceModel } = await createScanned({
+            it('saves, uploads and resets a model as change sets on its document, rebuilt in their transaction', async () => {
+                const {
+                    service,
+                    projectModel,
+                    liveSourceModel,
+                    changeSets,
+                    changeSetTrx,
+                } = await createScanned({ liveModelsInStudio: true });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(generated.version).toBe(0);
+                const labelled = (label: string) =>
+                    stringify({ ...parse(generated.yaml), label });
+                const builtLabel = () =>
+                    (
+                        projectModel.replaceApiSourceExplores.mock.calls.at(
+                            -1,
+                        )?.[2] as Explore[]
+                    ).find(({ name }) => name === generated.exploreName)?.label;
+
+                const saved = await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    labelled('Product events'),
+                    0,
+                );
+                expect(saved).toMatchObject({ stored: true, version: 1 });
+                expect(builtLabel()).toBe('Product events');
+                expect(
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[3],
+                ).toBe(changeSetTrx);
+
+                await service.upsertLiveSourceModelAsCode(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    labelled('Uploaded events'),
+                );
+                expect(builtLabel()).toBe('Uploaded events');
+
+                await service.resetLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                );
+                expect(builtLabel()).toBe(parse(generated.yaml).label);
+
+                expect(
+                    changeSets.map(
+                        ({ source, documents, externalConnectionUuid }) => [
+                            source.kind,
+                            documents.map(({ content }) => content !== null),
+                            externalConnectionUuid,
+                        ],
+                    ),
+                ).toEqual([
+                    ['edit', [true], 'conn-1'],
+                    ['as_code', [true], 'conn-1'],
+                    ['reset', [false], 'conn-1'],
+                ]);
+                // The settings keep no copy and no history of their own
+                expect(
+                    liveSourceModel.saveLiveSourceStoredModel,
+                ).not.toHaveBeenCalled();
+                expect(
+                    liveSourceModel.recordLiveSourceModelChanges,
+                ).not.toHaveBeenCalled();
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                    ),
+                ).resolves.toMatchObject([
+                    { source: 'reset' },
+                    { source: 'as_code' },
+                    { source: 'edit' },
+                ]);
+            });
+
+            it('refuses a save over a version newer than the one read', async () => {
+                const { service, changeSets } = await createScanned({
                     liveModelsInStudio: true,
                 });
                 const [generated] = await service.getLiveSourceModelFiles(
@@ -3202,39 +3360,100 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                const label = stringify({
-                    ...parse(generated.yaml),
-                    label: 'Product events',
-                });
+                const labelled = (label: string) =>
+                    stringify({ ...parse(generated.yaml), label });
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    labelled('First'),
+                    0,
+                );
+
                 await expect(
                     service.saveLiveSourceModelFile(
                         account,
                         'proj-1',
                         'conn-1',
                         generated.model,
-                        label,
+                        labelled('Second'),
+                        0,
                     ),
-                ).rejects.toThrow('kept in Semantic Studio');
-                await expect(
-                    service.upsertLiveSourceModelAsCode(
-                        account,
-                        'proj-1',
-                        'conn-1',
-                        generated.model,
-                        label,
-                    ),
-                ).rejects.toThrow('kept in Semantic Studio');
-                await expect(
-                    service.resetLiveSourceModelFile(
-                        account,
-                        'proj-1',
-                        'conn-1',
-                        generated.model,
-                    ),
-                ).rejects.toThrow('kept in Semantic Studio');
+                ).rejects.toThrow(ConflictError);
+                expect(changeSets).toHaveLength(1);
+            });
+        });
+
+        describe('with live models in model documents and kept in the settings', () => {
+            it('writes a save to both, together', async () => {
+                const {
+                    service,
+                    liveSourceModel,
+                    modelDocuments,
+                    changeSets,
+                    changeSetTrx,
+                } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                // Moved by the migration
+                modelDocuments.push({
+                    name: generated.exploreName,
+                    content: generated.yaml,
+                    version: 1,
+                });
+                const yaml = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                });
+
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    yaml,
+                );
+
+                expect(modelDocuments).toMatchObject([
+                    { name: generated.exploreName, version: 2 },
+                ]);
+                expect(changeSets).toMatchObject([
+                    {
+                        source: { kind: 'edit' },
+                        documents: [
+                            { name: generated.exploreName, content: yaml },
+                        ],
+                    },
+                ]);
                 expect(
-                    liveSourceModel.saveLiveSourceStoredModel,
-                ).not.toHaveBeenCalled();
+                    liveSourceModel.saveLiveSourceStoredModel.mock.calls.at(
+                        -1,
+                    )?.[3],
+                ).toBe(changeSetTrx);
+                expect(
+                    liveSourceModel.recordLiveSourceModelChanges,
+                ).toHaveBeenCalledTimes(1);
+            });
+
+            it('leaves the documents alone for a source the migration did not move', async () => {
+                const { service, changeSets } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    stringify({ ...parse(generated.yaml), label: 'Events' }),
+                );
+                expect(changeSets).toEqual([]);
             });
         });
 
