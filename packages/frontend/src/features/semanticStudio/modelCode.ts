@@ -158,6 +158,14 @@ export const changeTitle = ({
             return question ?? describePublished(contentBefore, contentAfter);
         case 'undo':
             return 'Undid an earlier change';
+        case 'edit':
+            return describePublished(contentBefore, contentAfter);
+        case 'as_code':
+            return 'Uploaded with lightdash upload';
+        case 'reset':
+            return "Reset to the integration's model";
+        case 'backfill':
+            return 'Created from Fields page settings';
         default:
             return assertUnreachable(source, 'Unknown change source');
     }

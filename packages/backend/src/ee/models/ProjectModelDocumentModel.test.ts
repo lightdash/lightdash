@@ -44,7 +44,7 @@ describe('ProjectModelDocumentModel', () => {
             tracker.history.insert
                 .filter(({ sql }) => sql.includes('project_model_documents'))
                 .map(({ bindings }) => bindings),
-        ).toEqual([['type: model', 3, 'orders', 'project']]);
+        ).toEqual([['type: model', 3, null, 'orders', 'project']]);
     });
 
     it('reads where each open change is based, so keeping a draft moves the state', async () => {
