@@ -1,6 +1,8 @@
 import type { ContentAsCodeType } from '../../types/coder';
 import type { PromotionAction } from '../../types/promotion';
 import type { ApiConnectorType } from '../../types/querySources';
+import type { LiveSourceAccessRule } from './liveSourceAccess';
+import type { LiveSourceRateLimitSettings } from './liveSourceRateLimits';
 import type {
     ApiKeyLocation,
     ExternalConnectionAuthType,
@@ -109,6 +111,26 @@ export type LiveSourceAsCode = {
     authType: ExternalConnectionAuthType;
     /** The integration's own settings, such as the GA4 property. */
     settings: Record<string, unknown>;
+    /**
+     * The admin settings below are optional on upload: a field left out
+     * keeps what the live source has, and null clears it.
+     */
+    /** What the source is for, for the AI agent. */
+    aiHint?: string | null;
+    /** Tags its explores carry, so AI agents limited to tags can use it. */
+    tags?: string[] | null;
+    /** How results are reused; null resets every cache setting to the integration's. */
+    cache?: LiveSourceCacheAsCode | null;
+    /** Limits lower than the integration's own; null keeps the integration's. */
+    rateLimits?: LiveSourceRateLimitSettings | null;
+    /** Who can query it, as user attribute conditions; null lets the whole project. */
+    access?: LiveSourceAccessRule | null;
+};
+
+/** A live source's cache settings; a setting left out keeps what the source has. */
+export type LiveSourceCacheAsCode = {
+    /** How long results answer the same query; null uses the integration's default. */
+    ttlSeconds?: number | null;
 };
 
 export type ApiLiveSourceAsCodeListResponse = {

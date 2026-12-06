@@ -4021,6 +4021,59 @@ describe('LiveSourceService live source explores', () => {
             ).not.toHaveBeenCalled();
         });
 
+        it('saves a hint and tags on one without building its explores', async () => {
+            const { connectionService, externalConnectionModel, projectModel } =
+                buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+            externalConnectionModel.update.mockResolvedValue(
+                posthogConnection({
+                    hasSecret: false,
+                    aiHint: 'EU project',
+                    tags: ['product'],
+                }),
+            );
+
+            await connectionService.update(account, 'proj-1', 'conn-1', {
+                aiHint: 'EU project',
+                tags: ['product'],
+            });
+
+            expect(externalConnectionModel.update).toHaveBeenCalledWith(
+                'conn-1',
+                expect.anything(),
+                expect.objectContaining({
+                    aiHint: 'EU project',
+                    tags: ['product'],
+                }),
+            );
+            expect(
+                projectModel.replaceApiSourceExplores,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('saves an access rule on one without building its explores', async () => {
+            const { service, liveSourceModel, projectModel } = buildService({
+                connections: [posthogConnection({ hasSecret: false })],
+                orgAttributeNames: ['team'],
+            });
+
+            await service.updateLiveSourceAccess(account, 'proj-1', 'conn-1', {
+                required: { team: ['sales'] },
+                any: {},
+            });
+
+            expect(
+                liveSourceModel.setLiveSourceAccessRule,
+            ).toHaveBeenCalledWith('conn-1', {
+                required: { team: ['sales'] },
+                any: {},
+            });
+            expect(
+                projectModel.replaceApiSourceExplores,
+            ).not.toHaveBeenCalled();
+        });
+
         it('refuses settings the integration rejects', async () => {
             const { service, externalConnectionModel, liveSourceModel } =
                 buildService();

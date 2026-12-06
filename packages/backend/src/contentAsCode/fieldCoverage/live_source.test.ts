@@ -5,13 +5,12 @@ describeContentAsCodeSchemaContract({
     modelSchema: 'ExternalConnection',
     documentSchema: 'LiveSourceAsCode',
     skippedModelFields: [
-        // Set in the app by those who manage the live source.
+        // Carried by the document as `access`, `rateLimits` and `cache.ttlSeconds`.
         'accessRule',
         'adminRateLimits',
-        'aiHint',
-        'cachePurgedAt',
         'cacheTtlSeconds',
-        'tags',
+        // Set in the app by those who manage the live source.
+        'cachePurgedAt',
         'targetLabel',
         // Data app connection settings a live source doesn't use.
         'allowBrowserImages',
@@ -52,9 +51,12 @@ describeContentAsCodeSchemaContract({
         'updatedByUserUuid',
     ],
     documentOnlyFields: [
+        'access',
         'authType',
+        'cache',
         'contentType',
         'integration',
+        'rateLimits',
         'settings',
         'version',
     ],
