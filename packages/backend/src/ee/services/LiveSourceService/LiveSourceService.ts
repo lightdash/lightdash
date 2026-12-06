@@ -1944,6 +1944,7 @@ export class LiveSourceService extends BaseService {
         const previous = await this.liveSourceModel.getLiveSourceFieldState(
             externalConnectionUuid,
         );
+        let scanFailed = false;
         const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
                 const { integration, settings, runtime } =
@@ -1985,6 +1986,7 @@ export class LiveSourceService extends BaseService {
                 if (onScanError === 'throw') {
                     throw error;
                 }
+                scanFailed = true;
                 this.logger.warn(
                     `Building live source ${connection.externalConnectionUuid} from what it stored; this Refresh failed: ${getErrorMessage(error)}`,
                 );
@@ -2025,10 +2027,14 @@ export class LiveSourceService extends BaseService {
                 )),
             };
         }
-        await this.rebuildApiSourceExplores(
-            { ...connection, liveSourceName: sourceName },
-            apiSource,
-        );
+        const named = { ...connection, liveSourceName: sourceName };
+        // A source keeps its starting models once it read its integration; storing them rebuilds it
+        const stored =
+            !scanFailed &&
+            (await this.storeGeneratedLiveModels(account, named));
+        if (!stored) {
+            await this.rebuildApiSourceExplores(named, apiSource);
+        }
         // A source never refreshed has nothing to compare with
         if (!hasLiveRefresh(previous) || !scanned) {
             return EMPTY_REFRESH_SUMMARY;
@@ -2279,6 +2285,8 @@ export class LiveSourceService extends BaseService {
                     ],
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
+                    // Its model documents alone decide what it shows
+                    onlyStored: true,
                 };
                 // Composed fields run in the vendor's dialect where their LQL translates
                 const local = buildLiveExplores(buildArgs);
@@ -2748,12 +2756,111 @@ export class LiveSourceService extends BaseService {
             connection,
             apiSource,
         );
+        // A model with no document shows no explore, so a reset stores the generated YAML
+        const generatedYaml = (
+            await this.readLiveSourceModelFiles(connection)
+        ).generated.find((each) => each.model === model)?.yaml;
         await this.saveLiveSourceModelAndRebuild(account, connection, {
             model,
             exploreName: getLiveExploreName(sourceName, model),
-            stored: null,
+            stored: generatedYaml
+                ? { yaml: generatedYaml, lastEdit: null }
+                : null,
             kind: 'reset',
         });
+    }
+
+    /**
+     * Replaces a live source's model documents with the generated YAML of
+     * each explore in use, as one change set by the account, and rebuilds its
+     * explores from them.
+     */
+    private async replaceWithGeneratedLiveModels(
+        account: RegisteredAccount,
+        connection: ExternalConnection,
+    ): Promise<void> {
+        const { externalConnectionUuid, projectUuid } = connection;
+        const [documents, { generated }] = await Promise.all([
+            this.projectModelDocumentModel.findDocumentsForLiveSource(
+                externalConnectionUuid,
+            ),
+            this.readLiveSourceModelFiles(connection),
+        ]);
+        const kept = new Set(generated.map(({ exploreName }) => exploreName));
+        await this.projectModelDocumentModel.createChangeSet(
+            {
+                projectUuid,
+                userUuid: account.user.id,
+                workspaceUuid: null,
+                source: { kind: 'edit' },
+                readVersions: new Map(
+                    documents.map(({ name, version }) => [name, version]),
+                ),
+                documents: [
+                    ...documents
+                        .filter(({ name }) => !kept.has(name))
+                        .map(({ name }) => ({ name, content: null })),
+                    ...generated.map(({ exploreName, yaml }) => ({
+                        name: exploreName,
+                        content: yaml,
+                    })),
+                ],
+                externalConnectionUuid,
+            },
+            (trx) =>
+                this.rebuildApiSourceExplores(
+                    connection,
+                    LiveSourceService.getLiveSourceSettings(connection),
+                    { trx },
+                ),
+        );
+    }
+
+    /**
+     * Stores a live source's starting models, the generated YAML of each
+     * explore in use, as one backfill change set by the account that read
+     * its integration first, and rebuilds its explores from them. Only for a
+     * source with no documents yet. True when it stored any.
+     */
+    async storeGeneratedLiveModels(
+        account: RegisteredAccount,
+        connection: ExternalConnection,
+    ): Promise<boolean> {
+        const { externalConnectionUuid, projectUuid } = connection;
+        const documents =
+            await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                externalConnectionUuid,
+            );
+        // A source keeps its first models; later Refreshes leave them
+        if (documents.length > 0) return false;
+        const { generated } = await this.readLiveSourceModelFiles(connection);
+        if (generated.length === 0) return false;
+        const apiSource = LiveSourceService.getLiveSourceSettings(connection);
+        try {
+            await this.projectModelDocumentModel.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid: account.user.id,
+                    workspaceUuid: null,
+                    source: { kind: 'backfill' },
+                    readVersions: new Map(),
+                    documents: generated.map(({ exploreName, yaml }) => ({
+                        name: exploreName,
+                        content: yaml,
+                    })),
+                    externalConnectionUuid,
+                },
+                (trx) =>
+                    this.rebuildApiSourceExplores(connection, apiSource, {
+                        trx,
+                    }),
+            );
+        } catch (error) {
+            // Another Refresh stored them first
+            if (error instanceof ModelDocumentsChangedError) return false;
+            throw error;
+        }
+        return true;
     }
 
     /**
@@ -3609,6 +3716,8 @@ export class LiveSourceService extends BaseService {
             reattached,
             'useBaseLayer',
         );
+        // Its explores take the deleted source's names, so its models move to them
+        await this.replaceWithGeneratedLiveModels(account, reattached);
         this.analytics.track({
             event: 'live_source.reattached',
             userId: account.user.id,
