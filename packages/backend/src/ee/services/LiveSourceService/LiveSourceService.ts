@@ -22,6 +22,7 @@ import {
     isSalesforceEnvironment,
     isSalesforceInstanceOrigin,
     isValidLiveSourceCacheTtlSeconds,
+    LIVE_SOURCE_AI_HINT_MAX_LENGTH,
     LIVE_SOURCE_CACHE_TTL_MAX_SECONDS,
     LIVE_SOURCE_CACHE_TTL_MIN_SECONDS,
     LIVE_SOURCE_DAILY_RATE_LIMIT,
@@ -47,7 +48,9 @@ import {
     type ExternalConnectionApiSource,
     type ExternalConnectionApiUsage,
     type ExternalConnectionKind,
+    type ExternalConnectionMethod,
     type ExternalConnectionRateLimitUsage,
+    type ExternalConnectionTestResponse,
     type GoogleLiveSourceChoice,
     type GoogleLiveSourcePendingChoice,
     type LiveSourceAccess,
@@ -69,6 +72,7 @@ import {
     type RegisteredAccount,
     type SalesforceEnvironment,
     type SalesforceObject,
+    type UpdateExternalConnection,
 } from '@lightdash/common';
 import { parseLightdashModel } from '@lightdash/common/lightdash/loader';
 import { groupBy, isEqual, sortBy, uniqBy } from 'es-toolkit/compat';
@@ -160,6 +164,10 @@ import { runLiveRequest } from '../../../services/QuerySourceService/live/query/
 import { LIVE_RATE_LIMIT_DEADLINES_MS } from '../../../services/QuerySourceService/live/rateLimitDeadlines';
 import { getLiveIntegration } from '../../../services/QuerySourceService/live/registry';
 import { type LiveRateLimits } from '../../../services/QuerySourceService/live/spec/types';
+import {
+    getLiveSourceTestCheck,
+    getLiveSourceTestRequest,
+} from '../../../services/QuerySourceService/live/testCheck';
 import { type LiveAccessRule } from '../../../services/QuerySourceService/live/types';
 import type { SpacePermissionService } from '../../../services/SpaceService/SpacePermissionService';
 import { checkUserAttributesAccess } from '../../../services/UserAttributesService/UserAttributeUtils';
@@ -179,6 +187,11 @@ import {
 } from '../../models/LiveSourceModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import {
+    assertSupabaseKey,
+    validateApiSourceConnection,
+    withApiSourceAccessRules,
+} from '../connections/apiSourceConnection';
+import {
     assertCanManageConnection,
     assertCanViewConnection,
     connectionKindProperties,
@@ -189,6 +202,28 @@ import {
     UNSAVED_CONNECTION_UUID,
 } from '../connections/ConnectionFetcher';
 import {
+    assertNotSignInType,
+    resolveConnectionUpdate,
+    toUnsavedConnection,
+} from '../connections/connectionSettings';
+import {
+    getConnectionKind,
+    getConnectionSubject,
+} from '../connections/externalConnectionAuthz';
+import {
+    validateExternalConnectionConfig,
+    validateServiceAccountKeyfile,
+} from '../connections/externalConnectionConfigValidation';
+import { type GoogleServiceAccountTokenProvider } from '../connections/GoogleServiceAccountTokenProvider';
+import {
+    parseStoredOAuthTokens,
+    serializeStoredOAuthTokens,
+    type OAuthAuthorizationCodeClientConfig,
+    type OAuthAuthorizationCodeTokenClient,
+    type StoredOAuthTokens,
+} from '../connections/OAuthAuthorizationCodeTokenClient';
+import { type OAuthClientCredentialsTokenProvider } from '../connections/OAuthClientCredentialsTokenProvider';
+import {
     getGoogleOAuthClient,
     getOAuthClientSecret,
 } from '../connections/oauthClients';
@@ -197,53 +232,35 @@ import {
     getCallTarget,
     type RateLimitTarget,
     type ReachedRateLimit,
-} from '../ExternalConnectionService/ApiSourceCallLimiter';
-import {
-    validateApiSourceConnection,
-    withApiSourceAccessRules,
-} from '../ExternalConnectionService/apiSourceConnection';
-import {
-    getConnectionKind,
-    getConnectionSubject,
-} from '../ExternalConnectionService/externalConnectionAuthz';
-import { validateExternalConnectionConfig } from '../ExternalConnectionService/externalConnectionConfigValidation';
+} from './ApiSourceCallLimiter';
 import {
     buildGoogleAuthorizeUrl,
     GOOGLE_CONNECTORS,
     isGoogleConnector,
     type GoogleApi,
     type GoogleConnectorType,
-} from '../ExternalConnectionService/googleOAuth';
-import { type GoogleServiceAccountTokenProvider } from '../ExternalConnectionService/GoogleServiceAccountTokenProvider';
+} from './googleOAuth';
 import {
     buildLinkedInAdsAuthorizeUrl,
     getLinkedInAdsOAuthRedirectUri,
-} from '../ExternalConnectionService/linkedInAdsOAuth';
-import {
-    parseStoredOAuthTokens,
-    serializeStoredOAuthTokens,
-    type OAuthAuthorizationCodeClientConfig,
-    type OAuthAuthorizationCodeTokenClient,
-    type StoredOAuthTokens,
-} from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
-import { type OAuthClientCredentialsTokenProvider } from '../ExternalConnectionService/OAuthClientCredentialsTokenProvider';
+} from './linkedInAdsOAuth';
 import {
     buildPostHogAuthorizeUrl,
     getPostHogClientMetadata,
     getPostHogGrantedProjectId,
     getPostHogOAuthRedirectUri,
-} from '../ExternalConnectionService/postHogOAuth';
+} from './postHogOAuth';
 import {
     applyAdminRateLimits,
     assertValidRateLimitSettings,
     hasRateLimitSettings,
     startsDailyLimit,
-} from '../ExternalConnectionService/rateLimitSettings';
-import { toRateLimitUsage } from '../ExternalConnectionService/rateLimitUsage';
+} from './rateLimitSettings';
+import { toRateLimitUsage } from './rateLimitUsage';
 import {
     buildSalesforceAuthorizeUrl,
     getSalesforceOAuthRedirectUri,
-} from '../ExternalConnectionService/salesforceOAuth';
+} from './salesforceOAuth';
 
 export type LiveSourceServiceArguments = {
     allowedPrivateHostCidrs: AllowedPrivateHostCidrs;
@@ -504,6 +521,481 @@ export class LiveSourceService extends BaseService {
         );
         assertCanViewConnection(this.createAuditedAbility(account), connection);
         return connection;
+    }
+
+    /** Live sources never link to data apps. */
+    private static assertNoDataAppLinking(
+        allowDataAppBuilderLinking: boolean | undefined,
+    ) {
+        if (allowDataAppBuilderLinking) {
+            throw new ParameterError(
+                'Live sources cannot be linked to data apps',
+            );
+        }
+    }
+
+    async create(
+        account: RegisteredAccount,
+        projectUuid: string,
+        data: CreateExternalConnection,
+        // Forced slug is only used by content-as-code upserts; the public
+        // CRUD API always generates one from the name.
+        options?: { slug?: string },
+    ): Promise<ExternalConnection> {
+        // Derive the org from the project — never trust the caller's org — so an
+        // org admin cannot create a connection against another org's project.
+        const organizationUuid =
+            await this.externalConnectionModel.getProjectOrganizationUuid(
+                projectUuid,
+            );
+        if (!organizationUuid) {
+            throw new NotFoundError('Project not found');
+        }
+        this.assertCanManage(
+            account,
+            projectUuid,
+            organizationUuid,
+            'live_source',
+        );
+        if (!data.apiSource) {
+            throw new ParameterError(
+                'A live source needs its integration settings',
+            );
+        }
+        LiveSourceService.assertNoDataAppLinking(
+            data.allowDataAppBuilderLinking,
+        );
+        assertNotSignInType(data.type);
+        const config = withApiSourceAccessRules(data);
+        validateExternalConnectionConfig(config, Boolean(config.secret));
+        validateApiSourceConnection(config);
+        await this.assertLiveIntegrationEnabled(
+            organizationUuid,
+            data.apiSource.connector,
+        );
+        if (config.type === 'google_service_account' && config.secret) {
+            validateServiceAccountKeyfile(config.secret);
+        }
+        const explorePrefix = await this.resolveNewExplorePrefix(
+            projectUuid,
+            config,
+        );
+        const connection = await this.holdExplorePrefix(
+            await this.externalConnectionModel.create(
+                projectUuid,
+                organizationUuid,
+                account.user.id,
+                config,
+                options,
+            ),
+            explorePrefix,
+        );
+        this.trackLiveSourceLifecycle(account, 'created', connection);
+        await this.scheduleApiSourceSchemaScan(account, connection);
+        await this.syncApiSourceExploresAfterChange(
+            account,
+            connection,
+            'useBaseLayer',
+        );
+        return connection;
+    }
+
+    async update(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        data: UpdateExternalConnection,
+    ): Promise<ExternalConnection> {
+        const existing = await this.getOwnedLiveSource(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        // Saving a live source rescans its integration, so a turned-off one
+        // can only be deleted until it is turned back on.
+        if (existing.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                existing.organizationUuid,
+                existing.apiSource.connector,
+            );
+        }
+        if (data.apiSource === null) {
+            throw new ParameterError(
+                'A live source cannot drop its integration settings',
+            );
+        }
+        LiveSourceService.assertNoDataAppLinking(
+            data.allowDataAppBuilderLinking,
+        );
+        const aiHint =
+            data.aiHint?.trim() ||
+            (data.aiHint === undefined ? undefined : null);
+        if ((aiHint?.length ?? 0) > LIVE_SOURCE_AI_HINT_MAX_LENGTH) {
+            throw new ParameterError(
+                `The AI hint can be at most ${LIVE_SOURCE_AI_HINT_MAX_LENGTH} characters`,
+            );
+        }
+        const tags =
+            data.tags === undefined
+                ? undefined
+                : LiveSourceService.parseLiveSourceTags(data.tags);
+        // A hint or tags only reach the explores, so they need no scan
+        const { aiHint: _aiHint, tags: _tags, ...settings } = data;
+        const changesOnlyExploreDetails =
+            (data.aiHint !== undefined || data.tags !== undefined) &&
+            Object.entries(settings).every(
+                ([key, value]) =>
+                    value === undefined ||
+                    isEqual(value, existing[key as keyof ExternalConnection]),
+            );
+        const changesTags =
+            tags !== undefined && !isEqual(tags, existing.tags ?? []);
+        // Other changes sync the explores without failing the save, which
+        // could leave them on the old tags
+        if (changesTags && !changesOnlyExploreDetails) {
+            throw new ParameterError(
+                'Save tags on their own, without other settings',
+            );
+        }
+        if (data.type !== undefined && data.type !== existing.type) {
+            assertNotSignInType(data.type);
+        }
+        if (
+            existing.type === 'oauth_authorization_code' &&
+            (data.type ?? existing.type) === existing.type &&
+            (data.secret !== undefined ||
+                data.oauthTokenUrl !== undefined ||
+                data.oauthClientId !== undefined ||
+                (data.origin !== undefined &&
+                    data.origin !== existing.origin) ||
+                (data.apiSource !== undefined &&
+                    !isEqual(data.apiSource, existing.apiSource)))
+        ) {
+            throw new ParameterError(
+                'Reconnect this source to change its sign-in, region, project or site',
+            );
+        }
+        if (
+            existing.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource.baseId !== existing.apiSource.baseId
+        ) {
+            throw new ParameterError(
+                'Add a new Airtable source to read another base',
+            );
+        }
+        const resolved = resolveConnectionUpdate(existing, data);
+        // Persist the resolved type-specific fields so foreign fields (and the
+        // stale scopes/api-key config) are cleared when the type changes.
+        const updated = await this.externalConnectionModel.update(
+            connectionUuid,
+            account.user.id,
+            {
+                ...data,
+                aiHint,
+                tags,
+                apiKeyName: resolved.apiKeyName,
+                apiKeyLocation: resolved.apiKeyLocation,
+                oauthScopes: resolved.oauthScopes,
+                oauthTokenUrl: resolved.oauthTokenUrl,
+                oauthClientId: resolved.oauthClientId,
+                oauthClientAuthMethod: resolved.oauthClientAuthMethod,
+                ...(resolved.apiSource
+                    ? {
+                          allowedPathPrefixes: resolved.allowedPathPrefixes,
+                          allowedMethods: resolved.allowedMethods,
+                          allowedContentTypes: resolved.allowedContentTypes,
+                          timeoutMs: resolved.timeoutMs,
+                          responseMaxBytes: resolved.responseMaxBytes,
+                      }
+                    : {}),
+            },
+        );
+        if (
+            data.secret !== undefined ||
+            updated.type !== existing.type ||
+            updated.origin !== existing.origin ||
+            !isEqual(updated.apiSource, existing.apiSource)
+        ) {
+            await this.purgeAfterCredentialChange(connectionUuid);
+        }
+        this.trackLiveSourceLifecycle(account, 'updated', updated);
+        if (
+            data.secret !== undefined ||
+            !isEqual(updated.apiSource, existing.apiSource)
+        ) {
+            await this.scheduleApiSourceSchemaScan(account, updated);
+        }
+        if (changesOnlyExploreDetails && updated.apiSource) {
+            await this.rebuildAfterExploreDetailsChange(
+                account,
+                existing,
+                updated,
+                updated.apiSource,
+                changesTags,
+            );
+            return updated;
+        }
+        // Same target and a saved scan: a failing scan can't hold back a rename
+        const hasSavedScan =
+            isEqual(updated.apiSource, existing.apiSource) &&
+            (await this.hasSavedRefresh(connectionUuid));
+        await this.syncApiSourceExploresAfterChange(
+            account,
+            updated,
+            hasSavedScan ? 'useBaseLayer' : 'throw',
+        );
+        return updated;
+    }
+
+    async delete(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+    ): Promise<void> {
+        const existing = await this.getOwnedLiveSource(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        await this.externalConnectionModel.softDelete(connectionUuid);
+        await this.deleteLiveSourceExplores(projectUuid, connectionUuid);
+        this.trackLiveSourceLifecycle(account, 'deleted', existing);
+    }
+
+    async rotateSecret(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        secret: string,
+    ): Promise<ExternalConnection> {
+        const existing = await this.getOwnedLiveSource(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        assertNotSignInType(existing.type);
+        assertSupabaseKey(existing.apiSource, secret);
+        await this.externalConnectionModel.rotateSecret(connectionUuid, secret);
+        await this.purgeAfterCredentialChange(connectionUuid);
+        this.trackLiveSourceLifecycle(account, 'secret_rotated', existing);
+        return this.getOwnedLiveSource(account, projectUuid, connectionUuid);
+    }
+
+    /**
+     * Keeps a saved secret to what it was saved for when a test sends edited
+     * settings. The integration of a live source stays. One that fixes its
+     * test request is tested with its saved settings, unless the admin
+     * sends the secret again: the edited settings would choose the request.
+     */
+    private static assertTestKeepsIntegration(
+        stored: ExternalConnection,
+        config: UpdateExternalConnection,
+    ): void {
+        const { apiSource } = stored;
+        if (!apiSource || config.apiSource === undefined) return;
+        if (config.apiSource?.connector !== apiSource.connector) {
+            throw new ParameterError(
+                'A test cannot remove or change the integration of a live source.',
+            );
+        }
+        if (
+            !config.secret &&
+            getLiveIntegration(apiSource.connector).connection.testRequest &&
+            !isEqual(config.apiSource, apiSource)
+        ) {
+            throw new ParameterError(
+                'Enter the token again to test the changed settings. A saved token is tested only with its saved settings.',
+            );
+        }
+    }
+
+    /**
+     * Runs a live source's test request. An integration that fixes its test
+     * request reads only what its source may, whatever path and query the
+     * caller sent, and the integration's check says whether it worked.
+     */
+    private async executeLiveTestFetch(
+        connection: ExternalConnection,
+        secret: string | null,
+        req: {
+            method: ExternalConnectionMethod;
+            path: string;
+            query?: Record<string, string>;
+            body?: unknown;
+        },
+        account: RegisteredAccount,
+    ): Promise<ExternalConnectionTestResponse> {
+        const fixedRequest = connection.apiSource
+            ? getLiveSourceTestRequest(connection.apiSource)
+            : null;
+        const response = await this.connectionFetcher.executeTestFetch(
+            connection,
+            secret,
+            fixedRequest ?? req,
+            account,
+        );
+        if (!connection.apiSource) return response;
+        const liveCheck = getLiveSourceTestCheck(
+            connection.apiSource,
+            response,
+        );
+        if (!fixedRequest) return { ...response, liveCheck };
+        // The check says what the admin needs; the API's own answer
+        // can name more than the source may read
+        return {
+            status: response.status,
+            contentType: response.contentType,
+            headers: {},
+            body: null,
+            liveCheck,
+        };
+    }
+
+    /** Admin-only "Test connection" for a saved live source. */
+    async testConnection(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        req: {
+            method?: ExternalConnectionMethod;
+            path: string;
+            query?: Record<string, string>;
+            body?: unknown;
+            config?: UpdateExternalConnection;
+        },
+    ): Promise<ExternalConnectionTestResponse> {
+        const storedConnection =
+            await this.externalConnectionModel.findByUuid(connectionUuid);
+        if (
+            !storedConnection ||
+            storedConnection.projectUuid !== projectUuid ||
+            getConnectionKind(storedConnection) !== 'live_source'
+        ) {
+            throw new NotFoundError(
+                `External connection ${connectionUuid} not found`,
+            );
+        }
+        this.assertCanManage(
+            account,
+            storedConnection.projectUuid,
+            storedConnection.organizationUuid,
+            'live_source',
+        );
+        if (storedConnection.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                storedConnection.organizationUuid,
+                storedConnection.apiSource.connector,
+            );
+        }
+        if (req.config) {
+            LiveSourceService.assertTestKeepsIntegration(
+                storedConnection,
+                req.config,
+            );
+        }
+        // Live sources test against the rules their edited settings get
+        const connection = withApiSourceAccessRules(
+            req.config
+                ? resolveConnectionUpdate(storedConnection, req.config)
+                : storedConnection,
+        );
+
+        // Method allowlist — mirror the runtime proxy so a test rejects a
+        // disallowed method instead of silently sending it.
+        const method: ExternalConnectionMethod = req.method ?? 'GET';
+        if (!connection.allowedMethods.includes(method)) {
+            throw new ParameterError(
+                `Method ${method} is not allowed by this connection`,
+            );
+        }
+
+        const secret =
+            connection.type === 'none'
+                ? null
+                : req.config?.secret ||
+                  (await this.externalConnectionModel.getDecryptedSecret(
+                      connectionUuid,
+                  ));
+
+        return this.executeLiveTestFetch(
+            connection,
+            secret,
+            {
+                method,
+                path: req.path,
+                query: req.query,
+                body: req.body,
+            },
+            account,
+        );
+    }
+
+    /** Admin-only "Test connection" for live source settings not saved yet. */
+    async testConfig(
+        account: RegisteredAccount,
+        projectUuid: string,
+        requested: CreateExternalConnection,
+        req: {
+            method?: ExternalConnectionMethod;
+            path: string;
+            query?: Record<string, string>;
+            body?: unknown;
+        },
+    ): Promise<ExternalConnectionTestResponse> {
+        // Derive the org from the project — never trust the caller — so an org
+        // admin cannot test against another org's project.
+        const organizationUuid =
+            await this.externalConnectionModel.getProjectOrganizationUuid(
+                projectUuid,
+            );
+        if (!organizationUuid) {
+            throw new NotFoundError('Project not found');
+        }
+        this.assertCanManage(
+            account,
+            projectUuid,
+            organizationUuid,
+            'live_source',
+        );
+        if (!requested.apiSource) {
+            throw new ParameterError(
+                'A live source needs its integration settings',
+            );
+        }
+        assertNotSignInType(requested.type);
+
+        // Same validation create runs, so a test can never exercise a config we
+        // would refuse to store (SSRF guard, auth invariants, bounded limits).
+        const data = withApiSourceAccessRules(requested);
+        validateExternalConnectionConfig(data, Boolean(data.secret));
+        validateApiSourceConnection(data);
+        await this.assertLiveIntegrationEnabled(
+            organizationUuid,
+            requested.apiSource.connector,
+        );
+        if (data.type === 'google_service_account' && data.secret) {
+            validateServiceAccountKeyfile(data.secret);
+        }
+
+        const method: ExternalConnectionMethod = req.method ?? 'GET';
+        if (!data.allowedMethods.includes(method)) {
+            throw new ParameterError(
+                `Method ${method} is not allowed by this connection`,
+            );
+        }
+
+        return this.executeLiveTestFetch(
+            toUnsavedConnection(projectUuid, organizationUuid, data),
+            data.type === 'none' ? null : (data.secret ?? null),
+            {
+                method,
+                path: req.path,
+                query: req.query,
+                body: req.body,
+            },
+            account,
+        );
     }
 
     /** Tracks a live source's lifecycle under its own event names. */

@@ -7,7 +7,7 @@ import {
 } from '@lightdash/common';
 import { buildAccount } from '../../../auth/account/account.mock';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
-import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
+import { OAuthAuthorizationCodeTokenClient } from '../connections/OAuthAuthorizationCodeTokenClient';
 import {
     LiveSourceService,
     type LinkedInAdsOAuthSession,

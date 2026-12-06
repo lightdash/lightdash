@@ -9,8 +9,8 @@ import { createHash } from 'node:crypto';
 import { buildAccount } from '../../../auth/account/account.mock';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
+import { OAuthAuthorizationCodeTokenClient } from '../connections/OAuthAuthorizationCodeTokenClient';
 import { ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
-import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
 import {
     LiveSourceService,
     parseLiveSourceReturnTo,

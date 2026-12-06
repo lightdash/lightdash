@@ -283,7 +283,7 @@ import { type AiCreditService } from '../AiCreditService';
 import {
     getConnectionKind,
     getExternalConnectionSubject,
-} from '../ExternalConnectionService/externalConnectionAuthz';
+} from '../connections/externalConnectionAuthz';
 import {
     createSandboxManager,
     S3SnapshotStore,

@@ -19,7 +19,7 @@ import {
     type AllowedPrivateHostCidrs,
 } from '../../../utils/secureFetch/secureFetch';
 import { type ExternalConnectionModel } from '../../models/ExternalConnectionModel';
-import { type GoogleServiceAccountTokenProvider } from '../ExternalConnectionService/GoogleServiceAccountTokenProvider';
+import { type GoogleServiceAccountTokenProvider } from './GoogleServiceAccountTokenProvider';
 import {
     isAccessTokenFresh,
     OAuthGrantRejectedError,
@@ -27,11 +27,12 @@ import {
     serializeStoredOAuthTokens,
     type OAuthAuthorizationCodeClientConfig,
     type OAuthAuthorizationCodeTokenClient,
-} from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
+} from './OAuthAuthorizationCodeTokenClient';
 import {
     type OAuthClientCredentialsConfig,
     type OAuthClientCredentialsTokenProvider,
-} from '../ExternalConnectionService/OAuthClientCredentialsTokenProvider';
+} from './OAuthClientCredentialsTokenProvider';
+import { getOAuthClientSecret } from './oauthClients';
 import {
     assertSafeApiKeyHeaderName,
     buildOutboundUrl,
@@ -39,8 +40,7 @@ import {
     normalizeAndValidatePath,
     serializeRequestBody,
     validateCustomHeaders,
-} from '../ExternalConnectionService/proxyValidation';
-import { getOAuthClientSecret } from './oauthClients';
+} from './proxyValidation';
 
 /** Stands in for the uuid of a connection tested before it is saved. */
 export const UNSAVED_CONNECTION_UUID = 'unsaved';
@@ -509,5 +509,39 @@ export class ConnectionFetcher {
             requestBytes,
             responseBytes: Buffer.byteLength(fetched.bodyText, 'utf8'),
         };
+    }
+
+    /**
+     * Runs one request for the admin-only test endpoints, forwarding the
+     * blocked reason's detail the runtime proxy withholds: the caller manages
+     * the connection, so the detail helps them fix it.
+     */
+    async executeTestFetch(
+        connection: ExternalConnection,
+        secret: string | null,
+        req: {
+            method: ExternalConnectionMethod;
+            path: string;
+            query?: Record<string, string>;
+            body?: unknown;
+        },
+        account: Account,
+    ): Promise<ExternalFetchResponse> {
+        try {
+            const { response } = await this.executeExternalFetch(
+                connection,
+                secret,
+                req,
+                { account, appUuid: null },
+            );
+            return response;
+        } catch (error) {
+            if (error instanceof SecureFetchError) {
+                throw new ParameterError(
+                    `Upstream request was blocked (${error.reason}): ${error.message}`,
+                );
+            }
+            throw error;
+        }
     }
 }

@@ -1,5 +1,6 @@
 import { Ability } from '@casl/ability';
 import {
+    ApiConnectorType,
     ForbiddenError,
     MissingConfigError,
     NotFoundError,
@@ -707,6 +708,24 @@ describe('ExternalConnectionService.testConnection', () => {
                 path: '/v1/current',
             }),
         ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('refuses live source settings on a data app connection test', async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+
+        await expect(
+            service.testConnection(adminAccount, projectUuid, connectionUuid, {
+                method: 'GET',
+                path: '/v1/current',
+                config: {
+                    apiSource: {
+                        connector: ApiConnectorType.POSTHOG,
+                        projectId: '303731',
+                    },
+                },
+            }),
+        ).rejects.toThrow('A data app connection cannot become a live source');
     });
 
     it('reuses executeExternalFetch with the decrypted secret and the request', async () => {

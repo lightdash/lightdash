@@ -12,7 +12,7 @@ import { buildAccount } from '../../../auth/account/account.mock';
 import { GOOGLE_TOKEN_URL } from '../../../services/QuerySourceService/live/integrations/google/signIn';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
-import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
+import { OAuthAuthorizationCodeTokenClient } from '../connections/OAuthAuthorizationCodeTokenClient';
 import { LiveSourceService } from './LiveSourceService';
 
 vi.mock('../../../utils/secureFetch/secureFetch', async (importOriginal) => {
