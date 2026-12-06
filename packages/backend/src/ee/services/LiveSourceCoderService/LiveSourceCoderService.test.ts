@@ -491,6 +491,7 @@ describe('LiveSourceCoderService model files', () => {
             'conn-uuid-1',
             'events',
             'type: model',
+            undefined,
         );
     });
 

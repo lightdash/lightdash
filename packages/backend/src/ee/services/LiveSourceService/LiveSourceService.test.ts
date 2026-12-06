@@ -3661,6 +3661,7 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toEqual({
                     action: PromotionAction.NO_CHANGES,
                     warnings: [],
+                    version: 0,
                 });
                 const [after] = await service.getLiveSourceModelFiles(
                     account,
@@ -3719,6 +3720,7 @@ describe('LiveSourceService live source explores', () => {
                     warnings: [
                         'events.yml: "properties_plan" is removed, and 2 saved charts use it',
                     ],
+                    version: 0,
                 });
                 const [stored] = await service.getLiveSourceModelFiles(
                     account,
