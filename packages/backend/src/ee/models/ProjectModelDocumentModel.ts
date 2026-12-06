@@ -1006,18 +1006,17 @@ export class ProjectModelDocumentModel {
             source,
             readVersions,
             documents,
+            externalConnectionUuid,
             withSettled,
             ...owner
         }: DraftOwner & {
             source: ChangeSetSource;
             /** Every stored document's version as read before the change was made. */
             readVersions: Map<string, number>;
-            /** Content null deletes the document; a live source's model names its connection. */
-            documents: {
-                name: string;
-                content: string | null;
-                externalConnectionUuid?: string;
-            }[];
+            /** Content null deletes the document. */
+            documents: { name: string; content: string | null }[];
+            /** The live source whose models these are; omitted for warehouse models. */
+            externalConnectionUuid?: string;
             /** Runs in the same transaction once the draft's rows are settled; a throw writes nothing. */
             withSettled?: (trx: Knex.Transaction) => Promise<void>;
         },
@@ -1087,12 +1086,6 @@ export class ProjectModelDocumentModel {
                           Number(version),
                       ]),
             );
-            const connections = new Map(
-                documents.map(({ name, externalConnectionUuid }) => [
-                    name,
-                    externalConnectionUuid,
-                ]),
-            );
             await Promise.all(
                 documents.map(async ({ name, content }) => {
                     const current = before.get(name);
@@ -1116,7 +1109,7 @@ export class ProjectModelDocumentModel {
                         await trx(ProjectModelDocumentsTableName).insert({
                             project_uuid: projectUuid,
                             external_connection_uuid:
-                                connections.get(name) ?? null,
+                                externalConnectionUuid ?? null,
                             name,
                             content,
                             document_version: version,

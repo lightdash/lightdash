@@ -189,11 +189,8 @@ describe('Project model documents on PostgreSQL', () => {
         const change = (
             kind: 'edit' | 'as_code' | 'reset' | 'backfill',
             readVersions: Map<string, number>,
-            documents: {
-                name: string;
-                content: string | null;
-                externalConnectionUuid?: string;
-            }[],
+            documents: { name: string; content: string | null }[],
+            externalConnectionUuid: string,
         ) =>
             model.createChangeSet(
                 {
@@ -203,6 +200,7 @@ describe('Project model documents on PostgreSQL', () => {
                     source: { kind },
                     readVersions,
                     documents,
+                    externalConnectionUuid,
                 },
                 async () => 'deployed',
             );
@@ -211,23 +209,25 @@ describe('Project model documents on PostgreSQL', () => {
             const stripe = await liveSource('stripe');
             const hubspot = await liveSource('hubspot');
             await apply(new Map(), [{ name: 'orders', content: 'w1' }]);
-            await change('backfill', new Map([['orders', 1]]), [
-                {
-                    name: 'stripe_charges',
-                    content: 'c1',
-                    externalConnectionUuid: stripe,
-                },
-                {
-                    name: 'stripe_customers',
-                    content: 'u1',
-                    externalConnectionUuid: stripe,
-                },
-                {
-                    name: 'hubspot_deals',
-                    content: 'd1',
-                    externalConnectionUuid: hubspot,
-                },
-            ]);
+            await change(
+                'backfill',
+                new Map([['orders', 1]]),
+                [
+                    { name: 'stripe_charges', content: 'c1' },
+                    { name: 'stripe_customers', content: 'u1' },
+                ],
+                stripe,
+            );
+            await change(
+                'backfill',
+                new Map([
+                    ['orders', 1],
+                    ['stripe_charges', 1],
+                    ['stripe_customers', 1],
+                ]),
+                [{ name: 'hubspot_deals', content: 'd1' }],
+                hubspot,
+            );
 
             expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
                 { name: 'stripe_charges', content: 'c1', version: 1 },
@@ -257,27 +257,26 @@ describe('Project model documents on PostgreSQL', () => {
         test('each live change kind is recorded in the model history', async () => {
             const stripe = await liveSource('stripe');
             const charges = (content: string) => [
-                {
-                    name: 'stripe_charges',
-                    content,
-                    externalConnectionUuid: stripe,
-                },
+                { name: 'stripe_charges', content },
             ];
-            await change('backfill', new Map(), charges('v1'));
+            await change('backfill', new Map(), charges('v1'), stripe);
             await change(
                 'edit',
                 new Map([['stripe_charges', 1]]),
                 charges('v2'),
+                stripe,
             );
             await change(
                 'as_code',
                 new Map([['stripe_charges', 2]]),
                 charges('v3'),
+                stripe,
             );
             await change(
                 'reset',
                 new Map([['stripe_charges', 3]]),
                 charges('v4'),
+                stripe,
             );
 
             const history = await model.findModelHistory(
@@ -302,13 +301,12 @@ describe('Project model documents on PostgreSQL', () => {
 
         test('deleting a live source deletes its model documents', async () => {
             const stripe = await liveSource('stripe');
-            await change('backfill', new Map(), [
-                {
-                    name: 'stripe_charges',
-                    content: 'c1',
-                    externalConnectionUuid: stripe,
-                },
-            ]);
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
             await migrated
                 .database('external_connections')
                 .where('external_connection_uuid', stripe)
