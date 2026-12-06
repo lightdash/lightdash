@@ -57,7 +57,9 @@ export const POSTHOG_DATE_FILTERS = [
     FilterOperator.IN_THE_CURRENT,
     FilterOperator.IN_BETWEEN,
     FilterOperator.LESS_THAN,
+    FilterOperator.LESS_THAN_OR_EQUAL,
     FilterOperator.GREATER_THAN,
+    FilterOperator.GREATER_THAN_OR_EQUAL,
     ...POSTHOG_NULL_FILTERS,
 ];
 

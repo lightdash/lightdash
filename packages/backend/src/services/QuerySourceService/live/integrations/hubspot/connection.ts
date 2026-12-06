@@ -77,4 +77,9 @@ export const hubspotConnection: LiveConnection<ApiConnectorType.HUBSPOT> = {
     describeTarget: () =>
         'HubSpot CRM: deals, contacts, companies, tickets and leads, plus deal and ticket pipeline stages and custom objects',
     summarizeTest: summarizeHubspotTest,
+    testRequest: () => ({
+        method: 'GET',
+        path: getHubspotPropertiesPath('deals'),
+        body: undefined,
+    }),
 };

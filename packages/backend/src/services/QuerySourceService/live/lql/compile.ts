@@ -22,6 +22,7 @@ import {
     type MetricQuery,
     type SortField,
 } from '@lightdash/common';
+import { findLqlField, getLqlFields, type LqlFields } from './fields';
 import {
     getLqlLiteral,
     LqlUnsupportedError,
@@ -51,6 +52,8 @@ type Context = {
     explore: Explore;
     /** Visible fields of the explore, by lower-cased field id. */
     fields: Map<string, Field>;
+    /** The same fields by the names SQL may call them. */
+    names: LqlFields;
     /** Names a column reference may qualify itself with. */
     tableNames: Set<string>;
     additionalMetrics: AdditionalMetric[];
@@ -69,10 +72,14 @@ type Context = {
  */
 export type LqlReports = {
     isAdditive: (metric: CompiledMetric) => boolean;
+    /** The first day of the vendor's own week columns; null when its settings decide. */
+    weekStart: 'monday' | 'sunday' | null;
 };
 
 /** Aggregates a Reports table runs: one value per group, so each is the column itself. */
-const REPORTS_AGGREGATES = new Set(['sum', 'min', 'max']);
+const REPORTS_AGGREGATES = new Set(['sum']);
+
+const MIN_MAX: Record<string, string> = { min: 'smallest', max: 'largest' };
 
 const refuse = (message: string): never => {
     throw new LqlUnsupportedError(message);
@@ -83,6 +90,7 @@ const DATE_TRUNC_FRAMES: Record<string, TimeFrames> = {
     year: TimeFrames.YEAR,
     quarter: TimeFrames.QUARTER,
     month: TimeFrames.MONTH,
+    week: TimeFrames.WEEK,
     day: TimeFrames.DAY,
     hour: TimeFrames.HOUR,
     minute: TimeFrames.MINUTE,
@@ -127,7 +135,7 @@ const getFields = (explore: Explore): Map<string, Field> =>
 
 const getFieldId = ({ field }: Field) => getItemId(field);
 
-/** A column reference as the field it reads: `col`, `t.col` or `live.t.col`. */
+/** A column reference as the field it reads, by plain name or field id: `col`, `t.col` or `live.t.col`. */
 const resolveColumn = (ctx: Context, ref: LqlColumnRef): Field => {
     const names = ref.column_names;
     const column = names[names.length - 1];
@@ -143,8 +151,9 @@ const resolveColumn = (ctx: Context, ref: LqlColumnRef): Field => {
             `"${names.join('.')}" doesn't name a column of ${ctx.explore.label}`,
         );
     }
+    const field = findLqlField(ctx.names, column);
     return (
-        ctx.fields.get(column.toLowerCase()) ??
+        (field && ctx.fields.get(getItemId(field).toLowerCase())) ??
         refuse(`"${column}" isn't a column of ${ctx.explore.label}`)
     );
 };
@@ -272,6 +281,20 @@ const resolveDatePart = (ctx: Context, node: LqlFunction): Column | null => {
             each.field.timeIntervalBaseDimensionName === base &&
             each.field.timeInterval === frame,
     );
+    // DuckDB's weeks start on Monday: a week is the vendor's own only when
+    // its weeks start then too, and is never computed here
+    if (frame === TimeFrames.WEEK) {
+        if (!match) {
+            return refuse(
+                `${ctx.explore.label} has no week column to read DATE_TRUNC('week', ...) from`,
+            );
+        }
+        if (ctx.reports?.weekStart !== 'monday') {
+            return refuse(
+                `${ctx.explore.label}'s weeks may not start on Monday, as DATE_TRUNC('week', ...) does. Select ${getFieldId(match)} for its own weeks`,
+            );
+        }
+    }
     if (match) return { fieldId: getFieldId(match), kind: 'dimension', name };
     // No time frame of its own: a custom dimension, as the model compiler writes one
     const config = timeFrameConfigs[frame];
@@ -320,14 +343,19 @@ const resolveReportsAggregate = (
     }
     const column = argument.column_names.join('.');
     const resolved = resolveColumn(ctx, argument);
-    if (node.distinct || !REPORTS_AGGREGATES.has(name)) {
+    if (node.distinct || !(REPORTS_AGGREGATES.has(name) || name in MIN_MAX)) {
         return refuse(
-            `${expression(column)} would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${column} under GROUP BY for the vendor's value`,
+            `${expression(column)} would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${column} under GROUP BY for the vendor's value`,
         );
     }
     if (resolved.kind === 'dimension') {
         return refuse(
             `${expression(column)} aggregates ${column}, which isn't a vendor total. Group by ${column} instead`,
+        );
+    }
+    if (name in MIN_MAX) {
+        return refuse(
+            `${expression(column)} would read each group's total, not its ${MIN_MAX[name]}: Reports columns are already totals per group. Use SUM(${column}) or select ${column}`,
         );
     }
     if (!reports.isAdditive(resolved.field)) {
@@ -529,8 +557,15 @@ const compileFilter = (
             const children = node.children.map((child) =>
                 compileFilter(ctx, child, clause),
             );
+            // A nested AND, such as BETWEEN's, joins the surrounding AND,
+            // which sources without nested groups can still apply
             return node.type === 'CONJUNCTION_AND'
-                ? { id: ctx.nextFilterId(), and: children }
+                ? {
+                      id: ctx.nextFilterId(),
+                      and: children.flatMap((child) =>
+                          'and' in child ? child.and : [child],
+                      ),
+                  }
                 : { id: ctx.nextFilterId(), or: children };
         }
         case 'COMPARISON': {
@@ -694,19 +729,23 @@ const compileSelectList = (ctx: Context, select: LqlSelect): Column[] =>
             refuse(
                 `${describe(node)} isn't a column of ${ctx.explore.label}. Expressions over columns aren't supported on live tables`,
             );
-        // Rows come back under each column's key, so a name given with AS would be lost
-        if (
-            node.alias &&
-            node.alias.toLowerCase() !== column.fieldId.toLowerCase()
-        ) {
-            return refuse(
-                `"${node.alias}" renames ${column.fieldId}. Live tables return each column under its column key, so select it without AS`,
-            );
-        }
         return [{ ...column, name: node.alias || column.name }];
     });
 
-/** A GROUP BY or ORDER BY item: a position in the SELECT list, or a column of it. */
+/** The SELECT list's column a bare name in GROUP BY or ORDER BY names, such as an AS name. */
+const findNamedColumn = (columns: Column[], node: LqlExpression) => {
+    if (node.class !== 'COLUMN_REF' || node.column_names.length !== 1) {
+        return undefined;
+    }
+    const name = node.column_names[0].toLowerCase();
+    return columns.find((column) => column.name.toLowerCase() === name);
+};
+
+/**
+ * A GROUP BY or ORDER BY item: a position in the SELECT list, a name it
+ * gives with AS, or a column of it. As in DuckDB, ORDER BY reads a name
+ * given with AS before a column, and GROUP BY a column before a name.
+ */
 const resolveListItem = (
     ctx: Context,
     columns: Column[],
@@ -720,8 +759,18 @@ const resolveListItem = (
             refuse(`${clause} ${position} isn't a position in the SELECT list`)
         );
     }
+    const named = findNamedColumn(columns, node);
+    if (named && clause === 'ORDER BY') return named;
+    const resolveColumnItem = () => {
+        try {
+            return resolveColumnExpression(ctx, node);
+        } catch (e) {
+            if (named && e instanceof LqlUnsupportedError) return named;
+            throw e;
+        }
+    };
     const column =
-        resolveColumnExpression(ctx, node) ??
+        resolveColumnItem() ??
         refuse(`${clause} on ${describe(node)} isn't supported on live tables`);
     if (!columns.some(({ fieldId }) => fieldId === column.fieldId)) {
         return refuse(
@@ -740,6 +789,7 @@ const toContext = (
     return {
         explore,
         fields: getFields(explore),
+        names: getLqlFields(explore),
         tableNames: new Set(
             [from.table_name, from.alias]
                 .filter(Boolean)

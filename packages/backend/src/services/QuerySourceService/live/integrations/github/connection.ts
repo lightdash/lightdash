@@ -77,4 +77,10 @@ export const githubConnection: LiveConnection<ApiConnectorType.GITHUB> = {
     describeTarget: ({ settings: { owner, repo } }) =>
         `GitHub repository ${owner}/${repo}`,
     summarizeTest: summarizeGithubTest,
+    testRequest: ({ owner, repo }) => ({
+        method: 'GET',
+        path: GITHUB_SEARCH_PATH,
+        query: { q: `repo:${owner}/${repo} is:pr`, per_page: '1' },
+        body: undefined,
+    }),
 };
