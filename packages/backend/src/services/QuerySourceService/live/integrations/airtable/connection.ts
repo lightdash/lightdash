@@ -73,4 +73,9 @@ export const airtableConnection: LiveConnection<ApiConnectorType.AIRTABLE> = {
     describeTarget: ({ settings: { baseId }, targetLabel }) =>
         `Airtable base ${targetLabel ?? baseId}: the records of each of its tables`,
     summarizeTest: summarizeAirtableTest,
+    testRequest: ({ baseId }) => ({
+        method: 'GET',
+        path: getAirtableTablesPath(baseId),
+        body: undefined,
+    }),
 };

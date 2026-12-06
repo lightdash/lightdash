@@ -1218,6 +1218,78 @@ describe('ProjectService', () => {
         },
     );
 
+    describe('live source explores never run as warehouse SQL', () => {
+        const liveExplore = {
+            ...validExplore,
+            type: ExploreType.API_SOURCE,
+            label: 'Charges',
+        };
+        const setup = () => {
+            const configured = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            );
+            const withWarehouseClient = vi.spyOn(
+                configured.warehouseClientFactory,
+                'withWarehouseClient',
+            );
+            return { configured, withWarehouseClient };
+        };
+
+        it('refuses a legacy metric query', async () => {
+            const { configured, withWarehouseClient } = setup();
+            await expect(
+                configured.runMetricQuery({
+                    account,
+                    projectUuid,
+                    metricQuery: metricQueryMock,
+                    exploreName: liveExplore.name,
+                    explore: liveExplore,
+                    csvLimit: undefined,
+                    context: QueryExecutionContext.EXPLORE,
+                    queryTags: {},
+                    chartUuid: undefined,
+                }),
+            ).rejects.toThrow(
+                new ParameterError(
+                    '"Charges" is a live source; its queries run on its integration, not as SQL.',
+                ),
+            );
+            expect(withWarehouseClient).not.toHaveBeenCalled();
+        });
+
+        it('refuses a legacy field value search', async () => {
+            const { configured, withWarehouseClient } = setup();
+            vi.spyOn(
+                configured,
+                '_getFieldValuesMetricQuery',
+            ).mockResolvedValue({
+                metricQuery: metricQueryMock,
+                explore: liveExplore,
+                field: Object.values(
+                    liveExplore.tables[liveExplore.baseTable].dimensions,
+                )[0],
+                labelFieldId: undefined,
+                staticResults: undefined,
+            } as never);
+            await expect(
+                configured.searchFieldUniqueValues(
+                    fromSession({
+                        ...user,
+                        organizationUuid: projectSummary.organizationUuid,
+                    }),
+                    projectUuid,
+                    'a',
+                    'a_dim1',
+                    'test',
+                    10,
+                    undefined,
+                    false,
+                ),
+            ).rejects.toThrow(ParameterError);
+            expect(withWarehouseClient).not.toHaveBeenCalled();
+        });
+    });
+
     describe('synchronous AI slot cache isolation', () => {
         test.each([
             null,

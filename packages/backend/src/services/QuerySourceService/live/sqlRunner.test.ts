@@ -5,6 +5,9 @@ import {
     toSoql,
 } from './integrations/salesforce/soql';
 import { buildFixtureExplores, findExplore } from './liveExplores.fixtures';
+import { compileLqlSelect } from './lql/compile';
+import { parseLql } from './lql/parse';
+import { validateLqlStatement } from './lql/tree';
 import { getSingleLiveFetch, planLiveQuery } from './pipeline/plan';
 import {
     compileLiveSql,
@@ -108,6 +111,24 @@ describe('SQL on SQL-kind live tables', async () => {
         expect(hogql).toContain('GROUP BY 1');
         expect(hogql).toContain('ORDER BY c1 DESC');
     });
+
+    it.each(['>=', '<='])(
+        'pushes %s on a PostHog date as an inclusive bound, in place of the default dates',
+        async (operator) => {
+            const { compiled } = await toVendorQuery(
+                `SELECT posthog_events_event_count
+                 FROM live.posthog_events
+                 WHERE posthog_events_date ${operator} DATE '2026-11-01'`,
+                EVENTS,
+            );
+
+            const hogql = String(compiled.query);
+            expect(hogql).toContain(
+                `(toDate("posthog_events".timestamp)) ${operator} ('2026-11-01')`,
+            );
+            expect(hogql).not.toContain('2026-10-');
+        },
+    );
 
     it('runs a grouped Salesforce query as SOQL', async () => {
         const { compiled } = await toVendorQuery(
@@ -242,16 +263,12 @@ describe('SQL on SQL-kind live tables', async () => {
                             caseSensitive: false,
                         },
                         {
-                            and: [
-                                {
-                                    operator: 'greaterThanOrEqual',
-                                    values: ['2026-01-01'],
-                                },
-                                {
-                                    operator: 'lessThanOrEqual',
-                                    values: ['2026-03-31'],
-                                },
-                            ],
+                            operator: 'greaterThanOrEqual',
+                            values: ['2026-01-01'],
+                        },
+                        {
+                            operator: 'lessThanOrEqual',
+                            values: ['2026-03-31'],
                         },
                         { operator: 'notEquals', values: ['EMEA'] },
                         {
@@ -464,7 +481,7 @@ describe('SQL on Reports live tables', async () => {
         );
     });
 
-    it.each(['MIN', 'MAX', 'SUM'])(
+    it.each(['SUM'])(
         'reads %s over an additive column as its value at the grain',
         async (aggregate) => {
             const { metricQuery } = await compile(
@@ -486,6 +503,30 @@ describe('SQL on Reports live tables', async () => {
             });
         },
     );
+
+    it('reads BETWEEN beside another condition as rules of one AND group', async () => {
+        const { metricQuery } = await toVendorQuery(
+            `SELECT ${field('country')}, ${field('clicks')}
+             FROM ${table}
+             WHERE ${field('date')} BETWEEN '2026-11-01' AND '2026-11-07' AND ${field('country')} = 'gbr'
+             GROUP BY 1`,
+            PERFORMANCE,
+        );
+
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [
+                {
+                    target: { fieldId: field('date') },
+                    operator: 'greaterThanOrEqual',
+                },
+                {
+                    target: { fieldId: field('date') },
+                    operator: 'lessThanOrEqual',
+                },
+                { target: { fieldId: field('country') }, operator: 'equals' },
+            ],
+        });
+    });
 
     it("reads a bare non-additive column under GROUP BY as the vendor's value at that grain", async () => {
         const { metricQuery } = await toVendorQuery(
@@ -514,19 +555,29 @@ describe('SQL on Reports live tables', async () => {
             `SUM(${field('ctr')}) combines ${field('ctr')} across rows, and ${field('ctr')} isn't additive. Select ${field('ctr')} without an aggregate for the vendor's value at the GROUP BY grain`,
         ],
         [
-            'MAX over a non-additive column in HAVING',
+            'MIN over an additive column, which would read its total',
+            `SELECT ${field('country')}, MIN(${field('impressions')}) FROM ${table} GROUP BY 1`,
+            `MIN(${field('impressions')}) would read each group's total, not its smallest: Reports columns are already totals per group. Use SUM(${field('impressions')}) or select ${field('impressions')}`,
+        ],
+        [
+            'MAX in HAVING',
             `SELECT ${field('date')}, ${field('position')} FROM ${table} GROUP BY 1 HAVING MAX(${field('position')}) < 3`,
-            `MAX(${field('position')}) combines ${field('position')} across rows, and ${field('position')} isn't additive. Select ${field('position')} without an aggregate for the vendor's value at the GROUP BY grain`,
+            `MAX(${field('position')}) would read each group's total, not its largest: Reports columns are already totals per group. Use SUM(${field('position')}) or select ${field('position')}`,
         ],
         [
             'AVG',
             `SELECT ${field('date')}, AVG(${field('clicks')}) FROM ${table} GROUP BY 1`,
-            `AVG(${field('clicks')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
+            `AVG(${field('clicks')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
         ],
         [
             'COUNT(DISTINCT)',
             `SELECT ${field('date')}, COUNT(DISTINCT ${field('query')}) FROM ${table} GROUP BY 1`,
-            `COUNT(DISTINCT ${field('query')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+            `COUNT(DISTINCT ${field('query')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+        ],
+        [
+            'MIN over a dimension',
+            `SELECT MIN(${field('date')}) FROM ${table}`,
+            `MIN(${field('date')}) aggregates ${field('date')}, which isn't a vendor total. Group by ${field('date')} instead`,
         ],
         [
             'SUM over a dimension',
@@ -540,5 +591,228 @@ describe('SQL on Reports live tables', async () => {
                 PERFORMANCE.label,
             )}.`,
         );
+    });
+});
+
+describe("DATE_TRUNC('week', ...) on live tables", async () => {
+    const REPORT = findExplore(
+        await buildFixtureExplores('Google Analytics'),
+        'google_analytics_report',
+    );
+    const PERFORMANCE = findExplore(
+        await buildFixtureExplores('Google Ads'),
+        'google_ads_performance',
+    );
+    const EVENTS = findExplore(
+        await buildFixtureExplores('PostHog'),
+        'posthog_events',
+    );
+
+    it.each([
+        [
+            REPORT,
+            'google_analytics_report_date',
+            'google_analytics_report_sessions',
+        ],
+        [
+            PERFORMANCE,
+            'google_ads_performance_date',
+            'SUM(google_ads_performance_cost)',
+        ],
+    ])(
+        "reads the vendor's own Monday weeks on %s",
+        async (explore, date, metric) => {
+            const { metricQuery } = await toVendorQuery(
+                `SELECT date_trunc('week', ${date}), ${metric}
+                 FROM live.${explore.name}
+                 GROUP BY 1`,
+                explore,
+            );
+
+            expect(metricQuery.dimensions).toEqual([`${date}_week`]);
+            expect(metricQuery.customDimensions ?? []).toEqual([]);
+        },
+    );
+
+    it('refuses weeks whose first day it can’t vouch for, naming the week column', async () => {
+        const select = validateLqlStatement(
+            await parseLql(
+                `SELECT date_trunc('week', google_analytics_report_date), google_analytics_report_sessions
+                 FROM live.google_analytics_report
+                 GROUP BY 1`,
+            ),
+        );
+
+        expect(() =>
+            compileLqlSelect(select, REPORT, {
+                isAdditive: () => true,
+                weekStart: null,
+            }),
+        ).toThrow(
+            "Report's weeks may not start on Monday, as DATE_TRUNC('week', ...) does. Select google_analytics_report_date_week for its own weeks",
+        );
+    });
+});
+
+describe('plain column names on live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const DEALS = findExplore(
+        await buildFixtureExplores('HubSpot'),
+        'hubspot_deals',
+    );
+    const table = `live.${PERFORMANCE.name}`;
+    const field = (name: string) => `${PERFORMANCE.name}_${name}`;
+
+    it('reads plain names as their fields, returning bare columns under the names SQL gives them', async () => {
+        const byName = await compileLiveSql({
+            sql: `SELECT date, SUM(clicks) FROM ${table} GROUP BY 1`,
+            explore: PERFORMANCE,
+            limit: 10,
+        });
+        const byFieldId = await toVendorQuery(
+            `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1`,
+            PERFORMANCE,
+            10,
+        );
+
+        expect(byName.metricQuery).toEqual(byFieldId.metricQuery);
+        expect(byName.local).toMatchObject({
+            prepare: [],
+            fieldIds: [field('date'), field('clicks')],
+            limit: 10,
+        });
+        expect(byName.local?.sql).toContain('AS "date"');
+        expect(byName.local?.sql).toContain(`AS "${field('clicks')}"`);
+    });
+
+    it.each([
+        ['an alias', `SELECT t.clicks FROM ${table} AS t`],
+        ['the table', `SELECT ${table}.clicks FROM ${table}`],
+    ])('reads a plain name qualified by %s', async (_, sql) => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(metricQuery.metrics).toEqual([field('clicks')]);
+        expect(local?.fieldIds).toEqual([field('clicks')]);
+    });
+
+    it('refuses a plain name that fields of two joined tables share, naming both', async () => {
+        const base = PERFORMANCE.tables[PERFORMANCE.baseTable];
+        const rename = <T extends { table: string }>(
+            items: Record<string, T>,
+        ): Record<string, T> =>
+            Object.fromEntries(
+                Object.entries(items).map(([name, item]) => [
+                    name,
+                    { ...item, table: 'other' },
+                ]),
+            );
+        const joined: Explore = {
+            ...PERFORMANCE,
+            tables: {
+                ...PERFORMANCE.tables,
+                other: {
+                    ...base,
+                    name: 'other',
+                    dimensions: rename(base.dimensions),
+                    metrics: rename(base.metrics),
+                },
+            },
+        };
+        const refusal = await refusalOf(() =>
+            compileLiveSql({
+                sql: `SELECT clicks FROM ${table}`,
+                explore: joined,
+                limit: undefined,
+            }),
+        );
+
+        expect(refusal.message).toBe(
+            `Can't run this SQL on Search Console: "clicks" names ${field('clicks')}, other_clicks. Select the one you mean by its field id.`,
+        );
+    });
+
+    it('reads plain names on a Records table, grouped locally', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT dealstage, COUNT(*) AS deals FROM live.hubspot_deals WHERE created_at > '2026-01-01' GROUP BY dealstage`,
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(metricQuery.dimensions).toContain('hubspot_deals_dealstage');
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [{ target: { fieldId: 'hubspot_deals_created_at' } }],
+        });
+        expect(local?.sql).toContain('dealstage');
+    });
+
+    it('returns plain-named columns of a Records table row by row under their names', async () => {
+        const { local } = await compileLiveSql({
+            sql: 'SELECT dealstage, amount FROM live.hubspot_deals',
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(local?.sql).toContain('AS "dealstage"');
+        expect(local?.sql).toContain('AS "amount"');
+    });
+});
+
+describe('AS names on live tables', async () => {
+    const [PERFORMANCE] = await buildFixtureExplores('Search Console');
+    const DEALS = findExplore(
+        await buildFixtureExplores('HubSpot'),
+        'hubspot_deals',
+    );
+    const table = `live.${PERFORMANCE.name}`;
+    const field = (name: string) => `${PERFORMANCE.name}_${name}`;
+
+    it('returns a Reports table’s columns under their AS names, grouped and sorted by them', async () => {
+        const named = await compileLiveSql({
+            sql: `SELECT date AS day, SUM(clicks) AS total FROM ${table} GROUP BY day ORDER BY total DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+        const { metricQuery } = await compileLiveSql({
+            sql: `SELECT ${field('date')}, SUM(${field('clicks')}) FROM ${table} GROUP BY 1 ORDER BY 2 DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(named.metricQuery).toEqual(metricQuery);
+        expect(named.local?.fieldIds).toEqual([field('date'), field('clicks')]);
+        expect(named.local?.sql).toContain('AS "day"');
+        expect(named.local?.sql).toContain('AS "total"');
+    });
+
+    it('sorts by an AS name before a column of the same name, as DuckDB does', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT clicks AS impressions, impressions AS clicks FROM ${table} ORDER BY clicks DESC`,
+            explore: PERFORMANCE,
+            limit: undefined,
+        });
+
+        expect(metricQuery.sorts).toEqual([
+            { fieldId: field('impressions'), descending: true },
+        ]);
+        expect(local?.fieldIds).toEqual([
+            field('clicks'),
+            field('impressions'),
+        ]);
+    });
+
+    it('groups a Records table by an AS name, sending the vendor the field', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: 'SELECT dealstage AS stage, COUNT(*) AS deals FROM live.hubspot_deals GROUP BY stage ORDER BY deals DESC',
+            explore: DEALS,
+            limit: undefined,
+        });
+
+        expect(metricQuery.dimensions).toContain('hubspot_deals_dealstage');
+        expect(local?.sql).toContain('stage');
+        expect(local?.sql).toContain('deals');
     });
 });
