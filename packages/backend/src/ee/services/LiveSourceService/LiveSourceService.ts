@@ -18,6 +18,7 @@ import {
     getSalesforceDescribePath,
     getSalesforceEnvironment,
     getSalesforceTokenUrl,
+    isLiveSource,
     isLiveSourceAccessRuleEmpty,
     isSalesforceEnvironment,
     isSalesforceInstanceOrigin,
@@ -53,6 +54,7 @@ import {
     type ExternalConnectionTestResponse,
     type GoogleLiveSourceChoice,
     type GoogleLiveSourcePendingChoice,
+    type LiveSource,
     type LiveSourceAccess,
     type LiveSourceAccessRule,
     type LiveSourceCatalogChangeImpact,
@@ -61,6 +63,7 @@ import {
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
     type LiveSourceFields,
+    type LiveSourceListItem,
     type LiveSourceModelChange,
     type LiveSourceModelChangeSource,
     type LiveSourceModelFile,
@@ -534,6 +537,43 @@ export class LiveSourceService extends BaseService {
         }
     }
 
+    async list(
+        account: RegisteredAccount,
+        projectUuid: string,
+    ): Promise<LiveSourceListItem[]> {
+        // Derive the org from the project, not the caller, and filter by both
+        const organizationUuid =
+            await this.externalConnectionModel.getProjectOrganizationUuid(
+                projectUuid,
+            );
+        if (!organizationUuid) {
+            throw new NotFoundError('Project not found');
+        }
+        this.assertCanManage(
+            account,
+            projectUuid,
+            organizationUuid,
+            'live_source',
+        );
+        const connections = await this.withoutDisabledIntegrations(
+            organizationUuid,
+            await this.externalConnectionModel.list(
+                projectUuid,
+                organizationUuid,
+                { kind: 'live_source' },
+            ),
+        );
+        return connections.filter(isLiveSource);
+    }
+
+    async get(
+        account: RegisteredAccount,
+        projectUuid: string,
+        liveSourceUuid: string,
+    ): Promise<LiveSource> {
+        return this.getOwnedLiveSource(account, projectUuid, liveSourceUuid);
+    }
+
     async create(
         account: RegisteredAccount,
         projectUuid: string,
@@ -541,7 +581,7 @@ export class LiveSourceService extends BaseService {
         // Forced slug is only used by content-as-code upserts; the public
         // CRUD API always generates one from the name.
         options?: { slug?: string },
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         // Derive the org from the project — never trust the caller's org — so an
         // org admin cannot create a connection against another org's project.
         const organizationUuid =
@@ -597,7 +637,7 @@ export class LiveSourceService extends BaseService {
             connection,
             'useBaseLayer',
         );
-        return connection;
+        return LiveSourceService.asLiveSource(connection);
     }
 
     async update(
@@ -605,7 +645,7 @@ export class LiveSourceService extends BaseService {
         projectUuid: string,
         connectionUuid: string,
         data: UpdateExternalConnection,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const existing = await this.getOwnedLiveSource(
             account,
             projectUuid,
@@ -734,7 +774,7 @@ export class LiveSourceService extends BaseService {
                 updated.apiSource,
                 changesTags,
             );
-            return updated;
+            return LiveSourceService.asLiveSource(updated);
         }
         // Same target and a saved scan: a failing scan can't hold back a rename
         const hasSavedScan =
@@ -745,7 +785,7 @@ export class LiveSourceService extends BaseService {
             updated,
             hasSavedScan ? 'useBaseLayer' : 'throw',
         );
-        return updated;
+        return LiveSourceService.asLiveSource(updated);
     }
 
     async delete(
@@ -768,7 +808,7 @@ export class LiveSourceService extends BaseService {
         projectUuid: string,
         connectionUuid: string,
         secret: string,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const existing = await this.getOwnedLiveSource(
             account,
             projectUuid,
@@ -1489,7 +1529,7 @@ export class LiveSourceService extends BaseService {
         projectUuid: string,
         connectionUuid: string,
         { ttlSeconds }: ApiUpdateLiveSourceCacheRequest,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const connection = await this.getOwnedLiveSource(
             account,
             projectUuid,
@@ -1518,7 +1558,9 @@ export class LiveSourceService extends BaseService {
                 ttlSeconds,
             },
         });
-        return this.loadConnection(projectUuid, connectionUuid);
+        return LiveSourceService.asLiveSource(
+            await this.loadConnection(projectUuid, connectionUuid),
+        );
     }
 
     /** Sets the lower rate limits of a live source; empty settings restore the integration's. */
@@ -1531,7 +1573,7 @@ export class LiveSourceService extends BaseService {
             callsPerSecond,
             concurrentCalls,
         }: ApiUpdateLiveSourceRateLimitsRequest,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const connection = await this.getOwnedLiveSource(
             account,
             projectUuid,
@@ -1576,7 +1618,9 @@ export class LiveSourceService extends BaseService {
                 ...settings,
             },
         });
-        return this.loadConnection(projectUuid, connectionUuid);
+        return LiveSourceService.asLiveSource(
+            await this.loadConnection(projectUuid, connectionUuid),
+        );
     }
 
     /** Who can query a live source; empty conditions when everyone in the project can. */
@@ -1730,7 +1774,7 @@ export class LiveSourceService extends BaseService {
         account: RegisteredAccount,
         projectUuid: string,
         connectionUuid: string,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const connection = await this.getOwnedLiveSource(
             account,
             projectUuid,
@@ -1750,27 +1794,28 @@ export class LiveSourceService extends BaseService {
                 ...connectionKindProperties(connection),
             },
         });
-        return this.loadConnection(projectUuid, connectionUuid);
+        return LiveSourceService.asLiveSource(
+            await this.loadConnection(projectUuid, connectionUuid),
+        );
     }
 
     private async getOwnedLiveSource(
         account: RegisteredAccount,
         projectUuid: string,
         connectionUuid: string,
-    ): Promise<
-        ExternalConnection & { apiSource: ExternalConnectionApiSource }
-    > {
-        const connection = await this.getOwnedConnection(
-            account,
-            projectUuid,
-            connectionUuid,
+    ): Promise<LiveSource> {
+        return LiveSourceService.asLiveSource(
+            await this.getOwnedConnection(account, projectUuid, connectionUuid),
         );
-        if (connection.kind !== 'live_source' || !connection.apiSource) {
+    }
+
+    private static asLiveSource(connection: ExternalConnection): LiveSource {
+        if (!isLiveSource(connection)) {
             throw new ParameterError(
                 `"${connection.name}" is not a live source`,
             );
         }
-        return { ...connection, apiSource: connection.apiSource };
+        return connection;
     }
 
     /**
@@ -3304,7 +3349,7 @@ export class LiveSourceService extends BaseService {
         projectUuid: string,
         connectionUuid: string,
         deletedConnectionUuid: string,
-    ): Promise<ExternalConnection> {
+    ): Promise<LiveSource> {
         const connection = await this.getOwnedConnection(
             account,
             projectUuid,
@@ -3398,7 +3443,7 @@ export class LiveSourceService extends BaseService {
                 ),
             },
         });
-        return reattached;
+        return LiveSourceService.asLiveSource(reattached);
     }
 
     /** Explore sync after a source changes; a failure never undoes the change. */

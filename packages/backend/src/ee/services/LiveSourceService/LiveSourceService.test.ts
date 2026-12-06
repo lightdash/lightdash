@@ -1299,6 +1299,58 @@ describe('LiveSourceService live source writes', () => {
         ]);
     });
 
+    it('lists only live sources, through the live source filter', async () => {
+        const { service, externalConnectionModel } = buildService({
+            connections: [
+                posthogConnection(),
+                posthogConnection({
+                    externalConnectionUuid: 'conn-2',
+                    kind: 'data_app',
+                    apiSource: null,
+                }),
+            ],
+        });
+        const listed = await service.list(account, 'proj-1');
+        expect(externalConnectionModel.list).toHaveBeenCalledWith(
+            'proj-1',
+            'org-1',
+            { kind: 'live_source' },
+        );
+        expect(listed.map((source) => source.externalConnectionUuid)).toEqual([
+            'conn-1',
+        ]);
+    });
+
+    it('refuses to list live sources to someone who cannot manage them', async () => {
+        const { service } = buildService({});
+        vi.spyOn(
+            service as unknown as { createAuditedAbility: () => unknown },
+            'createAuditedAbility',
+        ).mockReturnValue(new Ability<PossibleAbilities>([]));
+        await expect(service.list(account, 'proj-1')).rejects.toThrow(
+            ForbiddenError,
+        );
+    });
+
+    it('gets a live source and refuses a data app connection', async () => {
+        const { service } = buildService({
+            connections: [
+                posthogConnection(),
+                posthogConnection({
+                    externalConnectionUuid: 'conn-2',
+                    kind: 'data_app',
+                    apiSource: null,
+                }),
+            ],
+        });
+        await expect(
+            service.get(account, 'proj-1', 'conn-1'),
+        ).resolves.toMatchObject({ kind: 'live_source' });
+        await expect(service.get(account, 'proj-1', 'conn-2')).rejects.toThrow(
+            ParameterError,
+        );
+    });
+
     it('refuses to update, delete or rotate a data app connection directly', async () => {
         const { service } = buildService({
             connections: [
