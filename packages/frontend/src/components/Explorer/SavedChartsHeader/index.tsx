@@ -221,12 +221,6 @@ const SavedChartsHeader: FC = () => {
     const isDroppingDashboardChanges = useIsDroppingDashboardChanges();
     const [isRenamingChart, setIsRenamingChart] = useState(false);
     const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
-    const contentReview = useContentReviewEligibility({
-        projectUuid,
-        contentType: ContentReviewContentType.CHART,
-        contentUuid: savedChart?.uuid,
-        spaceUuid: savedChart?.spaceUuid,
-    });
     const { user } = useApp();
     const updateSavedChart = useUpdateMutation(
         dashboardUuid ? dashboardUuid : undefined,
@@ -296,6 +290,13 @@ const SavedChartsHeader: FC = () => {
         canCreateDeliveriesAndAlerts: userCanCreateDeliveriesAndAlerts,
         canManageContentVerification,
     } = useChartPermissions(savedChart);
+    const contentReview = useContentReviewEligibility({
+        projectUuid,
+        contentType: ContentReviewContentType.CHART,
+        contentUuid: savedChart?.uuid,
+        spaceUuid: savedChart?.spaceUuid,
+        canEdit: userCanManageChart === true,
+    });
 
     // Chart actions are hidden in fullscreen so the chart owns the viewport
     const showChartActions =

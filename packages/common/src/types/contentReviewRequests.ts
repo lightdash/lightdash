@@ -1,3 +1,4 @@
+import assertUnreachable from '../utils/assertUnreachable';
 import {
     type DirectAccessPrincipalRef,
     type DirectAccessResourceType,
@@ -20,6 +21,13 @@ export enum ContentReviewRequestStatus {
     APPROVED = 'approved',
     REJECTED = 'rejected',
     CANCELLED = 'cancelled',
+}
+
+// Promote moves content from a personal space into a shared one on approval;
+// verify-in-place leaves shared-space content where it is and only verifies it
+export enum ContentReviewRequestType {
+    PROMOTE = 'promote',
+    VERIFY_IN_PLACE = 'verify_in_place',
 }
 
 export type ContentReviewUser = {
@@ -84,7 +92,10 @@ export type ContentReviewRequest = {
     projectUuid: string;
     contentType: ContentReviewContentType;
     contentUuid: string;
+    requestType: ContentReviewRequestType;
     sourceSpaceUuid: string;
+    // Null for verify-in-place requests, and for promote requests whose
+    // target space was deleted after submission
     targetSpaceUuid: string | null;
     requestedBy: ContentReviewUser;
     requestNote: string | null;
@@ -119,7 +130,9 @@ export enum ContentReviewRequestView {
 export type CreateContentReviewRequestBody = {
     contentType: ContentReviewContentType;
     contentUuid: string;
-    targetSpaceUuid: string;
+    // Required for content in a personal space; omitted to verify
+    // shared-space content in place
+    targetSpaceUuid?: string;
     note: string | null;
     similarContent: ContentReviewSimilarContentItem[];
 };
@@ -143,6 +156,46 @@ export type ContentReviewRequestListItem = ContentReviewRequest & {
     content: ContentReviewContentSummary | null;
     sourceSpaceName: string | null;
     targetSpaceName: string | null;
+};
+
+// The space whose editors review the request: the target for a promotion,
+// the content's own space when it is verified in place
+export const getContentReviewSpaceUuid = (
+    request: Pick<
+        ContentReviewRequest,
+        'requestType' | 'sourceSpaceUuid' | 'targetSpaceUuid'
+    >,
+): string | null => {
+    switch (request.requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return request.targetSpaceUuid;
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return request.sourceSpaceUuid;
+        default:
+            return assertUnreachable(
+                request.requestType,
+                'Unknown review request type',
+            );
+    }
+};
+
+export const getContentReviewSpaceName = (
+    item: Pick<
+        ContentReviewRequestListItem,
+        'requestType' | 'sourceSpaceName' | 'targetSpaceName'
+    >,
+): string | null => {
+    switch (item.requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return item.targetSpaceName;
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return item.sourceSpaceName;
+        default:
+            return assertUnreachable(
+                item.requestType,
+                'Unknown review request type',
+            );
+    }
 };
 
 export type ContentReviewRequestDetail = ContentReviewRequestListItem & {

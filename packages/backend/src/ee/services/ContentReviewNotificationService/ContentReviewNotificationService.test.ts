@@ -2,6 +2,7 @@ import {
     ContentReviewContentType,
     ContentReviewNotificationEvent,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     EE_SCHEDULER_TASKS,
     SpaceMemberRole,
     type ContentReviewRequestListItem,
@@ -28,6 +29,7 @@ const item: ContentReviewRequestListItem = {
     projectUuid: PROJECT,
     contentType: ContentReviewContentType.CHART,
     contentUuid: 'chart-uuid',
+    requestType: ContentReviewRequestType.PROMOTE,
     sourceSpaceUuid: 'personal-space',
     targetSpaceUuid: 'shared-space',
     requestedBy: {
@@ -49,6 +51,15 @@ const item: ContentReviewRequestListItem = {
     content: { name: 'Weekly revenue', slug: 'weekly-revenue' },
     sourceSpaceName: 'Personal',
     targetSpaceName: 'Finance',
+};
+
+const inPlaceItem: ContentReviewRequestListItem = {
+    ...item,
+    requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+    sourceSpaceUuid: 'shared-space',
+    targetSpaceUuid: null,
+    sourceSpaceName: 'Finance',
+    targetSpaceName: null,
 };
 
 const settings: ContentReviewSettings = {
@@ -146,6 +157,34 @@ describe('ContentReviewNotificationService', () => {
         );
     });
 
+    test('submitted in place notifies editors of the content space', async () => {
+        const { service, notificationsModel, spacePermissionService } =
+            buildService();
+
+        await service.notifySubmitted({
+            item: inPlaceItem,
+            settings,
+            organizationUuid: ORG,
+        });
+
+        expect(
+            spacePermissionService.getPaginatedSpaceAccess,
+        ).toHaveBeenCalledWith('shared-space', {});
+        expect(
+            notificationsModel.createContentReviewNotifications,
+        ).toHaveBeenCalledWith(
+            expect.objectContaining({
+                recipients: [{ userUuid: EDITOR }, { userUuid: ADMIN }],
+                message:
+                    'Ada Lovelace asked for "Weekly revenue" in Finance to be verified',
+                // Nothing moves, so the metadata names no target
+                metadata: expect.objectContaining({
+                    targetSpaceName: '',
+                }),
+            }),
+        );
+    });
+
     test('submitted does not notify space admins who cannot receive a grant', async () => {
         const { service, directAccessModel, schedulerClient } = buildService();
         directAccessModel.listUsers.mockResolvedValue([
@@ -225,5 +264,28 @@ describe('ContentReviewNotificationService', () => {
                 ContentReviewNotificationEvent.APPROVED,
             ),
         ).toBe('"Deleted content" was approved and moved to a shared space');
+    });
+
+    test('messages for in-place requests name the content space and never a move', () => {
+        expect(
+            buildContentReviewNotificationMessage(
+                { ...inPlaceItem, verifiedOnApprove: true },
+                ContentReviewNotificationEvent.APPROVED,
+            ),
+        ).toBe('"Weekly revenue" was approved and verified in Finance');
+        expect(
+            buildContentReviewNotificationMessage(
+                inPlaceItem,
+                ContentReviewNotificationEvent.REJECTED,
+            ),
+        ).toBe('"Weekly revenue" was not approved for verification in Finance');
+        expect(
+            buildContentReviewNotificationMessage(
+                { ...inPlaceItem, sourceSpaceName: null },
+                ContentReviewNotificationEvent.SUBMITTED,
+            ),
+        ).toBe(
+            'Ada Lovelace asked for "Weekly revenue" in its space to be verified',
+        );
     });
 });

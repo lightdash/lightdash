@@ -5,12 +5,14 @@ import {
     ContentReviewContentType,
     ContentReviewNotificationEvent,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     ContentReviewRequestView,
     ContentType,
     DEFAULT_USER_SPACES_PARENT_NAME,
     DirectAccessPrincipalType,
     DirectAccessResourceType,
     ForbiddenError,
+    getContentReviewSpaceUuid,
     getErrorMessage,
     isDashboardChartTileType,
     isDashboardSqlChartTile,
@@ -99,6 +101,22 @@ const VERIFIED_SCORE_BOOST = 2;
 type ContentLookups = {
     locations: Map<string, ContentReviewContentLocation>;
     spaces: Map<string, ContentReviewSpaceInfo>;
+};
+
+const toSourceSpaceType = (
+    requestType: ContentReviewRequestType,
+): 'personal' | 'shared' => {
+    switch (requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return 'personal';
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return 'shared';
+        default:
+            return assertUnreachable(
+                requestType,
+                'Unknown review request type',
+            );
+    }
 };
 
 const toDirectAccessResourceType = (
@@ -272,10 +290,12 @@ export class ContentReviewRequestService extends BaseService {
         return new Set([rootSpaceUuid, ...descendantSpaceUuids]);
     }
 
-    private async isWithinPersonalSpace(
+    // The personal space at the root of a space's ancestry, or null when the
+    // space is shared
+    private async findPersonalSpaceRootUuid(
         spaceUuid: string,
         projectUuid: string,
-    ): Promise<boolean> {
+    ): Promise<string | null> {
         const breadcrumbs = await this.spaceModel.getSpaceBreadcrumbs(
             spaceUuid,
             projectUuid,
@@ -283,9 +303,28 @@ export class ContentReviewRequestService extends BaseService {
         const spaceInfo = await this.contentReviewRequestModel.findSpaceInfo(
             breadcrumbs.map((breadcrumb) => breadcrumb.uuid),
         );
-        return breadcrumbs.some(
+        const personalRoot = breadcrumbs.find(
             (breadcrumb) =>
                 spaceInfo.get(breadcrumb.uuid)?.isDefaultUserSpace === true,
+        );
+        return personalRoot?.uuid ?? null;
+    }
+
+    // The managed parent that holds every personal space is neither personal
+    // nor a shared space anyone works in
+    private async isPersonalSpacesParent(
+        space: ContentReviewSpaceInfo,
+        context: ProjectContext,
+    ): Promise<boolean> {
+        if (space.name !== DEFAULT_USER_SPACES_PARENT_NAME) return false;
+        const projects =
+            await this.projectModel.getProjectsWithDefaultUserSpaces(
+                context.organizationUuid,
+            );
+        return projects.some(
+            (project) =>
+                project.projectUuid === context.projectUuid &&
+                project.parentSpaceUuid === space.uuid,
         );
     }
 
@@ -306,16 +345,22 @@ export class ContentReviewRequestService extends BaseService {
 
     // A dashboard brings the personal-space charts its tiles use, including
     // those in nested spaces; charts saved inside the dashboard follow it
-    // automatically
+    // automatically. Nothing moves when content is verified in place.
     private async computeMoveSet(request: {
         contentType: ContentReviewContentType;
         contentUuid: string;
+        requestType: ContentReviewRequestType;
         sourceSpaceUuid: string;
     }): Promise<MoveSet> {
         const primary = await this.getContentLocation(
             request.contentType,
             request.contentUuid,
         );
+        const primarySpaceUuids =
+            primary.spaceUuid === null ? [] : [primary.spaceUuid];
+        if (request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE) {
+            return { items: [], sourceSpaceUuids: primarySpaceUuids };
+        }
         const primaryItem: ContentReviewMovedItem = {
             contentType: request.contentType,
             contentUuid: primary.uuid,
@@ -324,8 +369,7 @@ export class ContentReviewRequestService extends BaseService {
         if (request.contentType !== ContentReviewContentType.DASHBOARD) {
             return {
                 items: [primaryItem],
-                sourceSpaceUuids:
-                    primary.spaceUuid === null ? [] : [primary.spaceUuid],
+                sourceSpaceUuids: primarySpaceUuids,
             };
         }
         const [dashboard, sourceTreeUuids] = await Promise.all([
@@ -406,20 +450,23 @@ export class ContentReviewRequestService extends BaseService {
     }
 
     // Reviewers are the configured group, otherwise whoever can edit the
-    // target space. Either way the move needs update rights on the target.
+    // review space. Either way the decision needs update rights on it, and
+    // nobody signs off their own request.
     private async canReview(
         user: SessionUser,
         request: ContentReviewRequest,
         settings: ContentReviewSettings,
         organizationUuid: string,
     ): Promise<boolean> {
-        if (request.targetSpaceUuid === null) return false;
-        const canUpdateTarget = await this.spacePermissionService.can(
+        if (request.requestedBy.userUuid === user.userUuid) return false;
+        const reviewSpaceUuid = getContentReviewSpaceUuid(request);
+        if (reviewSpaceUuid === null) return false;
+        const canUpdateReviewSpace = await this.spacePermissionService.can(
             'update',
             user,
-            request.targetSpaceUuid,
+            reviewSpaceUuid,
         );
-        if (!canUpdateTarget) return false;
+        if (!canUpdateReviewSpace) return false;
         if (settings.reviewerGroupUuid === null) return true;
         return this.isReviewerGroupMember(user, settings, organizationUuid);
     }
@@ -522,13 +569,13 @@ export class ContentReviewRequestService extends BaseService {
         settings,
         organizationUuid,
         projectUuid,
-        targetSpaceUuid,
+        reviewSpaceUuid,
         requesterUuid,
     }: {
         settings: ContentReviewSettings;
         organizationUuid: string;
         projectUuid: string;
-        targetSpaceUuid: string;
+        reviewSpaceUuid: string;
         requesterUuid: string;
     }): Promise<DirectAccessPrincipalRef[]> {
         if (settings.reviewerGroupUuid !== null) {
@@ -544,7 +591,7 @@ export class ContentReviewRequestService extends BaseService {
             directAccessModel: this.directAccessModel,
             organizationUuid,
             projectUuid,
-            targetSpaceUuid,
+            spaceUuid: reviewSpaceUuid,
             requesterUuid,
         });
         return reviewerUserUuids.map((uuid) => ({
@@ -712,29 +759,13 @@ export class ContentReviewRequestService extends BaseService {
     ): Promise<ContentReviewRequestDetail> {
         const context = await this.getProjectContext(user, projectUuid);
 
-        const personalSpace = await this.spaceModel.findPersonalSpace(
-            projectUuid,
-            user.userId,
-        );
-        if (personalSpace === null) {
-            throw new ForbiddenError(
-                'You need a personal space in this project to request a review',
-            );
-        }
-
         const content = await this.getContentLocation(
             body.contentType,
             body.contentUuid,
         );
-        const personalSpaceUuids = await this.getSpaceTreeUuids(
-            personalSpace.uuid,
-        );
-        if (
-            content.spaceUuid === null ||
-            !personalSpaceUuids.has(content.spaceUuid)
-        ) {
+        if (content.spaceUuid === null) {
             throw new ParameterError(
-                'Only content in your personal space can be submitted for review',
+                'Content saved inside a dashboard is reviewed with that dashboard',
             );
         }
         // Documents are feature-flagged; this also checks the requester's access
@@ -745,46 +776,104 @@ export class ContentReviewRequestService extends BaseService {
                 body.contentUuid,
             );
         }
+        const contentSpace = await this.getSpaceInfo(content.spaceUuid);
+        if (
+            contentSpace.projectUuid !== projectUuid ||
+            (await this.isPersonalSpacesParent(contentSpace, context))
+        ) {
+            throw new NotFoundError('Content not found');
+        }
 
-        const targetSpace = await this.getSpaceInfo(body.targetSpaceUuid);
-        if (
-            targetSpace.projectUuid !== projectUuid ||
-            (await this.isWithinPersonalSpace(targetSpace.uuid, projectUuid)) ||
-            (targetSpace.name === DEFAULT_USER_SPACES_PARENT_NAME &&
-                (
-                    await this.projectModel.getProjectsWithDefaultUserSpaces(
-                        context.organizationUuid,
-                    )
-                ).some(
-                    (project) =>
-                        project.projectUuid === projectUuid &&
-                        project.parentSpaceUuid === targetSpace.uuid,
-                ))
-        ) {
-            throw new ParameterError(
-                'Choose a shared space in this project as the target',
-            );
+        const personalRootUuid = await this.findPersonalSpaceRootUuid(
+            content.spaceUuid,
+            projectUuid,
+        );
+        const requestType =
+            personalRootUuid === null
+                ? ContentReviewRequestType.VERIFY_IN_PLACE
+                : ContentReviewRequestType.PROMOTE;
+        // Personal content moves to a shared space; shared content stays put
+        const sourceSpaceUuid = personalRootUuid ?? content.spaceUuid;
+        let targetSpace: ContentReviewSpaceInfo | null;
+        switch (requestType) {
+            case ContentReviewRequestType.PROMOTE: {
+                // Admins can edit every personal space, but only its owner
+                // asks to publish what is in it
+                const personalSpace = await this.spaceModel.findPersonalSpace(
+                    projectUuid,
+                    user.userId,
+                );
+                if (personalSpace?.uuid !== personalRootUuid) {
+                    throw new ForbiddenError(
+                        'Only the owner of a personal space can request a review for its content',
+                    );
+                }
+                if (body.targetSpaceUuid === undefined) {
+                    throw new ParameterError(
+                        'Choose a shared space in this project to move this content into',
+                    );
+                }
+                targetSpace = await this.getSpaceInfo(body.targetSpaceUuid);
+                if (
+                    targetSpace.projectUuid !== projectUuid ||
+                    (await this.findPersonalSpaceRootUuid(
+                        targetSpace.uuid,
+                        projectUuid,
+                    )) !== null ||
+                    (await this.isPersonalSpacesParent(targetSpace, context))
+                ) {
+                    throw new ParameterError(
+                        'Choose a shared space in this project as the target',
+                    );
+                }
+                if (
+                    !(await this.spacePermissionService.can(
+                        'view',
+                        user,
+                        targetSpace.uuid,
+                    ))
+                ) {
+                    throw new ForbiddenError(
+                        'You do not have access to the target space',
+                    );
+                }
+                break;
+            }
+            case ContentReviewRequestType.VERIFY_IN_PLACE: {
+                if (body.targetSpaceUuid !== undefined) {
+                    throw new ParameterError(
+                        'Content in a shared space is verified where it is, so it has no target space',
+                    );
+                }
+                if (
+                    ContentReviewRequestService.toVerifiableContentType(
+                        body.contentType,
+                    ) === null
+                ) {
+                    throw new ParameterError(
+                        'SQL charts cannot be verified yet',
+                    );
+                }
+                targetSpace = null;
+                break;
+            }
+            default:
+                return assertUnreachable(
+                    requestType,
+                    'Unknown review request type',
+                );
         }
-        if (
-            !(await this.spacePermissionService.can(
-                'view',
-                user,
-                targetSpace.uuid,
-            ))
-        ) {
-            throw new ForbiddenError(
-                'You do not have access to the target space',
-            );
-        }
+        const reviewSpaceUuid = targetSpace?.uuid ?? content.spaceUuid;
 
         const { items: moveSet, sourceSpaceUuids } = await this.computeMoveSet({
             contentType: body.contentType,
             contentUuid: body.contentUuid,
-            sourceSpaceUuid: personalSpace.uuid,
+            requestType,
+            sourceSpaceUuid,
         });
-        // Approval moves without re-checking source access, so only content
-        // the requester could move themselves may be submitted. Nested spaces
-        // can stop inheriting from the personal space, so owning it isn't enough.
+        // Approval moves and verifies without re-checking source access, so
+        // only content the requester could edit themselves may be submitted.
+        // Nested spaces can stop inheriting, so owning the root isn't enough.
         if (
             !(await this.spacePermissionService.can(
                 'update',
@@ -796,11 +885,22 @@ export class ContentReviewRequestService extends BaseService {
                 'You can only request a review for content you can edit',
             );
         }
+        // Reviewers get read access to what they are asked to look at
+        const reviewedItems: ContentReviewMovedItem[] =
+            moveSet.length > 0
+                ? moveSet
+                : [
+                      {
+                          contentType: body.contentType,
+                          contentUuid: content.uuid,
+                          name: content.name,
+                      },
+                  ];
         const pendingByType = await Promise.all(
             Object.values(ContentReviewContentType).map((contentType) =>
                 this.contentReviewRequestModel.findPendingByContentUuids(
                     contentType,
-                    moveSet
+                    reviewedItems
                         .filter((i) => i.contentType === contentType)
                         .map((i) => i.contentUuid),
                 ),
@@ -827,15 +927,20 @@ export class ContentReviewRequestService extends BaseService {
             settings,
             organizationUuid: context.organizationUuid,
             projectUuid,
-            targetSpaceUuid: targetSpace.uuid,
+            reviewSpaceUuid,
             requesterUuid: user.userUuid,
         });
-        const grantedPrincipals = await this.grantReviewerAccess(
-            moveSet,
-            principals,
-            context.organizationUuid,
-            user.userUuid,
-        );
+        // In place, reviewers can already edit the space the content sits in,
+        // so nobody gets temporary access
+        const grantedPrincipals =
+            requestType === ContentReviewRequestType.VERIFY_IN_PLACE
+                ? []
+                : await this.grantReviewerAccess(
+                      reviewedItems,
+                      principals,
+                      context.organizationUuid,
+                      user.userUuid,
+                  );
 
         let request: ContentReviewRequest;
         try {
@@ -843,8 +948,9 @@ export class ContentReviewRequestService extends BaseService {
                 projectUuid,
                 contentType: body.contentType,
                 contentUuid: body.contentUuid,
-                sourceSpaceUuid: personalSpace.uuid,
-                targetSpaceUuid: targetSpace.uuid,
+                requestType,
+                sourceSpaceUuid,
+                targetSpaceUuid: targetSpace?.uuid ?? null,
                 requestedByUserUuid: user.userUuid,
                 requestNote: body.note,
                 similarContent,
@@ -866,7 +972,9 @@ export class ContentReviewRequestService extends BaseService {
                 projectId: projectUuid,
                 contentType: body.contentType,
                 contentId: body.contentUuid,
-                targetSpaceId: targetSpace.uuid,
+                targetSpaceId: targetSpace?.uuid ?? null,
+                sourceSpaceType: toSourceSpaceType(requestType),
+                requestType,
                 routedTo:
                     settings.reviewerGroupUuid === null
                         ? 'space_editors'
@@ -974,11 +1082,14 @@ export class ContentReviewRequestService extends BaseService {
         settings: ContentReviewSettings,
         organizationUuid: string,
     ): Promise<ContentReviewRequest[]> {
-        const withTarget = requests.filter(
-            (r): r is ContentReviewRequest & { targetSpaceUuid: string } =>
-                r.targetSpaceUuid !== null,
-        );
-        if (withTarget.length === 0) return [];
+        const withReviewSpace = requests.flatMap((request) => {
+            if (request.requestedBy.userUuid === user.userUuid) return [];
+            const reviewSpaceUuid = getContentReviewSpaceUuid(request);
+            return reviewSpaceUuid === null
+                ? []
+                : [{ request, reviewSpaceUuid }];
+        });
+        if (withReviewSpace.length === 0) return [];
         if (
             settings.reviewerGroupUuid !== null &&
             !(await this.isReviewerGroupMember(
@@ -993,10 +1104,12 @@ export class ContentReviewRequestService extends BaseService {
             await this.spacePermissionService.getAccessibleSpaceUuids(
                 'update',
                 user,
-                [...new Set(withTarget.map((r) => r.targetSpaceUuid))],
+                [...new Set(withReviewSpace.map((r) => r.reviewSpaceUuid))],
             ),
         );
-        return withTarget.filter((r) => updatable.has(r.targetSpaceUuid));
+        return withReviewSpace
+            .filter((r) => updatable.has(r.reviewSpaceUuid))
+            .map((r) => r.request);
     }
 
     async get(
@@ -1073,6 +1186,15 @@ export class ContentReviewRequestService extends BaseService {
                 'You do not have permission to review this request',
             );
         }
+        // Approving in place does nothing but verify, so it has to verify
+        if (
+            request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE &&
+            !body.verify
+        ) {
+            throw new ParameterError(
+                'Approving this request verifies the content where it is',
+            );
+        }
         if (
             body.verify &&
             !this.canVerify(user, context, request.contentType)
@@ -1082,33 +1204,49 @@ export class ContentReviewRequestService extends BaseService {
             );
         }
         const { targetSpaceUuid } = request;
-        if (targetSpaceUuid === null) {
+        if (
+            request.requestType === ContentReviewRequestType.PROMOTE &&
+            targetSpaceUuid === null
+        ) {
             throw new ConflictError('The target space no longer exists');
         }
 
-        const { items: moveSet } = await this.computeMoveSet(request);
-        // Access was checked above against the target; the per-type move
+        const { items: moveSet, sourceSpaceUuids } =
+            await this.computeMoveSet(request);
+        // The space's editors were asked to verify it there, not wherever it
+        // has gone since
+        if (
+            request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE &&
+            !sourceSpaceUuids.includes(request.sourceSpaceUuid)
+        ) {
+            throw new ConflictError(
+                'The content has moved since this review was requested',
+            );
+        }
+        // Access was checked above against the review space; the per-type move
         // would otherwise fail on the personal source space
         const approved = await this.contentReviewRequestModel.transaction(
             async (tx) => {
-                for (const item of moveSet) {
-                    const moveArgs = {
-                        projectUuid,
-                        itemUuid: item.contentUuid,
-                        targetSpaceUuid,
-                    };
-                    const moveOptions = {
-                        tx,
-                        checkForAccess: false,
-                        trackEvent: true,
-                    };
-                    // eslint-disable-next-line no-await-in-loop
-                    await this.moveItem(
-                        user,
-                        item.contentType,
-                        moveArgs,
-                        moveOptions,
-                    );
+                if (targetSpaceUuid !== null) {
+                    for (const item of moveSet) {
+                        const moveArgs = {
+                            projectUuid,
+                            itemUuid: item.contentUuid,
+                            targetSpaceUuid,
+                        };
+                        const moveOptions = {
+                            tx,
+                            checkForAccess: false,
+                            trackEvent: true,
+                        };
+                        // eslint-disable-next-line no-await-in-loop
+                        await this.moveItem(
+                            user,
+                            item.contentType,
+                            moveArgs,
+                            moveOptions,
+                        );
+                    }
                 }
                 return this.contentReviewRequestModel.approve(
                     request.uuid,
@@ -1146,6 +1284,8 @@ export class ContentReviewRequestService extends BaseService {
                 contentType: request.contentType,
                 contentId: request.contentUuid,
                 targetSpaceId: targetSpaceUuid,
+                sourceSpaceType: toSourceSpaceType(request.requestType),
+                requestType: request.requestType,
                 verified: body.verify,
                 movedItemCount: moveSet.length,
                 turnaroundSeconds: Math.round(
@@ -1213,6 +1353,8 @@ export class ContentReviewRequestService extends BaseService {
                 contentType: request.contentType,
                 contentId: request.contentUuid,
                 targetSpaceId: request.targetSpaceUuid,
+                sourceSpaceType: toSourceSpaceType(request.requestType),
+                requestType: request.requestType,
                 turnaroundSeconds: Math.round(
                     (Date.now() - request.createdAt.getTime()) / 1000,
                 ),
@@ -1263,6 +1405,8 @@ export class ContentReviewRequestService extends BaseService {
                 contentType: request.contentType,
                 contentId: request.contentUuid,
                 targetSpaceId: request.targetSpaceUuid,
+                sourceSpaceType: toSourceSpaceType(request.requestType),
+                requestType: request.requestType,
             },
         });
 

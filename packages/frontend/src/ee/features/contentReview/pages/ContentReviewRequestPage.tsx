@@ -2,13 +2,16 @@ import {
     assertUnreachable,
     ContentReviewContentType,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     getContentReviewRequestsPath,
+    getContentReviewSpaceName,
     type ContentReviewMovedItem,
     type ContentReviewRequestDetail,
     type ContentReviewUser,
 } from '@lightdash/common';
 import {
     Badge,
+    Box,
     Button,
     Checkbox,
     Collapse,
@@ -55,6 +58,7 @@ import { useProjectUuid } from '../../../../hooks/useProjectUuid';
 import { useTimeAgo } from '../../../../hooks/useTimeAgo';
 import useApp from '../../../../providers/App/useApp';
 import ContentReviewItemRow from '../components/ContentReviewItemRow';
+import ContentReviewRequestTypeBadge from '../components/ContentReviewRequestTypeBadge';
 import ContentReviewStatusBadge from '../components/ContentReviewStatusBadge';
 import {
     useApproveContentReviewRequest,
@@ -73,6 +77,15 @@ import {
     getSimilarityMatchLabel,
 } from '../utils';
 import classes from './ContentReviewRequestPage.module.css';
+
+const isVerifyInPlace = (request: ContentReviewRequestDetail): boolean =>
+    request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE;
+
+// The space whose editors review this request, with a fallback for a space
+// deleted since
+const getReviewSpaceLabel = (request: ContentReviewRequestDetail): string =>
+    getContentReviewSpaceName(request) ??
+    (isVerifyInPlace(request) ? 'its space' : 'the target space');
 
 const TimeAgo: FC<{ date: Date }> = ({ date }) => {
     const parsed = new Date(date);
@@ -132,8 +145,10 @@ const DecisionCard: FC<{
     request: ContentReviewRequestDetail;
     projectUuid: string;
 }> = ({ request, projectUuid }) => {
+    const inPlace = isVerifyInPlace(request);
+    // Approving in place is the verification, so there is nothing to untick
     const [verify, setVerify] = useState(
-        request.verifyByDefault && request.canVerify,
+        inPlace || (request.verifyByDefault && request.canVerify),
     );
     const [isRejectOpen, rejectHandlers] = useDisclosure(false);
     const { mutateAsync: approve, isLoading: isApproving } =
@@ -141,10 +156,11 @@ const DecisionCard: FC<{
     const { mutateAsync: reject, isLoading: isRejecting } =
         useRejectContentReviewRequest(projectUuid);
     const itemCount = request.moveSet.length;
-    const target = request.targetSpaceName ?? 'the target space';
+    const space = getReviewSpaceLabel(request);
     const noun = getContentTypeNoun(request.contentType);
-    const what = itemCount === 1 ? `this ${noun}` : `these ${itemCount} items`;
+    const what = itemCount > 1 ? `these ${itemCount} items` : `this ${noun}`;
     const requester = request.requestedBy.firstName;
+    const canApprove = !inPlace || request.canVerify;
 
     return (
         <Paper p="md">
@@ -152,9 +168,9 @@ const DecisionCard: FC<{
                 <Stack gap={4}>
                     <Title order={5}>Your decision</Title>
                     <Text fz="sm" c="dimmed">
-                        You have temporary access to {what} so you can check it.
-                        Open the {noun}, check the numbers and the name, then
-                        decide.
+                        {inPlace
+                            ? `Open the ${noun}, check the numbers and the name, then decide.`
+                            : `You have temporary access to ${what} so you can check it. Open the ${noun}, check the numbers and the name, then decide.`}
                     </Text>
                 </Stack>
                 <Stack gap={4}>
@@ -162,50 +178,65 @@ const DecisionCard: FC<{
                         <Text span fw={500}>
                             Approve
                         </Text>{' '}
-                        moves {what} into {target}, where everyone with access
-                        to that space can find it.
+                        {inPlace
+                            ? `verifies ${what} where it is, in ${space}. It gets a verified badge and ranks first for Ask AI and search.`
+                            : `moves ${what} into ${space}, where everyone with access to that space can find it.`}
                     </Text>
                     <Text fz="sm">
                         <Text span fw={500}>
                             Reject
                         </Text>{' '}
-                        keeps it in {requester}&apos;s personal space. They see
-                        your note and can ask again after changes.
+                        {inPlace
+                            ? `leaves it unverified. ${requester} sees your note and can ask again after changes.`
+                            : `keeps it in ${requester}'s personal space. They see your note and can ask again after changes.`}
                     </Text>
                 </Stack>
-                <Tooltip
-                    label={
-                        request.contentType ===
-                        ContentReviewContentType.SQL_CHART
-                            ? 'SQL charts cannot be verified yet'
-                            : 'You need permission to verify content'
-                    }
-                    disabled={request.canVerify}
-                    withArrow
-                >
-                    <Checkbox
-                        label="Verify on approve"
-                        description="Adds a verified badge and ranks it first for Ask AI and search"
-                        checked={verify}
-                        disabled={!request.canVerify}
-                        onChange={(event) =>
-                            setVerify(event.currentTarget.checked)
+                {!inPlace && (
+                    <Tooltip
+                        label={
+                            request.contentType ===
+                            ContentReviewContentType.SQL_CHART
+                                ? 'SQL charts cannot be verified yet'
+                                : 'You need permission to verify content'
                         }
-                    />
-                </Tooltip>
-                <Group gap="xs">
-                    <Button
-                        loading={isApproving}
-                        leftSection={<MantineIcon icon={IconCheck} />}
-                        onClick={() =>
-                            approve({
-                                requestUuid: request.uuid,
-                                body: { verify, note: null },
-                            })
-                        }
+                        disabled={request.canVerify}
+                        withArrow
                     >
-                        Approve and move
-                    </Button>
+                        <Checkbox
+                            label="Verify on approve"
+                            description="Adds a verified badge and ranks it first for Ask AI and search"
+                            checked={verify}
+                            disabled={!request.canVerify}
+                            onChange={(event) =>
+                                setVerify(event.currentTarget.checked)
+                            }
+                        />
+                    </Tooltip>
+                )}
+                <Group gap="xs">
+                    <Tooltip
+                        label="You need permission to verify content"
+                        disabled={canApprove}
+                        withArrow
+                    >
+                        <Box>
+                            <Button
+                                loading={isApproving}
+                                disabled={!canApprove}
+                                leftSection={<MantineIcon icon={IconCheck} />}
+                                onClick={() =>
+                                    approve({
+                                        requestUuid: request.uuid,
+                                        body: { verify, note: null },
+                                    })
+                                }
+                            >
+                                {inPlace
+                                    ? 'Approve and verify'
+                                    : 'Approve and move'}
+                            </Button>
+                        </Box>
+                    </Tooltip>
                     <Button
                         variant="default"
                         color="red"
@@ -244,8 +275,7 @@ const WaitingCard: FC<{
                 <Stack gap={4}>
                     <Title order={5}>Waiting for a reviewer</Title>
                     <Text fz="sm" c="dimmed">
-                        Reviewers for{' '}
-                        {request.targetSpaceName ?? 'the target space'} were
+                        Reviewers for {getReviewSpaceLabel(request)} were
                         notified and will see your note. You can cancel the
                         request at any time.
                     </Text>
@@ -263,15 +293,45 @@ const WaitingCard: FC<{
     );
 };
 
-// The route this request is about, shown once under the title
-const MoveRoute: FC<{
+// Where the content sits and what approval does to it, shown once under the
+// title
+const RequestRoute: FC<{
     request: ContentReviewRequestDetail;
     isRequester: boolean;
 }> = ({ request, isRequester }) => {
+    const typeLabel = getContentTypeLabel(request.contentType);
+    if (isVerifyInPlace(request)) {
+        const space = request.sourceSpaceName ?? 'a deleted space';
+        switch (request.status) {
+            case ContentReviewRequestStatus.PENDING:
+                return (
+                    <Text fz="sm" c="dimmed">
+                        {typeLabel} in {space}, waiting to be verified
+                    </Text>
+                );
+            case ContentReviewRequestStatus.APPROVED:
+                return (
+                    <Text fz="sm" c="dimmed">
+                        {typeLabel} in {space}, verified in place
+                    </Text>
+                );
+            case ContentReviewRequestStatus.REJECTED:
+            case ContentReviewRequestStatus.CANCELLED:
+                return (
+                    <Text fz="sm" c="dimmed">
+                        {typeLabel} in {space}, not verified
+                    </Text>
+                );
+            default:
+                return assertUnreachable(
+                    request.status,
+                    'Unknown review request status',
+                );
+        }
+    }
     const owner = isRequester
         ? 'your personal space'
         : `${request.requestedBy.firstName}'s personal space`;
-    const typeLabel = getContentTypeLabel(request.contentType);
     const target = request.targetSpaceName ?? 'a deleted space';
     switch (request.status) {
         case ContentReviewRequestStatus.PENDING:
@@ -326,9 +386,9 @@ const FirstReviewCallout: FC<{ userUuid: string }> = ({ userUuid }) => {
             withCloseButton
             onClose={() => setDismissed(true)}
         >
-            Editors build charts and dashboards in their own space and ask to
-            move them into a shared space. You decide whether this one is ready
-            for everyone.
+            Editors ask for their charts and dashboards to be moved into a
+            shared space, or verified where they already are. You decide whether
+            this one is ready for everyone.
         </Callout>
     );
 };
@@ -340,7 +400,20 @@ const RequesterNextStep: FC<{ request: ContentReviewRequestDetail }> = ({
     const noun = getContentTypeNoun(request.contentType);
     switch (request.status) {
         case ContentReviewRequestStatus.APPROVED:
-            return (
+            return isVerifyInPlace(request) ? (
+                <Paper p="md">
+                    <Stack gap={4}>
+                        <Title order={5}>
+                            Your {noun} is verified in{' '}
+                            {request.sourceSpaceName ?? 'its space'}
+                        </Title>
+                        <Text fz="sm" c="dimmed">
+                            It shows a verified badge and ranks first for Ask AI
+                            and search. It stays exactly where it was.
+                        </Text>
+                    </Stack>
+                </Paper>
+            ) : (
                 <Paper p="md">
                     <Stack gap={4}>
                         <Title order={5}>
@@ -430,10 +503,11 @@ const RequestMessage: FC<{
         ? 'chart'
         : 'item';
     const extrasCount = pluralise(extraItems.length, extrasNoun);
-    const action =
-        extraItems.length > 0
-            ? `asked to move this ${noun} and ${extrasCount} it uses into ${target}`
-            : `asked to move this ${noun} into ${target}`;
+    const action = isVerifyInPlace(request)
+        ? `asked to verify this ${noun} in ${request.sourceSpaceName ?? 'its space'}`
+        : extraItems.length > 0
+          ? `asked to move this ${noun} and ${extrasCount} it uses into ${target}`
+          : `asked to move this ${noun} into ${target}`;
 
     return (
         <ThreadMessage
@@ -510,7 +584,9 @@ const OutcomeMessage: FC<{ request: ContentReviewRequestDetail }> = ({
                                 size="sm"
                             />
                             {isApproved
-                                ? 'approved and moved it'
+                                ? isVerifyInPlace(request)
+                                    ? 'approved and verified it'
+                                    : 'approved and moved it'
                                 : 'rejected this request'}
                             {request.verifiedOnApprove && (
                                 <Badge
@@ -631,7 +707,7 @@ export const ContentReviewRequestDetailView: FC<{
         (item) => item.contentUuid !== request.contentUuid,
     );
     const showWaitingNotice = isPending && !request.canReview && !isRequester;
-    const isReviewing = isPending && request.canReview;
+    const isReviewing = isPending && request.canReview && !isRequester;
 
     return (
         <Stack gap="lg">
@@ -649,8 +725,11 @@ export const ContentReviewRequestDetailView: FC<{
                         <Group gap="sm">
                             <Title order={3}>{contentName}</Title>
                             <ContentReviewStatusBadge status={request.status} />
+                            <ContentReviewRequestTypeBadge
+                                requestType={request.requestType}
+                            />
                         </Group>
-                        <MoveRoute
+                        <RequestRoute
                             request={request}
                             isRequester={isRequester}
                         />
@@ -684,10 +763,10 @@ export const ContentReviewRequestDetailView: FC<{
             <OutcomeMessage request={request} />
             {isRequester && <RequesterNextStep request={request} />}
 
-            {isPending && request.canReview && (
+            {isReviewing && (
                 <DecisionCard request={request} projectUuid={projectUuid} />
             )}
-            {isPending && isRequester && !request.canReview && (
+            {isPending && isRequester && (
                 <WaitingCard request={request} projectUuid={projectUuid} />
             )}
             {showWaitingNotice && (
@@ -696,7 +775,7 @@ export const ContentReviewRequestDetailView: FC<{
                         <MantineIcon icon={IconClockHour4} color="dimmed" />
                         <Text fz="sm" c="dimmed">
                             Waiting for a reviewer from{' '}
-                            {request.targetSpaceName ?? 'the target space'}.
+                            {getReviewSpaceLabel(request)}.
                         </Text>
                     </Group>
                 </Paper>

@@ -86,7 +86,7 @@ const SettingsForm: FC<{
             <Stack gap="lg">
                 <Select
                     label="Who reviews requests"
-                    description="A group needs access to this project, and its members must be able to edit the target space."
+                    description="A group needs access to this project, and its members must be able to edit the space under review: the target for a move, the content's own space when verifying in place."
                     data={groupOptions}
                     rightSection={isLoadingGroups ? <Loader size="xs" /> : null}
                     allowDeselect={false}

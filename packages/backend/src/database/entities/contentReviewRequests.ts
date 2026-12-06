@@ -7,6 +7,7 @@ export type DbContentReviewRequest = {
     project_uuid: string;
     content_type: string;
     content_uuid: string;
+    request_type: string;
     source_space_uuid: string;
     target_space_uuid: string | null;
     requested_by_user_uuid: string;
@@ -35,6 +36,7 @@ export type CreateDbContentReviewRequest = Pick<
     | 'project_uuid'
     | 'content_type'
     | 'content_uuid'
+    | 'request_type'
     | 'source_space_uuid'
     | 'target_space_uuid'
     | 'requested_by_user_uuid'

@@ -53,6 +53,7 @@ const DocumentWorkspace = ({ document }: { document: Document }) => {
         contentType: ContentReviewContentType.DOCUMENT,
         contentUuid: document.documentUuid,
         spaceUuid: document.spaceUuid,
+        canEdit,
     });
     // Reading and editing are separate layouts; carry the scroll offset across
     const scrollTop = useRef(0);
@@ -142,7 +143,11 @@ const DocumentWorkspace = ({ document }: { document: Document }) => {
                             )}
                             <DocumentActions
                                 document={document}
-                                canRequestReview={contentReview.canRequest}
+                                reviewRequestType={
+                                    contentReview.canRequest
+                                        ? contentReview.requestType
+                                        : null
+                                }
                             />
                         </ActionIcon.Group>
                     </Group>

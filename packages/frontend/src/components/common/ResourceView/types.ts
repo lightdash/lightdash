@@ -1,4 +1,5 @@
 import {
+    type ContentReviewRequestType,
     type ResourceViewChartItem,
     type ResourceViewComposerChartItem,
     type ResourceViewDashboardItem,
@@ -77,6 +78,7 @@ export type ResourceViewItemActionState =
     | {
           type: ResourceViewItemAction.REQUEST_REVIEW;
           item: ResourceViewChartItem | ResourceViewDashboardItem;
+          requestType: ContentReviewRequestType;
       };
 
 type TabType = {

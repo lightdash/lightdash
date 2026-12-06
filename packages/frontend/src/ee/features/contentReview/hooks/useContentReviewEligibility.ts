@@ -1,5 +1,6 @@
 import {
-    type ContentReviewContentType,
+    ContentReviewContentType,
+    ContentReviewRequestType,
     type ContentReviewRequest,
 } from '@lightdash/common';
 import { useMemo } from 'react';
@@ -7,59 +8,84 @@ import {
     usePersonalSpace,
     useSpaceSummaries,
 } from '../../../../hooks/useSpaces';
-import { getSpaceTreeUuids } from '../utils';
+import { getPersonalSpaceTreeUuids, getSpaceTreeUuids } from '../utils';
 import { useContentReviewAvailability } from './useContentReviewAvailability';
 import { usePendingContentReviewRequest } from './useContentReviewRequests';
 
 type ContentReviewEligibility = {
     isAvailable: boolean;
-    isPersonalContent: boolean;
+    // How a request for this content would be reviewed; null when the content
+    // cannot be submitted from here, whoever is asking
+    requestType: ContentReviewRequestType | null;
     pendingRequest: ContentReviewRequest | null;
     canRequest: boolean;
 };
 
-// Only content in the viewer's own personal space, or a space nested under
-// it, can be submitted, and only once at a time
+// Content in the viewer's own personal space is promoted into a shared space.
+// Content already in a shared space is verified where it is, which needs edit
+// rights on that space. Someone else's personal content cannot be submitted.
 export const useContentReviewEligibility = ({
     projectUuid,
     contentType,
     contentUuid,
     spaceUuid,
+    canEdit,
+    enabled = true,
 }: {
     projectUuid: string | undefined;
     contentType: ContentReviewContentType;
     contentUuid: string | undefined;
     spaceUuid: string | null | undefined;
+    canEdit: boolean;
+    // Lists pass the menu's open state so a page of rows does not look up
+    // every pending request at once
+    enabled?: boolean;
 }): ContentReviewEligibility => {
     const { isAvailable } = useContentReviewAvailability();
+    const isActive = isAvailable && enabled && !!spaceUuid;
     const { data: personalSpace } = usePersonalSpace(projectUuid, {
-        enabled: isAvailable,
+        enabled: isActive,
     });
+    const isOwnPersonalRoot =
+        !!personalSpace && !!spaceUuid && spaceUuid === personalSpace.uuid;
     const { data: spaces } = useSpaceSummaries(projectUuid, true, {
-        enabled:
-            !!personalSpace && !!spaceUuid && spaceUuid !== personalSpace.uuid,
+        enabled: isActive && !isOwnPersonalRoot,
     });
-    const personalSpaceUuids = useMemo(
-        () =>
-            personalSpace
-                ? getSpaceTreeUuids(spaces ?? [], [personalSpace.uuid])
-                : new Set<string>(),
-        [personalSpace, spaces],
-    );
-    const isPersonalContent = !!spaceUuid && personalSpaceUuids.has(spaceUuid);
+    const requestType = useMemo((): ContentReviewRequestType | null => {
+        if (!spaceUuid) return null;
+        if (isOwnPersonalRoot) return ContentReviewRequestType.PROMOTE;
+        if (spaces === undefined) return null;
+        const ownPersonalUuids = personalSpace
+            ? getSpaceTreeUuids(spaces, [personalSpace.uuid])
+            : new Set<string>();
+        if (ownPersonalUuids.has(spaceUuid)) {
+            return ContentReviewRequestType.PROMOTE;
+        }
+        const anyPersonalUuids = getPersonalSpaceTreeUuids(
+            spaces,
+            personalSpace?.uuid,
+        );
+        if (anyPersonalUuids.has(spaceUuid)) return null;
+        // SQL charts have no verification, so there is nothing to approve
+        if (contentType === ContentReviewContentType.SQL_CHART) return null;
+        return ContentReviewRequestType.VERIFY_IN_PLACE;
+    }, [contentType, isOwnPersonalRoot, personalSpace, spaceUuid, spaces]);
+    const hasEditAccess =
+        requestType === ContentReviewRequestType.PROMOTE || canEdit;
     const pending = usePendingContentReviewRequest(
         projectUuid,
         contentType,
         contentUuid,
-        isAvailable && isPersonalContent,
+        isActive && requestType !== null,
     );
     return {
         isAvailable,
-        isPersonalContent,
+        requestType,
         pendingRequest: pending.data ?? null,
         canRequest:
-            isAvailable &&
-            isPersonalContent &&
+            isActive &&
+            requestType !== null &&
+            hasEditAccess &&
             pending.isSuccess &&
             pending.data === null,
     };

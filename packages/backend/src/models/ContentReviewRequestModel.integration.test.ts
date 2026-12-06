@@ -2,6 +2,7 @@ import {
     ChartKind,
     ContentReviewContentType,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     DirectAccessPrincipalType,
     DirectAccessResourceType,
     SEED_ORG_1_ADMIN,
@@ -109,6 +110,7 @@ describe('ContentReviewRequestModel PostgreSQL integration', () => {
         projectUuid,
         contentType: ContentReviewContentType.CHART,
         contentUuid: randomUUID(),
+        requestType: ContentReviewRequestType.PROMOTE,
         sourceSpaceUuid: personalSpaceUuid,
         targetSpaceUuid: sharedSpaceUuid,
         requestedByUserUuid: userUuid,
@@ -146,6 +148,34 @@ describe('ContentReviewRequestModel PostgreSQL integration', () => {
                 input.contentUuid,
             ),
         ).toEqual(request);
+    });
+
+    test('stores a verify-in-place request with its type and no target', async () => {
+        const input = buildRequest({
+            requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            sourceSpaceUuid: sharedSpaceUuid,
+            targetSpaceUuid: null,
+        });
+        const request = await model.create(input);
+
+        expect(request.requestType).toBe(
+            ContentReviewRequestType.VERIFY_IN_PLACE,
+        );
+        expect(request.sourceSpaceUuid).toBe(sharedSpaceUuid);
+        expect(request.targetSpaceUuid).toBeNull();
+        expect((await model.getByUuid(request.uuid)).requestType).toBe(
+            ContentReviewRequestType.VERIFY_IN_PLACE,
+        );
+    });
+
+    test('rejects a request type the queue does not know', async () => {
+        await expect(
+            model.create(
+                buildRequest({
+                    requestType: 'archive' as ContentReviewRequestType,
+                }),
+            ),
+        ).rejects.toThrow(/content_review_requests_request_type_check/);
     });
 
     test('allows only one pending request per content item', async () => {

@@ -269,12 +269,6 @@ const DashboardHeader = memo(
             useDisclosure(false);
         const [isRequestReviewModalOpen, requestReviewModalHandlers] =
             useDisclosure(false);
-        const contentReview = useContentReviewEligibility({
-            projectUuid,
-            contentType: ContentReviewContentType.DASHBOARD,
-            contentUuid: dashboard.uuid,
-            spaceUuid: dashboard.spaceUuid,
-        });
         const [isDirectAccessModalOpen, directAccessModalHandlers] =
             useDisclosure(false);
         const directAccessAvailability = useDirectAccessAvailability();
@@ -406,6 +400,13 @@ const DashboardHeader = memo(
             health.data?.preAggregates.enabled ?? false;
         const { hasDashboardManageAbility, userCanManageDashboard } =
             useDashboardManageAccess(dashboard);
+        const contentReview = useContentReviewEligibility({
+            projectUuid,
+            contentType: ContentReviewContentType.DASHBOARD,
+            contentUuid: dashboard.uuid,
+            spaceUuid: dashboard.spaceUuid,
+            canEdit: userCanManageDashboard === true,
+        });
         // Read-only, so verification does not restrict it
         const userCanViewPreAggregateAudit = hasDashboardManageAbility;
         const canAuthorDashboard = authoringEnabled && userCanManageDashboard;
@@ -1172,16 +1173,19 @@ const DashboardHeader = memo(
                             }}
                         />
                     )}
-                    {isRequestReviewModalOpen && projectUuid && (
-                        <RequestReviewModal
-                            projectUuid={projectUuid}
-                            contentType={ContentReviewContentType.DASHBOARD}
-                            contentUuid={dashboard.uuid}
-                            contentName={dashboard.name}
-                            opened={isRequestReviewModalOpen}
-                            onClose={requestReviewModalHandlers.close}
-                        />
-                    )}
+                    {isRequestReviewModalOpen &&
+                        projectUuid &&
+                        contentReview.requestType !== null && (
+                            <RequestReviewModal
+                                projectUuid={projectUuid}
+                                contentType={ContentReviewContentType.DASHBOARD}
+                                contentUuid={dashboard.uuid}
+                                contentName={dashboard.name}
+                                requestType={contentReview.requestType}
+                                opened={isRequestReviewModalOpen}
+                                onClose={requestReviewModalHandlers.close}
+                            />
+                        )}
                     {isClearCacheModalOpen && (
                         <ClearCachedResultsModal
                             opened={isClearCacheModalOpen}

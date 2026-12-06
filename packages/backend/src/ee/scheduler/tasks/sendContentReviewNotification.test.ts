@@ -2,6 +2,7 @@ import {
     ContentReviewContentType,
     ContentReviewNotificationEvent,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     type ContentReviewRequest,
     type SendContentReviewNotificationPayload,
 } from '@lightdash/common';
@@ -20,6 +21,7 @@ const request: ContentReviewRequest = {
     projectUuid: 'project-uuid',
     contentType: ContentReviewContentType.CHART,
     contentUuid: 'chart-uuid',
+    requestType: ContentReviewRequestType.PROMOTE,
     sourceSpaceUuid: 'personal-space',
     targetSpaceUuid: 'shared-space',
     requestedBy: { userUuid: 'requester', firstName: 'Ada', lastName: 'L' },
