@@ -880,9 +880,10 @@ describe('comment notifications', () => {
         it('leave a mention from after the window closed for the next email, when the job runs late', async () => {
             await service.raise(mentionIn('first', EDITOR));
             await handleEvents();
-            await transaction(NotificationMessagesTableName)
-                .where({ user_uuid: EDITOR })
-                .update({ created_at: new Date(Date.now() - 6 * 60_000) });
+            await transaction.raw(
+                `UPDATE ${NotificationMessagesTableName} SET created_at = now() - interval '6 minutes' WHERE user_uuid = ?`,
+                [EDITOR],
+            );
             await service.raise(mentionIn('second', EDITOR));
             await handleEvents();
 
