@@ -1,4 +1,10 @@
-import { DimensionType, ParameterError, type Explore } from '@lightdash/common';
+import {
+    DimensionType,
+    getDimensions,
+    getItemId,
+    ParameterError,
+    type Explore,
+} from '@lightdash/common';
 import { assertLiveQuery } from '../explores/definition';
 import {
     salesforceRequestSchema,
@@ -154,25 +160,28 @@ describe('full SQL on live tables', async () => {
                     hubspot_deals_dealname: 'A',
                     hubspot_deals_amount: 10,
                     hubspot_deals_dealstage: 'won',
-                    hubspot_deals_count: 2,
                 },
                 {
                     hubspot_deals_dealname: 'B',
                     hubspot_deals_amount: 30,
                     hubspot_deals_dealstage: 'won',
-                    hubspot_deals_count: 1,
+                },
+                {
+                    hubspot_deals_dealname: 'A',
+                    hubspot_deals_amount: 10,
+                    hubspot_deals_dealstage: 'won',
                 },
             ],
         );
 
-        // The fields it reads, counted, with the filter HubSpot can apply
+        // The fields it reads, one row per deal, with the filter HubSpot can apply
         expect(compiled.metricQuery).toMatchObject({
             dimensions: [
                 'hubspot_deals_dealname',
                 'hubspot_deals_dealstage',
                 'hubspot_deals_amount',
             ],
-            metrics: ['hubspot_deals_count'],
+            metrics: [],
             filters: {
                 dimensions: {
                     and: [
@@ -229,7 +238,7 @@ describe('full SQL on live tables', async () => {
             liveSourceErrorCode: 'live_source.refused.row_limit',
         });
         expect(refusal.message).toMatch(
-            /more than 1,000 rows.*Filter by Create Date, Deal Name or Amount to narrow it\.$/,
+            /more than 1,000 rows.*Filter by .+ to narrow it\.$/,
         );
     });
 
@@ -270,16 +279,9 @@ describe('full SQL on live tables', async () => {
              FROM live.hubspot_deals GROUP BY 1 ORDER BY 1`,
             DEALS,
             [
-                {
-                    hubspot_deals_dealstage: 'won',
-                    hubspot_deals_amount: 10,
-                    hubspot_deals_count: 3,
-                },
-                {
-                    hubspot_deals_dealstage: 'lost',
-                    hubspot_deals_amount: 5,
-                    hubspot_deals_count: 1,
-                },
+                { hubspot_deals_dealstage: 'won', hubspot_deals_amount: 10 },
+                { hubspot_deals_dealstage: 'won', hubspot_deals_amount: 20 },
+                { hubspot_deals_dealstage: 'lost', hubspot_deals_amount: 5 },
             ],
         );
         expect(result.rows).toEqual([
@@ -627,5 +629,160 @@ describe('full SQL on live tables', async () => {
                 label: 'PostHog',
             }),
         ).toEqual([]);
+    });
+});
+
+describe('one row per record on live tables', async () => {
+    const OPPORTUNITIES = findExplore(
+        await buildFixtureExplores('Salesforce'),
+        'salesforce_opportunities',
+    );
+    const DEALS = findExplore(
+        await buildFixtureExplores('HubSpot'),
+        'hubspot_deals',
+    );
+    const EVENTS = findExplore(
+        await buildFixtureExplores('PostHog'),
+        'posthog_events',
+    );
+
+    it('counts every PostHog event a SELECT without totals reads, not its groups', async () => {
+        const { compiled, result } = await runSql(
+            `SELECT COUNT(*) AS events
+             FROM (SELECT posthog_events_browser FROM live.posthog_events) t`,
+            EVENTS,
+            [
+                {
+                    posthog_events_browser: 'Chrome',
+                    posthog_events_event_count: 590,
+                },
+                {
+                    posthog_events_browser: 'Safari',
+                    posthog_events_event_count: 6,
+                },
+            ],
+        );
+
+        expect(compiled.metricQuery.metrics).toEqual([
+            'posthog_events_event_count',
+        ]);
+        expect(compiled.readsEveryRow).toBe(true);
+        expect(result.rows).toEqual([{ events: 596 }]);
+    });
+
+    it('pushes a GROUP BY without totals to PostHog, which groups', async () => {
+        const { metricQuery, readsEveryRow } = await compileLiveSql({
+            sql: 'SELECT posthog_events_browser FROM live.posthog_events GROUP BY 1',
+            explore: EVENTS,
+            limit: undefined,
+        });
+
+        expect(metricQuery.dimensions).toEqual(['posthog_events_browser']);
+        expect(metricQuery.metrics).toEqual([]);
+        expect(readsEveryRow).toBe(true);
+    });
+
+    it.each([
+        ['Salesforce', 'salesforce_opportunities_stage_name'],
+        ['HubSpot', 'hubspot_deals_dealstage'],
+    ])(
+        'lists %s records for a SELECT without totals, as the vendor does',
+        async (_, column) => {
+            const explore = column.startsWith('hubspot')
+                ? DEALS
+                : OPPORTUNITIES;
+            const { metricQuery, local } = await compileLiveSql({
+                sql: `SELECT ${column} FROM live.${explore.name}`,
+                explore,
+                limit: undefined,
+            });
+
+            expect(metricQuery.dimensions).toEqual([column]);
+            expect(metricQuery.metrics).toEqual([]);
+            expect(local?.expand).toBeUndefined();
+        },
+    );
+
+    it('groups HubSpot records by a GROUP BY without totals in DuckDB', async () => {
+        const { compiled, result } = await runSql(
+            `SELECT hubspot_deals_dealstage AS stage
+             FROM live.hubspot_deals GROUP BY 1 ORDER BY 1`,
+            DEALS,
+            [
+                { hubspot_deals_dealstage: 'won' },
+                { hubspot_deals_dealstage: 'lost' },
+                { hubspot_deals_dealstage: 'won' },
+            ],
+        );
+
+        expect(compiled.metricQuery.metrics).toEqual([]);
+        expect(result.rows).toEqual([{ stage: 'lost' }, { stage: 'won' }]);
+    });
+
+    it('groups PostHog events by DISTINCT in DuckDB, after reading each one', async () => {
+        const { result } = await runSql(
+            `SELECT DISTINCT posthog_events_browser AS browser
+             FROM live.posthog_events ORDER BY 1`,
+            EVENTS,
+            [
+                {
+                    posthog_events_browser: 'Chrome',
+                    posthog_events_event_count: 3,
+                },
+                {
+                    posthog_events_browser: 'Safari',
+                    posthog_events_event_count: 1,
+                },
+            ],
+        );
+
+        expect(result.rows).toEqual([
+            { browser: 'Chrome' },
+            { browser: 'Safari' },
+        ]);
+    });
+
+    it('reads SELECT * as every plain column of a records table, without metrics', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: 'SELECT * FROM live.hubspot_deals LIMIT 10',
+            explore: DEALS,
+            limit: undefined,
+        });
+        const columns = getDimensions(DEALS).filter(
+            ({ hidden, table }) => !hidden && table === DEALS.baseTable,
+        );
+
+        expect(metricQuery.dimensions).toEqual(columns.map(getItemId));
+        expect(metricQuery.metrics).toEqual([]);
+        expect(metricQuery.limit).toBe(10);
+        columns.forEach(({ name }) =>
+            expect(local?.sql).toContain(`AS "${name}"`),
+        );
+    });
+
+    it('keeps one row per record when a column is computed from YAML', async () => {
+        const stage = 'hubspot_deals_dealstage';
+        const composed: Explore = {
+            ...DEALS,
+            apiSource: {
+                ...DEALS.apiSource!,
+                fields: {
+                    ...DEALS.apiSource!.fields,
+                    [stage]: {
+                        ...DEALS.apiSource!.fields[stage],
+                        local: { sql: 'UPPER(${dealname})' },
+                    },
+                },
+            },
+        };
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT ${stage} FROM live.hubspot_deals`,
+            explore: composed,
+            limit: undefined,
+        });
+
+        // The vendor's rows would regroup, so each group counts its records
+        expect(metricQuery.metrics).toEqual(['hubspot_deals_count']);
+        expect(local?.expand?.countColumn).toBe('hubspot_deals_count');
     });
 });

@@ -187,7 +187,7 @@ describe('SQL on SQL-kind live tables', async () => {
 
     it('takes the smaller of the SQL limit and the runner limit', async () => {
         const sql =
-            'SELECT posthog_events_event FROM live.posthog_events LIMIT 50';
+            'SELECT posthog_events_event FROM live.posthog_events GROUP BY 1 LIMIT 50';
         expect(
             (await compileLiveSql({ sql, explore: EVENTS, limit: 10 }))
                 .metricQuery.limit,
@@ -398,7 +398,7 @@ describe('SQL on Records live tables', async () => {
         });
     });
 
-    it('refuses COUNT(*) on a table without a Count, naming it', async () => {
+    it('counts records with COUNT(*) on a table without a Count', async () => {
         const withoutCount: Explore = {
             ...DEALS,
             tables: {
@@ -409,17 +409,16 @@ describe('SQL on Records live tables', async () => {
                 },
             },
         };
-        const refusal = await refusalOf(() =>
-            compileLiveSql({
-                sql: 'SELECT hubspot_deals_dealstage, COUNT(*) FROM live.hubspot_deals GROUP BY 1',
-                explore: withoutCount,
-                limit: undefined,
-            }),
-        );
+        const { metricQuery, local } = await compileLiveSql({
+            sql: 'SELECT hubspot_deals_dealstage, COUNT(*) FROM live.hubspot_deals GROUP BY 1',
+            explore: withoutCount,
+            limit: undefined,
+        });
 
-        expect(refusal.message).toBe(
-            "Can't run this SQL on HubSpot: Deals has no Count to read its rows with. Select its metrics, or add a Count to its model.",
-        );
+        // HubSpot lists its deals, one row each, and DuckDB counts them
+        expect(metricQuery.dimensions).toEqual(['hubspot_deals_dealstage']);
+        expect(metricQuery.metrics).toEqual([]);
+        expect(local?.expand).toBeUndefined();
     });
 });
 
@@ -855,6 +854,14 @@ describe('row reads on live tables', async () => {
 
         expect(metricQuery.limit).toBe(maxRows);
         expect(readsEveryRow).toBe(true);
+    });
+
+    it('refuses SELECT * on a Reports table, listing its columns', async () => {
+        const refusal = await refusalOf(() => run(`SELECT * FROM ${table}`));
+
+        expect(refusal.message).toMatch(
+            /SELECT \* has no rows to list on .+\. Select the columns to read from .*\bclicks\b/,
+        );
     });
 
     it('shows the display limit in DuckDB without narrowing the read', async () => {

@@ -24,7 +24,7 @@ import {
 import { LqlSyntaxError, parseLql } from './lql/parse';
 import { getLiveSqlRename, splitLiveSql, type LiveSqlSplit } from './lql/split';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
-import { getNarrowingFields } from './pipeline/plan';
+import { getNarrowingFields, listsLiveRecords } from './pipeline/plan';
 import { getLiveMetricRegroup } from './pipeline/regroupPlan';
 import { runLiveSqlLocalStep } from './pipeline/sqlQuery';
 import { refuseLiveQuery } from './query/refuse';
@@ -178,23 +178,26 @@ export const compileLiveSql = async ({
                                   ).query.weekStart ?? null,
                           }
                         : undefined,
+                    listsRecords: reports
+                        ? undefined
+                        : (query) => listsLiveRecords(explore, query),
                 }),
             );
             if (getLqlLocalAggregate(explore, metricQuery) !== null) {
                 return null;
             }
             // A bare column, or one named with AS, keeps the name the SQL
-            // gives it; anything else is returned under its field id
-            const hasStar = select.select_list.some(
-                (item) => item.class === 'STAR',
-            );
+            // gives it, as `*` gives plain names; anything else is returned
+            // under its field id
+            if (select.select_list.some((item) => item.class === 'STAR')) {
+                return { metricQuery, readsEveryRow, columns };
+            }
             return {
                 metricQuery,
                 readsEveryRow,
                 columns: columns.map((column, index) => {
                     const item = select.select_list[index];
-                    return !hasStar &&
-                        (item?.alias || item?.class === 'COLUMN_REF')
+                    return item?.alias || item?.class === 'COLUMN_REF'
                         ? column
                         : { ...column, name: column.fieldId };
                 }),

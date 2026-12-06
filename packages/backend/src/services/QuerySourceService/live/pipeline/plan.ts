@@ -1183,6 +1183,28 @@ const readsLocalFields = (
     ].some((fieldId) => localSqlOf(fieldId) !== undefined);
 
 /**
+ * Whether the vendor answers a query without metrics with one row per
+ * record, as it lists them, rather than one per group of its dimensions: a
+ * Records source, or one that totals records itself, when the local step
+ * computes none of the fields it reads.
+ */
+export const listsLiveRecords = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): boolean => {
+    const integration = getLiveIntegration(getLiveExplore(explore).integration);
+    const { totalsRecords } = integration.query;
+    if (integration.model.catalog.kind !== 'records' && !totalsRecords) {
+        return false;
+    }
+    return !readsLocalFields(explore, metricQuery, (fieldId) =>
+        totalsRecords?.expresses(explore, fieldId)
+            ? undefined
+            : getLocalSql(explore, fieldId),
+    );
+};
+
+/**
  * Whether a vendor that totals records itself must list them for the local
  * step: for a composed dimension, a bin, or a total of composed SQL. Metrics
  * of metrics compute from the totals the vendor returns.

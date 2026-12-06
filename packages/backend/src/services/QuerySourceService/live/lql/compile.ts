@@ -705,8 +705,22 @@ const getPosition = (node: LqlExpression): number | null => {
         : null;
 };
 
-/** The SELECT list's columns, in order; `*` is every visible field. */
-const compileSelectList = (ctx: Context, select: LqlSelect): Column[] =>
+/** The visible fields of the explore's own table, in order. */
+const getOwnFields = (ctx: Context) =>
+    [...ctx.fields.values()].filter(
+        ({ field }) => field.table === ctx.explore.baseTable,
+    );
+
+/**
+ * The SELECT list's columns, in order. `*` is every visible column of a
+ * table of records, by its plain name, one row per record; a Reports table
+ * has no rows to list, so it refuses. Without `rows`, every visible field.
+ */
+const compileSelectList = (
+    ctx: Context,
+    select: LqlSelect,
+    rows: boolean,
+): Column[] =>
     select.select_list.flatMap((node): Column[] => {
         if (node.class === 'STAR') {
             if (
@@ -714,6 +728,24 @@ const compileSelectList = (ctx: Context, select: LqlSelect): Column[] =>
                 !ctx.tableNames.has(node.relation_name.toLowerCase())
             ) {
                 return refuse(`"${node.relation_name}.*" names another table`);
+            }
+            if (ctx.reports) {
+                return refuse(
+                    `SELECT * has no rows to list on ${ctx.explore.label}: each row is the vendor's total at the GROUP BY grain. Select the columns to read from ${getOwnFields(
+                        ctx,
+                    )
+                        .map(({ field }) => field.name)
+                        .join(', ')}`,
+                );
+            }
+            if (rows) {
+                return getOwnFields(ctx)
+                    .filter(({ kind }) => kind === 'dimension')
+                    .map((field) => ({
+                        fieldId: getFieldId(field),
+                        kind: field.kind,
+                        name: field.field.name,
+                    }));
             }
             return [...ctx.fields.values()].map((field) => ({
                 fieldId: getFieldId(field),
@@ -830,6 +862,12 @@ export type LqlCompileOptions = {
     maxRows: number;
     /** Set on a Reports table, whose rows are the vendor's totals. */
     reports?: LqlReports;
+    /**
+     * Set on a Records or SQL-kind table, whose rows are records: whether
+     * the vendor answers a query without metrics with one row per record,
+     * as it lists them, rather than one per group of its dimensions.
+     */
+    listsRecords?: (metricQuery: MetricQuery) => boolean;
 };
 
 /**
@@ -843,10 +881,10 @@ export type LqlCompileOptions = {
 export const compileLqlSelect = (
     select: LqlSelect,
     explore: Explore,
-    { maxRows, reports }: LqlCompileOptions,
+    { maxRows, reports, listsRecords }: LqlCompileOptions,
 ): LqlCompiledSelect => {
     const ctx = toContext(explore, select.from_table, reports);
-    const columns = compileSelectList(ctx, select);
+    const columns = compileSelectList(ctx, select, listsRecords !== undefined);
     const duplicate = columns.find(
         ({ fieldId }, index) =>
             columns.findIndex((column) => column.fieldId === fieldId) !== index,
@@ -899,23 +937,42 @@ export const compileLqlSelect = (
     );
     const dimensionFilters = toFilterGroup(ctx, select.where_clause, 'WHERE');
     const metricFilters = toFilterGroup(ctx, select.having, 'HAVING');
-    return {
-        metricQuery: {
-            exploreName: explore.name,
-            dimensions,
-            metrics,
-            filters: {
-                ...(dimensionFilters ? { dimensions: dimensionFilters } : {}),
-                ...(metricFilters ? { metrics: metricFilters } : {}),
-            },
-            sorts,
-            limit,
-            tableCalculations: [],
-            additionalMetrics: ctx.additionalMetrics,
-            ...(ctx.customDimensions.length > 0
-                ? { customDimensions: ctx.customDimensions }
-                : {}),
+    const metricQuery: MetricQuery = {
+        exploreName: explore.name,
+        dimensions,
+        metrics,
+        filters: {
+            ...(dimensionFilters ? { dimensions: dimensionFilters } : {}),
+            ...(metricFilters ? { metrics: metricFilters } : {}),
         },
+        sorts,
+        limit,
+        tableCalculations: [],
+        additionalMetrics: ctx.additionalMetrics,
+        ...(ctx.customDimensions.length > 0
+            ? { customDimensions: ctx.customDimensions }
+            : {}),
+    };
+    // On a table of records, a SELECT without totals is one row per record,
+    // grouped only by GROUP BY; the vendor's grain must match
+    if (
+        listsRecords &&
+        metrics.length === 0 &&
+        ctx.additionalMetrics.length === 0
+    ) {
+        const grouped =
+            select.aggregate_handling === 'FORCE_AGGREGATES' ||
+            select.group_expressions.length > 0;
+        if (grouped === listsRecords(metricQuery)) {
+            refuse(
+                grouped
+                    ? `${explore.label} lists its records one by one, so DuckDB groups them`
+                    : `${explore.label} returns its rows grouped, so DuckDB reads them one per record`,
+            );
+        }
+    }
+    return {
+        metricQuery,
         columns: columns.map(({ fieldId, name }) => ({ fieldId, name })),
         readsEveryRow,
     };
