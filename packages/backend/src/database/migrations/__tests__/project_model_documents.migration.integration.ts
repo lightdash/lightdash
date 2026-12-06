@@ -211,7 +211,7 @@ describe('Project model documents on PostgreSQL', () => {
             await apply(new Map(), [{ name: 'orders', content: 'w1' }]);
             await change(
                 'backfill',
-                new Map([['orders', 1]]),
+                new Map(),
                 [
                     { name: 'stripe_charges', content: 'c1' },
                     { name: 'stripe_customers', content: 'u1' },
@@ -220,11 +220,7 @@ describe('Project model documents on PostgreSQL', () => {
             );
             await change(
                 'backfill',
-                new Map([
-                    ['orders', 1],
-                    ['stripe_charges', 1],
-                    ['stripe_customers', 1],
-                ]),
+                new Map(),
                 [{ name: 'hubspot_deals', content: 'd1' }],
                 hubspot,
             );
@@ -296,6 +292,56 @@ describe('Project model documents on PostgreSQL', () => {
             ]);
             expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
                 { name: 'stripe_charges', content: 'v4', version: 4 },
+            ]);
+        });
+
+        test('warehouse and live writes only go stale on their own models', async () => {
+            const stripe = await liveSource('stripe');
+            const hubspot = await liveSource('hubspot');
+            await apply(new Map(), [{ name: 'orders', content: 'w1' }]);
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
+            await change(
+                'backfill',
+                new Map(),
+                [{ name: 'hubspot_deals', content: 'd1' }],
+                hubspot,
+            );
+
+            // Each read saw only its own group, before the others wrote again.
+            await apply(new Map([['orders', 1]]), [
+                { name: 'orders', content: 'w2' },
+            ]);
+            await change(
+                'edit',
+                new Map([['stripe_charges', 1]]),
+                [{ name: 'stripe_charges', content: 'c2' }],
+                stripe,
+            );
+            await change(
+                'edit',
+                new Map([['hubspot_deals', 1]]),
+                [{ name: 'hubspot_deals', content: 'd2' }],
+                hubspot,
+            );
+            await expect(
+                change(
+                    'as_code',
+                    new Map([['stripe_charges', 1]]),
+                    [{ name: 'stripe_charges', content: 'c3' }],
+                    stripe,
+                ),
+            ).rejects.toBeInstanceOf(ModelDocumentsChangedError);
+
+            expect(await model.findDocuments(projectUuid)).toEqual([
+                { name: 'orders', content: 'w2', version: 2 },
+            ]);
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'c2', version: 2 },
             ]);
         });
 
