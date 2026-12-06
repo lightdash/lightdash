@@ -86,4 +86,10 @@ export const statsigConnection: LiveConnection<ApiConnectorType.STATSIG> = {
     describeTarget: () =>
         "One Statsig project: its experiments and their Pulse results, results by dimension and exposures, its feature gates with their exposure counts and rule results, its metrics' daily values, and its recent events",
     summarizeTest: summarizeStatsigTest,
+    testRequest: () => ({
+        method: 'GET',
+        path: STATSIG_PATHS.experiments,
+        query: { limit: '1' },
+        body: undefined,
+    }),
 };

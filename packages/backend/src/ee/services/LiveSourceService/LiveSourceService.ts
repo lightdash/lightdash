@@ -957,6 +957,16 @@ export class LiveSourceService extends BaseService {
                 ? resolveConnectionUpdate(storedConnection, req.config)
                 : storedConnection,
         );
+        // A saved secret reads only through its integration's own test
+        // request, never one the caller writes
+        if (
+            !connection.apiSource ||
+            !getLiveSourceTestRequest(connection.apiSource)
+        ) {
+            throw new ParameterError(
+                'This live source has no connection test. Run a query on it to check it.',
+            );
+        }
 
         // Method allowlist — mirror the runtime proxy so a test rejects a
         // disallowed method instead of silently sending it.
