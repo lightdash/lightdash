@@ -1043,9 +1043,40 @@ models:
                     name: qualifiedTable,
                     originalName: 'table_a',
                     ymlPath: qualifiedPath,
+                    dimensions: Object.fromEntries(
+                        Object.entries(EXPLORE.tables.table_a.dimensions).map(
+                            ([name, dimension]) => [
+                                name,
+                                { ...dimension, table: qualifiedTable },
+                            ],
+                        ),
+                    ),
                 },
             },
         };
+        const qualifiedDimension = {
+            ...CUSTOM_DIMENSION,
+            table: qualifiedTable,
+            sql: '${marketing__table_a.dim_a}',
+        };
+        const previewDimensions = (
+            fields: Parameters<
+                GitIntegrationService['previewCustomDimensions']
+            >[2],
+        ) =>
+            service.previewCustomDimensions(
+                fromSession(writebackUser, 'session-cookie'),
+                'projectUuid',
+                fields,
+                "'",
+            );
+        const writeDimensions = (
+            fields: Parameters<typeof previewDimensions>[0],
+        ) =>
+            service.createPullRequest(writebackUser, 'projectUuid', "'", {
+                type: 'customDimensions',
+                fields,
+            });
 
         const writeBackMetric = (table: 'table_a' | 'table_b' = 'table_a') =>
             service.createPullRequest(writebackUser, 'projectUuid', "'", {
@@ -1161,6 +1192,137 @@ models:
                     branch: 'develop',
                     fileName: 'dbt/marketing/path/to/schema.yml',
                 }),
+            );
+            expectNoGitWrites();
+        });
+
+        it.each([true, false])(
+            'keeps plain model SQL byte for byte with the flag enabled: %s',
+            async (enabled) => {
+                setFlag(enabled);
+                if (enabled) {
+                    PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                        exploreOwnedBy(marketing),
+                    );
+                } else {
+                    PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([]);
+                }
+
+                await expect(
+                    previewDimensions([CUSTOM_DIMENSION]),
+                ).resolves.toEqual({
+                    yaml: 'amount_size:\n  label: Amount size\n  type: string\n  sql: ${table_a.dim_a}\n',
+                });
+                await writeDimensions([CUSTOM_DIMENSION]);
+                expect(updateFile).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_DIMENSION,
+                    }),
+                );
+            },
+        );
+
+        it('uses a source-local reference in the preview and written YAML for a qualified field', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                qualifiedExplore,
+            );
+
+            await expect(
+                previewDimensions([qualifiedDimension]),
+            ).resolves.toEqual({
+                yaml: 'amount_size:\n  label: Amount size\n  type: string\n  sql: ${dim_a}\n',
+            });
+            await writeDimensions([qualifiedDimension]);
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_DIMENSION.replace(
+                        '${table_a.dim_a}',
+                        '${dim_a}',
+                    ),
+                }),
+            );
+        });
+
+        it('keeps the existing YAML when the flag is off and a qualified explore is still cached', async () => {
+            setFlag(false);
+            PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([]);
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                qualifiedExplore,
+            );
+
+            await expect(
+                previewDimensions([qualifiedDimension]),
+            ).resolves.toEqual({
+                yaml: 'amount_size:\n  label: Amount size\n  type: string\n  sql: ${marketing__table_a.dim_a}\n',
+            });
+            await writeDimensions([qualifiedDimension]);
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_DIMENSION.replace(
+                        '${table_a.dim_a}',
+                        '${marketing__table_a.dim_a}',
+                    ),
+                }),
+            );
+        });
+
+        it('rejects a qualified dimension that needs a join absent from its model', async () => {
+            const otherExplore = {
+                ...exploreOwnedBy(primary),
+                name: 'table_b',
+                baseTable: 'table_b',
+                joinedTables: [
+                    {
+                        table: qualifiedTable,
+                        sqlOn: 'true',
+                        compiledSqlOn: 'true',
+                    },
+                ],
+                tables: {
+                    table_b: owned('table_b', primary.uuid, primary.name),
+                    [qualifiedTable]: {
+                        ...qualifiedExplore.tables[qualifiedTable],
+                        canonicalName: qualifiedTable,
+                    },
+                },
+            };
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                otherExplore,
+            );
+            PROJECT_MODEL.getExploreFromCache.mockResolvedValueOnce(
+                qualifiedExplore,
+            );
+            PROJECT_MODEL.getExploreFromCache.mockResolvedValueOnce(
+                qualifiedExplore,
+            );
+            const field = {
+                ...qualifiedDimension,
+                sql: 'concat(${marketing__table_a.dim_a}, ${table_b.dim_a})',
+            };
+
+            await expect(previewDimensions([field])).rejects.toThrow(
+                /table_b.*table_a/,
+            );
+            await expect(writeDimensions([field])).rejects.toThrow(
+                /table_b.*table_a/,
+            );
+            expectNoGitWrites();
+        });
+
+        it('rejects a qualified join reference missing from the target model with a plain name', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+            const field = {
+                ...CUSTOM_DIMENSION,
+                sql: 'concat(${table_a.dim_a}, ${finance__table_b.dim_a})',
+            };
+
+            await expect(previewDimensions([field])).rejects.toThrow(
+                /finance__table_b.*table_a/,
+            );
+            await expect(writeDimensions([field])).rejects.toThrow(
+                /finance__table_b.*table_a/,
             );
             expectNoGitWrites();
         });

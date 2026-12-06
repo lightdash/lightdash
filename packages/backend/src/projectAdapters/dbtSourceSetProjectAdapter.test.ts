@@ -1,11 +1,14 @@
 import {
     convertLightdashModelsToDbtManifest,
+    CustomDimensionType,
+    DbtSchemaEditor,
     DimensionType,
     getDeferredExploreName,
     InlineErrorType,
     isExploreError,
     MetricType,
     NotFoundError,
+    resolveCustomDimensionWriteback,
     SupportedDbtAdapter,
     SupportedDbtVersions,
     type DbtManifest,
@@ -15,6 +18,9 @@ import {
     type ExploreError,
     type WarehouseClient,
 } from '@lightdash/common';
+import { isMap, parseDocument } from 'yaml';
+import { z } from 'zod';
+import { rewriteAllocatedExplore } from '../models/ProjectModel/allocatedExploreReferences';
 import { warehouseClientMock } from '../utils/QueryBuilder/MetricQueryBuilder.mock';
 import {
     mergeCompileGroupManifests,
@@ -231,6 +237,135 @@ const compiled = (
 
 describe('DbtSourceSetProjectAdapter', () => {
     const sources = [finance, shared, jaffle];
+
+    it('compiles written-back SQL for a prefixed model with local and qualified joins', async () => {
+        const orderModel = model('shared_dimensions', 'orders', {
+            joins: [
+                join('locations', '${orders.id} = ${locations.id}'),
+                join(
+                    'finance__payments',
+                    '${orders.id} = ${finance__payments.id}',
+                ),
+            ],
+        });
+        const source = {
+            ...shared,
+            manifest: manifest('shared_dimensions', [
+                orderModel,
+                model('shared_dimensions', 'locations'),
+            ]),
+        };
+        const otherSource = {
+            ...jaffle,
+            manifest: manifest('jaffle', [
+                model('jaffle', 'orders', {
+                    joins: [
+                        join(
+                            'shared__orders',
+                            '${orders.id} = ${shared__orders.id}',
+                        ),
+                        join('locations', '${orders.id} = ${locations.id}'),
+                        join(
+                            'finance__payments',
+                            '${orders.id} = ${finance__payments.id}',
+                        ),
+                    ],
+                }),
+            ]),
+        };
+        const modelSources = [otherSource, source, finance];
+        const name = deferredName(source, orderModel.unique_id);
+        const { explores } = await compileIndividually(modelSources, true);
+        const publishedName = 'shared__orders';
+        const orders = rewriteAllocatedExplore(
+            compiled(explores, name),
+            new Map([[name, publishedName]]),
+        );
+        const writeback = await resolveCustomDimensionWriteback(
+            orders,
+            {
+                id: 'combined_id',
+                name: 'Combined ID',
+                table: publishedName,
+                type: CustomDimensionType.SQL,
+                dimensionType: DimensionType.NUMBER,
+                sql: '${shared__orders.id} + ${locations.id} + ${finance__payments.id}',
+            },
+            async () => undefined,
+        );
+        const output = new DbtSchemaEditor(`version: 2
+models:
+  - name: orders
+    columns:
+      - name: id
+`)
+            .addCustomDimensions([writeback], warehouseClientMock)
+            .toString();
+        const writtenDimension = parseDocument(output).getIn([
+            'models',
+            0,
+            'columns',
+            0,
+            'meta',
+            'additional_dimensions',
+            'combined_id',
+        ]);
+        if (!isMap(writtenDimension))
+            throw new Error('Missing written-back dimension');
+        const dimension = z
+            .object({
+                label: z.string(),
+                type: z.literal(DimensionType.NUMBER),
+                sql: z.string(),
+            })
+            .parse(writtenDimension.toJSON());
+        const updatedSource = {
+            ...source,
+            manifest: manifest('shared_dimensions', [
+                {
+                    ...orderModel,
+                    columns: {
+                        id: {
+                            ...orderModel.columns.id,
+                            meta: {
+                                additional_dimensions: {
+                                    combined_id: dimension,
+                                },
+                            },
+                        },
+                    },
+                },
+                model('shared_dimensions', 'locations'),
+            ]),
+        };
+        const refreshed = await compileIndividually(
+            [otherSource, updatedSource, finance],
+            true,
+        );
+        const refreshedOrders = compiled(refreshed.explores, name);
+        expect(
+            refreshedOrders.tables[name].dimensions.combined_id,
+        ).toMatchObject({
+            sql: '${id} + ${locations.id} + ${finance__payments.id}',
+            compiledSql: `("${name}".id) + ("locations".id) + ("finance__payments".id)`,
+            tablesReferences: expect.arrayContaining([
+                name,
+                'locations',
+                'finance__payments',
+            ]),
+        });
+        expect(
+            refreshedOrders.tables[name].dimensions.combined_id
+                .compilationError,
+        ).toBeUndefined();
+        const joinedOrders = compiled(
+            refreshed.explores,
+            deferredName(otherSource, 'model.jaffle.orders'),
+        ).tables.shared__orders;
+        expect(joinedOrders.dimensions.combined_id.compiledSql).toBe(
+            '("shared__orders".id) + ("locations".id) + ("finance__payments".id)',
+        );
+    });
 
     it('groups a large source without copying its growing model list', async () => {
         const names = Array.from(
