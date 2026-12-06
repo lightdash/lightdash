@@ -3206,13 +3206,13 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                modelDocuments.push({
-                    name: generated.exploreName,
-                    content: stringify({
-                        ...parse(generated.yaml),
-                        label: 'Product events',
-                    }),
-                    version: 1,
+                // The source stored its starting model when it was created
+                expect(modelDocuments).toMatchObject([
+                    { name: generated.exploreName, version: 1 },
+                ]);
+                modelDocuments[0].content = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
                 });
 
                 // Any rebuild reads the documents; an AI hint edit is one
@@ -3274,7 +3274,7 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                expect(generated.version).toBe(0);
+                expect(generated.version).toBe(1);
                 const labelled = (label: string) =>
                     stringify({ ...parse(generated.yaml), label });
                 const builtLabel = () =>
@@ -3290,9 +3290,9 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                     labelled('Product events'),
-                    0,
+                    1,
                 );
-                expect(saved).toMatchObject({ stored: true, version: 1 });
+                expect(saved).toMatchObject({ stored: true, version: 2 });
                 expect(builtLabel()).toBe('Product events');
                 expect(
                     projectModel.replaceApiSourceExplores.mock.calls.at(
@@ -3326,10 +3326,13 @@ describe('LiveSourceService live source explores', () => {
                         ],
                     ),
                 ).toEqual([
+                    ['backfill', [true], 'conn-1'],
                     ['edit', [true], 'conn-1'],
                     ['as_code', [true], 'conn-1'],
-                    ['reset', [false], 'conn-1'],
+                    // The generated YAML, so the explore stays
+                    ['reset', [true], 'conn-1'],
                 ]);
+                expect(changeSets[0].userUuid).toBeNull();
                 // The settings keep no copy and no history of their own
                 expect(
                     liveSourceModel.saveLiveSourceStoredModel,
@@ -3347,6 +3350,7 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toMatchObject([
                     { source: 'reset' },
                     { source: 'as_code' },
+                    { source: 'edit' },
                     { source: 'edit' },
                 ]);
             });
@@ -3368,7 +3372,7 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                     labelled('First'),
-                    0,
+                    1,
                 );
 
                 await expect(
@@ -3378,10 +3382,105 @@ describe('LiveSourceService live source explores', () => {
                         'conn-1',
                         generated.model,
                         labelled('Second'),
-                        0,
+                        1,
                     ),
                 ).rejects.toThrow(ConflictError);
+                expect(changeSets).toHaveLength(2);
+            });
+        });
+
+        describe('a new source with live models kept in Semantic Studio', () => {
+            it('stores its starting models once, and builds only from documents', async () => {
+                const { service, projectModel, modelDocuments, changeSets } =
+                    await createScanned({ liveModelsInStudio: true });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(changeSets).toMatchObject([
+                    {
+                        source: { kind: 'backfill' },
+                        userUuid: null,
+                        documents: [
+                            {
+                                name: generated.exploreName,
+                                content: generated.yaml,
+                            },
+                        ],
+                    },
+                ]);
+
+                await service.refreshApiSourceExplores(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
                 expect(changeSets).toHaveLength(1);
+
+                // A model with no document shows no explore
+                modelDocuments.splice(0, 1, {
+                    name: `${generated.exploreName}_gone`,
+                    content: generated.yaml,
+                    version: 1,
+                });
+                await service.refreshApiSourceExplores(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(changeSets).toHaveLength(1);
+                expect(
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2],
+                ).toEqual([]);
+            });
+
+            it('fills in only the models with no document when asked', async () => {
+                const {
+                    service,
+                    modelDocuments,
+                    changeSets,
+                    externalConnectionModel,
+                } = await createScanned({ liveModelsInStudio: true });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const connection =
+                    await externalConnectionModel.findByUuid('conn-1');
+                expect(await service.storeGeneratedLiveModels(connection)).toBe(
+                    false,
+                );
+
+                modelDocuments.splice(0, 1, {
+                    name: 'other_model',
+                    content: 'kept',
+                    version: 3,
+                });
+                expect(await service.storeGeneratedLiveModels(connection)).toBe(
+                    true,
+                );
+                expect(changeSets.at(-1)).toMatchObject({
+                    source: { kind: 'backfill' },
+                    documents: [{ name: generated.exploreName }],
+                });
+                expect(modelDocuments).toMatchObject([
+                    { name: 'other_model', content: 'kept', version: 3 },
+                    { name: generated.exploreName, version: 1 },
+                ]);
+            });
+
+            it('stores nothing while the source is off', async () => {
+                const { service, changeSets } = await createScanned();
+                await service.refreshApiSourceExplores(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(changeSets).toEqual([]);
             });
         });
 
