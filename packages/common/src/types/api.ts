@@ -194,6 +194,7 @@ import {
 import { type ApiGetSpotlightTableConfig } from './api/spotlight';
 import { type ApiSuccessEmpty } from './api/success';
 import { type UUID } from './api/uuid';
+import { type ApiLiveSqlTables } from './apiSourceExplore';
 import { type Account } from './auth';
 import {
     type ApiAwsWebIdentityAudienceResponse,
@@ -1713,6 +1714,7 @@ type ApiResults =
     | ApiPromotionChangesResponse['results']
     | ApiWarehouseTableFields['results']
     | ApiWarehouseTablesCatalog['results']
+    | ApiLiveSqlTables['results']
     | ApiTogglePinnedItem['results']
     | ApiOrganizationMemberProfiles['results']
     | ApiSqlChart['results']

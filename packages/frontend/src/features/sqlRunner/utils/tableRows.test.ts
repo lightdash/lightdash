@@ -1,7 +1,13 @@
-import { PartitionType, WarehouseTableType } from '@lightdash/common';
+import {
+    ApiConnectorType,
+    PartitionType,
+    WarehouseTableType,
+    type LiveSqlTable,
+} from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     ALL_SCHEMAS_SECTION_ID,
+    buildLiveRows,
     buildRecentRows,
     buildTableRows,
     catalogHasDevSchemas,
@@ -9,6 +15,8 @@ import {
     DEV_SCHEMAS_GROUP_ID,
     filterTablesBySchema,
     isActiveSchema,
+    joinSidebarRows,
+    LIVE_SOURCES_SECTION_ID,
     RECENT_SECTION_ID,
     type SchemaTables,
 } from './tableRows';
@@ -389,5 +397,127 @@ describe('catalogHasViews', () => {
                 },
             ]),
         ).toBe(false);
+    });
+});
+
+const liveTable = (
+    name: string,
+    label: string,
+    integration: ApiConnectorType,
+): LiveSqlTable => ({
+    name,
+    label,
+    description: null,
+    integration,
+    columns: [],
+});
+
+const liveTables = [
+    liveTable('ga4_report', 'GA4 report', ApiConnectorType.GA4),
+    liveTable(
+        'search_console_performance',
+        'Performance',
+        ApiConnectorType.SEARCH_CONSOLE,
+    ),
+    liveTable('search_console_pages', 'Pages', ApiConnectorType.SEARCH_CONSOLE),
+];
+
+describe('buildLiveRows', () => {
+    it('groups live tables under their integration, sorted by label', () => {
+        const rows = buildLiveRows(liveTables, '', () => false);
+
+        expect(rows.map((row) => row.id)).toEqual([
+            LIVE_SOURCES_SECTION_ID,
+            'live:ga4',
+            'live:search_console',
+        ]);
+        expect(rows[2]).toMatchObject({
+            type: 'liveSource',
+            label: 'Google Search Console',
+            tableCount: 2,
+            isExpanded: false,
+        });
+    });
+
+    it('lists an expanded integration’s tables', () => {
+        const rows = buildLiveRows(
+            liveTables,
+            '',
+            (rowId) => rowId === 'live:search_console',
+        );
+
+        expect(rows.slice(2).map((row) => row.id)).toEqual([
+            'live:search_console',
+            'liveTable:search_console_performance',
+            'liveTable:search_console_pages',
+        ]);
+    });
+
+    it('keeps only matching tables, and every table of a matching integration', () => {
+        const byTable = buildLiveRows(liveTables, 'pages', () => true);
+        expect(byTable.map((row) => row.id)).toEqual([
+            LIVE_SOURCES_SECTION_ID,
+            'live:search_console',
+            'liveTable:search_console_pages',
+        ]);
+
+        const byIntegration = buildLiveRows(
+            liveTables,
+            'analytics',
+            () => true,
+        );
+        expect(byIntegration.map((row) => row.id)).toEqual([
+            LIVE_SOURCES_SECTION_ID,
+            'live:ga4',
+            'liveTable:ga4_report',
+        ]);
+    });
+
+    it('emits nothing without live tables or matches', () => {
+        expect(buildLiveRows([], '', () => true)).toEqual([]);
+        expect(buildLiveRows(liveTables, 'zzz', () => true)).toEqual([]);
+    });
+});
+
+describe('joinSidebarRows', () => {
+    const liveRows = buildLiveRows(liveTables, '', () => false);
+    const schemaRows = buildTableRows(tablesBySchema, () => false, false);
+    const recentRows = buildRecentRows(
+        [{ database: 'warehouse', schema: 'jaffle', table: 'orders' }],
+        tablesBySchema,
+    );
+
+    it('puts live sources between recent tables and the schemas', () => {
+        const ids = joinSidebarRows(recentRows, liveRows, schemaRows).map(
+            (row) => row.id,
+        );
+        expect(ids).toEqual([
+            RECENT_SECTION_ID,
+            'recent:warehouse.jaffle.orders',
+            LIVE_SOURCES_SECTION_ID,
+            'live:ga4',
+            'live:search_console',
+            ALL_SCHEMAS_SECTION_ID,
+            'schema:warehouse.jaffle',
+            'schema:warehouse.staging',
+        ]);
+    });
+
+    it('heads the schemas with their own section when there are no recent tables', () => {
+        const ids = joinSidebarRows([], liveRows, schemaRows).map(
+            (row) => row.id,
+        );
+        expect(ids.slice(3)).toEqual([
+            ALL_SCHEMAS_SECTION_ID,
+            'schema:warehouse.jaffle',
+            'schema:warehouse.staging',
+        ]);
+    });
+
+    it('leaves the warehouse rows as they are without live sources', () => {
+        expect(joinSidebarRows(recentRows, [], schemaRows)).toEqual([
+            ...recentRows,
+            ...schemaRows,
+        ]);
     });
 });

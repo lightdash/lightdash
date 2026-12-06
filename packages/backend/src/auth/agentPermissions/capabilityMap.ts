@@ -2216,6 +2216,7 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'SqlRunnerController.deleteSqlChart': [AgentCapability.Delete],
     'SqlRunnerController.deleteVirtualView': [AgentCapability.Delete],
+    'SqlRunnerController.getLiveSqlTables': [AgentCapability.RawSql],
     'SqlRunnerController.getLocalResults': [AgentCapability.ReadDiscover],
     'SqlRunnerController.getSavedSqlChart': [AgentCapability.ReadDiscover],
     'SqlRunnerController.getSavedSqlChartBySlug': [

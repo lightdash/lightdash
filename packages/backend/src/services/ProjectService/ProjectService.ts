@@ -319,6 +319,7 @@ import {
     type ChartUsageIn,
     type DashboardTileParameterInputs,
     type DataTimezonePreviewRequest,
+    type LiveSqlTable,
     type MergeCompiledLeg,
     type MergeItemEntry,
     type MergeTypedColumn,
@@ -576,6 +577,7 @@ import {
     planLiveQuery,
 } from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
+import { toLiveSqlTable } from '../QuerySourceService/live/sqlTables';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import {
@@ -15573,6 +15575,48 @@ export class ProjectService
                 return catalog;
             },
         );
+    }
+
+    /**
+     * The live tables SQL may read as `live.<table>`, with their columns, as
+     * the user sees them: explores their user attributes deny are left out,
+     * and denied fields are not listed.
+     */
+    async getLiveSqlTables(
+        account: Account,
+        projectUuid: string,
+    ): Promise<LiveSqlTable[]> {
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        if (
+            this.createAuditedAbility(account).cannot(
+                'manage',
+                subject('SqlRunner', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const summaries =
+            (await this.projectModel.getAllExploreSummaries(projectUuid)) ?? [];
+        const exploreNames = summaries.flatMap(
+            ({ name, apiSourceIntegration }) =>
+                apiSourceIntegration ? [name] : [],
+        );
+        if (exploreNames.length === 0) return [];
+        const explores = await this.findExplores({
+            account,
+            projectUuid,
+            exploreNames,
+            organizationUuid,
+            omitDeniedExplores: true,
+        });
+        return Object.values(explores)
+            .flatMap((explore) => {
+                if (isExploreError(explore)) return [];
+                const table = toLiveSqlTable(explore);
+                return table ? [table] : [];
+            })
+            .sort((a, b) => a.name.localeCompare(b.name));
     }
 
     async getWarehouseTables(

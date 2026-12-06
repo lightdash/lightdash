@@ -17,6 +17,7 @@ import { useParameters } from '../../../hooks/parameters/useParameters';
 import { useEditorTheme } from '../../../hooks/useEditorTheme';
 import { useProject } from '../../../hooks/useProject';
 import { useDetectedTableFields } from '../hooks/useDetectedTableFields';
+import { useLiveSqlTables } from '../hooks/useLiveSqlTables';
 import {
     useTableFields,
     type WarehouseTableField,
@@ -25,6 +26,7 @@ import {
 import { useTables, type TablesBySchema } from '../hooks/useTables';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { setSql } from '../store/sqlRunnerSlice';
+import { isLiveTableRef } from '../utils/liveTables';
 import {
     getLightdashMonacoTheme,
     getMonacoLanguage,
@@ -91,10 +93,20 @@ export const SqlEditor: FC<SqlEditorProps> = (props) => {
     });
     const { data: project } = useProject(projectUuid);
 
-    const currentTable = useAppSelector((state) => state.sqlRunner.activeTable);
-    const currentSchema = useAppSelector(
+    const activeTable = useAppSelector((state) => state.sqlRunner.activeTable);
+    const activeSchema = useAppSelector(
         (state) => state.sqlRunner.activeSchema,
     );
+    const activeDatabase = useAppSelector(
+        (state) => state.sqlRunner.activeDatabase,
+    );
+    // A live table's columns come with the live tables, not from the warehouse
+    const isLiveTableActive = isLiveTableRef({
+        database: activeDatabase,
+        schema: activeSchema,
+    });
+    const currentTable = isLiveTableActive ? undefined : activeTable;
+    const currentSchema = isLiveTableActive ? undefined : activeSchema;
 
     const { data: tableFieldsData } = useTableFields({
         projectUuid,
@@ -164,6 +176,7 @@ export const SqlEditorView: FC<
     const dispatch = useAppDispatch();
     const quoteChar = useAppSelector((state) => state.sqlRunner.quoteChar);
     const projectUuid = useAppSelector((state) => state.sqlRunner.projectUuid);
+    const { data: liveTables } = useLiveSqlTables(projectUuid);
     const warehouseConnectionType = useAppSelector(
         (state) => state.sqlRunner.warehouseConnectionType,
     );
@@ -295,6 +308,7 @@ export const SqlEditorView: FC<
                         currentTable && currentSchema
                             ? { table: currentTable, schema: currentSchema }
                             : null,
+                    liveTables: liveTables ?? [],
                 },
             );
             completionProviderRef.current = provider;
@@ -318,6 +332,7 @@ export const SqlEditorView: FC<
         warehouseConnectionType,
         settings,
         availableParameters,
+        liveTables,
     ]);
 
     useEffect(() => {

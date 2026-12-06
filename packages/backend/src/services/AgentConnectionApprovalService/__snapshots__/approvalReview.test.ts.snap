@@ -640,6 +640,22 @@ exports[`pins every real admitted contract, base requirement and payload effect 
         "capabilities": [
           "raw_sql",
         ],
+        "key": "SqlRunnerController.getLiveSqlTables",
+        "mapped": true,
+      },
+    ],
+    "key": "SqlRunnerController.getLiveSqlTables",
+    "kind": "path_project",
+    "required": [
+      "raw_sql",
+    ],
+  },
+  {
+    "candidates": [
+      {
+        "capabilities": [
+          "raw_sql",
+        ],
         "key": "SqlRunnerController.getTableFields",
         "mapped": true,
       },
