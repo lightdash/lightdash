@@ -252,7 +252,7 @@ const setup = ({
         (
             _projectUuid: string,
             _documents: { name: string; content: string | null }[],
-            _userUuid: string,
+            _userUuid: string | null,
         ) => undefined,
     );
     let stale = staleCommits;

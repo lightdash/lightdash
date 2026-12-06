@@ -1937,6 +1937,7 @@ export class LiveSourceService extends BaseService {
         const previous = await this.liveSourceModel.getLiveSourceFieldState(
             externalConnectionUuid,
         );
+        let scanFailed = false;
         const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
                 const { integration, settings, runtime } =
@@ -1978,6 +1979,7 @@ export class LiveSourceService extends BaseService {
                 if (onScanError === 'throw') {
                     throw error;
                 }
+                scanFailed = true;
                 this.logger.warn(
                     `Building live source ${connection.externalConnectionUuid} from what it stored; this Refresh failed: ${getErrorMessage(error)}`,
                 );
@@ -2018,10 +2020,13 @@ export class LiveSourceService extends BaseService {
                 )),
             };
         }
-        await this.rebuildApiSourceExplores(
-            { ...connection, liveSourceName: sourceName },
-            apiSource,
-        );
+        const named = { ...connection, liveSourceName: sourceName };
+        // A source keeps its starting models once it read its integration; storing them rebuilds it
+        const stored =
+            !scanFailed && (await this.storeGeneratedLiveModels(named));
+        if (!stored) {
+            await this.rebuildApiSourceExplores(named, apiSource);
+        }
         // A source never refreshed has nothing to compare with
         if (!hasLiveRefresh(previous) || !scanned) {
             return EMPTY_REFRESH_SUMMARY;
@@ -2196,21 +2201,24 @@ export class LiveSourceService extends BaseService {
                     connection,
                     apiSource,
                 );
-                const [loaded, stored, storedModels] = await Promise.all([
-                    this.liveSourceModel.getLiveSourceFieldState(
-                        externalConnectionUuid,
-                        lockTrx,
-                    ),
-                    // The rule stored now, not the one the caller loaded
-                    this.externalConnectionModel.findByUuid(
-                        externalConnectionUuid,
-                    ),
-                    this.findLiveSourceStoredModels(
-                        connection,
-                        sourceName,
-                        lockTrx,
-                    ),
-                ]);
+                const [loaded, stored, storedModels, onlyStored] =
+                    await Promise.all([
+                        this.liveSourceModel.getLiveSourceFieldState(
+                            externalConnectionUuid,
+                            lockTrx,
+                        ),
+                        // The rule stored now, not the one the caller loaded
+                        this.externalConnectionModel.findByUuid(
+                            externalConnectionUuid,
+                        ),
+                        this.findLiveSourceStoredModels(
+                            connection,
+                            sourceName,
+                            lockTrx,
+                        ),
+                        // Its model documents alone decide what it shows
+                        this.keepsModelsInStudio(connection.organizationUuid),
+                    ]);
                 const storedFieldIds = keepFields
                     ? await this.projectModel.getApiSourceFieldIds(
                           projectUuid,
@@ -2272,6 +2280,7 @@ export class LiveSourceService extends BaseService {
                     ],
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
+                    onlyStored,
                 };
                 // Composed fields run in the vendor's dialect where their LQL translates
                 const local = buildLiveExplores(buildArgs);
@@ -2751,19 +2760,26 @@ export class LiveSourceService extends BaseService {
             connection,
             apiSource,
         );
-        const saved = (
-            await this.findLiveSourceStoredModels(connection, sourceName)
-        )[model];
-        const { inStudio } = await this.saveLiveSourceModelAndRebuild(
-            account,
-            connection,
-            {
-                model,
-                exploreName: getLiveExploreName(sourceName, model),
-                stored: null,
-                kind: 'reset',
-            },
-        );
+        const [saved, inStudio] = await Promise.all([
+            this.findLiveSourceStoredModels(connection, sourceName).then(
+                (stored) => stored[model],
+            ),
+            this.keepsModelsInStudio(connection.organizationUuid),
+        ]);
+        // Kept in Studio, a model with no document shows no explore, so a reset stores the generated YAML
+        const generatedYaml = inStudio
+            ? (await this.readLiveSourceModelFiles(connection)).generated.find(
+                  (each) => each.model === model,
+              )?.yaml
+            : undefined;
+        await this.saveLiveSourceModelAndRebuild(account, connection, {
+            model,
+            exploreName: getLiveExploreName(sourceName, model),
+            stored: generatedYaml
+                ? { yaml: generatedYaml, lastEdit: null }
+                : null,
+            kind: 'reset',
+        });
         if (!saved || inStudio) return;
         // History only: a source that can't render its YAML still resets
         const generated = await this.readLiveSourceModelFiles(connection)
@@ -2785,6 +2801,54 @@ export class LiveSourceService extends BaseService {
                 ],
             });
         }
+    }
+
+    /**
+     * Stores a live source's starting models, the generated YAML of each
+     * explore in use, as one backfill change set with no user, and rebuilds
+     * its explores from them. Only while its models are kept in Studio, and
+     * only for models with no document yet. True when it stored any.
+     */
+    async storeGeneratedLiveModels(
+        connection: ExternalConnection,
+    ): Promise<boolean> {
+        const { externalConnectionUuid, projectUuid, organizationUuid } =
+            connection;
+        if (!(await this.keepsModelsInStudio(organizationUuid))) return false;
+        const documents =
+            await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                externalConnectionUuid,
+            );
+        // A source keeps its first models; later Refreshes leave them
+        if (documents.length > 0) return false;
+        const { generated } = await this.readLiveSourceModelFiles(connection);
+        if (generated.length === 0) return false;
+        const apiSource = LiveSourceService.getLiveSourceSettings(connection);
+        try {
+            await this.projectModelDocumentModel.createChangeSet(
+                {
+                    projectUuid,
+                    userUuid: null,
+                    workspaceUuid: null,
+                    source: { kind: 'backfill' },
+                    readVersions: new Map(),
+                    documents: generated.map(({ exploreName, yaml }) => ({
+                        name: exploreName,
+                        content: yaml,
+                    })),
+                    externalConnectionUuid,
+                },
+                (trx) =>
+                    this.rebuildApiSourceExplores(connection, apiSource, {
+                        trx,
+                    }),
+            );
+        } catch (error) {
+            // Another Refresh stored them first
+            if (error instanceof ModelDocumentsChangedError) return false;
+            throw error;
+        }
+        return true;
     }
 
     /**

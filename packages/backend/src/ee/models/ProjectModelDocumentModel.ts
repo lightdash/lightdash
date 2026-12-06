@@ -1011,7 +1011,9 @@ export class ProjectModelDocumentModel {
             externalConnectionUuid,
             withSettled,
             ...owner
-        }: DraftOwner & {
+        }: Omit<DraftOwner, 'userUuid'> & {
+            /** Null when no one made the change, as for a live source's starting models. */
+            userUuid: string | null;
             source: ChangeSetSource;
             /** The version of every document the change set covers (the warehouse models, or one live source's models) as read before the change was made. */
             readVersions: Map<string, number>;
@@ -1143,9 +1145,17 @@ export class ProjectModelDocumentModel {
                     throw new ModelDocumentsChangedError();
                 }
             } else if (source.kind === 'draft') {
+                const drafter = owner.userUuid;
+                if (drafter === null) {
+                    throw new Error('A draft change set needs its drafter');
+                }
+                const draftOwner = { ...owner, userUuid: drafter };
                 const { changeUuids } = source.drafts;
                 const present =
-                    await ProjectModelDocumentModel.openDraftChanges(trx, owner)
+                    await ProjectModelDocumentModel.openDraftChanges(
+                        trx,
+                        draftOwner,
+                    )
                         .whereIn('project_model_draft_change_uuid', changeUuids)
                         .select('project_model_draft_change_uuid');
                 if (present.length !== changeUuids.length) {
@@ -1153,7 +1163,7 @@ export class ProjectModelDocumentModel {
                 }
                 await ProjectModelDocumentModel.updateSelectedDraftChanges(
                     trx,
-                    owner,
+                    draftOwner,
                     source.drafts,
                     {
                         status: 'applied',
