@@ -5,6 +5,7 @@ import {
     assertIsAccountWithOrg,
     EMPTY_LIVE_SOURCE_ACCESS_RULE,
     EXPLORE_PREFIX_MAX_LENGTH,
+    FeatureFlags,
     ForbiddenError,
     getDefaultExplorePrefix,
     getErrorMessage,
@@ -139,6 +140,7 @@ import {
 } from '../../../services/QuerySourceService/live/explores/source';
 import {
     parseLiveSourceStoredModel,
+    toLiveSourceStoredModels,
     type LiveSourceStoredModel,
     type LiveSourceStoredModels,
 } from '../../../services/QuerySourceService/live/explores/stored';
@@ -188,6 +190,7 @@ import {
     type DeletedLiveSource,
     type LiveSourceModel,
 } from '../../models/LiveSourceModel';
+import type { ProjectModelDocumentModel } from '../../models/ProjectModelDocumentModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import {
     assertSupabaseKey,
@@ -304,6 +307,10 @@ export type LiveSourceServiceArguments = {
     featureFlagModel: Pick<
         FeatureFlagModel,
         'get' | 'getDisabledLiveIntegrations'
+    >;
+    projectModelDocumentModel: Pick<
+        ProjectModelDocumentModel,
+        'findDocumentsForLiveSource'
     >;
 };
 
@@ -435,6 +442,8 @@ export class LiveSourceService extends BaseService {
 
     private readonly featureFlagModel: LiveSourceServiceArguments['featureFlagModel'];
 
+    private readonly projectModelDocumentModel: LiveSourceServiceArguments['projectModelDocumentModel'];
+
     constructor(args: LiveSourceServiceArguments) {
         super();
         this.allowedPrivateHostCidrs = args.allowedPrivateHostCidrs;
@@ -468,6 +477,7 @@ export class LiveSourceService extends BaseService {
         this.userAttributesModel = args.userAttributesModel;
         this.savedChartModel = args.savedChartModel;
         this.featureFlagModel = args.featureFlagModel;
+        this.projectModelDocumentModel = args.projectModelDocumentModel;
     }
 
     private assertCanManage(
@@ -1149,6 +1159,49 @@ export class LiveSourceService extends BaseService {
             featureFlagId,
         });
         return enabled;
+    }
+
+    private async keepsModelsInStudio(
+        organizationUuid: string,
+    ): Promise<boolean> {
+        const { enabled } = await this.featureFlagModel.get({
+            user: { organizationUuid },
+            featureFlagId: FeatureFlags.LiveModelsInStudio,
+        });
+        return enabled;
+    }
+
+    /** The model YAML a source keeps, by model name: its model documents once they live in Studio, else its settings. */
+    private async findLiveSourceStoredModels(
+        connection: ExternalConnection,
+        sourceName: string,
+        trx?: Knex,
+    ): Promise<LiveSourceStoredModels> {
+        const { externalConnectionUuid, organizationUuid } = connection;
+        if (!(await this.keepsModelsInStudio(organizationUuid))) {
+            return this.liveSourceModel.getLiveSourceStoredModels(
+                externalConnectionUuid,
+                trx,
+            );
+        }
+        return toLiveSourceStoredModels(
+            await this.projectModelDocumentModel.findDocumentsForLiveSource(
+                externalConnectionUuid,
+                trx,
+            ),
+            sourceName,
+        );
+    }
+
+    /** Until saves write model documents, a source whose models live in Studio takes none through its settings or as code. */
+    private async assertLiveSourceModelsWritable(
+        connection: ExternalConnection,
+    ): Promise<void> {
+        if (await this.keepsModelsInStudio(connection.organizationUuid)) {
+            throw new ParameterError(
+                "This live source's models are kept in Semantic Studio, so they can't be saved here yet.",
+            );
+        }
     }
 
     /**
@@ -2026,8 +2079,9 @@ export class LiveSourceService extends BaseService {
             getLiveSourceCatalog(connector, current),
         );
         if (catalogChanges.length === 0) return [];
-        const stored = await this.liveSourceModel.getLiveSourceStoredModels(
-            externalConnectionUuid,
+        const stored = await this.findLiveSourceStoredModels(
+            connection,
+            sourceName,
         );
         const toFiles = (state: LiveSourceFieldState) => {
             const { generated, toFile } =
@@ -2139,22 +2193,25 @@ export class LiveSourceService extends BaseService {
         return this.liveSourceModel.withLiveSourceBuildLock(
             externalConnectionUuid,
             async (lockTrx) => {
-                const [sourceName, loaded, stored, storedModels] =
-                    await Promise.all([
-                        this.resolveLiveSourceName(connection, apiSource),
-                        this.liveSourceModel.getLiveSourceFieldState(
-                            externalConnectionUuid,
-                            lockTrx,
-                        ),
-                        // The rule stored now, not the one the caller loaded
-                        this.externalConnectionModel.findByUuid(
-                            externalConnectionUuid,
-                        ),
-                        this.liveSourceModel.getLiveSourceStoredModels(
-                            externalConnectionUuid,
-                            lockTrx,
-                        ),
-                    ]);
+                const sourceName = await this.resolveLiveSourceName(
+                    connection,
+                    apiSource,
+                );
+                const [loaded, stored, storedModels] = await Promise.all([
+                    this.liveSourceModel.getLiveSourceFieldState(
+                        externalConnectionUuid,
+                        lockTrx,
+                    ),
+                    // The rule stored now, not the one the caller loaded
+                    this.externalConnectionModel.findByUuid(
+                        externalConnectionUuid,
+                    ),
+                    this.findLiveSourceStoredModels(
+                        connection,
+                        sourceName,
+                        lockTrx,
+                    ),
+                ]);
                 const storedFieldIds = keepFields
                     ? await this.projectModel.getApiSourceFieldIds(
                           projectUuid,
@@ -2360,14 +2417,15 @@ export class LiveSourceService extends BaseService {
      */
     private async readLiveSourceModelFiles(connection: ExternalConnection) {
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
-        const [sourceName, state, stored] = await Promise.all([
-            this.resolveLiveSourceName(connection, apiSource),
+        const sourceName = await this.resolveLiveSourceName(
+            connection,
+            apiSource,
+        );
+        const [state, stored] = await Promise.all([
             this.liveSourceModel.getLiveSourceFieldState(
                 connection.externalConnectionUuid,
             ),
-            this.liveSourceModel.getLiveSourceStoredModels(
-                connection.externalConnectionUuid,
-            ),
+            this.findLiveSourceStoredModels(connection, sourceName),
         ]);
         return {
             sourceName,
@@ -2477,6 +2535,7 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
+        await this.assertLiveSourceModelsWritable(connection);
         const files = await this.readLiveSourceModelFiles(connection);
         return this.storeLiveSourceModelFile(account, {
             connection,
@@ -2509,6 +2568,7 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
+        await this.assertLiveSourceModelsWritable(connection);
         const files = await this.readLiveSourceModelFiles(connection);
         const { current } = LiveSourceService.findLiveSourceModelFile(
             files,
@@ -2662,6 +2722,7 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
+        await this.assertLiveSourceModelsWritable(connection);
         const saved = (
             await this.liveSourceModel.getLiveSourceStoredModels(connectionUuid)
         )[model];
