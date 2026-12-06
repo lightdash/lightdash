@@ -168,6 +168,9 @@ const createProject = ({
         .select((query) => query.sql.includes('pg_try_advisory_xact_lock(1,'))
         .response({ rows: [{ locked: true }] });
     tracker.on
+        .select('pg_advisory_xact_lock($1, project_id)')
+        .response({ rows: [{}] });
+    tracker.on
         .select((query) => query.sql.includes('pooled_read'))
         .response({ rows: [{}] });
     tracker.on
@@ -472,6 +475,13 @@ describe('ProjectDbtSourcesService: source writes on a small connection pool', (
                             query.bindings.includes(marketingSourceUuid),
                     ),
                 ).toBe(true);
+                expect(
+                    tracker.history.select.filter((query) =>
+                        query.sql.includes(
+                            'pg_advisory_xact_lock($1, project_id)',
+                        ),
+                    ),
+                ).toHaveLength(individualDbtSourceCompile ? 1 : 0);
             });
         },
     );

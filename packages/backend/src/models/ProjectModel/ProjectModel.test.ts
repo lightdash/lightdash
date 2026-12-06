@@ -867,6 +867,7 @@ describe('ProjectModel', () => {
             tracker.on
                 .select(compileLock)
                 .response({ rows: [{ locked: true }] });
+            tracker.on.select('pg_advisory_xact_lock').response({ rows: [{}] });
             tracker.on.insert(table('cached_explores')).response([]);
             tracker.on.select(table('cached_explores')).response([{}]);
             tracker.on
@@ -1004,6 +1005,28 @@ describe('ProjectModel', () => {
             ]);
         });
 
+        test('takes the catalog index lock before locking the cache or deleting the source', async () => {
+            await model.removeDbtSourceAndItsExplores(
+                projectUuid,
+                marketingSourceUuid,
+                'additional',
+            );
+
+            const [transaction] = tracker.history.transactions;
+            expect(transaction.state).toBe('committed');
+            expect(
+                transaction.queries.slice(0, 4).map(({ sql }) => sql),
+            ).toEqual([
+                expect.stringContaining(
+                    'pg_try_advisory_xact_lock(1, project_id)',
+                ),
+                'SELECT pg_advisory_xact_lock($1, project_id) FROM "projects" WHERE project_uuid = $2',
+                expect.stringContaining('insert into "cached_explores"'),
+                expect.stringContaining('for update'),
+            ]);
+            expect(transaction.queries[1].bindings).toEqual([7, projectUuid]);
+        });
+
         test.each([
             { requested: firstSourceUuid, count: 2 },
             { requested: marketingSourceUuid, count: 1 },
@@ -1054,6 +1077,7 @@ describe('ProjectModel', () => {
             tracker.on
                 .select(compileLock)
                 .response({ rows: [{ locked: true }] });
+            tracker.on.select('pg_advisory_xact_lock').response({ rows: [{}] });
             tracker.on.insert(table('cached_explores')).response([]);
             tracker.on.select(table('cached_explores')).response([{}]);
             tracker.on
