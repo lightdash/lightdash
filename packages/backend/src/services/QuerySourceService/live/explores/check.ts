@@ -320,6 +320,72 @@ const getJoinProblems = (
 
 const UNSUPPORTED_KEYS = ['explores', 'additional_dimensions'] as const;
 
+const failModelYaml = (problems: string[]): never => {
+    throw new ParameterError(
+        `This YAML can't be saved: ${problems.join('; ')}`,
+    );
+};
+
+/** Parses a model's YAML and lists what's wrong with it without its catalog table. */
+const checkLiveSourceModelShape = ({
+    yaml,
+    exploreName,
+    sourceName,
+}: {
+    yaml: string;
+    exploreName: string;
+    sourceName: string;
+}): { model: LightdashModel; problems: string[] } => {
+    let model: LightdashModel;
+    try {
+        model = parseLightdashModel(parse(yaml), `${exploreName}.yml`);
+    } catch (error) {
+        return failModelYaml([
+            error instanceof ParseError || error instanceof Error
+                ? error.message
+                : 'it is not valid YAML',
+        ]);
+    }
+
+    const problems: string[] = [];
+    if (model.name !== exploreName) {
+        problems.push(
+            `the model is named "${model.name}", but it must stay "${exploreName}", which saved charts use`,
+        );
+    }
+    if (model.live_source !== sourceName) {
+        problems.push(`live_source must be "${sourceName}"`);
+    }
+    UNSUPPORTED_KEYS.forEach((key) => {
+        if (model[key] !== undefined) {
+            problems.push(`a live source model can't have ${key}`);
+        }
+    });
+    model.dimensions.forEach((dimension) => {
+        if (dimension.additional_dimensions !== undefined) {
+            problems.push(
+                `dimension "${dimension.name}" can't have additional_dimensions in a live source model`,
+            );
+        }
+    });
+    return { model, problems };
+};
+
+/**
+ * Checks YAML for a model whose table the live source's catalog doesn't
+ * know yet, as before its first Refresh: what can be checked without the
+ * table. The build uses it once a Refresh finds the table.
+ */
+export const checkUnrefreshedLiveSourceModelYaml = (args: {
+    yaml: string;
+    exploreName: string;
+    sourceName: string;
+}): LightdashModel => {
+    const { model, problems } = checkLiveSourceModelShape(args);
+    problems.push(...getCustomSqlProblems(model, toFields(model)));
+    return problems.length > 0 ? failModelYaml(problems) : model;
+};
+
 /**
  * Parses and checks YAML saved for one model of a live source. Returns the
  * model, or throws a ParameterError listing every problem.
@@ -346,46 +412,14 @@ export const checkLiveSourceModelYaml = ({
     /** The explore names of the source's other models, which joins may name. */
     joinable?: string[];
 }): LightdashModel => {
-    const fail = (problems: string[]): never => {
-        throw new ParameterError(
-            `This YAML can't be saved: ${problems.join('; ')}`,
-        );
-    };
-    let model: LightdashModel;
-    try {
-        model = parseLightdashModel(parse(yaml), `${exploreName}.yml`);
-    } catch (error) {
-        return fail([
-            error instanceof ParseError || error instanceof Error
-                ? error.message
-                : 'it is not valid YAML',
-        ]);
-    }
-
-    const problems: string[] = [];
-    if (model.name !== exploreName) {
-        problems.push(
-            `the model is named "${model.name}", but it must stay "${exploreName}", which saved charts use`,
-        );
-    }
-    if (model.live_source !== sourceName) {
-        problems.push(`live_source must be "${sourceName}"`);
-    }
+    const { model, problems } = checkLiveSourceModelShape({
+        yaml,
+        exploreName,
+        sourceName,
+    });
     if (model.sql_from !== table.name) {
         problems.push(`sql_from must be "${table.name}"`);
     }
-    UNSUPPORTED_KEYS.forEach((key) => {
-        if (model[key] !== undefined) {
-            problems.push(`a live source model can't have ${key}`);
-        }
-    });
-    model.dimensions.forEach((dimension) => {
-        if (dimension.additional_dimensions !== undefined) {
-            problems.push(
-                `dimension "${dimension.name}" can't have additional_dimensions in a live source model`,
-            );
-        }
-    });
 
     const fields = toFields(model);
     const currentFields = toFields(current);
@@ -425,5 +459,5 @@ export const checkLiveSourceModelYaml = ({
     if (kind === 'reports') {
         problems.push(...getRegroupProblems(fields, columns));
     }
-    return problems.length > 0 ? fail(problems) : model;
+    return problems.length > 0 ? failModelYaml(problems) : model;
 };

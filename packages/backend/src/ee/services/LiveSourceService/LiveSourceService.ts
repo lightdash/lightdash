@@ -111,6 +111,7 @@ import {
 } from '../../../services/QuerySourceService/live/explores/build';
 import {
     checkLiveSourceModelYaml,
+    checkUnrefreshedLiveSourceModelYaml,
     getMissingUpstreamFields,
 } from '../../../services/QuerySourceService/live/explores/check';
 import { diffLiveSourceModelFiles } from '../../../services/QuerySourceService/live/explores/diff';
@@ -2358,9 +2359,13 @@ export class LiveSourceService extends BaseService {
      * What a live source's model files are made from: its catalog, its
      * explores in use with their generated YAML, and the YAML people saved.
      */
-    private async readLiveSourceModelFiles(connection: ExternalConnection) {
+    private async readLiveSourceModelFiles(
+        connection: ExternalConnection,
+        /** A model to count as in use, as an uploaded one is. */
+        { inUse }: { inUse?: string } = {},
+    ) {
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
-        const [sourceName, state, stored] = await Promise.all([
+        const [sourceName, loaded, stored] = await Promise.all([
             this.resolveLiveSourceName(connection, apiSource),
             this.liveSourceModel.getLiveSourceFieldState(
                 connection.externalConnectionUuid,
@@ -2369,8 +2374,30 @@ export class LiveSourceService extends BaseService {
                 connection.externalConnectionUuid,
             ),
         ]);
+        const state =
+            inUse === undefined
+                ? loaded
+                : {
+                      ...loaded,
+                      explores: {
+                          ...loaded.explores,
+                          [inUse]: {
+                              ...getLiveExploreEdit(loaded.explores, inUse),
+                              inUse: true,
+                          },
+                      },
+                  };
         return {
             sourceName,
+            refreshed: hasLiveRefresh(loaded),
+            /** Whether `inUse` was off before this read turned it on. */
+            switchedOn:
+                inUse !== undefined &&
+                getLiveSourceModels(apiSource.connector, loaded).some(
+                    ({ name, onByDefault }) =>
+                        name === inUse &&
+                        !isLiveExploreInUse(loaded.explores, name, onByDefault),
+                ),
             ...LiveSourceService.toLiveSourceModelFiles({
                 connector: apiSource.connector,
                 sourceName,
@@ -2509,13 +2536,40 @@ export class LiveSourceService extends BaseService {
             projectUuid,
             connectionUuid,
         );
-        const files = await this.readLiveSourceModelFiles(connection);
+        // An uploaded model is in use, so a project restored from files shows it
+        const files = await this.readLiveSourceModelFiles(connection, {
+            inUse: model,
+        });
+        const known = files.generated.some((each) => each.model === model);
+        if (!known && !files.refreshed) {
+            return this.storeUnrefreshedLiveSourceModelFile(account, {
+                connection,
+                sourceName: files.sourceName,
+                model,
+                yaml,
+            });
+        }
+        if (!known) {
+            throw new NotFoundError(
+                `This live source's catalog has no table for "${model}"; Refresh it, then upload again`,
+            );
+        }
         const { current } = LiveSourceService.findLiveSourceModelFile(
             files,
             model,
         );
         if (current.yaml.trimEnd() === yaml.trimEnd()) {
-            return { action: PromotionAction.NO_CHANGES, warnings: [] };
+            if (!files.switchedOn) {
+                return { action: PromotionAction.NO_CHANGES, warnings: [] };
+            }
+            // The generated YAML stays unstored, so it keeps picking up new defaults
+            await this.saveLiveSourceModelAndRebuild(
+                connection,
+                model,
+                undefined,
+                { switchOn: true },
+            );
+            return { action: PromotionAction.UPDATE, warnings: [] };
         }
         const saved = await this.storeLiveSourceModelFile(account, {
             connection,
@@ -2523,6 +2577,7 @@ export class LiveSourceService extends BaseService {
             model,
             yaml,
             source: 'as_code',
+            switchOn: files.switchedOn,
         });
         const [diff] = diffLiveSourceModelFiles([current], [saved]);
         const touched = (diff?.fields ?? [])
@@ -2553,6 +2608,80 @@ export class LiveSourceService extends BaseService {
         return {
             action: PromotionAction.UPDATE,
             warnings: [...used, ...missing],
+        };
+    }
+
+    /**
+     * Stores YAML uploaded for a model whose table the catalog doesn't know
+     * yet, before the live source's first Refresh, so a project restored
+     * from files keeps it: checked as far as it can be without the table,
+     * and built once a Refresh finds the table.
+     */
+    private async storeUnrefreshedLiveSourceModelFile(
+        account: RegisteredAccount,
+        {
+            connection,
+            sourceName,
+            model,
+            yaml,
+        }: {
+            connection: ExternalConnection;
+            sourceName: string;
+            model: string;
+            yaml: string;
+        },
+    ): Promise<{
+        action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
+        warnings: string[];
+    }> {
+        checkUnrefreshedLiveSourceModelYaml({
+            yaml,
+            exploreName: getLiveExploreName(sourceName, model),
+            sourceName,
+        });
+        const before = (
+            await this.liveSourceModel.getLiveSourceStoredModels(
+                connection.externalConnectionUuid,
+            )
+        )[model];
+        if (before?.yaml.trimEnd() === yaml.trimEnd()) {
+            return { action: PromotionAction.NO_CHANGES, warnings: [] };
+        }
+        await this.saveLiveSourceModelAndRebuild(
+            connection,
+            model,
+            { yaml, lastEdit: LiveSourceService.toModelEditor(account) },
+            { switchOn: true },
+        );
+        await this.liveSourceModel.recordLiveSourceModelChanges({
+            externalConnectionUuid: connection.externalConnectionUuid,
+            source: 'as_code',
+            userUuid: account.user.id,
+            changes: [
+                {
+                    model,
+                    contentBefore: before?.yaml ?? null,
+                    contentAfter: yaml,
+                },
+            ],
+        });
+        return {
+            action: PromotionAction.UPDATE,
+            warnings: [
+                `${model}.yml: saved before the live source's first Refresh, which checks it against the table it reads`,
+            ],
+        };
+    }
+
+    /** Who saved a model, as its last edit records them. */
+    private static toModelEditor(
+        account: RegisteredAccount,
+    ): LiveSourceFieldEditor {
+        return {
+            userUuid: account.user.id,
+            userName:
+                `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
+            at: new Date().toISOString(),
         };
     }
 
@@ -2590,6 +2719,7 @@ export class LiveSourceService extends BaseService {
             model,
             yaml,
             source,
+            switchOn = false,
         }: {
             connection: ExternalConnection;
             files: Awaited<
@@ -2598,6 +2728,8 @@ export class LiveSourceService extends BaseService {
             model: string;
             yaml: string;
             source: LiveSourceModelChangeSource;
+            /** Turns the explore on, for an upload of one that was off. */
+            switchOn?: boolean;
         },
     ): Promise<LiveSourceStoredModelFile> {
         const connectionUuid = connection.externalConnectionUuid;
@@ -2618,17 +2750,12 @@ export class LiveSourceService extends BaseService {
                 .filter((each) => each.model !== model)
                 .map(({ exploreName }) => exploreName),
         });
-        const lastEdit: LiveSourceFieldEditor = {
-            userUuid: account.user.id,
-            userName:
-                `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
-            at: new Date().toISOString(),
-        };
+        const lastEdit = LiveSourceService.toModelEditor(account);
         await this.saveLiveSourceModelAndRebuild(
             connection,
             model,
             { yaml, lastEdit },
-            file.exploreName,
+            { checked: file.exploreName, switchOn },
         );
         await this.liveSourceModel.recordLiveSourceModelChanges({
             externalConnectionUuid: connectionUuid,
@@ -2697,19 +2824,52 @@ export class LiveSourceService extends BaseService {
     private async saveLiveSourceModelAndRebuild(
         connection: ExternalConnection,
         model: string,
-        stored: LiveSourceStoredModel | null,
-        checked?: string,
+        /** The YAML to store; null removes it, undefined keeps what's stored. */
+        stored: LiveSourceStoredModel | null | undefined,
+        {
+            checked,
+            switchOn = false,
+        }: {
+            /** An explore whose local SQL to check after the rebuild. */
+            checked?: string;
+            /** Turns the model's explore on. */
+            switchOn?: boolean;
+        } = {},
     ): Promise<void> {
         const apiSource = LiveSourceService.getLiveSourceSettings(connection);
         await this.liveSourceModel.withLiveSourceBuildLock(
             connection.externalConnectionUuid,
             async (trx) => {
-                await this.liveSourceModel.saveLiveSourceStoredModel(
-                    connection.externalConnectionUuid,
-                    model,
-                    stored,
-                    trx,
-                );
+                if (stored !== undefined) {
+                    await this.liveSourceModel.saveLiveSourceStoredModel(
+                        connection.externalConnectionUuid,
+                        model,
+                        stored,
+                        trx,
+                    );
+                }
+                if (switchOn) {
+                    await this.liveSourceModel.updateLiveSourceEdits(
+                        connection.externalConnectionUuid,
+                        (current) => ({
+                            scan: current.scan,
+                            fields: current.fields,
+                            explores: {
+                                ...current.explores,
+                                [model]: {
+                                    ...getLiveExploreEdit(
+                                        current.explores,
+                                        model,
+                                    ),
+                                    inUse: true,
+                                },
+                            },
+                        }),
+                        trx,
+                    );
+                }
+                // A source not yet connected has no explores; connecting builds them
+                if (!connection.hasSecret) return;
                 const explores = await this.rebuildApiSourceExplores(
                     connection,
                     apiSource,
