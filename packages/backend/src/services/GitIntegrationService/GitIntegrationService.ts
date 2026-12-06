@@ -38,7 +38,7 @@ import {
     PullRequestSource,
     QueryExecutionContext,
     RegisteredAccount,
-    resolveCustomDimensionWritebackColumn,
+    resolveCustomDimensionWriteback,
     resolveCustomMetricWritebackColumn,
     SavedChart,
     SessionUser,
@@ -49,7 +49,6 @@ import {
     VizColumn,
     WarehouseSqlBuilder,
     Writeback,
-    WritebackColumn,
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import * as yaml from 'js-yaml';
@@ -720,7 +719,7 @@ Affected charts:
         };
     }
 
-    private createColumnResolver(
+    private createWritebackResolver(
         projectUuid: UUID,
         getExplore: (
             table: string,
@@ -729,17 +728,22 @@ Affected charts:
     ) {
         return <T extends { table: string }>(
             fields: T[],
-            resolveColumn: (explore: Explore, field: T) => WritebackColumn,
+            resolveField: (
+                explore: Explore,
+                field: T,
+            ) => Writeback<T> | Promise<Writeback<T>>,
         ): Promise<ResolvedWriteback<T>[]> =>
             Promise.all(
                 fields.map(async (field) => {
                     const explore = await getExplore(field.table);
-                    const column = resolveColumn(explore, field);
+                    const writeback = await resolveField(explore, field);
                     if (!useCompiledTargets) {
                         return {
-                            field,
-                            column,
-                            target: { kind: 'legacy', table: column.model },
+                            ...writeback,
+                            target: {
+                                kind: 'legacy',
+                                table: writeback.column.model,
+                            },
                         };
                     }
                     const rootTable = GitIntegrationService.getRootTableName(
@@ -747,8 +751,7 @@ Affected charts:
                         field.table,
                     );
                     return {
-                        field,
-                        column,
+                        ...writeback,
                         target: {
                             kind: 'compiled',
                             table: field.table,
@@ -764,6 +767,36 @@ Affected charts:
             );
     }
 
+    private resolveDimensionWritebacks(
+        projectUuid: UUID,
+        fields: CustomDimension[],
+        getExplore: ((table: string) => Promise<Explore>) | undefined,
+        useCompiledTargets: boolean,
+    ) {
+        const findModelExplore = useCompiledTargets
+            ? async (name: string) => {
+                  try {
+                      const explore =
+                          await this.projectModel.getExploreFromCache(
+                              projectUuid,
+                              name,
+                          );
+                      return isExploreError(explore) ? undefined : explore;
+                  } catch (error) {
+                      if (error instanceof NotFoundError) return undefined;
+                      throw error;
+                  }
+              }
+            : undefined;
+        return this.createWritebackResolver(
+            projectUuid,
+            getExplore,
+            useCompiledTargets,
+        )(fields, (explore, field) =>
+            resolveCustomDimensionWriteback(explore, field, findModelExplore),
+        );
+    }
+
     private async resolveWritebacks(
         projectUuid: UUID,
         fields: WritebackFields,
@@ -775,25 +808,29 @@ Affected charts:
                 `No custom ${fields.fieldType === 'customDimensions' ? 'dimension' : 'metric'}s found`,
             );
         }
-        const resolve = this.createColumnResolver(
-            projectUuid,
-            getExplore,
-            useCompiledTargets,
-        );
         return fields.fieldType === 'customDimensions'
             ? {
                   fieldType: 'customDimensions',
-                  items: await resolve(
+                  items: await this.resolveDimensionWritebacks(
+                      projectUuid,
                       fields.fields,
-                      resolveCustomDimensionWritebackColumn,
+                      getExplore,
+                      useCompiledTargets,
                   ),
               }
             : {
                   fieldType: 'customMetrics',
-                  items: await resolve(
-                      fields.fields,
-                      resolveCustomMetricWritebackColumn,
-                  ),
+                  items: await this.createWritebackResolver(
+                      projectUuid,
+                      getExplore,
+                      useCompiledTargets,
+                  )(fields.fields, (explore, field) => ({
+                      field,
+                      column: resolveCustomMetricWritebackColumn(
+                          explore,
+                          field,
+                      ),
+                  })),
               };
     }
 
@@ -1354,11 +1391,12 @@ Affected charts:
             yamlQuoteChar,
             source,
         );
-        const writebacks = await this.createColumnResolver(
+        const writebacks = await this.resolveDimensionWritebacks(
             projectUuid,
+            customDimensions,
             getExplore,
             sourceContext !== undefined,
-        )(customDimensions, resolveCustomDimensionWritebackColumn);
+        );
         const targets = GitIntegrationService.getWritebackTargets(writebacks);
         const files = await this.openYamlFiles(
             { ...gitProps, projectUuid, branch: gitProps.mainBranch },

@@ -7,7 +7,13 @@ import {
 } from '../types/field';
 import { type AdditionalMetric } from '../types/metricQuery';
 import { getItemId } from '../utils/item';
-import { parseAllReferences } from './exploreCompiler';
+import {
+    getAllReferences,
+    getParsedReference,
+    lightdashVariablePattern,
+    parseAllReferences,
+} from './exploreCompiler';
+import { getReferencedTable } from './referenceLookup';
 
 /** The dbt YAML column that holds a field's definition once written back. */
 export type WritebackColumn = {
@@ -177,4 +183,123 @@ export const resolveCustomDimensionWritebackColumn = (
         );
     }
     return resolveWritebackColumn(explore, dimension.table, host.name);
+};
+
+const hasAllocatedName = (explore: Explore, table: CompiledTable) =>
+    table.originalName !== undefined &&
+    (table.canonicalName !== undefined || table.name === explore.baseTable) &&
+    table.originalName !== (table.canonicalName ?? table.name);
+
+export const resolveCustomDimensionWriteback = async (
+    explore: Explore,
+    field: CustomDimension,
+    findModelExplore?: (table: string) => Promise<Explore | undefined>,
+): Promise<CustomDimensionWriteback> => {
+    const column = resolveCustomDimensionWritebackColumn(explore, field);
+    if (!findModelExplore) return { field, column };
+
+    const table = getWritebackTable(explore, field.table);
+    const model = getRootTable(explore, table);
+    const sql = isCustomBinDimension(field) ? column.sql : field.sql;
+    const references = getAllReferences(sql)
+        .filter((ref) => ref !== 'TABLE')
+        .map((ref) => {
+            const { refTable } = getParsedReference(ref, field.table);
+            return {
+                refTable,
+                referenced: getReferencedTable(refTable, explore.tables),
+            };
+        });
+    if (
+        !hasAllocatedName(explore, model) &&
+        !references.some(({ refTable, referenced }) =>
+            referenced
+                ? hasAllocatedName(explore, getRootTable(explore, referenced))
+                : refTable.includes('__'),
+        )
+    ) {
+        return { field, column };
+    }
+
+    const modelTableName = model.canonicalName ?? model.name;
+    let modelExplore: Explore | undefined;
+    if (explore.name === modelTableName && explore.baseTable === model.name) {
+        modelExplore = explore;
+    } else if (
+        references.some(({ referenced }) => referenced && referenced !== table)
+    ) {
+        modelExplore = await findModelExplore(modelTableName);
+    }
+    const sourceSql = sql.replace(
+        lightdashVariablePattern,
+        (token: string, ref: string) => {
+            if (ref === 'TABLE') return token;
+            const { refTable, refName } = getParsedReference(ref, field.table);
+            const referenced = getReferencedTable(refTable, explore.tables);
+            const cannotResolve = () =>
+                new ParameterError(
+                    `Custom dimension "${field.name}" cannot be written back. Field "${refTable}.${refName}" is not available in model "${column.model}" or its joins.`,
+                );
+            if (!referenced?.dimensions[refName]) throw cannotResolve();
+
+            if (referenced === table) {
+                if (ref === refName) return token;
+                const requiresRelativeReference =
+                    table.nestedFrom ||
+                    modelExplore !== explore ||
+                    modelExplore.joinedTables.some(
+                        (join) => join.table === column.model,
+                    );
+                if (
+                    !refName.includes('.') &&
+                    (requiresRelativeReference ||
+                        hasAllocatedName(explore, model))
+                ) {
+                    return `\${${refName}}`;
+                }
+                if (requiresRelativeReference) throw cannotResolve();
+                return `\${${column.model}.${refName}}`;
+            }
+            if (
+                referenced === model &&
+                !modelExplore?.joinedTables.some(
+                    (join) => join.table === column.model,
+                )
+            ) {
+                return `\${${column.model}.${refName}}`;
+            }
+
+            const matchingJoins =
+                modelExplore?.joinedTables.filter(({ table: joinedTable }) => {
+                    const candidate = modelExplore.tables[joinedTable];
+                    return (
+                        candidate?.dimensions[refName] &&
+                        (candidate === referenced ||
+                            (!referenced.nestedFrom &&
+                                referenced.dbtModelUniqueId !== undefined &&
+                                referenced.dbtSourceUuid !== undefined &&
+                                candidate.dbtModelUniqueId ===
+                                    referenced.dbtModelUniqueId &&
+                                candidate.dbtSourceUuid ===
+                                    referenced.dbtSourceUuid))
+                    );
+                }) ?? [];
+            const join =
+                matchingJoins.find(
+                    (candidate) => candidate.table === referenced.name,
+                ) ??
+                (referenced.name === explore.baseTable &&
+                matchingJoins.length === 1
+                    ? matchingJoins[0]
+                    : undefined);
+            if (!join) throw cannotResolve();
+            return modelExplore === explore
+                ? token
+                : `\${${join.table}.${refName}}`;
+        },
+    );
+
+    return isCustomBinDimension(field)
+        ? { field, column: { ...column, sql: sourceSql } }
+        : { field: { ...field, sql: sourceSql }, column };
 };

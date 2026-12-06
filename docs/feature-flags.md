@@ -1041,11 +1041,14 @@ sources.
 
 With the flag on, Explore write-back opens its pull request in the source that
 owns the model of each custom field. It edits that model's YAML file when
-multiple sources use the same model name. Additional Lightdash YAML sources on
-Bitbucket Cloud support custom field previews and write-back. A model of the
-primary source, or a model without a source, uses the project's own dbt
-connection. With the flag off, Explore write-back is refused on a project with
-more than one git-backed dbt source.
+multiple sources use the same model name. The preview and the pull request use
+source-local field references and the aliases declared by the model's joins.
+If the model cannot reach a referenced field through its own joins, the preview
+explains the missing reference and write-back refuses the field. Additional
+Lightdash YAML sources on Bitbucket Cloud support custom field previews and
+write-back. A model of the primary source, or a model without a source, uses
+the project's own dbt connection. With the flag off, Explore write-back is
+refused on a project with more than one git-backed dbt source.
 
 With the flag on, a project can mix dbt sources and Lightdash YAML sources. The
 primary source or an additional source can be a Lightdash YAML project. A
