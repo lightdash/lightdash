@@ -3343,6 +3343,49 @@ describe('LiveSourceService live source explores', () => {
                 ).not.toHaveBeenCalled();
             });
 
+            it('builds a model stored while the source was not connected once it connects', async () => {
+                const {
+                    service,
+                    connectionService,
+                    externalConnectionModel,
+                    projectModel,
+                } = buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await upload(
+                    service,
+                    stringify({
+                        ...parse(generated.yaml),
+                        label: 'Product events',
+                    }),
+                );
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).not.toHaveBeenCalled();
+                respondToScan('ok');
+                externalConnectionModel.update.mockResolvedValue(
+                    posthogConnection(),
+                );
+
+                await connectionService.update(account, 'proj-1', 'conn-1', {
+                    secret: 'phx_token',
+                });
+
+                const explores =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(-1)[2];
+                expect(
+                    explores.find(
+                        ({ name }: { name: string }) =>
+                            name === 'product_analytics_events',
+                    ),
+                ).toMatchObject({ label: 'Product events' });
+            });
+
             describe('a model before the first Refresh finds its table', () => {
                 const personsYaml = (overrides: object = {}) =>
                     stringify({
