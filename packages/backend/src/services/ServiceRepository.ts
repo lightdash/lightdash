@@ -282,6 +282,7 @@ interface ServiceManifest {
     externalConnectionService: unknown;
     liveSourceService: unknown;
     externalConnectionCoderService: unknown;
+    liveSourceCoderService: unknown;
     instanceConfigurationService: unknown;
     managedAgentService: unknown;
     mobilePushNotificationService: unknown;
@@ -2602,6 +2603,12 @@ export class ServiceRepository
         ExternalConnectionCoderServiceImplT,
     >(): ExternalConnectionCoderServiceImplT {
         return this.getService('externalConnectionCoderService');
+    }
+
+    public getLiveSourceCoderService<
+        LiveSourceCoderServiceImplT,
+    >(): LiveSourceCoderServiceImplT {
+        return this.getService('liveSourceCoderService');
     }
 
     public getInstanceConfigurationService<
