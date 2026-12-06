@@ -852,6 +852,24 @@ describe('comment notifications', () => {
             );
         });
 
+        it('send everything waiting in one email when the job runs late', async () => {
+            await service.raise(mentionIn('first', EDITOR));
+            await handleEvents();
+            await transaction.raw(
+                `UPDATE ${NotificationMessagesTableName} SET created_at = now() - interval '6 minutes' WHERE user_uuid = ?`,
+                [EDITOR],
+            );
+            await service.raise(mentionIn('second', EDITOR));
+            await handleEvents();
+
+            await closeWindows();
+
+            expect(channel.sent.map(({ contents }) => contents.length)).toEqual(
+                [2],
+            );
+            expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+        });
+
         it('put a mention that arrives while sending in the next email', async () => {
             await service.raise(mentionIn('first', EDITOR));
             await runQueuedJobs();

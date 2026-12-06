@@ -39,7 +39,8 @@ in-app always comes first is in
   only when the event is handled. A job sends everything waiting, so one that runs
   late sends a single email. A message that arrives while a job runs gets a job of
   its own, because Graphile queues a new job rather than reuse a running one's
-  key. A message whose job could not be queued waits for the recipient's next one.
+  key. A message whose job could not be queued, or failed every attempt before
+  the claim, waits for the recipient's next one.
 - **`raise` is not transactional.** An event is lost if the process stops between
   saving the content and queueing the job. Accepted, because no notification here
   is critical; one that is needs its job queued in the same transaction.

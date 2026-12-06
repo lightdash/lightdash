@@ -191,10 +191,7 @@ export class NotificationsService extends BaseService {
         );
     }
 
-    /**
-     * Sends everything waiting. A message that arrives once this job is running
-     * gets its own job, because Graphile does not reuse a running job's key.
-     */
+    /** Sends everything waiting; a message arriving mid-run gets a new job, as Graphile won't reuse a running job's key. */
     async sendDigest({
         organizationUuid,
         userUuid,
