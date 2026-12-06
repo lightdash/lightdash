@@ -173,7 +173,11 @@ let transaction: Knex.Transaction;
 let service: NotificationsService;
 let channel: RecordingChannel;
 let queuedJobs: HandleNotificationEventPayload[];
-let digests: { key: NotificationDigestKey; runAt: Date }[];
+let digests: {
+    key: NotificationDigestKey;
+    runAt: Date;
+    mode: 'join' | 'set';
+}[];
 let queueIsDown: boolean;
 let dashboard: DashboardDAO;
 let deleted: { comment: boolean; dashboard: boolean };
@@ -218,8 +222,8 @@ beforeEach(async () => {
                 queuedJobs.push(payload as HandleNotificationEventPayload);
                 return { jobId: 'job' };
             },
-            scheduleNotificationDigest: async (key, runAt) => {
-                digests.push({ key, runAt });
+            scheduleNotificationDigest: async (key, runAt, mode) => {
+                digests.push({ key, runAt, mode });
                 return { jobId: 'digest' };
             },
         },
@@ -817,8 +821,8 @@ describe('comment notifications', () => {
             expect(sentTo()).toEqual([]);
             expect(await storedStatuses()).toEqual({ [EDITOR]: 'waiting' });
             expect(digests).toEqual([
-                { key: expectedKey, runAt: expect.any(Date) },
-                { key: expectedKey, runAt: expect.any(Date) },
+                { key: expectedKey, runAt: expect.any(Date), mode: 'join' },
+                { key: expectedKey, runAt: expect.any(Date), mode: 'join' },
             ]);
             const [first] = digests;
             expect(first.runAt.getTime() - before).toBeGreaterThanOrEqual(
@@ -915,9 +919,11 @@ describe('comment notifications', () => {
             const [waiting] = await transaction(
                 NotificationMessagesTableName,
             ).where({ user_uuid: EDITOR, status: 'waiting' });
-            expect(digests[digests.length - 1].runAt.getTime()).toBe(
-                waiting.created_at.getTime() + 5 * 60_000,
-            );
+            // Moves a job a later mention may have opened, back to this window's close
+            expect(digests[digests.length - 1]).toMatchObject({
+                runAt: new Date(waiting.created_at.getTime() + 5 * 60_000),
+                mode: 'set',
+            });
 
             await closeWindows();
             expect(channel.sent.map(({ contents }) => contents.length)).toEqual(

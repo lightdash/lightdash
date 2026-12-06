@@ -181,7 +181,7 @@ export class NotificationsService extends BaseService {
                         notificationUuid,
                         event: { ...event, recipients: { [userUuid]: reason } },
                     });
-                    await this.scheduleDigest(digest, new Date());
+                    await this.scheduleDigest(digest, new Date(), 'join');
                 },
             ),
         );
@@ -204,7 +204,7 @@ export class NotificationsService extends BaseService {
         );
         // Early after a retry or clock drift: send when the window closes instead
         if (closesAt > new Date()) {
-            await this.scheduleDigest(digest, allWaiting[0].createdAt);
+            await this.scheduleDigest(digest, allWaiting[0].createdAt, 'set');
             return;
         }
         const waiting = allWaiting.filter(
@@ -270,7 +270,7 @@ export class NotificationsService extends BaseService {
         );
         // Only after this window is recorded, so a failing run cannot queue itself again
         if (nextWindow) {
-            await this.scheduleDigest(digest, nextWindow.createdAt);
+            await this.scheduleDigest(digest, nextWindow.createdAt, 'set');
         }
     }
 
@@ -285,10 +285,12 @@ export class NotificationsService extends BaseService {
     private async scheduleDigest(
         digest: NotificationDigestKey,
         opensAt: Date,
+        mode: 'join' | 'set',
     ): Promise<void> {
         await this.schedulerClient.scheduleNotificationDigest(
             digest,
             this.getDigestCloseTime(digest, opensAt),
+            mode,
         );
     }
 

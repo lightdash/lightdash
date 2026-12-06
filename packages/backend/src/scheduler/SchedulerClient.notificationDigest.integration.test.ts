@@ -67,11 +67,16 @@ describe('notification digest jobs with PostgreSQL', () => {
 
     it('keeps the first run time when more messages arrive for the same recipient', async () => {
         const firstRunAt = minutesFromNow(5);
-        await client.scheduleNotificationDigest(recipient, firstRunAt);
-        await client.scheduleNotificationDigest(recipient, minutesFromNow(7));
+        await client.scheduleNotificationDigest(recipient, firstRunAt, 'join');
+        await client.scheduleNotificationDigest(
+            recipient,
+            minutesFromNow(7),
+            'join',
+        );
         await client.scheduleNotificationDigest(
             { ...recipient, userUuid: randomUUID() },
             minutesFromNow(8),
+            'join',
         );
 
         const jobs = await digestJobs();
@@ -80,15 +85,33 @@ describe('notification digest jobs with PostgreSQL', () => {
         expect(jobs[0].run_at.getTime()).toBe(firstRunAt.getTime());
     });
 
+    it('moves the pending run time to an earlier one when set', async () => {
+        await client.scheduleNotificationDigest(
+            recipient,
+            minutesFromNow(9),
+            'join',
+        );
+        const windowCloses = minutesFromNow(2);
+        await client.scheduleNotificationDigest(recipient, windowCloses, 'set');
+
+        const jobs = await digestJobs();
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0].run_at.getTime()).toBe(windowCloses.getTime());
+    });
+
     it('queues a new job when the earlier one is already sending', async () => {
-        await client.scheduleNotificationDigest(recipient, minutesFromNow(0));
+        await client.scheduleNotificationDigest(
+            recipient,
+            minutesFromNow(0),
+            'join',
+        );
         await utils.withPgClient((pg) =>
             pg.query(
                 `UPDATE "${schema}".jobs SET locked_at = now(), locked_by = 'worker'`,
             ),
         );
         const nextRunAt = minutesFromNow(5);
-        await client.scheduleNotificationDigest(recipient, nextRunAt);
+        await client.scheduleNotificationDigest(recipient, nextRunAt, 'join');
 
         const jobs = await digestJobs();
         expect(jobs).toHaveLength(2);
