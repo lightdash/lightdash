@@ -108,6 +108,27 @@ export const validateParameterReferences = (
         // but a model-prefixed parameter does (e.g. `model.attribution_source`),
         // surface the correct full reference so the user knows what to write.
         const hints = missingParameters.reduce<string[]>((acc, missing) => {
+            const parts = availableParameters.filter((p) =>
+                p.startsWith(`${missing}.`),
+            );
+            if (parts.length > 0) {
+                acc.push(
+                    `"${missing}" can't be used on its own — use ${parts
+                        .map((p) => `\${lightdash.parameters.${p}}`)
+                        .join(' or ')}`,
+                );
+                return acc;
+            }
+            const [base, part] = missing.split('.');
+            if (
+                (part === 'start' || part === 'end') &&
+                availableParameters.includes(base)
+            ) {
+                acc.push(
+                    `"${base}" has no .${part}: only date_range parameters have .start and .end`,
+                );
+                return acc;
+            }
             if (missing.includes('.')) return acc;
             const matches = availableParameters.filter((p) =>
                 p.endsWith(`.${missing}`),
@@ -142,12 +163,28 @@ export const validateParameterReferences = (
 export const getAvailableParameterNames = (
     projectParameters: Record<string, LightdashProjectParameter> | undefined,
     exploreParameters: Record<string, LightdashProjectParameter> | undefined,
-): string[] =>
-    mergeReservedNames(
-        Object.keys(projectParameters || {}).concat(
-            Object.keys(exploreParameters || {}),
-        ),
+): string[] => {
+    const exploreNames = Object.keys(exploreParameters || {});
+    // A date_range parameter is only read through its two ends
+    const projectNames = Object.entries(projectParameters || {}).flatMap(
+        ([name, definition]) =>
+            definition.type === 'date_range'
+                ? [`${name}.start`, `${name}.end`]
+                : [name],
     );
+    const clashes = projectNames.filter((name) => exploreNames.includes(name));
+    if (clashes.length > 0) {
+        throw new CompileError(
+            `Parameter references ${clashes
+                .map((name) => `"${name}"`)
+                .join(
+                    ', ',
+                )} are ambiguous: they name both a date_range parameter's end and a model parameter. Rename one of them.`,
+            {},
+        );
+    }
+    return mergeReservedNames(projectNames.concat(exploreNames));
+};
 
 /** Whether any reference is a reserved (system-owned) parameter. */
 export const hasReservedParameterReference = (

@@ -23877,6 +23877,7 @@ Use a metric's default time dimension unless the user asks for a different one.
                                     "string",
                                     "number",
                                     "date",
+                                    "date_range",
                                   ],
                                   "type": "string",
                                 },

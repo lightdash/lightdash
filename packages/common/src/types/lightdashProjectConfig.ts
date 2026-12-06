@@ -29,8 +29,8 @@ export const isLightdashParameterOption = (
 export type LightdashProjectParameter = {
     label: string;
     description?: string;
-    type?: 'string' | 'number' | 'date'; // defaults to 'string' for backwards compatibility
-    default?: ParameterValue; // for `type: date`, `today` and `N days|weeks|months|years ago` resolve to a date at query time
+    type?: 'string' | 'number' | 'date' | 'date_range'; // defaults to 'string' for backwards compatibility
+    default?: ParameterValue; // for `type: date`, `today` and `N days|weeks|months|years ago` resolve to a date at query time; for `type: date_range`, a date filter such as `inThePast 14 days`
     multiple?: boolean; // the parameter input will be a multi select
     allow_custom_values?: boolean; // allows users to input custom values beyond predefined options
     options?: string[] | number[] | LightdashParameterOption[]; // hardcoded options - string/number arrays or label+value pairs
