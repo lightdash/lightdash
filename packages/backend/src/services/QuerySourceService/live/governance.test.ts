@@ -142,7 +142,7 @@ describe('live query governance', async () => {
             const fromSql = refusalOf(() =>
                 governLiveQuery({
                     explore: withoutRegion,
-                    reads: getLqlReads(select),
+                    reads: getLqlReads(select, withoutRegion),
                 }),
             );
             const fromExplorer = refusalOf(() =>
@@ -161,6 +161,28 @@ describe('live query governance', async () => {
             );
             expect(fromExplorer.message).toBe(fromSql.message);
             expect(fromSql.data).toMatchObject({
+                liveSourceErrorCode: 'live_source.refused.unknown_field',
+            });
+        });
+
+        it('reads a plain column name as its field, and refuses one the user cannot see as unknown', async () => {
+            const select = validateLqlStatement(
+                await parseLql(
+                    `SELECT stage_name FROM live.salesforce_opportunities WHERE region__c = 'EMEA'`,
+                ),
+            );
+            const refusal = refusalOf(() =>
+                governLiveQuery({
+                    explore: withoutRegion,
+                    reads: getLqlReads(select, withoutRegion),
+                }),
+            );
+
+            expect(getLqlReads(select, OPPORTUNITIES).fieldIds).toEqual([
+                'salesforce_opportunities_stage_name',
+                'salesforce_opportunities_region__c',
+            ]);
+            expect(refusal.data).toMatchObject({
                 liveSourceErrorCode: 'live_source.refused.unknown_field',
             });
         });
