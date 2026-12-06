@@ -1,3 +1,19 @@
+# [3.546.0](https://github.com/lightdash/lightdash/compare/3.545.0...3.546.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **semantic-studio:** check versions only within the models a change set deploys ([#34340](https://github.com/lightdash/lightdash/issues/34340)) ([38124a7](https://github.com/lightdash/lightdash/commit/38124a7d256f37736f5e7050e5072cbdc4ea0a29))
+
+
+### Features
+
+* **cli:** refuse uploading a live model file changed since download ([#34346](https://github.com/lightdash/lightdash/issues/34346)) ([03d0dde](https://github.com/lightdash/lightdash/commit/03d0ddecbf8bfbd05a7125e03fcdf2a9f3c9251e))
+* **live-sources:** build live explores from model documents behind a flag ([#34342](https://github.com/lightdash/lightdash/issues/34342)) ([db38a95](https://github.com/lightdash/lightdash/commit/db38a959226b1fb2312c722a2bc19de56a7c6c5a))
+* **live-sources:** keep live models only in model documents ([#34343](https://github.com/lightdash/lightdash/issues/34343)) ([c8f03dd](https://github.com/lightdash/lightdash/commit/c8f03ddf1ac32f2a119da0c24472789170d2e1a6))
+* **live-sources:** store a new live source's starting models as documents ([#34344](https://github.com/lightdash/lightdash/issues/34344)) ([89c5c9f](https://github.com/lightdash/lightdash/commit/89c5c9f6fdd42cdf9de231b0200c01db42bbbba2))
+* **semantic-studio:** let model documents belong to a live source ([#34339](https://github.com/lightdash/lightdash/issues/34339)) ([f72c755](https://github.com/lightdash/lightdash/commit/f72c7553ded757971dd7be56bc8693f8d16d728a))
+
 # [3.545.0](https://github.com/lightdash/lightdash/compare/3.544.0...3.545.0) (2026-12-06)
 
 
