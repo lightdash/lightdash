@@ -114,6 +114,19 @@ const posthogConnection = (
 
 const account = buildAccount();
 
+/** Stores a model's YAML generated from the source's settings, or removes it when its explore is off, as a reset does */
+const resetModels = async (service: LiveSourceService, models: string[]) => {
+    for (const model of models) {
+        // oxlint-disable-next-line no-await-in-loop -- one change set at a time, as the document store requires
+        await service.resetLiveSourceModelFile(
+            account,
+            'proj-1',
+            'conn-1',
+            model,
+        );
+    }
+};
+
 const buildService = ({
     connections = [posthogConnection()],
     canView = true,
@@ -142,7 +155,6 @@ const buildService = ({
     orgAttributeNames?: string[];
     /** Integrations whose feature flag is off for the organization. */
     disabledIntegrations?: ApiConnectorType[];
-    /** Whether the organization keeps live source models as Studio documents. */
 } = {}) => {
     let storedModels: LiveSourceStoredModels = {};
     const modelChanges: {
@@ -548,9 +560,25 @@ const buildService = ({
         can: (action: string) => (action === 'view' ? canView : canManage),
         cannot: (action: string) => !(action === 'view' ? canView : canManage),
     });
+    /** Stores each explore's generated YAML as its model document, as a source's first Refresh does */
+    const storeStartingModels = async (connectionUuid = 'conn-1') => {
+        const files = await service.getLiveSourceModelFiles(
+            account,
+            'proj-1',
+            connectionUuid,
+        );
+        modelDocuments.push(
+            ...files.map(({ exploreName, yaml }) => ({
+                name: exploreName,
+                content: yaml,
+                version: 1,
+            })),
+        );
+    };
     return {
         service,
         connectionService,
+        storeStartingModels,
         externalConnectionModel,
         liveSourceModel,
         analytics,
@@ -1795,8 +1823,9 @@ describe('LiveSourceService live source explores', () => {
     const savedFieldIds = (
         projectModel: ReturnType<typeof buildService>['projectModel'],
     ) => {
-        const [[projectUuid, connectionUuid, explores]] =
-            projectModel.replaceApiSourceExplores.mock.calls;
+        // The last build
+        const [projectUuid, connectionUuid, explores] =
+            projectModel.replaceApiSourceExplores.mock.calls.at(-1) ?? [];
         expect({ projectUuid, connectionUuid }).toEqual({
             projectUuid: 'proj-1',
             connectionUuid: 'conn-1',
@@ -1836,16 +1865,16 @@ describe('LiveSourceService live source explores', () => {
         );
     });
 
-    it('saves the base layer alone when a new source cannot be scanned', async () => {
+    it('stores no models and builds no explore when a new source cannot be scanned', async () => {
         respondToScan('fail');
-        const { service, connectionService, projectModel } = buildService();
+        const { connectionService, projectModel, changeSets } = buildService();
         await connectionService.create(account, 'proj-1', postHogSource);
 
-        const fieldIds = savedFieldIds(projectModel);
-        expect(fieldIds).toContain('product_analytics_events_event');
-        expect(fieldIds).not.toContain(
-            'product_analytics_events_properties_plan',
-        );
+        // Its first Refresh that reads the integration stores them
+        expect(changeSets).toEqual([]);
+        expect(
+            projectModel.replaceApiSourceExplores.mock.calls.at(-1)?.[2],
+        ).toEqual([]);
     });
 
     it('keeps the current explores, and the edit, when a source that was never scanned cannot be scanned', async () => {
@@ -2048,6 +2077,7 @@ describe('LiveSourceService live source explores', () => {
         it('rebuilds from the stored scan, without calling the integration', async () => {
             const {
                 service,
+                storeStartingModels,
                 connectionService,
                 projectModel,
                 externalConnectionModel,
@@ -2060,6 +2090,7 @@ describe('LiveSourceService live source explores', () => {
                 aiHint: 'EU project',
                 targetLabel: null,
             });
+            await storeStartingModels();
             await connectionService.update(account, 'proj-1', 'conn-1', {
                 aiHint: '  EU project  ',
             });
@@ -2116,6 +2147,7 @@ describe('LiveSourceService live source explores', () => {
         it('stores trimmed, unique tags and puts them on the explores', async () => {
             const {
                 service,
+                storeStartingModels,
                 connectionService,
                 projectModel,
                 externalConnectionModel,
@@ -2129,6 +2161,7 @@ describe('LiveSourceService live source explores', () => {
                 targetLabel: null,
                 tags: ['marketing', 'web'],
             });
+            await storeStartingModels();
             await connectionService.update(account, 'proj-1', 'conn-1', {
                 tags: [' marketing ', 'web', 'marketing', '  '],
             });
@@ -2406,6 +2439,15 @@ describe('LiveSourceService live source explores', () => {
             return explores?.[0].apiSource.fields ?? {};
         };
 
+        /** Stores the model's YAML generated from the source's settings, as resetting it does */
+        const resetModel = (service: LiveSourceService, model = 'events') =>
+            service.resetLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                model,
+            );
+
         const createScanned = async (options = {}) => {
             respondToScan('ok');
             const built = buildService(options);
@@ -2456,10 +2498,16 @@ describe('LiveSourceService live source explores', () => {
                         'conn-1',
                         'events',
                     ),
-                ).resolves.toEqual([]);
+                    // Only its starting models
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: null,
+                    }),
+                ]);
             });
 
-            it('leads with the column that changed upstream, then the model it redefines, and records both', async () => {
+            it('leads with the column that changed upstream, and leaves the stored model as it is', async () => {
                 const { service } = await createScanned();
                 respondWithProperties([
                     { name: 'plan', property_type: 'Numeric' },
@@ -2480,31 +2528,8 @@ describe('LiveSourceService live source explores', () => {
                         },
                     ],
                 });
-                expect(change.models).toHaveLength(1);
-                const [model] = change.models;
-                expect(model).toMatchObject({
-                    model: 'events',
-                    exploreName: 'product_analytics_events',
-                    saved: false,
-                });
-                const plan = (yaml: string | null) =>
-                    parse(yaml ?? '').dimensions.find(
-                        ({ name }: { name: string }) =>
-                            name === 'properties_plan',
-                    );
-                expect(plan(model.contentBefore)).toMatchObject({
-                    type: 'string',
-                });
-                expect(plan(model.contentAfter)).toMatchObject({
-                    type: 'number',
-                });
-                expect(model.fields).toEqual([
-                    expect.objectContaining({
-                        fieldId: 'product_analytics_events_properties_plan',
-                        column: 'properties_plan',
-                        kind: 'changed',
-                    }),
-                ]);
+                // The model keeps its stored YAML
+                expect(change.models).toEqual([]);
                 const { models: _models, ...recorded } = change;
                 await expect(
                     service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
@@ -2519,7 +2544,12 @@ describe('LiveSourceService live source explores', () => {
                         'events',
                     ),
                     // A Refresh changes no model document, so model history leaves it to the Refresh list
-                ).resolves.toEqual([]);
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: null,
+                    }),
+                ]);
             });
 
             it('removes a column charts use and lists those charts under it', async () => {
@@ -2560,19 +2590,19 @@ describe('LiveSourceService live source explores', () => {
                     },
                 ]);
                 const [model] = changes[0].models;
-                expect(model.contentAfter).not.toContain(
-                    '- name: properties_plan',
-                );
-                expect(model.contentBefore).toContain(
-                    '- name: properties_plan',
-                );
+                // The stored YAML keeps the field, which no longer finds its column
+                expect(model).toMatchObject({
+                    saved: true,
+                    contentBefore: null,
+                    contentAfter: null,
+                });
                 expect(model.fields).toEqual([
                     {
                         fieldId: 'product_analytics_events_properties_plan',
                         name: 'properties_plan',
                         label: expect.any(String),
                         column: 'properties_plan',
-                        kind: 'removed',
+                        kind: 'missing_upstream',
                         usage: {
                             charts: [{ uuid: 'chart-1', name: 'Plans' }],
                             hiddenChartCount: 1,
@@ -2631,7 +2661,11 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                 );
-                expect(history.map(({ source }) => source)).toEqual(['edit']);
+                // The edit, then the starting models
+                expect(history.map(({ source }) => source)).toEqual([
+                    'edit',
+                    'edit',
+                ]);
             });
 
             it('still refreshes when the diff of its models fails', async () => {
@@ -2641,14 +2675,17 @@ describe('LiveSourceService live source explores', () => {
                     projectModelDocumentModel,
                     projectModel,
                 } = await createScanned();
-                // The diff's read fails; the rebuild's, in its transaction, doesn't
+                // The diff's read fails; the starting models' check, and the rebuild's in its transaction, don't
                 const read =
                     projectModelDocumentModel.findDocumentsForLiveSource.getMockImplementation();
+                let reads = 0;
                 projectModelDocumentModel.findDocumentsForLiveSource.mockImplementation(
-                    (uuid: string, trx?: unknown) =>
-                        trx
+                    (uuid: string, trx?: unknown) => {
+                        reads += trx ? 0 : 1;
+                        return trx || reads === 1
                             ? (read?.(uuid, trx) ?? Promise.resolve([]))
-                            : Promise.reject(new Error('no YAML')),
+                            : Promise.reject(new Error('no YAML'));
+                    },
                 );
                 respondWithProperties([]);
                 projectModel.replaceApiSourceExplores.mockClear();
@@ -2714,15 +2751,22 @@ describe('LiveSourceService live source explores', () => {
                         generated.model,
                     ),
                 ).resolves.toEqual([
+                    // A reset stores the generated YAML again
                     expect.objectContaining({
                         source: 'reset',
                         contentBefore: edited,
-                        contentAfter: null,
+                        contentAfter: generated.yaml,
                     }),
                     expect.objectContaining({
                         source: 'edit',
-                        contentBefore: null,
+                        contentBefore: generated.yaml,
                         contentAfter: edited,
+                    }),
+                    // The starting models
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: null,
+                        contentAfter: generated.yaml,
                     }),
                 ]);
             });
@@ -2883,6 +2927,8 @@ describe('LiveSourceService live source explores', () => {
                         },
                     ],
                 );
+                // The settings change only the generated YAML, which a reset stores
+                await resetModel(service);
                 // Every explore off is allowed
                 expect(savedExploreNames(projectModel)).toEqual([]);
                 expect(off.explores[0]).toMatchObject({
@@ -2897,6 +2943,7 @@ describe('LiveSourceService live source explores', () => {
                     [],
                     [{ exploreName: 'product_analytics_events', inUse: true }],
                 );
+                await resetModel(service);
                 expect(savedExploreNames(projectModel)).toEqual([
                     'product_analytics_events',
                 ]);
@@ -2927,6 +2974,7 @@ describe('LiveSourceService live source explores', () => {
                     description: 'Every tracked event',
                     aiHint: 'Use for funnels',
                 });
+                await resetModel(service);
                 const [saved] =
                     projectModel.replaceApiSourceExplores.mock.calls.at(
                         -1,
@@ -3058,6 +3106,7 @@ describe('LiveSourceService live source explores', () => {
             await service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
                 { name: 'event', inUse: false },
             ]);
+            await resetModel(service);
 
             expect(Object.keys(lastSavedFields(projectModel))).not.toContain(
                 'product_analytics_events_event',
@@ -3112,6 +3161,7 @@ describe('LiveSourceService live source explores', () => {
             await service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
                 { name: 'properties_plan', inUse: true, label: 'Plan' },
             ]);
+            await resetModel(service);
             const files = await service.getLiveSourceModelFiles(
                 account,
                 'proj-1',
@@ -3148,7 +3198,8 @@ describe('LiveSourceService live source explores', () => {
                 'proj-1',
                 'conn-1',
             );
-            expect(generated).toMatchObject({ stored: false, lastEdit: null });
+            // Its starting model
+            expect(generated).toMatchObject({ stored: true, version: 1 });
             const yaml = stringify({
                 ...parse(generated.yaml),
                 label: 'Product events',
@@ -3188,7 +3239,7 @@ describe('LiveSourceService live source explores', () => {
             );
             expect(reset).toMatchObject({
                 yaml: generated.yaml,
-                stored: false,
+                stored: true,
             });
         });
 
@@ -3237,7 +3288,7 @@ describe('LiveSourceService live source explores', () => {
             expect(builtLabel()).toBe(parse(generated.yaml).label);
         });
 
-        describe('with live models kept in Semantic Studio', () => {
+        describe('as model documents', () => {
             it('builds an explore from its model document, read in the build lock', async () => {
                 const {
                     service,
@@ -3250,13 +3301,13 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                modelDocuments.push({
-                    name: generated.exploreName,
-                    content: stringify({
-                        ...parse(generated.yaml),
-                        label: 'Product events',
-                    }),
-                    version: 1,
+                // The source stored its starting model when it was created
+                expect(modelDocuments).toMatchObject([
+                    { name: generated.exploreName, version: 1 },
+                ]);
+                modelDocuments[0].content = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
                 });
 
                 // Any rebuild reads the documents; an AI hint edit is one
@@ -3305,6 +3356,45 @@ describe('LiveSourceService live source explores', () => {
                 );
             });
 
+            it('applies an explore edit to its saved YAML as an edit, keeping what was saved by hand', async () => {
+                const { service, projectModel, modelDocuments, changeSets } =
+                    await createScanned({});
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                modelDocuments[0].content = stringify({
+                    ...parse(generated.yaml),
+                    description: 'Saved by hand',
+                });
+
+                await service.updateLiveSourceFields(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    [],
+                    [{ exploreName: generated.exploreName, label: 'Tracked' }],
+                );
+
+                expect(parse(modelDocuments[0].content)).toMatchObject({
+                    label: 'Tracked',
+                    description: 'Saved by hand',
+                });
+                expect(changeSets.at(-1)).toMatchObject({
+                    source: { kind: 'edit' },
+                    userUuid: account.user.id,
+                });
+                const built =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[];
+                expect(
+                    built.find(({ name }) => name === generated.exploreName)
+                        ?.label,
+                ).toBe('Tracked');
+            });
+
             it('saves, uploads and resets a model as change sets on its document, rebuilt in their transaction', async () => {
                 const {
                     service,
@@ -3318,7 +3408,7 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                expect(generated.version).toBe(0);
+                expect(generated.version).toBe(1);
                 const labelled = (label: string) =>
                     stringify({ ...parse(generated.yaml), label });
                 const builtLabel = () =>
@@ -3334,9 +3424,9 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                     labelled('Product events'),
-                    0,
+                    1,
                 );
-                expect(saved).toMatchObject({ stored: true, version: 1 });
+                expect(saved).toMatchObject({ stored: true, version: 2 });
                 expect(builtLabel()).toBe('Product events');
                 expect(
                     projectModel.replaceApiSourceExplores.mock.calls.at(
@@ -3370,10 +3460,14 @@ describe('LiveSourceService live source explores', () => {
                         ],
                     ),
                 ).toEqual([
+                    ['backfill', [true], 'conn-1'],
                     ['edit', [true], 'conn-1'],
                     ['as_code', [true], 'conn-1'],
-                    ['reset', [false], 'conn-1'],
+                    // The generated YAML, so the explore stays
+                    ['reset', [true], 'conn-1'],
                 ]);
+                // Credited to the account that created the source
+                expect(changeSets[0].userUuid).toBe(account.user.id);
                 // The settings keep no copy and no history of their own
                 expect(
                     liveSourceModel.saveLiveSourceStoredModel,
@@ -3391,6 +3485,7 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toMatchObject([
                     { source: 'reset' },
                     { source: 'as_code' },
+                    { source: 'edit' },
                     { source: 'edit' },
                 ]);
             });
@@ -3410,7 +3505,7 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                     labelled('First'),
-                    0,
+                    1,
                 );
 
                 await expect(
@@ -3420,10 +3515,59 @@ describe('LiveSourceService live source explores', () => {
                         'conn-1',
                         generated.model,
                         labelled('Second'),
-                        0,
+                        1,
                     ),
                 ).rejects.toThrow(ConflictError);
+                expect(changeSets).toHaveLength(2);
+            });
+        });
+
+        describe('a new source', () => {
+            it('stores its starting models once, and builds only from documents', async () => {
+                const { service, projectModel, modelDocuments, changeSets } =
+                    await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(changeSets).toMatchObject([
+                    {
+                        source: { kind: 'backfill' },
+                        userUuid: account.user.id,
+                        documents: [
+                            {
+                                name: generated.exploreName,
+                                content: generated.yaml,
+                            },
+                        ],
+                    },
+                ]);
+
+                await service.refreshApiSourceExplores(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
                 expect(changeSets).toHaveLength(1);
+
+                // A model with no document shows no explore
+                modelDocuments.splice(0, 1, {
+                    name: `${generated.exploreName}_gone`,
+                    content: generated.yaml,
+                    version: 1,
+                });
+                await service.refreshApiSourceExplores(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(changeSets).toHaveLength(1);
+                expect(
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2],
+                ).toEqual([]);
             });
         });
 
@@ -3434,11 +3578,7 @@ describe('LiveSourceService live source explores', () => {
                 'proj-1',
                 'conn-1',
             );
-            modelDocuments.push({
-                name: generated.exploreName,
-                content: 'type: model\nname: [',
-                version: 1,
-            });
+            modelDocuments[0].content = 'type: model\nname: [';
 
             const [broken] = await service.getLiveSourceModelFiles(
                 account,
@@ -3453,6 +3593,7 @@ describe('LiveSourceService live source explores', () => {
                     'conn-1',
                     generated.model,
                     generated.yaml,
+                    1,
                 ),
             ).resolves.toMatchObject({ stored: true });
         });
@@ -3537,7 +3678,7 @@ describe('LiveSourceService live source explores', () => {
                     'proj-1',
                     'conn-1',
                 );
-                expect(after).toMatchObject({ stored: false });
+                expect(after).toMatchObject({ stored: true, version: 1 });
                 await expect(
                     service.getLiveSourceModelHistory(
                         account,
@@ -3545,7 +3686,13 @@ describe('LiveSourceService live source explores', () => {
                         'conn-1',
                         'events',
                     ),
-                ).resolves.toEqual([]);
+                    // Only its starting models
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: null,
+                    }),
+                ]);
             });
 
             it('stores edited YAML as code and warns about the charts a removed field breaks', async () => {
@@ -3606,9 +3753,14 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toEqual([
                     expect.objectContaining({
                         source: 'as_code',
-                        // The generated YAML was never stored
-                        contentBefore: null,
+                        contentBefore: generated.yaml,
                         contentAfter: yaml,
+                    }),
+                    // The starting models
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: null,
+                        contentAfter: generated.yaml,
                     }),
                 ]);
                 await expect(upload(service, yaml)).resolves.toMatchObject({
@@ -3869,7 +4021,7 @@ describe('LiveSourceService live source explores', () => {
                     service,
                     liveSourceModel,
                     projectModel,
-                    projectModelDocumentModel,
+                    modelDocuments,
                 } = await createScanned();
                 const [generated] = await service.getLiveSourceModelFiles(
                     account,
@@ -3885,6 +4037,9 @@ describe('LiveSourceService live source explores', () => {
                     }),
                 );
                 projectModel.replaceApiSourceExplores.mockClear();
+                const before = modelDocuments.map((document) => ({
+                    ...document,
+                }));
 
                 await expect(upload(service, generated.yaml)).resolves.toEqual({
                     action: PromotionAction.UPDATE,
@@ -3895,14 +4050,58 @@ describe('LiveSourceService live source explores', () => {
                 ).resolves.toMatchObject({
                     explores: { events: { inUse: true } },
                 });
-                await expect(
-                    projectModelDocumentModel.findDocumentsForLiveSource(
-                        'conn-1',
-                    ),
-                ).resolves.toEqual([]);
+                expect(modelDocuments).toEqual(before);
                 expect(
                     projectModel.replaceApiSourceExplores,
                 ).toHaveBeenCalledTimes(1);
+            });
+
+            it('stores the YAML of an explore switched on by an upload when it has no document, so it builds', async () => {
+                const {
+                    service,
+                    liveSourceModel,
+                    projectModel,
+                    modelDocuments,
+                } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await liveSourceModel.updateLiveSourceEdits(
+                    'conn-1',
+                    (current: LiveSourceFieldState) => ({
+                        scan: current.scan,
+                        fields: current.fields,
+                        explores: { events: { inUse: false } },
+                    }),
+                );
+                modelDocuments.splice(0, modelDocuments.length);
+                projectModel.replaceApiSourceExplores.mockClear();
+
+                await expect(upload(service, generated.yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    warnings: [],
+                });
+                await expect(
+                    liveSourceModel.getLiveSourceFieldState('conn-1'),
+                ).resolves.toMatchObject({
+                    explores: { events: { inUse: true } },
+                });
+                expect(modelDocuments).toEqual([
+                    {
+                        name: 'product_analytics_events',
+                        content: generated.yaml,
+                        version: 1,
+                    },
+                ]);
+                const explores =
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2];
+                expect(
+                    explores?.map(({ name }: { name: string }) => name),
+                ).toContain('product_analytics_events');
             });
 
             it('uploads model YAML only for people who manage the source', async () => {
@@ -4746,10 +4945,12 @@ describe('LiveSourceService live source access rule', () => {
     it('stores the rule and copies it onto every explore it rebuilds', async () => {
         const {
             service,
+            storeStartingModels,
             externalConnectionModel,
             liveSourceModel,
             projectModel,
         } = buildService({ orgAttributeNames: ['team', 'region'] });
+        await storeStartingModels();
 
         const saved = await service.updateLiveSourceAccess(
             account,
@@ -5683,10 +5884,7 @@ describe('LiveSourceService explores found by a Refresh, through HubSpot custom 
             service.rebuildOutdatedApiSourceExplores(),
         ).resolves.toEqual({ rebuilt: 1, failed: 0 });
 
-        expect(lastExplores(projectModel).map(({ name }) => name)).toEqual([
-            ...DECLARED_EXPLORES,
-            'crm_subscriptions',
-        ]);
+        // Its explore stays in use, so a reset stores its model
         const state = await liveSourceModel.getLiveSourceFieldState('conn-1');
         expect(state.explores).toMatchObject({
             subscriptions: { inUse: true },
@@ -5886,11 +6084,15 @@ describe('LiveSourceService explores found by a Refresh, through Supabase', () =
             [],
             [{ exploreName: 'shop_customers', inUse: false }],
         );
+        expect(exploreNames(projectModel)).toEqual(['shop_orders']);
         mockSecureFetch.mockResolvedValueOnce(
             tableList(['orders', 'customers', 'payments']),
         );
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
+        // The models it has decide what it builds
+        expect(exploreNames(projectModel)).toEqual(['shop_orders']);
 
+        await resetModels(service, ['customers', 'payments']);
         expect(exploreNames(projectModel)).toEqual([
             'shop_orders',
             'shop_payments',

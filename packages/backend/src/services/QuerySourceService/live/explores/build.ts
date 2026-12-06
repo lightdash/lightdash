@@ -419,6 +419,7 @@ export const buildLiveExplores = ({
     accessRule = null,
     tags,
     vendorSql,
+    onlyStored = false,
 }: {
     connectionUuid: string;
     sourceName: string;
@@ -437,10 +438,14 @@ export const buildLiveExplores = ({
     tags?: string[];
     /** Composed fields' SQL in the vendor's dialect, from `translateLiveComposedSql`; omitted, they stay local. */
     vendorSql?: Record<string, string | null>;
+    /** Build only the models with stored YAML, as when the source's models are kept in Semantic Studio. */
+    onlyStored?: boolean;
 }): Explore[] => {
     const { connector } = apiSource;
     const models = getLiveSourceModels(connector, state).filter((model) =>
-        isLiveExploreInUse(state.explores, model.name, model.onByDefault),
+        onlyStored
+            ? Object.hasOwn(storedModels, model.name)
+            : isLiveExploreInUse(state.explores, model.name, model.onByDefault),
     );
     const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
         ? getLiveSourceCatalog(connector, state)
