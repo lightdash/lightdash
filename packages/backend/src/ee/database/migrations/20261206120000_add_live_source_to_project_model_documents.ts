@@ -43,8 +43,16 @@ export async function up(knex: Knex): Promise<void> {
 
 export async function down(knex: Knex): Promise<void> {
     await knex.raw("SET LOCAL lock_timeout = '60s'");
-    await knex(CHANGE_SETS).whereIn('kind', LIVE_SOURCE_KINDS).delete();
-    await knex(DOCUMENTS).whereNotNull('external_connection_uuid').delete();
+    // Live models and their history would be lost or turn into warehouse models, so refuse rather than delete them
+    const [liveChangeSets, liveDocuments] = await Promise.all([
+        knex(CHANGE_SETS).whereIn('kind', LIVE_SOURCE_KINDS).first(),
+        knex(DOCUMENTS).whereNotNull('external_connection_uuid').first(),
+    ]);
+    if (liveChangeSets || liveDocuments) {
+        throw new Error(
+            'Live source models are stored as model documents; move them back to their live sources before rolling back',
+        );
+    }
     await replaceKindCheck(knex, KINDS);
     await knex.schema.alterTable(DOCUMENTS, (table) => {
         table.dropColumn('external_connection_uuid');

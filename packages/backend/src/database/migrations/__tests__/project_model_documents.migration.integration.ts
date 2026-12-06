@@ -313,6 +313,22 @@ describe('Project model documents on PostgreSQL', () => {
                 .delete();
             expect(await model.findDocuments(projectUuid)).toEqual([]);
         });
+
+        test('rolling back refuses while live models are stored, and deletes nothing', async () => {
+            const stripe = await liveSource('stripe');
+            await change(
+                'edit',
+                new Map(),
+                [{ name: 'stripe_charges', content: 'c1' }],
+                stripe,
+            );
+            await expect(
+                migrated.database.transaction(dropLiveSource),
+            ).rejects.toThrow('move them back to their live sources');
+            expect(await model.findDocumentsForLiveSource(stripe)).toEqual([
+                { name: 'stripe_charges', content: 'c1', version: 1 },
+            ]);
+        });
     });
 
     test('a commit writes documents and revisions, and bumps versions', async () => {
