@@ -1148,7 +1148,6 @@ export class SchedulerService extends BaseService {
             projectUuid,
             userUuid: user.userUuid,
         });
-        await this.schedulerModel.deleteScheduledLogs(schedulerUuid);
 
         const scheduler = await this.schedulerModel.updateScheduler({
             ...updatedScheduler,
@@ -1279,7 +1278,6 @@ export class SchedulerService extends BaseService {
             projectUuid,
             userUuid: user.userUuid,
         });
-        await this.schedulerModel.deleteScheduledLogs(schedulerUuid);
 
         const scheduler = await this.schedulerModel.setSchedulerEnabled(
             schedulerUuid,
@@ -1502,7 +1500,6 @@ export class SchedulerService extends BaseService {
         // Always hard-delete: UI scheduler deletion is permanent.
         // Soft delete only happens via cascade from chart/dashboard soft-delete.
         await this.schedulerModel.deleteScheduler(schedulerUuid);
-        await this.schedulerModel.deleteScheduledLogs(schedulerUuid);
 
         this.analytics.track({
             userId: user.userUuid,
