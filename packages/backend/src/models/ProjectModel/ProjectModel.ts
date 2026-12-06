@@ -105,6 +105,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseError } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { LightdashConfig } from '../../config/parseConfig';
+import { lockCatalogIndex } from '../../database/catalogIndexLock';
 import {
     CatalogTableName,
     MetricsTreeEdgesTableName,
@@ -4574,6 +4575,7 @@ export class ProjectModel {
                 'A compile of this project is running. Try again when it ends.',
             );
         }
+        await lockCatalogIndex(trx, projectUuid, 'exclusive');
         await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
         const exploreNames = await ProjectModel.cachedExploreNamesForDbtSources(
             trx,

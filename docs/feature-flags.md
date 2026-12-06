@@ -1099,8 +1099,9 @@ Mixed projects have these limits:
 
 With the flag on, every source can be removed, including the first source and
 the last source. No other source takes the place of a removed source. The
-removal deletes the explores of that source at once, in one transaction. After
-the removal commits, the server queues chart validation and catalog indexing.
+removal deletes the explores of that source in one transaction. It waits for
+any catalog index write for the same project to finish. After the removal
+commits, the server queues chart validation and catalog indexing.
 Validation marks charts on the removed explores as broken. When the first
 source is removed, the project's own dbt connection becomes "none". A project
 with no sources left behaves like a project with no dbt connection: a refresh
