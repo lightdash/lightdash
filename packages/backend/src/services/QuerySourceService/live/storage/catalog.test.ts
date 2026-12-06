@@ -198,6 +198,8 @@ describe('storage catalog', () => {
         expect(table.columns.map(({ key, label }) => [key, label])).toEqual([
             ['region', 'Region'],
             ['amount', 'Amount'],
+            // Every table counts its rows
+            ['rows', 'Rows'],
         ]);
         expect(readStorageTableApiName(table.apiName!)).toEqual({
             objectId: 'file-budget',

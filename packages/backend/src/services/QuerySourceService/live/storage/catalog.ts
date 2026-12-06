@@ -15,6 +15,11 @@ import { defineLiveCatalog } from '../integration';
 import { type LiveCatalogSource } from '../types';
 import { findStorageFormat, type StorageFormat } from './formats/format';
 import {
+    STORAGE_ROW_COUNT_METRIC,
+    STORAGE_ROWS_COLUMN,
+    STORAGE_ROWS_KEY,
+} from './model';
+import {
     browseAll,
     type StorageClient,
     type StorageSelection,
@@ -325,6 +330,8 @@ export const toStorageTables = (
             const ref = { objectId: file.id, sheetId: table.sheetId };
             const keys = toUniqueLiveColumnKeys(
                 table.columns.map(({ name }) => name),
+                // Keep the row count's name for it: a column never takes it
+                [STORAGE_ROWS_KEY, STORAGE_ROW_COUNT_METRIC],
             );
             return {
                 name: toStorageTableKey(ref),
@@ -336,17 +343,25 @@ export const toStorageTables = (
                     sheetId: table.sheetId,
                     version: file.version,
                 },
-                columns: table.columns.map(({ name, type }, index) =>
-                    column({
-                        key: keys[index],
-                        vendorKey: name,
-                        label: name,
-                        type,
-                        filterOperators: STORAGE_FILTERS_BY_TYPE[type],
-                        // Copies name columns by key: headers can repeat
-                        sql: `\${TABLE}."${keys[index]}"`,
-                    }),
-                ),
+                columns: [
+                    ...table.columns.map(({ name, type }, index) =>
+                        column({
+                            key: keys[index],
+                            vendorKey: name,
+                            label: name,
+                            type,
+                            filterOperators: STORAGE_FILTERS_BY_TYPE[type],
+                            // Copies name columns by key: headers can repeat
+                            sql: `\${TABLE}."${keys[index]}"`,
+                        }),
+                    ),
+                    {
+                        ...STORAGE_ROWS_COLUMN,
+                        // The row count is filtered like any number
+                        filterOperators:
+                            STORAGE_FILTERS_BY_TYPE[DimensionType.NUMBER],
+                    },
+                ],
                 maxDimensions: null,
                 maxMetrics: null,
                 dateRange: null,

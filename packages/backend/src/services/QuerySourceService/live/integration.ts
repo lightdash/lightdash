@@ -52,7 +52,7 @@ export const buildLiveModel = <C extends ApiConnectorType>(
         return { catalog: declared, explores };
     }
     const { scan, metadata, extend } = catalog;
-    const { describeTable, describeColumn } = models;
+    const { describeTable, describeColumn, startingModel } = models;
     /** A declared model's name with the fields it gains over columns added to its table. */
     const toExtraFields = (
         model: LiveDefaultModel,
@@ -121,15 +121,16 @@ export const buildLiveModel = <C extends ApiConnectorType>(
                           ),
                       }
                     : {}),
-                explores: (extension.tables ?? []).map((table) =>
-                    buildLiveExploreDefinition(
+                explores: (extension.tables ?? []).map((table) => {
+                    const model = toLiveDefaultModel(table, {
+                        table: describeTable,
+                        column: describeColumn,
+                    });
+                    return buildLiveExploreDefinition(
                         table,
-                        toLiveDefaultModel(table, {
-                            table: describeTable,
-                            column: describeColumn,
-                        }),
-                    ),
-                ),
+                        startingModel?.(model, table) ?? model,
+                    );
+                }),
             };
         },
     };

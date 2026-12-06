@@ -240,6 +240,17 @@ export type LiveModels = {
      * columns, and the ones a scan adds to a declared table.
      */
     describeColumn?: LiveColumnDescriber;
+    /**
+     * A scanned table's starting model, built from its default: the model
+     * a new table gets once, then saved and edited like any other. For an
+     * integration whose tables all share one shape of model, as storage
+     * tables do. This is the one place that decides a starting model, so
+     * where it is saved can change without touching its callers.
+     */
+    startingModel?: (
+        model: LiveDefaultModel,
+        table: LiveCatalogTable,
+    ) => LiveDefaultModel;
 };
 
 /**
