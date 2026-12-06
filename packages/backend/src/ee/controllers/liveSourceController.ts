@@ -732,6 +732,7 @@ export class LiveSourceController extends BaseController {
                 liveSourceUuid,
                 model,
                 body.yaml,
+                body.baseVersion,
             );
         this.setStatus(200);
         return { status: 'ok', results };

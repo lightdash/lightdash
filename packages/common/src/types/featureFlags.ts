@@ -188,14 +188,6 @@ export enum FeatureFlags {
     SemanticStudioEditing = 'semantic-studio-editing',
 
     /**
-     * Live source models are kept as Semantic Studio model documents: live
-     * explores build from them, and saving a model through the live source's
-     * settings or `lightdash upload` is refused until it writes them.
-     * Off by default; organization-scoped.
-     */
-    LiveModelsInStudio = 'live-models-in-studio',
-
-    /**
      * Configurable retention for AI agent threads. Off by default; enabled
      * per-org on demand for enterprise customers.
      */
