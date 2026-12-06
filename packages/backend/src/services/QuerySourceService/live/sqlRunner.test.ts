@@ -5,6 +5,9 @@ import {
     toSoql,
 } from './integrations/salesforce/soql';
 import { buildFixtureExplores, findExplore } from './liveExplores.fixtures';
+import { compileLqlSelect } from './lql/compile';
+import { parseLql } from './lql/parse';
+import { validateLqlStatement } from './lql/tree';
 import { getSingleLiveFetch, planLiveQuery } from './pipeline/plan';
 import {
     compileLiveSql,
@@ -557,6 +560,66 @@ describe('SQL on Reports live tables', async () => {
                 '{label}',
                 PERFORMANCE.label,
             )}.`,
+        );
+    });
+});
+
+describe("DATE_TRUNC('week', ...) on live tables", async () => {
+    const REPORT = findExplore(
+        await buildFixtureExplores('Google Analytics'),
+        'google_analytics_report',
+    );
+    const PERFORMANCE = findExplore(
+        await buildFixtureExplores('Google Ads'),
+        'google_ads_performance',
+    );
+    const EVENTS = findExplore(
+        await buildFixtureExplores('PostHog'),
+        'posthog_events',
+    );
+
+    it.each([
+        [
+            REPORT,
+            'google_analytics_report_date',
+            'google_analytics_report_sessions',
+        ],
+        [
+            PERFORMANCE,
+            'google_ads_performance_date',
+            'SUM(google_ads_performance_cost)',
+        ],
+    ])(
+        "reads the vendor's own Monday weeks on %s",
+        async (explore, date, metric) => {
+            const { metricQuery } = await toVendorQuery(
+                `SELECT date_trunc('week', ${date}), ${metric}
+                 FROM live.${explore.name}
+                 GROUP BY 1`,
+                explore,
+            );
+
+            expect(metricQuery.dimensions).toEqual([`${date}_week`]);
+            expect(metricQuery.customDimensions ?? []).toEqual([]);
+        },
+    );
+
+    it('refuses weeks whose first day it can’t vouch for, naming the week column', async () => {
+        const select = validateLqlStatement(
+            await parseLql(
+                `SELECT date_trunc('week', google_analytics_report_date), google_analytics_report_sessions
+                 FROM live.google_analytics_report
+                 GROUP BY 1`,
+            ),
+        );
+
+        expect(() =>
+            compileLqlSelect(select, REPORT, {
+                isAdditive: () => true,
+                weekStart: null,
+            }),
+        ).toThrow(
+            "Report's weeks may not start on Monday, as DATE_TRUNC('week', ...) does. Select google_analytics_report_date_week for its own weeks",
         );
     });
 });

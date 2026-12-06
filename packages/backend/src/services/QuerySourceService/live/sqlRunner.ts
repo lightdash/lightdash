@@ -171,6 +171,10 @@ export const compileLiveSql = async ({
                               isAdditive: (metric) =>
                                   getLiveMetricRegroup(explore, metric)
                                       .aggregation === 'additive',
+                              weekStart:
+                                  getLiveIntegration(
+                                      explore.apiSource.integration,
+                                  ).query.weekStart ?? null,
                           }
                         : undefined,
                 ),

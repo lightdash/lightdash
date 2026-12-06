@@ -32,6 +32,8 @@ export const googleAdsQuery: LiveQuery<
     run: runGoogleAdsQuery,
     toError: (response, { customerId }) =>
         toGoogleAdsApiError(response, `Google Ads account ${customerId}`),
+    // segments.week runs Monday to Sunday, named by its Monday
+    weekStart: 'monday',
     readErrorCodes: (body) => {
         const failure = readGoogleAdsFailure(body);
         return [failure?.status, ...(failure?.codes ?? [])].flatMap(
