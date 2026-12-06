@@ -80,7 +80,10 @@ import {
 import Logger from '../../logging/logger';
 import { measureTime } from '../../logging/measureTime';
 import { wrapSentryTransaction } from '../../utils';
-import { excludeLiveIntegrationsSql } from '../../utils/disabledLiveIntegrations';
+import {
+    excludeLiveIntegrationsFromCatalogRowsSql,
+    excludeLiveIntegrationsSql,
+} from '../../utils/disabledLiveIntegrations';
 import {
     getFullTextSearchQuery,
     getFullTextSearchRankCalcSql,
@@ -214,6 +217,22 @@ type CatalogSearchArgs = {
     /** Live source integrations whose explores' items are left out. */
     excludedIntegrations?: ReadonlySet<ApiConnectorType>;
 };
+
+/**
+ * A predicate on keys of a catalog row's explore. The catalog indexer copies
+ * those keys onto the row, and `explore_type` is never null once it has, so
+ * rows indexed since read the copies. Rows indexed before keep reading the
+ * explore JSON, which Postgres has to decompress for every row, until their
+ * project is indexed again. `CASE` evaluates only the branch it takes.
+ */
+const onExploreKeys = ({
+    copied,
+    fromExploreJson,
+}: {
+    copied: string;
+    fromExploreJson: string;
+}) =>
+    `CASE WHEN ${CatalogTableName}.explore_type IS NOT NULL THEN (${copied}) ELSE (${fromExploreJson}) END`;
 
 export class CatalogModel {
     protected database: Knex;
@@ -587,10 +606,15 @@ export class CatalogModel {
             .modify((query) => {
                 if (excludedIntegrations && excludedIntegrations.size > 0) {
                     void query.whereRaw(
-                        excludeLiveIntegrationsSql(
-                            `${CachedExploreTableName}.explore`,
-                        ),
-                        [[...excludedIntegrations]],
+                        onExploreKeys({
+                            copied: excludeLiveIntegrationsFromCatalogRowsSql(
+                                CatalogTableName,
+                            ),
+                            fromExploreJson: excludeLiveIntegrationsSql(
+                                `${CachedExploreTableName}.explore`,
+                            ),
+                        }),
+                        [[...excludedIntegrations], [...excludedIntegrations]],
                     );
                 }
             })
@@ -611,16 +635,24 @@ export class CatalogModel {
                 if (tableSelectionType === TableSelectionType.WITH_TAGS) {
                     // For tags, we need to check if ANY of the required tags exist in explore's tags array
                     void this.whereRaw(
-                        `
-                        (explore->>'type' = ? OR EXISTS (
+                        onExploreKeys({
+                            copied: `${CatalogTableName}.explore_type = ? OR ${CatalogTableName}.explore_tags && ?::text[]`,
+                            fromExploreJson: `
+                        explore->>'type' = ? OR EXISTS (
                             SELECT 1
                             FROM jsonb_array_elements_text(?) AS required_tag
                             WHERE required_tag = ANY(
                                 SELECT jsonb_array_elements_text(explore->'tags')
                             )
-                        ))
+                        )
                     `,
-                        [ExploreType.API_SOURCE, JSON.stringify(value ?? [])],
+                        }),
+                        [
+                            ExploreType.API_SOURCE,
+                            value ?? [],
+                            ExploreType.API_SOURCE,
+                            JSON.stringify(value ?? []),
+                        ],
                     );
                 } else if (
                     tableSelectionType === TableSelectionType.WITH_NAMES
@@ -632,9 +664,16 @@ export class CatalogModel {
                                 `${CatalogTableName}.table_name`,
                                 value ?? [],
                             )
-                            .orWhereRaw(`explore->>'type' = ?`, [
-                                ExploreType.API_SOURCE,
-                            ]),
+                            .orWhereRaw(
+                                onExploreKeys({
+                                    copied: `${CatalogTableName}.explore_type = ?`,
+                                    fromExploreJson: `explore->>'type' = ?`,
+                                }),
+                                [
+                                    ExploreType.API_SOURCE,
+                                    ExploreType.API_SOURCE,
+                                ],
+                            ),
                     );
                 }
             })
@@ -776,10 +815,13 @@ export class CatalogModel {
             const placeholders = tags.map(() => '?').join(',');
             catalogItemsQuery = catalogItemsQuery.whereRaw(
                 `(
-                    ${CachedExploreTableName}.explore->'tags' \\?| ARRAY[${placeholders}]
+                    ${onExploreKeys({
+                        copied: `${CatalogTableName}.explore_tags && ARRAY[${placeholders}]::text[]`,
+                        fromExploreJson: `${CachedExploreTableName}.explore->'tags' \\?| ARRAY[${placeholders}]`,
+                    })}
                     OR ${CatalogTableName}.yaml_tags && ARRAY[${placeholders}]::text[]
                 )`,
-                [...tags, ...tags],
+                [...tags, ...tags, ...tags],
             );
         }
 
