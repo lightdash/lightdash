@@ -693,19 +693,22 @@ export class LiveSourceCoderService extends BaseService {
             externalConnectionUuid,
         );
         return {
-            models: files.map(({ model, exploreName, yaml, stored }) => ({
-                model,
-                exploreName,
-                yaml,
-                stored,
-            })),
+            models: files.map(
+                ({ model, exploreName, yaml, stored, version }) => ({
+                    model,
+                    exploreName,
+                    yaml,
+                    stored,
+                    version,
+                }),
+            ),
         };
     }
 
     /**
      * Stores one model file of a live source, checked against its catalog
      * and recorded in its history as code. A file that matches the current
-     * one changes nothing.
+     * one changes nothing. Refused when the model changed since `baseVersion`.
      */
     async upsertLiveSourceModel(
         account: RegisteredAccount,
@@ -713,9 +716,11 @@ export class LiveSourceCoderService extends BaseService {
         slug: string,
         model: string,
         yaml: string,
+        baseVersion?: number,
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
+        version: number;
     }> {
         if (typeof yaml !== 'string' || yaml.trim() === '') {
             throw new ParameterError(
@@ -734,6 +739,7 @@ export class LiveSourceCoderService extends BaseService {
             externalConnectionUuid,
             model,
             yaml,
+            baseVersion,
         );
     }
 }
