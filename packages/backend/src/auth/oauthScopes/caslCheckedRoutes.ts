@@ -639,6 +639,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'SqlRunnerController.createVirtualView',
     'SqlRunnerController.deleteSqlChart',
     'SqlRunnerController.deleteVirtualView',
+    'SqlRunnerController.getLiveSqlTables',
     'SqlRunnerController.getLocalResults',
     'SqlRunnerController.getSavedSqlChart',
     'SqlRunnerController.getSavedSqlChartBySlug',
