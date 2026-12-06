@@ -5,6 +5,7 @@ import {
     findAccessLoss,
     getErrorMessage,
     getItemId,
+    getLimitSql,
     isExploreError,
     JoinRelationship,
     METRIC_VIEW_TABLE_TYPE,
@@ -765,6 +766,16 @@ export class DraftChecker {
         { alias, keys }: { alias: string; keys: string[] },
     ): Promise<KeyRead> {
         const aliases = keys.map((_key, index) => `k${index}`);
+        const settings =
+            await this.projectService.getWarehouseSqlBuilderSettings(
+                projectUuid,
+                { kind: 'original' },
+            );
+        const rowLimit = getLimitSql(
+            warehouseSqlBuilderFromType(settings.type).getAdapterType(),
+            MAX_KEY_CHECK_ROWS,
+            { hasOrderBy: false },
+        );
         return this.projectService
             .runSqlQuery(
                 user,
@@ -774,7 +785,7 @@ SELECT COUNT(*) AS key_rows FROM (
 SELECT ${keys.map((key, index) => `${key} AS ${aliases[index]}`).join(', ')}
 FROM ${sqlTable} AS ${alias}
 WHERE ${keys.map((key) => `${key} IS NOT NULL`).join(' AND ')}
-LIMIT ${MAX_KEY_CHECK_ROWS}
+${rowLimit}
 ) AS read_rows
 GROUP BY ${aliases.join(', ')}
 ) AS counted`,
