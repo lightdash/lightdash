@@ -220,6 +220,70 @@ describe('custom field writeback modal', () => {
         expect(screen.getByText('amount: test-preview')).toBeVisible();
     });
 
+    it.each([true, false])(
+        'includes the current explore in both dimension requests when the flag is %s',
+        async (flagEnabled) => {
+            sourceState.flagOn = flagEnabled;
+            const dimension: CustomDimension = {
+                id: 'double_amount',
+                name: 'Double amount',
+                table: 'orders',
+                type: CustomDimensionType.SQL,
+                dimensionType: DimensionType.NUMBER,
+                sql: '${payments.amount} * 2',
+            };
+            mockedLightdashApi
+                .mockResolvedValueOnce({ yaml: 'double_amount: test-preview' })
+                .mockResolvedValueOnce({
+                    prUrl: 'https://example.com/pull/1',
+                    prTitle: 'Add dimension',
+                });
+            const open = vi
+                .spyOn(window, 'open')
+                .mockImplementation(() => null);
+            try {
+                const store = createExplorerStore();
+                store.dispatch(explorerActions.setTableName('payments'));
+                store.dispatch(
+                    explorerActions.toggleWriteBackModal({
+                        items: [dimension],
+                    }),
+                );
+                renderWithProviders(
+                    <QueryClientProvider client={new QueryClient()}>
+                        <Provider store={store}>
+                            <WriteBackModal />
+                        </Provider>
+                    </QueryClientProvider>,
+                );
+                const button = screen.getByRole('button', {
+                    name: 'Open Pull Request',
+                });
+                await waitFor(() => expect(button).toBeEnabled());
+                fireEvent.click(button);
+                await waitFor(() => expect(open).toHaveBeenCalledOnce());
+
+                const body = JSON.stringify({
+                    customDimensions: [dimension],
+                    exploreName: flagEnabled ? 'payments' : undefined,
+                });
+                for (const endpoint of [
+                    'custom-dimensions/preview',
+                    'custom-dimensions',
+                ]) {
+                    expect(sharedLightdashApi).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            url: `/projects/project/git-integration/pull-requests/${endpoint}`,
+                            body,
+                        }),
+                    );
+                }
+            } finally {
+                open.mockRestore();
+            }
+        },
+    );
+
     it('enables a bulk metric submission after selecting metrics without a dimension preview', () => {
         project.type = DbtProjectType.BITBUCKET;
         const store = createExplorerStore();

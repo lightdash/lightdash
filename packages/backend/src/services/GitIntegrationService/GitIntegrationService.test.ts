@@ -1063,19 +1063,23 @@ models:
             fields: Parameters<
                 GitIntegrationService['previewCustomDimensions']
             >[2],
+            exploreName?: string,
         ) =>
             service.previewCustomDimensions(
                 fromSession(writebackUser, 'session-cookie'),
                 'projectUuid',
                 fields,
                 "'",
+                exploreName,
             );
         const writeDimensions = (
             fields: Parameters<typeof previewDimensions>[0],
+            exploreName?: string,
         ) =>
             service.createPullRequest(writebackUser, 'projectUuid', "'", {
                 type: 'customDimensions',
                 fields,
+                exploreName,
             });
 
         const writeBackMetric = (table: 'table_a' | 'table_b' = 'table_a') =>
@@ -1115,6 +1119,149 @@ models:
             PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([]);
             PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(EXPLORE);
         });
+
+        const joinedExplore = (destinationSource = marketing) => {
+            const explore = exploreOwnedBy(primary, destinationSource);
+            return {
+                ...explore,
+                ymlPath: 'path/to/schema.yml',
+                joinedTables: [
+                    { table: 'table_b', sqlOn: 'true', compiledSqlOn: 'true' },
+                ],
+                tables: {
+                    ...explore.tables,
+                    table_a: {
+                        ...explore.tables.table_a,
+                        dbtModelUniqueId: 'model.primary.table_a',
+                    },
+                },
+            };
+        };
+
+        const joinedField = {
+            ...CUSTOM_DIMENSION,
+            table: 'table_b',
+            sql: '${table_a.dim_a}',
+        };
+
+        it.each(['preview', 'write-back'] as const)(
+            'refuses %s when a plain-name field from another source is outside the destination model',
+            async (action) => {
+                const currentExplore = joinedExplore();
+                const destination = {
+                    ...currentExplore,
+                    name: 'table_b',
+                    baseTable: 'table_b',
+                    joinedTables: [],
+                    tables: { table_b: currentExplore.tables.table_b },
+                };
+                PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                    destination,
+                );
+                await PROJECT_MODEL.getExploreFromCache.withImplementation(
+                    (...args: string[]) =>
+                        args[1] === currentExplore.name
+                            ? currentExplore
+                            : destination,
+                    async () => {
+                        const request =
+                            action === 'preview'
+                                ? previewDimensions([joinedField], 'table_a')
+                                : writeDimensions([joinedField], 'table_a');
+                        await expect(request).rejects.toThrow(
+                            'Custom dimension "amount size" cannot be written back. Field "table_a.dim_a" is not available in model "table_b" or its joins.',
+                        );
+                    },
+                );
+                expectNoGitCalls();
+            },
+        );
+
+        it('uses the alias declared by the destination model for a reachable field from another source', async () => {
+            const currentExplore = joinedExplore();
+            const destination = {
+                ...currentExplore,
+                name: 'table_b',
+                baseTable: 'table_b',
+                joinedTables: [
+                    { table: 'payer', sqlOn: 'true', compiledSqlOn: 'true' },
+                ],
+                tables: {
+                    table_b: currentExplore.tables.table_b,
+                    payer: { ...currentExplore.tables.table_a, name: 'payer' },
+                },
+            };
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                destination,
+            );
+            await PROJECT_MODEL.getExploreFromCache.withImplementation(
+                (...args: string[]) =>
+                    args[1] === currentExplore.name
+                        ? currentExplore
+                        : destination,
+                async () => {
+                    await expect(
+                        previewDimensions([joinedField], 'table_a'),
+                    ).resolves.toEqual({
+                        yaml: expect.stringContaining('${payer.dim_a}'),
+                    });
+                    await writeDimensions([joinedField], 'table_a');
+                },
+            );
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    content: expect.stringContaining('${payer.dim_a}'),
+                }),
+            );
+        });
+
+        it.each([
+            { flagEnabled: false, exploreName: 'table_a', singleSource: false },
+            { flagEnabled: true, exploreName: undefined, singleSource: false },
+            { flagEnabled: true, exploreName: 'table_a', singleSource: true },
+        ])(
+            'keeps the old lookup with flag $flagEnabled, explore $exploreName, single source $singleSource',
+            async ({ flagEnabled, exploreName, singleSource }) => {
+                setFlag(flagEnabled);
+                if (!flagEnabled) {
+                    PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([]);
+                }
+                const currentExplore = joinedExplore(
+                    singleSource ? primary : marketing,
+                );
+                PROJECT_MODEL.findExploreContainingTable.mockResolvedValue({
+                    ...currentExplore,
+                    name: 'table_b',
+                    baseTable: 'table_b',
+                    joinedTables: [],
+                    tables: { table_b: currentExplore.tables.table_b },
+                });
+
+                await PROJECT_MODEL.getExploreFromCache.withImplementation(
+                    () =>
+                        singleSource
+                            ? currentExplore
+                            : { ymlPath: 'path/to/schema.yml' },
+                    async () => {
+                        await expect(
+                            previewDimensions([joinedField], exploreName),
+                        ).resolves.toEqual({
+                            yaml: expect.stringContaining('${table_a.dim_a}'),
+                        });
+                        await writeDimensions([joinedField], exploreName);
+                    },
+                );
+                expect(
+                    PROJECT_MODEL.findExploreContainingTable,
+                ).toHaveBeenCalledWith('projectUuid', 'table_b');
+                if (!singleSource) {
+                    expect(
+                        PROJECT_MODEL.getExploreFromCache,
+                    ).not.toHaveBeenCalledWith('projectUuid', 'table_a');
+                }
+            },
+        );
 
         it('writes a model of an additional source to that source repository, branch and sub path', async () => {
             PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
