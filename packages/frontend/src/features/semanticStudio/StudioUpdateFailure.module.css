@@ -1,0 +1,9 @@
+.reasons {
+    overflow-wrap: anywhere;
+}
+
+.detail {
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-line;
+}

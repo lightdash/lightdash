@@ -1,6 +1,7 @@
 import {
     JobStatusType,
     JobStepStatusType,
+    JobType,
     type Job,
     type JobStep,
 } from '@lightdash/common';
@@ -8,6 +9,7 @@ import {
     Alert,
     Box,
     Group,
+    List,
     Loader,
     Stack,
     Text,
@@ -28,6 +30,7 @@ import duration from 'dayjs/plugin/duration';
 import utc from 'dayjs/plugin/utc';
 import { useEffect, useState, type FC } from 'react';
 import {
+    getJobCompletionToast,
     jobStatusLabel,
     jobStepStatusLabel,
     runningStepsInfo,
@@ -83,13 +86,26 @@ const jobStepDuration = (jobStep: JobStep): string | null => {
     }
 };
 
-type DrawerIconProps = { job: Job };
-const DrawerIcon: FC<DrawerIconProps> = ({ job }) => {
+const skippedJoinsOf = (job: Job) =>
+    job.jobType === JobType.COMPILE_PROJECT &&
+    job.jobStatus === JobStatusType.DONE
+        ? (job.jobResults?.skippedJoins ?? [])
+        : [];
+
+type DrawerIconProps = { job: Job; withWarnings: boolean };
+const DrawerIcon: FC<DrawerIconProps> = ({ job, withWarnings }) => {
     switch (job.jobStatus) {
         case JobStatusType.ERROR:
             return <MantineIcon icon={IconAlertTriangle} size="xl" />;
         case JobStatusType.DONE:
-            return <MantineIcon icon={IconCircleCheckFilled} size="xl" />;
+            return (
+                <MantineIcon
+                    icon={
+                        withWarnings ? IconAlertTriangle : IconCircleCheckFilled
+                    }
+                    size="xl"
+                />
+            );
         case JobStatusType.RUNNING:
             return <Loader color="gray" size="sm" />;
         case JobStatusType.STARTED:
@@ -138,6 +154,11 @@ const JobDetailsDrawer: FC = () => {
 
     const hasSteps = !!activeJob?.steps.length;
     const isJobDone = activeJob.jobStatus === JobStatusType.DONE;
+    const skippedJoins = skippedJoinsOf(activeJob);
+    const title =
+        skippedJoins.length > 0
+            ? getJobCompletionToast(activeJob).title
+            : jobStatusLabel(activeJob.jobStatus, activeJob.jobType);
 
     return (
         <Drawer
@@ -153,15 +174,13 @@ const JobDetailsDrawer: FC = () => {
             classNames={{ inner: classes.drawerInner }}
             title={
                 <Group wrap="nowrap" align="center" gap="xs">
-                    <DrawerIcon job={activeJob} />
+                    <DrawerIcon
+                        job={activeJob}
+                        withWarnings={skippedJoins.length > 0}
+                    />
 
                     <Box>
-                        <Title order={4}>
-                            {jobStatusLabel(
-                                activeJob.jobStatus,
-                                activeJob.jobType,
-                            )}
-                        </Title>
+                        <Title order={4}>{title}</Title>
                         {hasSteps && (
                             <Text c="dimmed" fz="sm" fw={500}>{`${
                                 runningStepsInfo(activeJob.steps)
@@ -271,6 +290,29 @@ const JobDetailsDrawer: FC = () => {
                         </Stack>
                     </Alert>
                 ))}
+                {skippedJoins.length > 0 && (
+                    <Alert
+                        color="orange"
+                        icon={<MantineIcon icon={IconAlertTriangleFilled} />}
+                        title="Skipped joins"
+                    >
+                        <List
+                            aria-label="Skipped joins"
+                            fz="xs"
+                            spacing="xs"
+                            className={classes.skippedJoins}
+                        >
+                            {skippedJoins.map(({ exploreName, message }) => (
+                                <List.Item key={`${exploreName}:${message}`}>
+                                    <Text fz="xs" fw={600}>
+                                        {exploreName}
+                                    </Text>
+                                    <Text fz="xs">{message}</Text>
+                                </List.Item>
+                            ))}
+                        </List>
+                    </Alert>
+                )}
                 {isJobDone && activeJob.projectUuid && (
                     <ProjectCompileLog
                         projectUuid={activeJob.projectUuid}

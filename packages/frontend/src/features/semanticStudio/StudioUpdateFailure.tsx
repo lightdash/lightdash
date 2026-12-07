@@ -1,25 +1,30 @@
 import { type CompileJobSkippedSource } from '@lightdash/common';
-import { Anchor, List, Stack } from '@mantine/core';
+import { Anchor, List, Stack, Text } from '@mantine/core';
 import { type FC } from 'react';
 import { Link } from 'react-router';
+import classes from './StudioUpdateFailure.module.css';
 
 export const StudioUpdateFailure: FC<{
     projectUuid: string;
     skippedSources: CompileJobSkippedSource[];
 }> = ({ projectUuid, skippedSources }) => (
     <Stack gap="xs">
-        <List fz="sm" c="dimmed" spacing="xs">
+        <List fz="sm" c="dimmed" spacing="xs" className={classes.reasons}>
             {skippedSources.map(({ kind, name, message }) => {
-                const [heading, detail] = message.trim().split(/\r?\n/, 2);
+                const [heading, ...rest] = message.trim().split(/\r?\n/);
                 const subject = kind === 'source' ? 'Source' : 'Connection';
                 const namedHeading = heading.startsWith(`${subject} "${name}"`);
-                const reason =
-                    kind === 'source' && namedHeading ? detail?.trim() : null;
+                const detail = rest.join('\n').trim();
                 return (
                     <List.Item key={`${kind}:${name}`}>
-                        {reason || !namedHeading
-                            ? `${name}: ${reason || heading}`
-                            : heading}
+                        <Text inherit>
+                            {namedHeading ? heading : `${name}: ${heading}`}
+                        </Text>
+                        {detail ? (
+                            <Text inherit className={classes.detail}>
+                                {detail}
+                            </Text>
+                        ) : null}
                     </List.Item>
                 );
             })}

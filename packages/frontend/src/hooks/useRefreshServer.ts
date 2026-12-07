@@ -59,6 +59,21 @@ export const jobStatusLabel = (status: JobStatusType, jobType?: JobType) => {
     }
 };
 
+const SKIPPED_JOINS_IN_TOAST = 3;
+
+const skippedJoinLines = (
+    skippedJoins: { exploreName: string; message: string }[],
+): string[] => [
+    ...skippedJoins
+        .slice(0, SKIPPED_JOINS_IN_TOAST)
+        .map(({ exploreName, message }) => `- ${exploreName}: ${message}`),
+    ...(skippedJoins.length > SKIPPED_JOINS_IN_TOAST
+        ? [
+              `- and ${skippedJoins.length - SKIPPED_JOINS_IN_TOAST} more skipped joins`,
+          ]
+        : []),
+];
+
 export const getJobCompletionToast = (
     job: Job,
 ): {
@@ -77,42 +92,48 @@ export const getJobCompletionToast = (
     const compileResults =
         job.jobType === JobType.COMPILE_PROJECT ? job.jobResults : undefined;
     const connectionWarnings = compileResults?.connectionWarnings ?? [];
-    if (compileResults?.skippedJoins?.length) {
+    const warningLines = connectionWarnings.map((warning) => `- ${warning}`);
+    const skipped = compileResults?.skippedSourcesFailRefresh
+        ? (compileResults.skippedSources ?? [])
+        : [];
+    const hasSkippedSource = skipped.some(({ kind }) => kind === 'source');
+    const hasSkippedConnection = skipped.some(
+        ({ kind }) => kind === 'connection',
+    );
+    const skippedSourceTitle = hasSkippedSource
+        ? hasSkippedConnection
+            ? 'Some model sources and warehouse connections did not compile'
+            : 'Some model sources did not compile'
+        : null;
+    const skippedJoins = compileResults?.skippedJoins ?? [];
+    if (skippedJoins.length > 0) {
+        const joinLines = skippedJoinLines(skippedJoins);
+        if (skippedSourceTitle) {
+            return {
+                variant: 'warning',
+                title: tableErrors
+                    ? `${skippedSourceTitle}; ${tableErrors}`
+                    : skippedSourceTitle,
+                message: [...warningLines, ...joinLines].join('\n'),
+                showCompileLog: true,
+            };
+        }
         return {
             variant: 'warning',
             title: tableErrors
                 ? `Some joins were skipped. ${tableErrors}`
                 : 'Some joins were skipped',
-            ...(connectionWarnings.length > 0
-                ? {
-                      message: connectionWarnings
-                          .map((warning) => `- ${warning}`)
-                          .join('\n'),
-                  }
-                : {}),
+            message: [...joinLines, ...warningLines].join('\n'),
             showCompileLog: true,
         };
     }
     if (connectionWarnings.length) {
-        const skipped = compileResults?.skippedSourcesFailRefresh
-            ? (compileResults.skippedSources ?? [])
-            : [];
-        const hasSkippedSource = skipped.some(({ kind }) => kind === 'source');
-        const hasSkippedConnection = skipped.some(
-            ({ kind }) => kind === 'connection',
-        );
-        const warning = hasSkippedSource
-            ? hasSkippedConnection
-                ? 'Some model sources and warehouse connections did not compile'
-                : 'Some model sources did not compile'
-            : 'Connections failed to compile';
+        const warning = skippedSourceTitle ?? 'Connections failed to compile';
 
         return {
             variant: 'warning',
             title: tableErrors ? `${warning}; ${tableErrors}` : warning,
-            message: connectionWarnings
-                .map((warning) => `- ${warning}`)
-                .join('\n'),
+            message: warningLines.join('\n'),
         };
     }
     if (tableErrors) {

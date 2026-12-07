@@ -33,3 +33,7 @@
     border-top: 1px solid var(--mantine-color-red-2);
     overflow-wrap: break-word;
 }
+
+.skippedJoins {
+    overflow-wrap: anywhere;
+}

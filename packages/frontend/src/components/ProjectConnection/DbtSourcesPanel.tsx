@@ -1099,11 +1099,28 @@ const RemoveSourceMessage: FC<{
     }
     return (
         <Stack gap="xs">
-            <Text>
-                Remove {name}? This removes the source and its explores at once.
-                Charts on those explores stop working. To restore them, add the
-                same models with the same explore names.
-            </Text>
+            {source?.isPrimary ? (
+                <>
+                    <Text>
+                        Remove {name}? This removes the source and its explores
+                        at once. Charts on those explores stop working.
+                    </Text>
+                    <Text>
+                        To restore them, add the same models in a new source.
+                        Give it another name, because {source.name} cannot be
+                        used again. An explore gets its old name back when no
+                        other source has a model with the same name. When
+                        another source has a model with the same name, edit each
+                        chart on that model to use one of the two explores.
+                    </Text>
+                </>
+            ) : (
+                <Text>
+                    Remove {name}? This removes the source and its explores at
+                    once. Charts on those explores stop working. To restore
+                    them, add the same models with the same explore names.
+                </Text>
+            )}
             <Text>
                 The connection settings for this source are deleted and cannot
                 be restored.
