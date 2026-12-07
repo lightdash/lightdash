@@ -19,6 +19,8 @@ export default defineConfig({
             'src/models/SpaceModel.moveToSpace.integration.test.ts',
             'src/models/ComposerChartModel.uuidOrSlug.integration.test.ts',
             'src/database/entities/organizationColorPalettes.integration.test.ts',
+            'src/scripts/rotate-lightdash-secret/registry.integration.test.ts',
+            'src/utils/tokenHashKeyring.integration.test.ts',
             'src/models/QueryHistoryModel/QueryHistoryModel.resultsCacheStats.integration.test.ts',
         ],
         environment: 'node',
