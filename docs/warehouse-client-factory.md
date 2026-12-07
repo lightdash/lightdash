@@ -66,10 +66,12 @@ Clients that use SSH tunnels never enter the cache. Bypass refs, compile refs, r
 | `DBT_CLOUD_PREVIEW_CREDENTIAL_RESOLUTION_ENABLED` | `true`  | Set to `false` to make the dbt Cloud preview webhook use the stored connection row without refresh.                                                                            |
 | `TIMEZONE_PREVIEW_CREDENTIAL_RESOLUTION_ENABLED`  | `true`  | Set to `false` to make the data timezone preview use stored or typed credentials without refresh.                                                                              |
 | `TEST_AND_COMPILE_CREDENTIAL_RESOLUTION_ENABLED`  | `true`  | Set to `false` to make the test-and-compile job test the reloaded connection row without refresh.                                                                              |
+| `DUCKLAKE_SERVER_FILES_ENABLED`                   | `false` | Set to `true` to let DuckLake connections use a SQLite or DuckDB catalog file, or a local data path, on the server. Sessions stay limited to the data path.                     |
+| `DUCKLAKE_AMBIENT_CREDENTIALS_ENABLED`            | `false` | Set to `true` to let DuckLake storage without explicit keys use the server credential chain.                                                                                   |
 
-Only the value `false` turns a switch off. The credential resolution switches are independent rollback settings for defect fixes, not feature flags.
+Only the value `false` turns a switch off, and only `true` turns a DuckLake setting on. The credential resolution switches are independent rollback settings for defect fixes, not feature flags.
 
-The backend logs a warning at startup for each switch that is off. Restart the backend and the scheduler worker after changing a variable. The scoped release setting applies to scoped callbacks and leases.
+The backend logs a warning at startup for each rollback switch that is off. Restart the backend and the scheduler worker after changing a variable. The scoped release setting applies to scoped callbacks and leases.
 
 ## Construction rule
 

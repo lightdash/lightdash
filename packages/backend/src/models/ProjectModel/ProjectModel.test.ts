@@ -169,6 +169,45 @@ describe('ProjectModel', () => {
         });
     });
 
+    describe('DuckLake server access', () => {
+        const ducklakeCredentials: CreateDuckdbDucklakeCredentials = {
+            type: WarehouseTypes.DUCKDB,
+            connectionType: DuckdbConnectionType.DUCKLAKE,
+            schema: 'main',
+            catalog: { type: DucklakeCatalogType.DUCKDB, path: 'catalog.db' },
+            dataPath: { type: DucklakeDataPathType.S3, url: 's3://lake/' },
+        };
+
+        test('refuses server files and ambient credentials a caller asks for unless configured', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(ducklakeCredentials, {
+                    allowDucklakeServerFiles: true,
+                    allowDucklakeAmbientCredentials: true,
+                }),
+            ).toThrow(ParameterError);
+        });
+
+        test('builds a client when the configuration allows both', () => {
+            const allowedModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    warehouseClient: {
+                        ...lightdashConfigMock.warehouseClient,
+                        allowDucklakeServerFiles: true,
+                        allowDucklakeAmbientCredentials: true,
+                    },
+                },
+            });
+            expect(
+                allowedModel.getWarehouseClientFromCredentials(
+                    ducklakeCredentials,
+                ),
+            ).toBeDefined();
+        });
+    });
+
     test('uses Console organization flags for BigQuery federation and rechecks changes', async () => {
         let enabled = false;
         tracker.on.select('feature_flags').response([

@@ -8971,6 +8971,12 @@ export class ProjectModel {
             maxOpenConnections:
                 this.lightdashConfig.natsWorker.workerConcurrency,
             ...options,
+            // Instance settings, not something a caller can turn on
+            allowDucklakeServerFiles:
+                this.lightdashConfig.warehouseClient.allowDucklakeServerFiles,
+            allowDucklakeAmbientCredentials:
+                this.lightdashConfig.warehouseClient
+                    .allowDucklakeAmbientCredentials,
         });
     }
 

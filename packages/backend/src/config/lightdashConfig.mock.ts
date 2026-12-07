@@ -503,6 +503,8 @@ export const lightdashConfigMock: LightdashConfig = {
         },
     },
     warehouseClient: {
+        allowDucklakeServerFiles: false,
+        allowDucklakeAmbientCredentials: false,
         releaseSshTunnelOnScopeExit: true,
         resolveCompileCredentials: true,
         resolveDbtCloudPreviewCredentials: true,

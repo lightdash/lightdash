@@ -2092,6 +2092,10 @@ export type LightdashConfig = {
         garbageCollectionBatchSize: number;
     };
     warehouseClient: {
+        /** DuckLake may use a catalog file or data path on this server. */
+        allowDucklakeServerFiles: boolean;
+        /** DuckLake storage without stored keys may use this server's cloud identity. */
+        allowDucklakeAmbientCredentials: boolean;
         releaseSshTunnelOnScopeExit: boolean;
         resolveCompileCredentials: boolean;
         resolveDbtCloudPreviewCredentials: boolean;
@@ -4385,6 +4389,10 @@ export const parseConfig = (): LightdashConfig => {
                 ) ?? 100,
         },
         warehouseClient: {
+            allowDucklakeServerFiles:
+                process.env.DUCKLAKE_SERVER_FILES_ENABLED === 'true',
+            allowDucklakeAmbientCredentials:
+                process.env.DUCKLAKE_AMBIENT_CREDENTIALS_ENABLED === 'true',
             releaseSshTunnelOnScopeExit:
                 process.env.SSH_TUNNEL_SCOPED_RELEASE_ENABLED !== 'false',
             resolveCompileCredentials:

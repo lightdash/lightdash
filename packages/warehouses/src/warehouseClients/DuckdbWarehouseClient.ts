@@ -11,6 +11,7 @@ import {
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbEmbeddedCredentials,
     CreateDuckdbMotherduckCredentials,
+    CreateDucklakeDataPath,
     DimensionType,
     DuckdbConnectionType,
     DucklakeCatalogType,
@@ -266,6 +267,10 @@ export type DuckdbWarehouseClientOptions = {
     objectStorageOnly?: boolean;
     /** Confine an isolated session to exactly these local files. */
     localFiles?: readonly string[];
+    /** Let DuckLake use a catalog file or data path on this server's filesystem. */
+    allowDucklakeServerFiles?: boolean;
+    /** Let DuckLake storage without stored keys use this server's cloud identity. */
+    allowDucklakeAmbientCredentials?: boolean;
 };
 
 export const mapFieldTypeFromTypeId = (typeId: number): DimensionType => {
@@ -557,6 +562,78 @@ const FILE_TABLE_NAME_PATTERN =
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
+const DUCKLAKE_CATALOG_ALIAS_PATTERN = /^[a-z_][a-z0-9_]*$/i;
+
+// Names DuckDB already resolves to its own catalogs, schemas or views
+const RESERVED_DUCKLAKE_CATALOG_ALIASES = new Set([
+    'main',
+    'temp',
+    'system',
+    'memory',
+    'pg_catalog',
+    'information_schema',
+    'pg_settings',
+]);
+
+const usesAmbientCredentials = (dataPath: CreateDucklakeDataPath): boolean => {
+    switch (dataPath.type) {
+        case DucklakeDataPathType.S3:
+            return !(dataPath.accessKeyId && dataPath.secretAccessKey);
+        case DucklakeDataPathType.GCS:
+            return !(dataPath.hmacKeyId && dataPath.hmacSecret);
+        case DucklakeDataPathType.AZURE:
+            return !(
+                dataPath.connectionString ||
+                (dataPath.accountName && dataPath.accountKey)
+            );
+        case DucklakeDataPathType.LOCAL:
+            return false;
+        default:
+            return assertUnreachable(
+                dataPath,
+                'Unknown DuckLake data path type',
+            );
+    }
+};
+
+const assertValidDucklakeConnection = (
+    ducklake: CreateDuckdbDucklakeCredentials,
+    options: DuckdbWarehouseClientOptions | undefined,
+): void => {
+    const alias = ducklake.catalogAlias ?? 'ducklake';
+    if (
+        !DUCKLAKE_CATALOG_ALIAS_PATTERN.test(alias) ||
+        RESERVED_DUCKLAKE_CATALOG_ALIASES.has(alias.toLowerCase())
+    ) {
+        throw new ParameterError(
+            'The DuckLake catalog alias must start with a letter or underscore and contain only letters, numbers and underscores. It cannot be a reserved DuckDB name.',
+        );
+    }
+    if (
+        !options?.allowDucklakeServerFiles &&
+        (ducklake.catalog.type !== DucklakeCatalogType.POSTGRES ||
+            ducklake.dataPath.type === DucklakeDataPathType.LOCAL)
+    ) {
+        throw new ParameterError(
+            'This instance does not allow DuckLake catalogs or data paths on the server filesystem',
+        );
+    }
+    if (
+        ducklake.dataPath.type === DucklakeDataPathType.LOCAL &&
+        !ducklake.dataPath.path.trim()
+    ) {
+        throw new ParameterError('The DuckLake local data path is required');
+    }
+    if (
+        !options?.allowDucklakeAmbientCredentials &&
+        usesAmbientCredentials(ducklake.dataPath)
+    ) {
+        throw new ParameterError(
+            'This instance requires explicit credentials for DuckLake data storage',
+        );
+    }
+};
+
 export const buildMotherduckConnectionString = ({
     database,
     token,
@@ -808,6 +885,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             effectiveCredentials = DUCKDB_INTERNAL_CREDENTIALS;
         } else if (isDucklake) {
             const ducklake = credentials as CreateDuckdbDucklakeCredentials;
+            assertValidDucklakeConnection(ducklake, options);
             // DuckLake is attached on top of an in-memory base instance.
             // Surface the catalog alias as the DuckDB database name so the
             // existing information_schema queries line up.
@@ -1154,7 +1232,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     /**
      * Where a query writes its profile, if it writes one. Profiles are written
      * to a local file. Locked-down sessions can only write to their own temp
-     * directory, when they have one.
+     * directory, when they have one; DuckLake sessions only reach their lake.
      */
     private getProfileDirectory(
         sessionTempDirectory: string | undefined,
@@ -1163,6 +1241,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             !this.logger ||
             !this.enableQueryProfiling ||
             this.embeddedConfig ||
+            this.ducklakeConfig ||
             this.isMotherduck()
         ) {
             return undefined;
@@ -1261,18 +1340,32 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /**
-     * Keep server files out of a DuckLake instance that has its data in cloud
-     * storage. DuckDB still allows its catalog and temp files. Runs last in
-     * bootstrap.
+     * Limit a DuckLake instance to its local data path, or to object storage
+     * when its data is in the cloud. DuckDB still allows its catalog and temp
+     * files. Runs after the catalog is attached.
      */
     private static async restrictToDucklake(
         db: DuckdbConnection,
         { dataPath }: CreateDuckdbDucklakeCredentials,
     ): Promise<void> {
-        if (dataPath.type === DucklakeDataPathType.LOCAL) return;
+        const escape = DuckdbWarehouseClient.escapeDuckdbString;
+        if (dataPath.type === DucklakeDataPathType.LOCAL) {
+            // DuckDB expands a leading ~ to the home directory; Node does not
+            const expanded = dataPath.path.replace(/^~(?=$|[\\/])/, () =>
+                os.homedir(),
+            );
+            const directory = path.join(path.resolve(expanded), path.sep);
+            await db.run(`SET allowed_directories = ['${escape(directory)}'];`);
+            await db.run('SET enable_external_access = false;');
+            return;
+        }
         if (dataPath.type !== DucklakeDataPathType.AZURE) {
             // A path only names a file; its query string cannot change the secret's settings
             await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
+            // httpfs copies AWS_* variables into settings; storage uses the lake's secret
+            await db.run("SET GLOBAL s3_access_key_id = '';");
+            await db.run("SET GLOBAL s3_secret_access_key = '';");
+            await db.run("SET GLOBAL s3_session_token = '';");
         }
         // Tables can include files from other storage than the data path
         const schemes = [
@@ -1287,8 +1380,6 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             'abfs',
             'abfss',
             'hf',
-            'http',
-            'https',
         ];
         await db.run(
             `SET allowed_directories = [${schemes
@@ -1447,13 +1538,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             await DuckdbWarehouseClient.restrictToObjectStorage(db, client);
         }
 
-        if (!client.ducklakeConfig) {
-            await DuckdbWarehouseClient.lockConfiguration(db, [
-                ...client.getQueryConfigs(undefined),
-                // A shared instance gets its resource limits on every query
-                ...(client.instanceCacheKey ? ['memory_limit', 'threads'] : []),
-            ]);
-        }
+        await DuckdbWarehouseClient.lockConfiguration(db, [
+            ...client.getQueryConfigs(undefined),
+            // A shared instance gets its resource limits on every query
+            ...(client.instanceCacheKey ? ['memory_limit', 'threads'] : []),
+        ]);
 
         const bootstrapMs = performance.now() - bootstrapStart;
         client.logger?.info(
@@ -2574,23 +2663,21 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             );
         }
 
-        if (!this.ducklakeConfig) {
-            await DuckdbWarehouseClient.lockConfiguration(
-                db,
-                this.getQueryConfigs(tempDir),
-            );
-        }
-
-        this.logger?.info(
-            `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
-        );
-
         if (this.ducklakeConfig) {
             await DuckdbWarehouseClient.restrictToDucklake(
                 db,
                 this.ducklakeConfig,
             );
         }
+
+        await DuckdbWarehouseClient.lockConfiguration(
+            db,
+            this.getQueryConfigs(tempDir),
+        );
+
+        this.logger?.info(
+            `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
+        );
     }
 
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
@@ -2831,12 +2918,6 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     this.getRequiredInstanceCacheKey(),
                 ),
             );
-            if (this.ducklakeConfig) {
-                // Not locked at setup, so the settings are applied per query
-                await DuckdbWarehouseClient.hardenInstance(
-                    sharedConnection.connection,
-                );
-            }
             const queryStart = performance.now();
             const result = await callback(sharedConnection.connection);
             const queryMs = performance.now() - queryStart;
