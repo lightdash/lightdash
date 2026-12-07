@@ -2805,7 +2805,7 @@ export class ProjectService
         ProjectService.assertSupportedBigqueryKeyfile(data.warehouseConnection);
         assertBigqueryAdcEnabled(
             data.warehouseConnection,
-            this.lightdashConfig.auth.google.enableGCloudADC,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
         );
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
     }
@@ -5321,7 +5321,7 @@ export class ProjectService
         ProjectService.assertSupportedBigqueryKeyfile(data.warehouseConnection);
         assertBigqueryAdcEnabled(
             data.warehouseConnection,
-            this.lightdashConfig.auth.google.enableGCloudADC,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
         );
 
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
@@ -6538,7 +6538,7 @@ export class ProjectService
     ): Promise<void> {
         assertBigqueryAdcEnabled(
             credentials,
-            this.lightdashConfig.auth.google.enableGCloudADC,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
         );
         if (usesBigqueryWorkloadIdentity(credentials)) {
             ProjectService.assertSupportedBigqueryKeyfile(credentials);
@@ -6711,7 +6711,9 @@ export class ProjectService
                         }
                         assertBigqueryAdcEnabled(
                             project.warehouseConnection,
-                            this.lightdashConfig.auth.google.enableGCloudADC,
+                            () =>
+                                this.lightdashConfig.auth.google
+                                    .enableGCloudADC,
                         );
                         break;
                     default:

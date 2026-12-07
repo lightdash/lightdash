@@ -8964,7 +8964,7 @@ export class ProjectModel {
     ) {
         assertBigqueryAdcEnabled(
             credentials,
-            this.lightdashConfig.auth.google.enableGCloudADC,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
         );
         return warehouseClientFromCredentials(credentials, {
             // The client is shared by all concurrent async query jobs

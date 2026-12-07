@@ -7,12 +7,12 @@ import {
 
 export const assertBigqueryAdcEnabled = (
     credentials: CreateWarehouseCredentialsWithOptionalSecrets | undefined,
-    enableGCloudADC: boolean,
+    isAdcEnabled: () => boolean,
 ): void => {
     if (
         credentials?.type === WarehouseTypes.BIGQUERY &&
         credentials.authenticationType === BigqueryAuthenticationType.ADC &&
-        !enableGCloudADC
+        !isAdcEnabled()
     ) {
         throw new ParameterError(
             'Bigquery ADC authentication is not enabled in the configuration',
