@@ -587,6 +587,10 @@ const EMBEDDED_RESOURCE_LIMITS: Required<DuckdbResourceLimits> = {
 
 const EMBEDDED_QUERY_TIMEOUT_MS = 10_000;
 
+// Sessions only create temporary secrets. This cannot change once an instance
+// has used its secret manager, so it is set when the instance is created.
+const INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
+
 const getPositiveIntegerEnvironmentVariable = (
     name: string,
     defaultValue: number,
@@ -1136,6 +1140,57 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /**
+     * Freeze the instance configuration. Runs last in setup: only the listed
+     * settings can change afterwards, for every connection to the instance.
+     */
+    private static async lockConfiguration(
+        db: DuckdbConnection,
+        changeableConfigs: readonly string[],
+    ): Promise<void> {
+        await db.run(
+            `SET allowed_configs = [${changeableConfigs
+                .map((config) => `'${config}'`)
+                .join(', ')}];`,
+        );
+        await db.run('SET lock_configuration = true;');
+    }
+
+    /**
+     * Where a query writes its profile, if it writes one. Profiles are written
+     * to a local file. Locked-down sessions can only write to their own temp
+     * directory, when they have one.
+     */
+    private getProfileDirectory(
+        sessionTempDirectory: string | undefined,
+    ): string | undefined {
+        if (
+            !this.logger ||
+            !this.enableQueryProfiling ||
+            this.embeddedConfig ||
+            this.isMotherduck()
+        ) {
+            return undefined;
+        }
+        return (
+            sessionTempDirectory ??
+            (this.objectStorageOnly ? undefined : os.tmpdir())
+        );
+    }
+
+    /** Settings a query still sets on its session after setup. */
+    private getQueryConfigs(
+        sessionTempDirectory: string | undefined,
+    ): string[] {
+        return [
+            'TimeZone',
+            ...(this.getProfileDirectory(sessionTempDirectory)
+                ? ['enable_profiling', 'profiling_output']
+                : []),
+            ...(this.embeddedConfig ? ['disabled_filesystems'] : []),
+        ];
+    }
+
+    /**
      * Limit the instance to its storage bucket(s) and a private temp
      * directory for spill. Runs last in bootstrap: extensions are already
      * loaded and the lockdown cannot be lifted afterwards, while the storage
@@ -1178,7 +1233,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     /**
      * Limit an isolated instance to exactly these files, plus the temp
-     * directory DuckDB allows itself. Runs last in bootstrap.
+     * directory DuckDB allows itself.
      */
     private static async restrictToFiles(
         db: DuckdbConnection,
@@ -1194,10 +1249,6 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         );
         await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
         await db.run('SET enable_external_access = false;');
-        await db.run(
-            "SET allowed_configs = ['TimeZone', 'enable_profiling', 'profiling_output'];",
-        );
-        await db.run('SET lock_configuration = true;');
     }
 
     private static async applyResourceLimits(
@@ -1400,9 +1451,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             await DuckdbWarehouseClient.restrictToObjectStorage(db, client);
         }
 
-        if (client.parquetConfig) {
-            await db.run("SET allowed_configs = ['TimeZone'];");
-            await db.run('SET lock_configuration = true;');
+        if (!client.ducklakeConfig) {
+            await DuckdbWarehouseClient.lockConfiguration(db, [
+                ...client.getQueryConfigs(undefined),
+                // A shared instance gets its resource limits on every query
+                ...(client.instanceCacheKey ? ['memory_limit', 'threads'] : []),
+            ]);
         }
 
         const bootstrapMs = performance.now() - bootstrapStart;
@@ -1433,6 +1487,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<readonly string[] | undefined> {
         if (!sql) return undefined;
         const parser = await DuckDBInstance.create(':memory:', {
+            ...INSTANCE_OPTIONS,
             enable_external_access: 'false',
             autoload_known_extensions: 'false',
             autoinstall_known_extensions: 'false',
@@ -1846,7 +1901,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 instanceCacheKey,
             );
             const createStart = performance.now();
-            const instance = await DuckDBInstance.create(':memory:');
+            const instance = await DuckDBInstance.create(
+                ':memory:',
+                INSTANCE_OPTIONS,
+            );
             const instanceCreateMs = performance.now() - createStart;
 
             let bootstrapMs = 0;
@@ -2520,6 +2578,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             );
         }
 
+        if (!this.ducklakeConfig) {
+            await DuckdbWarehouseClient.lockConfiguration(
+                db,
+                this.getQueryConfigs(tempDir),
+            );
+        }
+
         this.logger?.info(
             `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
         );
@@ -2543,7 +2608,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const sessionStart = performance.now();
 
         const instanceCreateStart = performance.now();
-        const instance = await DuckDBInstance.create(':memory:');
+        const instance = await DuckDBInstance.create(
+            ':memory:',
+            INSTANCE_OPTIONS,
+        );
         const instanceCreateMs = performance.now() - instanceCreateStart;
 
         const connectStart = performance.now();
@@ -2639,7 +2707,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 }
             }
             const instanceCreateStart = performance.now();
-            instance = await DuckDBInstance.create(':memory:');
+            instance = await DuckDBInstance.create(
+                ':memory:',
+                INSTANCE_OPTIONS,
+            );
             const instanceCreateMs = performance.now() - instanceCreateStart;
 
             const connectStart = performance.now();
@@ -2764,9 +2835,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     this.getRequiredInstanceCacheKey(),
                 ),
             );
-            await DuckdbWarehouseClient.hardenInstance(
-                sharedConnection.connection,
-            );
+            if (this.ducklakeConfig) {
+                // Not locked at setup, so the settings are applied per query
+                await DuckdbWarehouseClient.hardenInstance(
+                    sharedConnection.connection,
+                );
+            }
             const queryStart = performance.now();
             const result = await callback(sharedConnection.connection);
             const queryMs = performance.now() - queryStart;
@@ -3044,6 +3118,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         try {
             instance = this.embeddedConfig
                 ? await DuckDBInstance.create(this.databasePath, {
+                      ...INSTANCE_OPTIONS,
                       access_mode: 'READ_ONLY',
                       memory_limit:
                           this.resourceLimits?.memoryLimit ??
@@ -3063,6 +3138,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
             if (this.embeddedConfig) {
                 await DuckdbWarehouseClient.hardenInstance(connection);
+                await DuckdbWarehouseClient.lockConfiguration(
+                    connection,
+                    this.getQueryConfigs(undefined),
+                );
             }
             const queryStart = performance.now();
             const result = this.embeddedConfig
@@ -3616,22 +3695,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     }
                 }
 
-                // Profiles are written to a local file. Locked-down sessions can
-                // only write to their own temp directory, when they have one
-                const profileDirectory =
-                    tempDir ??
-                    (this.objectStorageOnly ? undefined : os.tmpdir());
-                const profilePath =
-                    this.logger &&
-                    this.enableQueryProfiling &&
-                    !this.embeddedConfig &&
-                    profileDirectory &&
-                    !this.isMotherduck()
-                        ? path.join(
-                              profileDirectory,
-                              `duckdb-profile-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
-                          )
-                        : undefined;
+                const profileDirectory = this.getProfileDirectory(tempDir);
+                const profilePath = profileDirectory
+                    ? path.join(
+                          profileDirectory,
+                          `duckdb-profile-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+                      )
+                    : undefined;
 
                 if (profilePath) {
                     await db.run("PRAGMA enable_profiling='json';");
