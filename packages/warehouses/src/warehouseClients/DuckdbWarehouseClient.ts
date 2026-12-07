@@ -541,7 +541,7 @@ const BLOCKED_STATEMENT_TYPES_INTERNAL_SQL = new Set([
 // DuckDB resolves to the same function; `\b` already covers schema-qualified
 // calls (`main.read_json(...)`) since `.` and `"` are word boundaries.
 const BLOCKED_FUNCTION_PATTERN =
-    /\b(current_setting|duckdb_settings|duckdb_secrets|which_secret|query|query_table|json_serialize_sql|json_deserialize_sql|json_execute_serialized_sql|write_log|enable_logging|disable_logging|truncate_duckdb_logs)\s*"?\s*\(/i;
+    /\b(current_setting|duckdb_settings|duckdb_secrets|which_secret|query|query_table|json_serialize_sql|json_serialize_plan|json_deserialize_sql|json_execute_serialized_sql|write_log|enable_logging|disable_logging|truncate_duckdb_logs)\s*"?\s*\(/i;
 
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
@@ -3457,6 +3457,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     private async validateSelectSql(
         db: DuckdbConnection,
         sql: string,
+        blockedFunctions: RegExp[],
     ): Promise<void> {
         const extracted = await db.extractStatements(sql);
 
@@ -3475,6 +3476,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             db,
             sql,
             this.ducklakeConfig ?? null,
+            blockedFunctions,
         );
 
         const stmt = await extracted.prepare(0);
@@ -3521,7 +3523,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
         DuckdbWarehouseClient.validateSqlFunctions(sql);
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
-        await this.validateSelectSql(db, sql);
+        await this.validateSelectSql(db, sql, [
+            BLOCKED_FUNCTION_PATTERN,
+            BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN,
+        ]);
     }
 
     /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
@@ -3529,6 +3534,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         db: DuckdbConnection,
         sql: string,
         ducklake: CreateDuckdbDucklakeCredentials | null,
+        blockedFunctions: RegExp[],
     ): Promise<void> {
         const result = await db.run(
             'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
@@ -3571,8 +3577,15 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                         !isSettingsView(name))
                 );
             }
-            return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
+            return (
+                ducklake === null ||
+                DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name)
+            );
         };
+        // The patterns match a call in SQL text, so the name is written as a call
+        const isBlockedFunction = (name: unknown) =>
+            typeof name === 'string' &&
+            blockedFunctions.some((pattern) => pattern.test(`${name}(`));
         // DuckDB writes an infinite number as bare Infinity
         let nodes: AnyType[];
         try {
@@ -3588,11 +3601,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         for (const node of nodes) {
             if (
                 (node.type === 'TABLE_FUNCTION' &&
-                    ducklake !== null &&
                     !isAllowedTableFunction(node.function)) ||
-                /^(?:current_setting|json_serialize_plan)$/i.test(
-                    node.function_name,
-                )
+                isBlockedFunction(node.function_name)
             ) {
                 const { function_name: name } = node.function ?? node;
                 throw new Error(
@@ -3627,7 +3637,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         sql: string,
     ): Promise<void> {
         DuckdbWarehouseClient.validateSqlFunctions(sql);
-        await this.validateSelectSql(db, sql);
+        await this.validateSelectSql(db, sql, [BLOCKED_FUNCTION_PATTERN]);
     }
 
     private async validateInternalSql(

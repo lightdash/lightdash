@@ -191,6 +191,7 @@ describe('MotherDuck instance cache security boundaries', () => {
 
         expect(createInstanceMock).toHaveBeenLastCalledWith(
             victimConnectionString,
+            { allow_persistent_secrets: 'false' },
         );
     });
 
