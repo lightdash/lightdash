@@ -53,3 +53,51 @@ describe('object-storage serve sessions', () => {
         ).rejects.toThrow(/multiple SQL statements are not allowed/);
     });
 });
+
+describe('object-storage isolated sessions', () => {
+    const client = DuckdbWarehouseClient.createForPreAggregate(
+        {
+            type: 'duckdb_s3',
+            s3Config: {
+                endpoint: 'localhost:9000',
+                region: 'us-east-1',
+                accessKey: 'key',
+                secretKey: 'secret',
+                forcePathStyle: true,
+                useSsl: false,
+                scope: ['s3://bucket/results/'],
+            },
+        },
+        {
+            objectStorageOnly: true,
+            resourceLimits: { memoryLimit: '64MB', threads: 1 },
+        },
+    );
+
+    afterAll(async () => {
+        await client.close();
+    });
+
+    it('has no local filesystem access', async () => {
+        await expect(
+            client.runQuery(
+                "SELECT length(content) AS n FROM read_text('/etc/hostname')",
+            ),
+        ).rejects.toThrow(/disabled by configuration/);
+    });
+
+    it('rejects serialized statements', async () => {
+        await expect(
+            client.runQuery(
+                "SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SEL' || 'ECT 1 AS x'))",
+            ),
+        ).rejects.toThrow(/is not allowed/);
+    });
+
+    it('still spills to its temp directory under the memory limit', async () => {
+        const { rows } = await client.runQuery(
+            'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(1500000) t(i) ORDER BY h)',
+        );
+        expect(Number(rows[0].n)).toBe(1500000);
+    }, 60_000);
+});

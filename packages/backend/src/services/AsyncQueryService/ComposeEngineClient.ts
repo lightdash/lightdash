@@ -140,6 +140,7 @@ export class ComposeEngineClient {
                             warehouseArgs.organizationConcurrencyAcquireTimeoutMs,
                         processConcurrencyLimit:
                             warehouseArgs.processConcurrencyLimit,
+                        objectStorageOnly: true,
                         logger: Logger,
                         enableQueryProfiling: true,
                         onQueryProfile: (profile) => {
@@ -175,15 +176,17 @@ export class ComposeEngineClient {
     ): DuckdbS3SessionConfig {
         switch (storage) {
             case 'results': {
-                const sessionConfig = getDuckdbRuntimeConfig(
-                    this.lightdashConfig.results.s3,
-                );
-                if (!sessionConfig) {
+                const { s3 } = this.lightdashConfig.results;
+                const sessionConfig = getDuckdbRuntimeConfig(s3);
+                if (!s3 || !sessionConfig) {
                     throw new MissingConfigError(
                         COMPOSE_ENGINE_MISSING_RESULTS_STORAGE_MESSAGE,
                     );
                 }
-                return this.withCaCertFile(sessionConfig);
+                return this.withCaCertFile({
+                    ...sessionConfig,
+                    scope: sessionConfig.scope ?? [`s3://${s3.bucket}/`],
+                });
             }
             case 'externalSources': {
                 const { s3 } = this.lightdashConfig.preAggregates;

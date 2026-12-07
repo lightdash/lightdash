@@ -58,6 +58,7 @@ const resultsSession = {
     forcePathStyle: false,
     useSsl: true,
     caCertFile: CA_BUNDLE,
+    scope: ['s3://results-bucket/'],
 };
 
 const preAggregateSession = {
@@ -322,6 +323,7 @@ describe('ComposeEngineClient', () => {
             { type: 'duckdb_s3', s3Config: resultsSession },
             expect.objectContaining({
                 instanceCacheKey: COMPOSE_ENGINE_INSTANCE_CACHE_KEY,
+                objectStorageOnly: true,
                 enableQueryProfiling: true,
             }),
         );
