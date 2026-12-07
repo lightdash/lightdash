@@ -1,3 +1,10 @@
+## [3.547.5](https://github.com/lightdash/lightdash/compare/3.547.4...3.547.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **duckdb:** refuse the settings view and file tables on every session ([#34374](https://github.com/lightdash/lightdash/issues/34374)) ([47468f3](https://github.com/lightdash/lightdash/commit/47468f34873fa3f2a244476065f492a57b2a6aa2))
+
 ## [3.547.4](https://github.com/lightdash/lightdash/compare/3.547.3...3.547.4) (2026-12-07)
 
 
