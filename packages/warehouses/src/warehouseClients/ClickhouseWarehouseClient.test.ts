@@ -170,20 +170,22 @@ describe('ClickhouseWarehouseClient connection URL', () => {
 
     it.each([
         ['localhost', false, 8123, 'http://localhost:8123'],
-        ['abc.eu-west-1.aws.clickhouse.cloud', true, 8443, 'https://abc.eu-west-1.aws.clickhouse.cloud:8443'],
+        [
+            'abc.eu-west-1.aws.clickhouse.cloud',
+            true,
+            8443,
+            'https://abc.eu-west-1.aws.clickhouse.cloud:8443',
+        ],
         ['10.0.0.5', false, 8123, 'http://10.0.0.5:8123'],
         ['[::1]', false, 8123, 'http://[::1]:8123'],
         ['ClickHouse.Internal', false, 8123, 'http://clickhouse.internal:8123'],
-    ])(
-        'connects to host %s',
-        (host, secure, port, expectedUrl) => {
-            // eslint-disable-next-line no-new
-            new ClickhouseWarehouseClient({ ...credentials, host, secure, port });
-            expect(vi.mocked(createClient).mock.lastCall?.[0]?.url).toBe(
-                expectedUrl,
-            );
-        },
-    );
+    ])('connects to host %s', (host, secure, port, expectedUrl) => {
+        // eslint-disable-next-line no-new
+        new ClickhouseWarehouseClient({ ...credentials, host, secure, port });
+        expect(vi.mocked(createClient).mock.lastCall?.[0]?.url).toBe(
+            expectedUrl,
+        );
+    });
 
     it.each([
         'localhost/?pathname=%2Fother&http_header_X-Test=1&ch_setting=1#',
