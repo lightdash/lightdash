@@ -2176,6 +2176,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         db: DuckdbConnection,
         s3Config: DuckdbS3SessionConfig,
     ): Promise<void> {
+        // A path only names a file; its query string cannot change this secret's settings
+        await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
         if (s3Config.authMode === 'gcp_oauth') {
             await DuckdbWarehouseClient.createGcsSecret(
                 db,
