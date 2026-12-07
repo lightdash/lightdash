@@ -128,6 +128,8 @@ const createMockExtractStatements = (
         }),
     }));
 
+const IN_MEMORY_INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
+
 const createMockConnection = (
     streamMock: Mock,
     runMock: Mock = vi.fn(),
@@ -506,6 +508,7 @@ describe('internal Parquet projects', () => {
             'lightdash_users',
         ]);
         expect(createInstanceMock).toHaveBeenCalledWith(':memory:', {
+            allow_persistent_secrets: 'false',
             enable_external_access: 'false',
             autoload_known_extensions: 'false',
             autoinstall_known_extensions: 'false',
@@ -1387,8 +1390,16 @@ describe('DuckdbWarehouseClient', () => {
             await client.runQuery('SELECT 1 AS val');
 
             expect(createInstanceMock).toHaveBeenCalledTimes(2);
-            expect(createInstanceMock).toHaveBeenNthCalledWith(1, ':memory:');
-            expect(createInstanceMock).toHaveBeenNthCalledWith(2, ':memory:');
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                1,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                2,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
         });
 
         it('routes explicit cache keys to shared sessions', async () => {
@@ -1402,6 +1413,7 @@ describe('DuckdbWarehouseClient', () => {
 
             expect(createInstanceMock).toHaveBeenCalledExactlyOnceWith(
                 ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
             );
         });
 
@@ -1432,8 +1444,111 @@ describe('DuckdbWarehouseClient', () => {
 
             expect(createInstanceMock).toHaveBeenCalledExactlyOnceWith(
                 ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
             );
         });
+
+        it('applies DuckLake session settings on every query', async () => {
+            const runMock = vi.fn().mockResolvedValue({
+                getRowObjects: async () => [
+                    { ast: '{"error":false,"statements":[{}]}' },
+                ],
+            });
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(
+                    vi.fn(async () =>
+                        getMockStreamResult(
+                            [[{ val: 1 }]],
+                            [DUCKDB_TYPE_IDS.INTEGER],
+                        ),
+                    ),
+                    runMock,
+                ),
+            );
+            const client = new DuckdbWarehouseClient({
+                type: WarehouseTypes.DUCKDB,
+                connectionType: DuckdbConnectionType.DUCKLAKE,
+                schema: 'main',
+                catalogAlias: 'ducklake',
+                catalog: {
+                    type: DucklakeCatalogType.POSTGRES,
+                    host: 'pg.example.com',
+                    port: 5432,
+                    database: 'catalog',
+                    user: 'ducklake_user',
+                    password: 'password',
+                },
+                dataPath: {
+                    type: DucklakeDataPathType.S3,
+                    url: 's3://bucket/path/',
+                    region: 'us-east-1',
+                },
+            });
+
+            await client.runQuery('SELECT 1 AS val');
+            const statementsAfterFirstQuery = runMock.mock.calls.length;
+            await client.runQuery('SELECT 1 AS val');
+
+            const statements = runMock.mock.calls.map(([sql]) => sql);
+            expect(statements).not.toContain('SET lock_configuration = true;');
+            expect(statements.slice(statementsAfterFirstQuery)).toEqual(
+                expect.arrayContaining([
+                    'SET allow_community_extensions = false;',
+                    'SET autoinstall_known_extensions = false;',
+                    'SET autoload_known_extensions = false;',
+                    'SET allow_unredacted_secrets = false;',
+                ]),
+            );
+        });
+
+        it.each([
+            { session: 'ephemeral', options: {} },
+            {
+                session: 'isolated',
+                options: {
+                    resourceLimits: { memoryLimit: '64MB', threads: 1 },
+                },
+            },
+        ])(
+            'locks $session sessions at the end of setup',
+            async ({ options }) => {
+                const runMock = vi.fn();
+                createInstanceMock.mockResolvedValue(
+                    createMockConnection(
+                        vi.fn(async () =>
+                            getMockStreamResult(
+                                [[{ val: 1 }]],
+                                [DUCKDB_TYPE_IDS.INTEGER],
+                            ),
+                        ),
+                        runMock,
+                    ),
+                );
+                const client = new DuckdbWarehouseClient(undefined, {
+                    ...options,
+                    logger: { info: vi.fn() },
+                    enableQueryProfiling: true,
+                });
+
+                await client.runQuery('SELECT 1 AS val');
+
+                const statements = runMock.mock.calls.map(([sql]) => sql);
+                const lockIndex = statements.indexOf(
+                    'SET lock_configuration = true;',
+                );
+                expect(statements[lockIndex - 1]).toBe(
+                    "SET allowed_configs = ['TimeZone', 'enable_profiling', 'profiling_output'];",
+                );
+                expect(
+                    statements.indexOf("PRAGMA enable_profiling='json';"),
+                ).toBeGreaterThan(lockIndex);
+                expect(
+                    statements
+                        .slice(lockIndex + 1)
+                        .filter((sql) => sql.startsWith('SET ')),
+                ).toEqual([]);
+            },
+        );
 
         it('keeps default in-memory clients on ephemeral sessions', async () => {
             createInstanceMock.mockResolvedValue(createSuccessfulInstance());
@@ -1443,8 +1558,16 @@ describe('DuckdbWarehouseClient', () => {
             await client.runQuery('SELECT 1 AS val');
 
             expect(createInstanceMock).toHaveBeenCalledTimes(2);
-            expect(createInstanceMock).toHaveBeenNthCalledWith(1, ':memory:');
-            expect(createInstanceMock).toHaveBeenNthCalledWith(2, ':memory:');
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                1,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                2,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
         });
     });
 
@@ -2706,7 +2829,7 @@ describe('DuckdbWarehouseClient', () => {
         });
     });
 
-    it('hardens each query connection on a shared instance', async () => {
+    it('locks a shared instance once and only sets resource limits per query', async () => {
         const bootstrapRunMock = vi.fn();
         const queryRunMock = vi.fn();
         const streamMock = vi.fn(async () =>
@@ -2738,13 +2861,15 @@ describe('DuckdbWarehouseClient', () => {
 
         await client.runQuery('SELECT 1 AS val');
 
+        expect(
+            bootstrapRunMock.mock.calls.map(([sql]) => sql).slice(-2),
+        ).toEqual([
+            "SET allowed_configs = ['TimeZone', 'memory_limit', 'threads'];",
+            'SET lock_configuration = true;',
+        ]);
         expect(queryRunMock.mock.calls.map(([sql]) => sql)).toEqual([
             "SET memory_limit = '256MB';",
             'SET threads = 1;',
-            'SET allow_community_extensions = false;',
-            'SET autoinstall_known_extensions = false;',
-            'SET autoload_known_extensions = false;',
-            'SET allow_unredacted_secrets = false;',
         ]);
     });
 
@@ -2852,15 +2977,21 @@ describe('DuckdbWarehouseClient', () => {
         expect(createInstanceMock).toHaveBeenCalledWith(
             expect.stringContaining('jaffle_shop.duckdb'),
             {
+                allow_persistent_secrets: 'false',
                 access_mode: 'READ_ONLY',
                 memory_limit: '256MB',
                 threads: '1',
             },
         );
 
-        expect(runMock).toHaveBeenCalledWith(
-            "SET disabled_filesystems = 'LocalFileSystem';",
+        const statements = runMock.mock.calls.map(([sql]) => sql);
+        const lockIndex = statements.indexOf('SET lock_configuration = true;');
+        expect(statements[lockIndex - 1]).toBe(
+            "SET allowed_configs = ['TimeZone', 'disabled_filesystems'];",
         );
+        expect(
+            statements.indexOf("SET disabled_filesystems = 'LocalFileSystem';"),
+        ).toBeGreaterThan(lockIndex);
         expect(runMock).not.toHaveBeenCalledWith(
             "PRAGMA enable_profiling='json';",
         );
