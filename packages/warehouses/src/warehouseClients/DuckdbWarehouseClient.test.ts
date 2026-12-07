@@ -4229,6 +4229,24 @@ describe('DuckdbWarehouseClient', () => {
             ).not.toThrow();
         });
 
+        it.each(['', '  '])(
+            'rejects the local data path %j',
+            (dataPathValue) => {
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(
+                            postgresLake({
+                                dataPath: {
+                                    type: DucklakeDataPathType.LOCAL,
+                                    path: dataPathValue,
+                                },
+                            }),
+                            { allowDucklakeServerFiles: true },
+                        ),
+                ).toThrow(/local data path is required/);
+            },
+        );
+
         it.each<CreateDuckdbDucklakeCredentials['dataPath']>([
             { type: DucklakeDataPathType.S3, url: 's3://bucket/path/' },
             {

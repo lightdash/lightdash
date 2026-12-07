@@ -71,7 +71,7 @@ Clients that use SSH tunnels never enter the cache. Bypass refs, compile refs, r
 
 Only the value `false` turns a switch off, and only `true` turns a DuckLake setting on. The credential resolution switches are independent rollback settings for defect fixes, not feature flags.
 
-The backend logs a warning at startup for each switch that is off. Restart the backend and the scheduler worker after changing a variable. The scoped release setting applies to scoped callbacks and leases.
+The backend logs a warning at startup for each rollback switch that is off. Restart the backend and the scheduler worker after changing a variable. The scoped release setting applies to scoped callbacks and leases.
 
 ## Construction rule
 

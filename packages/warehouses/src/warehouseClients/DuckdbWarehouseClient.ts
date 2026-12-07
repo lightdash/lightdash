@@ -619,6 +619,12 @@ const assertValidDucklakeConnection = (
         );
     }
     if (
+        ducklake.dataPath.type === DucklakeDataPathType.LOCAL &&
+        !ducklake.dataPath.path.trim()
+    ) {
+        throw new ParameterError('The DuckLake local data path is required');
+    }
+    if (
         !options?.allowDucklakeAmbientCredentials &&
         usesAmbientCredentials(ducklake.dataPath)
     ) {
@@ -1343,7 +1349,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<void> {
         const escape = DuckdbWarehouseClient.escapeDuckdbString;
         if (dataPath.type === DucklakeDataPathType.LOCAL) {
-            const directory = path.join(path.resolve(dataPath.path), path.sep);
+            // DuckDB expands a leading ~ to the home directory; Node does not
+            const expanded = dataPath.path.replace(
+                /^~(?=$|[\\/])/,
+                os.homedir(),
+            );
+            const directory = path.join(path.resolve(expanded), path.sep);
             await db.run(`SET allowed_directories = ['${escape(directory)}'];`);
             await db.run('SET enable_external_access = false;');
             return;

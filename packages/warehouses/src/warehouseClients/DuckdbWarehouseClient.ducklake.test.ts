@@ -187,6 +187,44 @@ describe('DuckLake sessions', () => {
         },
     );
 
+    it('reads a local data path under the home directory', async () => {
+        vi.stubEnv('HOME', directory);
+        try {
+            const catalog = path.join(directory, 'home.duckdb');
+            await write([
+                `ATTACH 'ducklake:${catalog}' AS lake (DATA_PATH '~/home-data', DATA_INLINING_ROW_LIMIT 0)`,
+                'CREATE TABLE lake.orders AS SELECT * FROM (VALUES (1), (2)) t(n)',
+            ]);
+            const client = new DuckdbWarehouseClient(
+                {
+                    type: WarehouseTypes.DUCKDB,
+                    connectionType: DuckdbConnectionType.DUCKLAKE,
+                    schema: 'main',
+                    catalogAlias: 'lake',
+                    catalog: {
+                        type: DucklakeCatalogType.DUCKDB,
+                        path: catalog,
+                    },
+                    dataPath: {
+                        type: DucklakeDataPathType.LOCAL,
+                        path: '~/home-data',
+                    },
+                },
+                {
+                    sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
+                    allowDucklakeServerFiles: true,
+                },
+            );
+            clients.push(client);
+            const { rows } = await client.runQuery(
+                'SELECT n FROM lake.orders ORDER BY n',
+            );
+            expect(rows).toEqual([{ n: 1 }, { n: 2 }]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('keeps server files out of a cloud session, which can still spill to disk', async () => {
         vi.stubEnv('AWS_ACCESS_KEY_ID', 'server-key');
         const createInstance = vi.spyOn(DuckDBInstance, 'create');
