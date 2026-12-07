@@ -144,11 +144,20 @@ const callsTo = (url: string, method: string) =>
         .map(([call]) => call as Call)
         .filter((call) => call.url === url && call.method === method);
 
-const renderPanel = (connectionRoute: 'single' | 'multi') => {
+const renderPanel = (
+    connectionRoute: 'single' | 'multi',
+    { includeFirstSourceEditor = false } = {},
+) => {
     renderWithProviders(
         <MemoryRouter>
             <DbtSourcesPanel
                 project={{ projectUuid: 'project-uuid', connectionRoute }}
+                primaryEditor={
+                    includeFirstSourceEditor ? 'Repository settings' : undefined
+                }
+                primarySaveLabel={
+                    includeFirstSourceEditor ? 'Save and compile' : undefined
+                }
             />
         </MemoryRouter>,
     );
@@ -196,25 +205,35 @@ describe('DbtSourcesPanel connections', () => {
             ],
         };
 
-        it('links the first source to the connection it is bound to', async () => {
+        it('moves the first source to another connection and compiles', async () => {
             routeApi(undefined, firstSourceOnFinance);
-            renderPanel('multi');
+            const user = renderPanel('multi', {
+                includeFirstSourceEditor: true,
+            });
 
-            const panel = await panelFor('Settings for dbt_project');
+            const pills = await editSource(user, 'dbt_project');
             expect(
-                await within(panel).findByRole('link', {
-                    name: 'Open Finance warehouse on Warehouse connections',
-                }),
-            ).toHaveAttribute(
-                'href',
-                '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse?connection=finance-uuid',
+                within(pills).getByRole('radio', { name: 'Finance warehouse' }),
+            ).toBeChecked();
+            await user.click(
+                within(pills).getByRole('radio', { name: 'Main warehouse' }),
+            );
+
+            await waitFor(() =>
+                expect(callsTo(bindUrl('primary-uuid'), 'PUT')).toHaveLength(1),
+            );
+            expect(callsTo(bindUrl('primary-uuid'), 'PUT')[0].body).toBe(
+                JSON.stringify({ warehouseConnectionUuid: null }),
+            );
+            await waitFor(() =>
+                expect(compile).toHaveBeenCalledWith({ syncContent: false }),
             );
         });
 
         it('links the first source to the original connection with the flag off', async () => {
             individualCompile.enabled = false;
             routeApi(undefined, firstSourceOnFinance);
-            renderPanel('multi');
+            renderPanel('multi', { includeFirstSourceEditor: true });
 
             const panel = await panelFor('Settings for dbt_project');
             expect(
@@ -222,6 +241,11 @@ describe('DbtSourcesPanel connections', () => {
                     name: 'Open Main warehouse on Warehouse connections',
                 }),
             ).toBeInTheDocument();
+            expect(
+                within(panel).queryByRole('radiogroup', {
+                    name: 'Connection for dbt_project',
+                }),
+            ).not.toBeInTheDocument();
         });
     });
 
@@ -312,26 +336,34 @@ describe('DbtSourcesPanel connections', () => {
         ).toEqual({ warehouseConnectionUuid: null });
     });
 
-    it('shows the server error and does not compile when the binding is refused', async () => {
-        routeApi({
-            status: 'error',
-            error: {
-                name: 'NotFoundError',
-                message: 'Connection not found',
-                statusCode: 404,
-                data: {},
-            },
-        });
-        const user = renderPanel('multi');
+    it.each([
+        { source: 'marketing', includeFirstSourceEditor: false },
+        { source: 'dbt_project', includeFirstSourceEditor: true },
+    ])(
+        'shows the server error and does not compile when a binding for $source is refused',
+        async ({ source, includeFirstSourceEditor }) => {
+            routeApi({
+                status: 'error',
+                error: {
+                    name: 'NotFoundError',
+                    message: 'Connection not found',
+                    statusCode: 404,
+                    data: {},
+                },
+            });
+            const user = renderPanel('multi', { includeFirstSourceEditor });
 
-        await pick(user, 'marketing', 'Finance warehouse');
+            await pick(user, source, 'Finance warehouse');
 
-        expect(
-            await screen.findByText('Connection not found'),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText("Couldn't switch marketing to Finance warehouse"),
-        ).toBeInTheDocument();
-        expect(compile).not.toHaveBeenCalled();
-    });
+            expect(
+                await screen.findByText('Connection not found'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    `Couldn't switch ${source} to Finance warehouse`,
+                ),
+            ).toBeInTheDocument();
+            expect(compile).not.toHaveBeenCalled();
+        },
+    );
 });

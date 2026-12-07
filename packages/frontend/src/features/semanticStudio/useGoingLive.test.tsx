@@ -37,7 +37,7 @@ it.each([
                     {
                         kind: 'source',
                         name: 'orders',
-                        message: 'Source "orders" failed to compile.',
+                        message: 'The branch could not be read.\nMore details.',
                     },
                 ],
                 skippedSourcesFailRefresh: failsRefresh,
@@ -54,6 +54,13 @@ it.each([
             ),
         });
 
-        await waitFor(() => expect(result.current).toBe(stage));
+        await waitFor(() =>
+            expect(result.current).toEqual({
+                status: stage,
+                skippedSources: failsRefresh
+                    ? job.jobResults?.skippedSources
+                    : [],
+            }),
+        );
     },
 );

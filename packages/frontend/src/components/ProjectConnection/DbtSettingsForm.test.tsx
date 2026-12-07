@@ -44,11 +44,13 @@ const FormHarness = ({
     isDbtSource = false,
     bitbucket = false,
     hideSemanticLayerFormat = false,
+    settingsPage = false,
 }: {
     disabled?: boolean;
     isDbtSource?: boolean;
     bitbucket?: boolean;
     hideSemanticLayerFormat?: boolean;
+    settingsPage?: boolean;
 }) => {
     const form = useForm({
         initialValues: {
@@ -79,7 +81,10 @@ const FormHarness = ({
             >
                 <FormProvider form={form}>
                     <form onSubmit={form.onSubmit(submit)}>
-                        <DbtSettingsForm disabled={disabled} />
+                        <DbtSettingsForm
+                            disabled={disabled}
+                            settingsPage={settingsPage}
+                        />
                         <button type="submit">Submit</button>
                     </form>
                 </FormProvider>
@@ -218,6 +223,36 @@ describe('native GitHub connection form', () => {
         expect(
             useGithubConfig.mock.calls.every(([enabled]) => enabled === false),
         ).toBe(true);
+    });
+});
+
+describe('first source settings', () => {
+    it('keeps the type select when individual source compilation is off', () => {
+        individualDbtSourceCompileEnabled.mockReturnValue(false);
+        renderWithProviders(<FormHarness settingsPage />);
+
+        expect(
+            screen.getByLabelText(/^Type/, { selector: 'input' }),
+        ).toHaveValue('Github');
+        expect(
+            screen.queryByRole('button', { name: 'GitHub' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers the same repository cards as an added source and keeps the existing settings', () => {
+        individualDbtSourceCompileEnabled.mockReturnValue(true);
+        renderWithProviders(<FormHarness settingsPage />);
+
+        expect(
+            screen.getByRole('button', { name: 'GitHub' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Bitbucket' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /manifest/i }),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText(/^Branch/)).toHaveValue('staging');
     });
 });
 

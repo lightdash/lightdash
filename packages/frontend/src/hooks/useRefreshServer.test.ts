@@ -64,6 +64,28 @@ describe('getJobCompletionToast', () => {
         });
     });
 
+    test.each([
+        { failsRefresh: true, title: 'Some model sources did not compile' },
+        { failsRefresh: false, title: 'Connections failed to compile' },
+    ])(
+        'reports a skipped source with the title "$title"',
+        ({ failsRefresh, title }) => {
+            const job = compileJob(0, 10);
+            const message = 'Source "shop" could not be read.';
+            job.jobResults = {
+                indexCatalogJobUuid: 'catalog-job-uuid',
+                connectionWarnings: [message],
+                skippedSources: [{ kind: 'source', name: 'shop', message }],
+                skippedSourcesFailRefresh: failsRefresh,
+            };
+            expect(getJobCompletionToast(job)).toEqual({
+                variant: 'warning',
+                title,
+                message: `- ${message}`,
+            });
+        },
+    );
+
     test('keeps the explore error count alongside connection warnings', () => {
         const job = compileJob(3, 10);
         job.jobResults = {

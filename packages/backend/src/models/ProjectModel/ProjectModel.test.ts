@@ -2174,6 +2174,33 @@ describe('ProjectModel', () => {
             expect(sql).not.toContain("explore->'name'");
         });
 
+        test('returns source identities for normal and failed explores when requested', async () => {
+            tracker.on
+                .select(queryMatcher(CachedExploreTableName, [projectUuid]))
+                .response([
+                    {
+                        name: 'customers',
+                        label: 'Customers',
+                        dbtSourceUuid: 'shop-uuid',
+                    },
+                    {
+                        name: 'crm__customers',
+                        label: 'Customers',
+                        dbtSourceUuid: 'crm-uuid',
+                        errors: [{ message: 'The model could not compile.' }],
+                    },
+                    { name: 'payments', label: 'Payments' },
+                ]);
+
+            const result = await model.getAllExploreSummaries(projectUuid, {
+                withDbtSourceUuid: true,
+            });
+
+            expect(result[0]).toHaveProperty('dbtSourceUuid', 'shop-uuid');
+            expect(result[1]).toHaveProperty('dbtSourceUuid', 'crm-uuid');
+            expect(result[2]).not.toHaveProperty('dbtSourceUuid');
+        });
+
         test("reads the base table's field tags only when asked", async () => {
             tracker.on
                 .select(queryMatcher(CachedExploreTableName, [projectUuid]))
