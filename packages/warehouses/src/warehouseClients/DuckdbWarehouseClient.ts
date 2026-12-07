@@ -1141,25 +1141,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
      * loaded and the lockdown cannot be lifted afterwards, while the storage
      * secret can still be replaced on the running instance.
      */
-    private static async getServeTempDirectory(
-        client: DuckdbWarehouseClient,
-    ): Promise<string> {
-        if (client.instanceCacheKey) {
-            return path.join(
-                os.tmpdir(),
-                `duckdb-serve-${createHash('sha256')
-                    .update(client.instanceCacheKey)
-                    .digest('hex')
-                    .slice(0, 16)}`,
-            );
-        }
-        return fs.mkdtemp(path.join(os.tmpdir(), 'duckdb-serve-'));
-    }
-
     private static async restrictToObjectStorage(
         db: DuckdbConnection,
         client: DuckdbWarehouseClient,
-        sessionTempDirectory?: string,
     ): Promise<void> {
         const escape = DuckdbWarehouseClient.escapeDuckdbString;
         const buckets = new Set(
@@ -1173,9 +1157,15 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'DuckDB object-storage sessions need a storage scope',
             );
         }
-        const tempDirectory =
-            sessionTempDirectory ??
-            (await DuckdbWarehouseClient.getServeTempDirectory(client));
+        const tempDirectory = client.instanceCacheKey
+            ? path.join(
+                  os.tmpdir(),
+                  `duckdb-serve-${createHash('sha256')
+                      .update(client.instanceCacheKey)
+                      .digest('hex')
+                      .slice(0, 16)}`,
+              )
+            : await fs.mkdtemp(path.join(os.tmpdir(), 'duckdb-serve-'));
         await fs.mkdir(tempDirectory, { recursive: true });
         await db.run(`SET temp_directory = '${escape(tempDirectory)}';`);
         await db.run(
@@ -1184,6 +1174,30 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 .join(', ')}];`,
         );
         await db.run('SET enable_external_access = false;');
+    }
+
+    /**
+     * Limit an isolated instance to exactly these files, plus the temp
+     * directory DuckDB allows itself. Runs last in bootstrap.
+     */
+    private static async restrictToFiles(
+        db: DuckdbConnection,
+        files: readonly string[],
+    ): Promise<void> {
+        if (files.length === 0) {
+            throw new Error(
+                'DuckDB file-scoped sessions need at least one file',
+            );
+        }
+        const paths = files.map(
+            (file) => `'${DuckdbWarehouseClient.escapeDuckdbString(file)}'`,
+        );
+        await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
+        await db.run('SET enable_external_access = false;');
+        await db.run(
+            "SET allowed_configs = ['TimeZone', 'enable_profiling', 'profiling_output'];",
+        );
+        await db.run('SET lock_configuration = true;');
     }
 
     private static async applyResourceLimits(
@@ -1294,6 +1308,16 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    private async applyCaCertFile(db: DuckdbConnection): Promise<void> {
+        if (this.s3Config?.caCertFile) {
+            await db.run(
+                `SET ca_cert_file = '${DuckdbWarehouseClient.escapeDuckdbString(
+                    this.s3Config.caCertFile,
+                )}';`,
+            );
+        }
+    }
+
     private async loadAwsExtensionForCredentialChain(
         db: DuckdbConnection,
     ): Promise<void> {
@@ -1317,13 +1341,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             // For DuckLake mode, httpfs and the ducklake/postgres/mysql/azure
             // extensions are autoloaded by ATTACH — no explicit INSTALL/LOAD.
             await client.loadExtension(db, 'httpfs');
-            if (client.s3Config?.caCertFile) {
-                await db.run(
-                    `SET ca_cert_file = '${DuckdbWarehouseClient.escapeDuckdbString(
-                        client.s3Config.caCertFile,
-                    )}';`,
-                );
-            }
+            await client.applyCaCertFile(db);
             await client.loadAwsExtensionForCredentialChain(db);
         }
         const httpfsMs = performance.now() - httpfsStart;
@@ -2454,6 +2472,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<void> {
         if (!this.ducklakeConfig && !this.localFiles) {
             await this.loadExtension(db, 'httpfs');
+            await this.applyCaCertFile(db);
             await this.loadAwsExtensionForCredentialChain(db);
         }
 
@@ -2490,22 +2509,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
         await DuckdbWarehouseClient.hardenInstance(db);
 
-        if (this.objectStorageOnly) {
-            await DuckdbWarehouseClient.restrictToObjectStorage(
-                db,
-                this,
-                tempDir,
-            );
-        }
-
         if (this.localFiles) {
-            const paths = this.localFiles.map(
-                (file) => `'${DuckdbWarehouseClient.escapeDuckdbString(file)}'`,
+            await DuckdbWarehouseClient.restrictToFiles(db, this.localFiles);
+        } else if (this.objectStorageOnly) {
+            await DuckdbWarehouseClient.restrictToFiles(
+                db,
+                this.s3Config?.scope ?? [],
             );
-            await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
-            await db.run('SET enable_external_access = false;');
-            await db.run("SET allowed_configs = ['TimeZone'];");
-            await db.run('SET lock_configuration = true;');
         }
 
         this.logger?.info(
@@ -2522,7 +2532,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
     private async withIsolatedSession<T>(
-        callback: (db: DuckdbConnection) => Promise<T>,
+        callback: (db: DuckdbConnection, tempDir: string) => Promise<T>,
         onPhaseTiming?: (
             phase: WarehouseQueryPhase,
             durationMs: number,
@@ -2550,7 +2560,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             onPhaseTiming?.('session', bootstrapMs);
 
             const queryStart = performance.now();
-            const result = await callback(connection);
+            const result = await callback(connection, tempDir);
             const queryMs = performance.now() - queryStart;
 
             const totalMs = performance.now() - sessionStart;
@@ -2796,7 +2806,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     private async withSession<T>(
-        callback: (db: DuckdbConnection) => Promise<T>,
+        callback: (db: DuckdbConnection, tempDir?: string) => Promise<T>,
         organizationUuid?: string,
         retryable: () => boolean = () => true,
         onPhaseTiming?: (
@@ -3584,7 +3594,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const reportPhase = options?.onPhaseTiming;
         let hasEmittedRows = false;
         await this.withSession(
-            async (db) => {
+            async (db, tempDir) => {
                 const sessionStart = performance.now();
                 if (options?.timezone) {
                     if (!this.isMotherduck()) {
@@ -3604,16 +3614,19 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     }
                 }
 
-                // Profiles are written to a local file, which object-storage
-                // and embedded sessions do not use
+                // Profiles are written to a local file. Locked-down sessions can
+                // only write to their own temp directory, when they have one
+                const profileDirectory =
+                    tempDir ??
+                    (this.objectStorageOnly ? undefined : os.tmpdir());
                 const profilePath =
                     this.logger &&
                     this.enableQueryProfiling &&
                     !this.embeddedConfig &&
-                    !this.objectStorageOnly &&
+                    profileDirectory &&
                     !this.isMotherduck()
                         ? path.join(
-                              os.tmpdir(),
+                              profileDirectory,
                               `duckdb-profile-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
                           )
                         : undefined;

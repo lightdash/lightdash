@@ -3858,7 +3858,6 @@ describe('AsyncQueryService', () => {
                 s3Config: {
                     endpoint: 'mock_endpoint',
                     region: 'mock_region',
-                    caCertFile: '/etc/ssl/certs/ca-certificates.crt',
                     accessKey: undefined,
                     secretKey: undefined,
                     forcePathStyle: false,
@@ -4494,7 +4493,9 @@ describe('AsyncQueryService', () => {
 
             expect(createExecutionWarehouseClient).toHaveBeenCalledWith({
                 storage: 'externalSources',
-                scope: null,
+                scope: [
+                    's3://mock_preagg_bucket/external-sources/file.parquet',
+                ],
             });
         });
 
@@ -4626,7 +4627,9 @@ describe('AsyncQueryService', () => {
                 expect(identityLookups).toHaveLength(1);
                 expect(createExecutionWarehouseClient).toHaveBeenCalledWith({
                     storage: 'externalSources',
-                    scope: null,
+                    scope: [
+                        's3://mock_preagg_bucket/external-sources/file.parquet',
+                    ],
                 });
             },
         );
@@ -35486,7 +35489,7 @@ describe('external source explore queries on the worker', () => {
         expect(f.resolver).toHaveBeenCalledWith(projectUuid, 'source-table');
         expect(f.createExecutionWarehouseClient).toHaveBeenCalledWith({
             storage: 'externalSources',
-            scope: 's3://fixture/source.parquet',
+            scope: ['s3://fixture/source.parquet'],
         });
         const [args] = f.run.mock.calls[0];
         expect(args.query).toContain('"uploads" AS (SELECT * FROM');
