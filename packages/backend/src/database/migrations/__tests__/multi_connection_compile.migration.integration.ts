@@ -1828,9 +1828,64 @@ describe('Multi-connection compile on the real schema', () => {
                     dbtModelNames,
                 });
 
-                expect(await dump(deployed.projectUuid)).toEqual(
-                    await dump(baseline.projectUuid),
-                );
+                const deployedRows = await dump(deployed.projectUuid);
+                const baselineRows = await dump(baseline.projectUuid);
+                if (flagMode.enabled && complete !== true) {
+                    const { dbtSourceUuid, dbtSourceName } =
+                        await projectModel.getDbtSourceIdentity(
+                            deployed.projectUuid,
+                        );
+                    const deployedNames = deployInputs().map(
+                        ({ name }) => name,
+                    );
+                    const withoutOwner = (rows: typeof deployedRows) =>
+                        rows.map((row) => {
+                            const copy = structuredClone(row.explore) as (
+                                | Explore
+                                | ExploreError
+                            ) & { dbtSourceUuid?: string };
+                            delete copy.dbtSourceUuid;
+                            for (const table of Object.values(
+                                copy.tables ?? {},
+                            )) {
+                                delete table.dbtSourceUuid;
+                                delete table.dbtSourceName;
+                            }
+                            return { ...row, explore: copy };
+                        });
+                    const owners = deployedRows
+                        .filter(({ name }) => deployedNames.includes(name))
+                        .map(({ explore: saved }) => {
+                            const stamped = saved as (
+                                | Explore
+                                | ExploreError
+                            ) & { dbtSourceUuid?: string };
+                            const baseTable =
+                                stamped.tables && stamped.baseTable
+                                    ? stamped.tables[stamped.baseTable]
+                                    : undefined;
+                            return baseTable
+                                ? {
+                                      dbtSourceUuid: baseTable.dbtSourceUuid,
+                                      dbtSourceName: baseTable.dbtSourceName,
+                                  }
+                                : {
+                                      dbtSourceUuid: stamped.dbtSourceUuid,
+                                      dbtSourceName,
+                                  };
+                        });
+                    expect(owners).toEqual(
+                        deployedNames.map(() => ({
+                            dbtSourceUuid,
+                            dbtSourceName,
+                        })),
+                    );
+                    expect(withoutOwner(deployedRows)).toEqual(
+                        withoutOwner(baselineRows),
+                    );
+                } else {
+                    expect(deployedRows).toEqual(baselineRows);
+                }
                 expect(multiSave).not.toHaveBeenCalled();
             },
         );
