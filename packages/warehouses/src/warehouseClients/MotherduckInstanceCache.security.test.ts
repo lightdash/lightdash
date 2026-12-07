@@ -22,9 +22,14 @@ const getMockStreamResult = (marker: string) => ({
     },
 });
 
+// Every validated statement is parsed first; this is a well-formed parse tree
+const parsedSqlResult = {
+    getRowObjects: async () => [{ ast: '{"error":false,"statements":[{}]}' }],
+};
+
 const createMockInstance = (streamMock: Mock) => ({
     connect: async () => ({
-        run: vi.fn(),
+        run: vi.fn().mockResolvedValue(parsedSqlResult),
         stream: streamMock,
         extractStatements: vi.fn(async () => ({
             count: 1,

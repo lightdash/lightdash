@@ -3128,7 +3128,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                               EMBEDDED_RESOURCE_LIMITS.threads,
                       ),
                   })
-                : await DuckDBInstance.create(this.databasePath);
+                : await DuckDBInstance.create(
+                      this.databasePath,
+                      INSTANCE_OPTIONS,
+                  );
             const instanceCreateMs = performance.now() - instanceCreateStart;
 
             const connectStart = performance.now();
@@ -3468,13 +3471,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
 
         // Before prepare, which already runs some of these functions
-        if (this.ducklakeConfig) {
-            await DuckdbWarehouseClient.validateDucklakeSql(
-                db,
-                sql,
-                this.ducklakeConfig,
-            );
-        }
+        await DuckdbWarehouseClient.validateParsedSql(
+            db,
+            sql,
+            this.ducklakeConfig ?? null,
+        );
 
         const stmt = await extracted.prepare(0);
         try {
@@ -3524,10 +3525,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
-    private static async validateDucklakeSql(
+    private static async validateParsedSql(
         db: DuckdbConnection,
         sql: string,
-        { catalogAlias }: CreateDuckdbDucklakeCredentials,
+        ducklake: CreateDuckdbDucklakeCredentials | null,
     ): Promise<void> {
         const result = await db.run(
             'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
@@ -3539,9 +3540,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'SQL validation error: only SELECT statements are allowed',
             );
         }
-        const lake = (catalogAlias ?? 'ducklake').toLowerCase();
+        const lake = (ducklake?.catalogAlias ?? 'ducklake').toLowerCase();
         const isInLake = (name: string[]) =>
-            name.find(Boolean)?.toLowerCase() === lake;
+            ducklake !== null && name.find(Boolean)?.toLowerCase() === lake;
         const isFile = (name: string[]) =>
             !isInLake(name) && FILE_TABLE_NAME_PATTERN.test(name.join('.'));
         const isSettingsView = (name: string[]) =>
@@ -3587,6 +3588,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         for (const node of nodes) {
             if (
                 (node.type === 'TABLE_FUNCTION' &&
+                    ducklake !== null &&
                     !isAllowedTableFunction(node.function)) ||
                 /^(?:current_setting|json_serialize_plan)$/i.test(
                     node.function_name,

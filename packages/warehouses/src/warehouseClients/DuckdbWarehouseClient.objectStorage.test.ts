@@ -161,7 +161,9 @@ describe('isolated object-storage sessions', () => {
                 // eslint-disable-next-line no-await-in-loop
                 await expect(
                     client.runQuery(`SELECT * ${from}`),
-                ).rejects.toThrow(/disabled by configuration/);
+                ).rejects.toThrow(
+                    /disabled by configuration|file table paths are not allowed/,
+                );
             }
         }
     });
