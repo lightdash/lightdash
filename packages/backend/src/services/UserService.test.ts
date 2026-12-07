@@ -32,6 +32,7 @@ import {
     SnowflakeAuthenticationType,
     UserWarehouseCredentialPurpose,
     WarehouseTypes,
+    WORK_EMAIL_REQUIRED_MESSAGE,
     type LearnProgress,
     type RegisteredAccount,
 } from '@lightdash/common';
@@ -1311,6 +1312,90 @@ describe('UserService', () => {
             );
 
             expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        describe('when new accounts need a work email', () => {
+            const workEmailConfig = {
+                ...lightdashConfigMock,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    requireWorkEmailSignup: true,
+                },
+            };
+
+            test('refuses a password sign-up with a personal email', async () => {
+                const service = createUserService(workEmailConfig);
+
+                await expect(
+                    service.registerOrActivateUser({
+                        firstName: 'Maya',
+                        lastName: 'User',
+                        email: 'maya@gmail.com',
+                        password: 'password1!',
+                    }),
+                ).rejects.toThrow(
+                    new ForbiddenError(WORK_EMAIL_REQUIRED_MESSAGE),
+                );
+                expect(userModel.createUser).not.toHaveBeenCalled();
+            });
+
+            test('registers a password sign-up with a work email', async () => {
+                const service = createUserService(workEmailConfig);
+                vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(
+                    true,
+                );
+                vi.spyOn(
+                    service,
+                    'sendOneTimePasscodeToPrimaryEmail',
+                ).mockResolvedValue({
+                    email: 'maya@acme.com',
+                    isVerified: false,
+                });
+
+                await service.registerOrActivateUser({
+                    firstName: 'Maya',
+                    lastName: 'User',
+                    email: 'maya@acme.com',
+                    password: 'password1!',
+                });
+
+                expect(vi.mocked(userModel.createUser)).toHaveBeenCalled();
+            });
+
+            test('refuses a first single sign-on with a personal email', async () => {
+                const service = createUserService(workEmailConfig);
+
+                await expect(
+                    service.checkNewUserRegistrationAllowed(
+                        undefined,
+                        'maya@gmail.com',
+                    ),
+                ).rejects.toThrow(
+                    new ForbiddenError(WORK_EMAIL_REQUIRED_MESSAGE),
+                );
+            });
+
+            test('lets an invited person join with a personal email', async () => {
+                const service = createUserService(workEmailConfig);
+
+                await expect(
+                    service.checkNewUserRegistrationAllowed(
+                        'invite-code',
+                        'maya@gmail.com',
+                    ),
+                ).resolves.toBeUndefined();
+            });
+        });
+
+        test('accepts a personal email where a work email is not required', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'maya@gmail.com',
+                ),
+            ).resolves.toBeUndefined();
         });
 
         test('registers a user with a password', async () => {

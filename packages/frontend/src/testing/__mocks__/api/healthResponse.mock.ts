@@ -77,6 +77,7 @@ export default function mockHealthResponse(
         hasSlack: false,
         auth: {
             disablePasswordAuthentication: false,
+            requireWorkEmailSignup: false,
             google: {
                 googleDriveApiKey: '',
                 oauth2ClientId: '',

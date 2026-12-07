@@ -51,6 +51,7 @@ export const BaseResponse: HealthState = {
     hasSlack: false,
     auth: {
         disablePasswordAuthentication: false,
+        requireWorkEmailSignup: false,
         google: {
             enabled: false,
             loginPath: '',

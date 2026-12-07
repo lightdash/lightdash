@@ -1,5 +1,5 @@
 import {
-    getEmailSchema,
+    getSignupEmailSchema,
     type CreateEmailOnlyUserArgs,
 } from '@lightdash/common';
 import { Anchor, Button, Stack, Text, TextInput } from '@mantine/core';
@@ -11,19 +11,26 @@ import { z } from 'zod';
 
 type Props = {
     isLoading: boolean;
+    /** Refuses personal addresses, such as gmail.com, before they are sent. */
+    requireWorkEmail?: boolean;
     onSubmit: (data: CreateEmailOnlyUserArgs) => void;
 };
 
-const validationSchema = z.object({
-    email: getEmailSchema(),
-});
+const getValidationSchema = (requireWorkEmail: boolean) =>
+    z.object({
+        email: getSignupEmailSchema(requireWorkEmail),
+    });
 
-const CreateEmailOnlyUserForm: FC<Props> = ({ isLoading, onSubmit }) => {
+const CreateEmailOnlyUserForm: FC<Props> = ({
+    isLoading,
+    requireWorkEmail = false,
+    onSubmit,
+}) => {
     const form = useForm<CreateEmailOnlyUserArgs>({
         initialValues: {
             email: '',
         },
-        validate: zodResolver(validationSchema),
+        validate: zodResolver(getValidationSchema(requireWorkEmail)),
     });
 
     return (

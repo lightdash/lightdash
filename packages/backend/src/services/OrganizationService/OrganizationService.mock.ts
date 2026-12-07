@@ -42,6 +42,7 @@ export const Config = {
     mode: LightdashMode.DEFAULT,
     auth: {
         disablePasswordAuthentication: false,
+        requireWorkEmailSignup: false,
         google: {
             loginPath: '',
             oauth2ClientId: '',

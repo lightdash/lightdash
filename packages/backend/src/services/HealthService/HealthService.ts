@@ -245,6 +245,8 @@ export class HealthService extends BaseService {
             auth: {
                 disablePasswordAuthentication:
                     this.lightdashConfig.auth.disablePasswordAuthentication,
+                requireWorkEmailSignup:
+                    this.lightdashConfig.auth.requireWorkEmailSignup,
                 google: {
                     loginPath: this.lightdashConfig.auth.google.loginPath,
                     oauth2ClientId:

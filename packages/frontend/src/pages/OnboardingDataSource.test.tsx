@@ -9,6 +9,7 @@ import OnboardingDataSource from './OnboardingDataSource';
 const healthWithGoogleAuth = (enabled: boolean): Partial<HealthState> => ({
     auth: {
         disablePasswordAuthentication: false,
+        requireWorkEmailSignup: false,
         google: {
             oauth2ClientId: enabled ? 'client-id' : undefined,
             loginPath: '/login/google',

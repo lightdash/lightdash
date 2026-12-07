@@ -1,6 +1,7 @@
 /* eslint-disable no-useless-escape */
 import {
     getEmailDomain,
+    isPersonalEmail,
     isPublicEmailProviderDomain,
     isValidEmailDomain,
     validateOrganizationEmailDomains,
@@ -169,5 +170,23 @@ describe('validateOrganizationEmailDomains', () => {
         expect(
             validateOrganizationEmailDomains(['acme.com', 'outlook.com']),
         ).toContain('outlook.com');
+    });
+});
+
+describe('isPersonalEmail', () => {
+    it('flags addresses on public providers, whatever their case', () => {
+        expect(isPersonalEmail('maya@gmail.com')).toBe(true);
+        expect(isPersonalEmail(' Maya@Outlook.com ')).toBe(true);
+        expect(isPersonalEmail('maya@proton.me')).toBe(true);
+    });
+
+    it('accepts addresses on a company domain', () => {
+        expect(isPersonalEmail('maya@acme.com')).toBe(false);
+        expect(isPersonalEmail('maya@lightdash.com')).toBe(false);
+    });
+
+    it('leaves an invalid address to the email check', () => {
+        expect(isPersonalEmail('not-an-email')).toBe(false);
+        expect(isPersonalEmail('')).toBe(false);
     });
 });

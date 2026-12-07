@@ -86,6 +86,7 @@ const Register: FC = () => {
     }, [flashMessages.data, showToastError]);
     const allowPasswordAuthentication =
         !health.data?.auth.disablePasswordAuthentication;
+    const requireWorkEmail = !!health.data?.auth.requireWorkEmailSignup;
     const { identify, track } = useTracking();
     const redirectUrl = sanitizeRedirectUrl(
         location.state?.from
@@ -146,6 +147,7 @@ const Register: FC = () => {
         (isEmailOnlySignup ? (
             <CreateEmailOnlyUserForm
                 isLoading={isLoading || isSuccess}
+                requireWorkEmail={requireWorkEmail}
                 onSubmit={(data: CreateEmailOnlyUserArgs) => {
                     track({
                         name: EventName.SIGNUP_FORM_SUBMITTED,
@@ -160,6 +162,7 @@ const Register: FC = () => {
         ) : (
             <CreateUserForm
                 isLoading={isLoading || isSuccess}
+                requireWorkEmail={requireWorkEmail}
                 onSubmit={(data: CreateUserArgs) => {
                     track({
                         name: EventName.SIGNUP_FORM_SUBMITTED,

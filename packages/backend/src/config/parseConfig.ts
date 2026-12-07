@@ -2657,6 +2657,8 @@ type AuthDatabricksConfig = {
 
 export type AuthConfig = {
     disablePasswordAuthentication: boolean;
+    /** New accounts need a work email, not one on a public provider such as gmail.com; invites are exempt. */
+    requireWorkEmailSignup: boolean;
     mobileLogin: {
         enabled: boolean;
     };
@@ -3630,6 +3632,8 @@ export const parseConfig = (): LightdashConfig => {
             },
             disablePasswordAuthentication:
                 process.env.AUTH_DISABLE_PASSWORD_AUTHENTICATION === 'true',
+            requireWorkEmailSignup:
+                process.env.AUTH_REQUIRE_WORK_EMAIL_SIGNUP === 'true',
             enableGroupSync: process.env.AUTH_ENABLE_GROUP_SYNC === 'true',
             enableOidcLinking: process.env.AUTH_ENABLE_OIDC_LINKING === 'true',
             enableOidcToEmailLinking:

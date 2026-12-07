@@ -35,6 +35,7 @@ import { type Series } from './types/savedCharts';
 import { SpaceMemberRole, type CreateSpace } from './types/space';
 import { TimeFrames } from './types/timeFrames';
 import { convertAdditionalMetric } from './utils/additionalMetrics';
+import { isPersonalEmail, WORK_EMAIL_REQUIRED_MESSAGE } from './utils/email';
 import { getFields } from './utils/fields';
 import { formatItemValue } from './utils/formatting';
 import { getItemId, getItemLabelWithoutTableName } from './utils/item';
@@ -550,6 +551,13 @@ export const getEmailSchema = () =>
         .refine((email) => !/\s/.test(email), {
             message: 'Email address must not contain whitespaces',
         });
+
+/** An email for creating an account; a work email where the instance requires one. */
+export const getSignupEmailSchema = (requireWorkEmail: boolean) =>
+    getEmailSchema().refine(
+        (email) => !requireWorkEmail || !isPersonalEmail(email),
+        { message: WORK_EMAIL_REQUIRED_MESSAGE },
+    );
 
 export const PASSWORD_REQUIREMENT_MESSAGES = [
     'must be at least 8 characters long',

@@ -42,6 +42,7 @@ import {
     isMobileLoginSsoProvider,
     isOpenIdIdentityIssuerType,
     isOpenIdUser,
+    isPersonalEmail,
     isUserAvatarColorValue,
     isUserWithOrg,
     isValidTimezone,
@@ -94,6 +95,7 @@ import {
     validateOrganizationNameOrThrow,
     validateUserName,
     WarehouseTypes,
+    WORK_EMAIL_REQUIRED_MESSAGE,
     type RegisteredAccount,
     type UserWarehouseCredentialsWithAgentStatus,
 } from '@lightdash/common';
@@ -1047,6 +1049,14 @@ export class UserService extends BaseService {
         inviteCode: string | undefined,
         email: string,
     ) {
+        // Someone invited is vouched for by the organization that invited them
+        if (
+            inviteCode === undefined &&
+            this.lightdashConfig.auth.requireWorkEmailSignup &&
+            isPersonalEmail(email)
+        ) {
+            throw new ForbiddenError(WORK_EMAIL_REQUIRED_MESSAGE);
+        }
         if (
             inviteCode === undefined &&
             !this.lightdashConfig.allowMultiOrgs &&

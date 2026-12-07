@@ -49,6 +49,21 @@ export const isPublicEmailProviderDomain = (domain: string): boolean => {
     );
 };
 
+/** Shown when a sign-up needs a work email and got a personal one. */
+export const WORK_EMAIL_REQUIRED_MESSAGE = 'Please use your work email';
+
+/**
+ * Whether an email is on a public/consumer provider, such as gmail.com. An
+ * address that isn't a valid email is not personal: other checks report it.
+ */
+export const isPersonalEmail = (email: string): boolean => {
+    try {
+        return isPublicEmailProviderDomain(getEmailDomain(email.trim()));
+    } catch {
+        return false;
+    }
+};
+
 const VALID_EMAIL_DOMAIN_REGEX = /^[a-zA-Z0-9][\w.-]+\.\w{2,4}/g;
 const SINGLE_CHARACTER_EMAIL_DOMAIN_REGEX = /^[a-zA-Z0-9]\.[a-zA-Z]{2,63}$/g;
 

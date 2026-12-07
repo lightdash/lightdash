@@ -1,5 +1,5 @@
 import {
-    getEmailSchema,
+    getSignupEmailSchema,
     getPasswordSchema,
     getUserNameSchema,
     type CreateUserArgs,
@@ -23,17 +23,25 @@ import PasswordTextInput from '../PasswordTextInput';
 type Props = {
     isLoading: boolean;
     readOnlyEmail?: string;
+    /** Refuses personal addresses, such as gmail.com, before they are sent. */
+    requireWorkEmail?: boolean;
     onSubmit: (data: CreateUserArgs) => void;
 };
 
-const validationSchema = z.object({
-    firstName: getUserNameSchema(),
-    lastName: getUserNameSchema(),
-    email: getEmailSchema(),
-    password: getPasswordSchema(),
-});
+const getValidationSchema = (requireWorkEmail: boolean) =>
+    z.object({
+        firstName: getUserNameSchema(),
+        lastName: getUserNameSchema(),
+        email: getSignupEmailSchema(requireWorkEmail),
+        password: getPasswordSchema(),
+    });
 
-const CreateUserForm: FC<Props> = ({ isLoading, readOnlyEmail, onSubmit }) => {
+const CreateUserForm: FC<Props> = ({
+    isLoading,
+    readOnlyEmail,
+    requireWorkEmail = false,
+    onSubmit,
+}) => {
     const form = useForm<CreateUserArgs>({
         initialValues: {
             firstName: '',
@@ -41,7 +49,7 @@ const CreateUserForm: FC<Props> = ({ isLoading, readOnlyEmail, onSubmit }) => {
             email: readOnlyEmail || '',
             password: '',
         },
-        validate: zodResolver(validationSchema),
+        validate: zodResolver(getValidationSchema(requireWorkEmail)),
     });
 
     return (
@@ -71,11 +79,15 @@ const CreateUserForm: FC<Props> = ({ isLoading, readOnlyEmail, onSubmit }) => {
                     />
                 </Flex>
                 <TextInput
-                    label="Email address"
+                    label={requireWorkEmail ? 'Work email' : 'Email address'}
                     name="email"
                     type="email"
                     autoComplete="email"
-                    placeholder="Your email address"
+                    placeholder={
+                        requireWorkEmail
+                            ? 'Your work email address'
+                            : 'Your email address'
+                    }
                     required
                     {...form.getInputProps('email')}
                     disabled={isLoading || !!readOnlyEmail}
