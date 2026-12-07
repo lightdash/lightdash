@@ -1,3 +1,10 @@
+## [3.547.4](https://github.com/lightdash/lightdash/compare/3.547.3...3.547.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **duckdb:** lock session configuration after setup ([#34373](https://github.com/lightdash/lightdash/issues/34373)) ([171884f](https://github.com/lightdash/lightdash/commit/171884f417f3c5c856ec7ed42cb2e2c9de4cb91e))
+
 ## [3.547.3](https://github.com/lightdash/lightdash/compare/3.547.2...3.547.3) (2026-12-07)
 
 
