@@ -710,16 +710,17 @@ scope; it does not revoke tokens already granted.
 ## Block personal email sign-up
 
 `block-personal-email-signup` is off by default, including in previews. When
-on, creating a new account without an invite (password, email-only, or a
-first SSO login) fails if the email domain is a public provider
-(`isPublicEmailProviderDomain`). Existing users and invite acceptance are
-unaffected. The check runs in `UserService.registerUser`, the only place a
-self-serve account is created.
+on, creating a new account without an invite fails for public email provider
+domains. This covers password, email-only, and first SSO sign-up. The check
+runs `isPublicEmailProviderDomain` in `UserService.registerUser`, the only path
+that creates a self-serve account. It does not affect existing users or invite
+acceptance.
 
-No user or organization exists at sign-up, so it resolves with no actor: only
-the flag's `default_enabled` (the Console instance default) and the generic ENV
-lists apply; user and organization overrides are ignored. Changes take effect
-on the next sign-up attempt, without a restart.
+No user or organization exists at sign-up, so the resolver evaluates the flag
+with no actor. Only the generic ENV lists and the Console instance default in
+`default_enabled` apply. The resolver ignores user and organization overrides.
+A Console change applies to the next sign-up attempt without a restart. With
+the flag on, a new self-hosted instance's first admin also needs a work email.
 
 ## Left navigation
 

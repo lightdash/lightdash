@@ -2211,7 +2211,7 @@ export class UserService extends BaseService {
         }
         if (isPublicEmailProviderDomain(domain)) {
             throw new ForbiddenError(
-                'Sign-up with a personal email address is not allowed. Please use your work email.',
+                "You can't sign up with a personal email. Use your work email.",
             );
         }
     }

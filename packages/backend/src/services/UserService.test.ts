@@ -1351,7 +1351,7 @@ describe('UserService', () => {
 
     describe('personal email sign-up block', () => {
         const blockedMessage =
-            'Sign-up with a personal email address is not allowed. Please use your work email.';
+            "You can't sign up with a personal email. Use your work email.";
         const createService = (blockEnabled: boolean) => {
             const service = createUserService(lightdashConfigMock, {
                 featureFlagModel: {
