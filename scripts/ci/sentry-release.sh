@@ -3,7 +3,7 @@
 # SENTRY_DRY_RUN=1 checks the commands against the pinned CLI without changing anything in Sentry.
 set -eu
 
-SENTRY_CLI_VERSION=4.0.1
+SENTRY_CLI_VERSION=4.6.0
 
 dry_run=""
 if [ -n "${SENTRY_DRY_RUN:-}" ]; then
@@ -40,10 +40,10 @@ else
     fi
 
     sentry sourcemap inject "${frontend_assets}"
-    # Inject rewrites the .js files, so regenerate the precompressed copies browsers are actually served
-    find "${frontend_assets}" -name '*.js.gzip' | while read -r f; do gzip -9 -n -c "${f%.gzip}" > "$f"; done
     SENTRY_PROJECT="${SENTRY_FRONTEND_PROJECT}" sentry sourcemap upload "${frontend_assets}" \
         --release "${SENTRY_RELEASE_VERSION}" --url-prefix "~/assets"
+    # Inject and upload can rewrite the .js files, so regenerate the precompressed copies browsers are actually served
+    find "${frontend_assets}" -name '*.js.gzip' | while read -r f; do gzip -9 -n -c "${f%.gzip}" > "$f"; done
 
     sentry sourcemap inject "${backend_dist}"
     SENTRY_PROJECT="${SENTRY_BACKEND_PROJECT}" sentry sourcemap upload "${backend_dist}" \
