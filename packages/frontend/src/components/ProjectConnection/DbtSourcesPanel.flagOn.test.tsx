@@ -564,7 +564,12 @@ describe('DbtSourcesPanel with individual source compile on', () => {
         ).toBeInTheDocument();
         expect(
             within(dialog).getByText(
-                /Charts on those explores stop working until you add a source with the same models again/,
+                /Charts on those explores stop working\. To restore them, add the same models with the same explore names\./,
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'The connection settings for this source are deleted and cannot be restored.',
             ),
         ).toBeInTheDocument();
         expect(

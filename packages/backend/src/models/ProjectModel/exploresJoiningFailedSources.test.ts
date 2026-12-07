@@ -8,6 +8,7 @@ import {
 } from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
+import { validExplore } from '../../services/ProjectService/ProjectService.mock';
 import {
     exploresToKeepForFailedJoins,
     failedSourcesOfSkippedJoins,
@@ -81,6 +82,121 @@ const skippedJoin = (
     skippedJoin: { alias, modelName, sources },
 });
 const skippedOrders = skippedJoin('orders', 'orders', [failedA]);
+
+describe('fields on a kept explore', () => {
+    const saved = explore('payments', [
+        { table: 'payments_alias', sourceUuid: 'source-b-uuid' },
+        { table: 'orders', sourceUuid: failedA.sourceUuid },
+    ]);
+    const compiled = explore(
+        'payments',
+        [{ table: 'payments_alias', sourceUuid: 'source-b-uuid' }],
+        [skippedOrders],
+    );
+    const dimension = validExplore.tables.a.dimensions.dim1;
+    const metric = validExplore.tables.a.metrics.met1;
+    const planFor = (previous: Explore, next: Explore) =>
+        planKeptJoiningExplores({
+            staged: [next],
+            saved: [previous],
+            failedSources: [failedA],
+            connections: { staged: new Map(), saved: new Map() },
+            keptAt,
+        }).keptExplores[0];
+
+    test('updates existing own fields, drops removed fields and leaves the missing join intact', () => {
+        const previous = {
+            ...saved,
+            tables: {
+                payments: {
+                    ...saved.tables.payments,
+                    dimensions: { kept: dimension, removed: dimension },
+                    metrics: { removed: metric },
+                },
+                payments_alias: {
+                    ...saved.tables.payments_alias,
+                    metrics: { kept: metric, removed: metric },
+                },
+                orders: {
+                    ...saved.tables.orders,
+                    dimensions: { joined: dimension },
+                },
+            },
+        };
+        const newDimension = { ...dimension, label: 'New label' };
+        const newMetric = { ...metric, sql: '2', compiledSql: '2' };
+        const next = {
+            ...compiled,
+            tables: {
+                payments: {
+                    ...compiled.tables.payments,
+                    dimensions: { kept: newDimension, added: dimension },
+                },
+                payments_alias: {
+                    ...compiled.tables.payments_alias,
+                    metrics: { kept: newMetric, added: metric },
+                },
+            },
+        };
+
+        const result = planFor(previous, next);
+        expect(result.tables.payments.dimensions).toEqual({
+            kept: newDimension,
+        });
+        expect(result.tables.payments.metrics).toEqual({});
+        expect(result.tables.payments_alias.metrics).toEqual({
+            kept: newMetric,
+        });
+        expect(result.tables.orders).toEqual(previous.tables.orders);
+        expect(result.joinedTables).toEqual(previous.joinedTables);
+    });
+
+    test('keeps the saved metric if it cannot compile without the missing join, and names it in the warning', () => {
+        const joinedMetric = {
+            ...metric,
+            sql: '1',
+            compiledSql: '1',
+            tablesReferences: ['payments'],
+        };
+        const previous = {
+            ...saved,
+            tables: {
+                ...saved.tables,
+                payments: {
+                    ...saved.tables.payments,
+                    metrics: { total: joinedMetric },
+                },
+            },
+        };
+        const next = {
+            ...compiled,
+            tables: {
+                ...compiled.tables,
+                payments: {
+                    ...compiled.tables.payments,
+                    metrics: {
+                        total: {
+                            ...joinedMetric,
+                            sql: '${order_amount}',
+                            compiledSql: 'NULL',
+                            tablesReferences: undefined,
+                            compilationError: {
+                                message:
+                                    'Dimension "order_amount" needs missing table "orders".',
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        const result = planFor(previous, next);
+        expect(result.tables.payments.metrics).toEqual({ total: joinedMetric });
+        expect(result.warnings?.at(-1)?.message).toContain(
+            'Field "payments.total" still uses its last saved definition',
+        );
+    });
+});
 
 describe('exploresJoiningFailedSources', () => {
     test('keeps the saved explore when its join into a failed source is skipped', () => {

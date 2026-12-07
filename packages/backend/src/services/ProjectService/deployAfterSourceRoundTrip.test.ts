@@ -359,6 +359,40 @@ describe('a deploy to a project that has one source again after a source was add
 });
 
 describe('source ownership of partial CLI deploys', () => {
+    test.each([true, false])(
+        'stamps a partial deploy to a new CLI project only when individual compile is %s',
+        async (individualDbtSourceCompile) => {
+            const { deploy, projectModel } = setup({
+                individualDbtSourceCompile,
+                dbtConnectionType: DbtProjectType.NONE,
+                hasAllocations: false,
+            });
+            const orders = deployedExplore('orders');
+            orders.dbtModelIdentity = {
+                sourceUuid: null,
+                sourceName: null,
+                packageName: 'core',
+                uniqueId: 'model.core.orders',
+                modelName: 'orders',
+            };
+
+            await expect(deploy(false, [orders], ['orders'])).resolves.toBe(
+                'job',
+            );
+
+            const [saved] = projectModel.saveExploresToCache.mock.calls[0][1];
+            if (individualDbtSourceCompile) {
+                expect(saved.tables?.orders.dbtSourceUuid).toBe('first');
+                expect(saved.dbtModelIdentity?.sourceUuid).toBe('first');
+            } else {
+                expect(saved).toEqual(orders);
+                expect(
+                    projectModel.getDbtSourceIdentity,
+                ).not.toHaveBeenCalled();
+            }
+        },
+    );
+
     test('refuses a named partial deploy before the first allocation', async () => {
         const { deploy, projectModel } = setup({
             individualDbtSourceCompile: true,

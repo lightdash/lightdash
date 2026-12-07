@@ -877,6 +877,7 @@ describe('ProjectModel', () => {
                 .select(table('project_dbt_sources'))
                 .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
             tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on.select(table('explore_name_allocations')).response([]);
             tracker.on
                 .select(table(CachedExploreTableName))
                 .response([
@@ -932,7 +933,10 @@ describe('ProjectModel', () => {
                 ['orders', 'legacy_orders'],
                 [...USER_MANAGED_EXPLORE_TYPES],
             ]);
-            expect(deleted('explore_name_allocations')).toBeUndefined();
+            expect(deleted('explore_name_allocations')?.bindings).toEqual([
+                projectUuid,
+                'primary',
+            ]);
             expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
                 projectUuid,
                 firstSourceUuid,

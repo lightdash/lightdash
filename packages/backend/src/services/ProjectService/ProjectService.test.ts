@@ -4521,9 +4521,14 @@ describe('ProjectService', () => {
         },
     );
 
-    test.each([RequestMethod.WEB_APP, RequestMethod.CLI])(
-        'copies additional dbt sources when creating a preview through %s',
-        async (requestMethod) => {
+    test.each([
+        { requestMethod: RequestMethod.WEB_APP, individualCompile: false },
+        { requestMethod: RequestMethod.CLI, individualCompile: false },
+        { requestMethod: RequestMethod.CLI, individualCompile: true },
+        { requestMethod: RequestMethod.CLI_CI, individualCompile: true },
+    ])(
+        'copies additional dbt sources for $requestMethod with individual compile $individualCompile',
+        async ({ requestMethod, individualCompile }) => {
             const upstreamProjectUuid = 'upstream-project-uuid';
             const previewProjectUuid = 'created-preview-project-uuid';
             const primaryDbtConnection = {
@@ -4543,6 +4548,15 @@ describe('ProjectService', () => {
                     } as unknown as ProjectDbtSourcesModel,
                 },
             );
+            const flag = vi
+                .spyOn(previewService.featureFlagModel, 'get')
+                .mockImplementation(async ({ featureFlagId }) => ({
+                    id: featureFlagId,
+                    enabled:
+                        individualCompile &&
+                        featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                }));
             const previewUser: SessionUser = {
                 ...user,
                 organizationUuid: projectWithSensitiveFields.organizationUuid,
@@ -4593,6 +4607,9 @@ describe('ProjectService', () => {
                 expect(copySources).toHaveBeenCalledWith(
                     upstreamProjectUuid,
                     previewProjectUuid,
+                    ...(individualCompile
+                        ? [{ copyExploreNames: true, copyCliExplores: true }]
+                        : []),
                 );
                 expect(projectModel.get).toHaveBeenCalledExactlyOnceWith(
                     previewProjectUuid,
@@ -4609,6 +4626,7 @@ describe('ProjectService', () => {
                     undefined,
                 );
             } finally {
+                flag.mockRestore();
                 validateSpy.mockRestore();
                 expirationSpy.mockRestore();
                 copyAccessSpy.mockRestore();
