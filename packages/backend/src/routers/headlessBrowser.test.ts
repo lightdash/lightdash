@@ -21,6 +21,29 @@ import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restri
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
 
+// The real switch is hardcoded off; these tests drive it.
+const killSwitch = vi.hoisted(() => ({ disabled: false }));
+vi.mock(
+    '../services/UnfurlService/headlessBrowserKillSwitch',
+    async (importOriginal) => {
+        const actual =
+            await importOriginal<
+                typeof import('../services/UnfurlService/headlessBrowserKillSwitch')
+            >();
+        return {
+            ...actual,
+            get HEADLESS_BROWSER_DISABLED() {
+                return killSwitch.disabled;
+            },
+            assertHeadlessBrowserEnabled: () => {
+                if (killSwitch.disabled) {
+                    throw new actual.HeadlessBrowserDisabledError();
+                }
+            },
+        };
+    },
+);
+
 const ORG_UUID = 'org-0000-test';
 const SA_USER_UUID = 'sa-user-0000-test';
 const SA_UUID = 'sa-0000-test';
@@ -328,6 +351,24 @@ describe('POST /api/v1/headless-browser/login', () => {
 
     afterEach(() => {
         server.close();
+    });
+
+    it('refuses to sign the browser in while the kill switch is on', async () => {
+        killSwitch.disabled = true;
+        try {
+            const response = await send(
+                origin,
+                'POST',
+                '/api/v1/headless-browser/login',
+                { body: { token: fixture.grantLogin(SA_USER_UUID) } },
+            );
+            expect(response.status).toBe(503);
+            expect(response.body).toEqual({
+                name: 'HeadlessBrowserDisabledError',
+            });
+        } finally {
+            killSwitch.disabled = false;
+        }
     });
 
     it('lets an inactive service-account row in with only its scoped abilities, the same as the bearer path', async () => {

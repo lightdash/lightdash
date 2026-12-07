@@ -4,9 +4,19 @@ import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
 import Logger from '../logging/logger';
+import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserKillSwitch';
 
 export const headlessBrowserRouter: Router = express.Router({
     mergeParams: true,
+});
+
+headlessBrowserRouter.use((req, res, next) => {
+    try {
+        assertHeadlessBrowserEnabled();
+        next();
+    } catch (e) {
+        next(e);
+    }
 });
 
 headlessBrowserRouter.post('/login', async (req, res, next) => {
