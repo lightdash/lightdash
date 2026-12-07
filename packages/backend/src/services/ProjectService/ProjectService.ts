@@ -512,6 +512,7 @@ import {
     normalizeAgentConnectionExecution,
 } from '../../utils/agentConnectionExecution';
 import { AWS_WEB_IDENTITY_MESSAGES } from '../../utils/awsWebIdentity/messages';
+import { assertBigqueryAdcEnabled } from '../../utils/bigqueryAdc';
 import { assertValidPersistedBigquerySsoKeyfile } from '../../utils/bigquerySsoCredentials';
 import { buildCacheHash, getCacheUserUuid } from '../../utils/cacheUtils';
 import { metricQueryWithLimit as applyMetricQueryLimit } from '../../utils/csvLimitUtils';
@@ -2802,6 +2803,10 @@ export class ProjectService
             data.warehouseConnection,
         );
         ProjectService.assertSupportedBigqueryKeyfile(data.warehouseConnection);
+        assertBigqueryAdcEnabled(
+            data.warehouseConnection,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
+        );
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
     }
 
@@ -5314,6 +5319,10 @@ export class ProjectService
             data.warehouseConnection,
         );
         ProjectService.assertSupportedBigqueryKeyfile(data.warehouseConnection);
+        assertBigqueryAdcEnabled(
+            data.warehouseConnection,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
+        );
 
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
 
@@ -6527,6 +6536,10 @@ export class ProjectService
         credentials: CreateWarehouseCredentials | undefined,
         organizationUuid: string,
     ): Promise<void> {
+        assertBigqueryAdcEnabled(
+            credentials,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
+        );
         if (usesBigqueryWorkloadIdentity(credentials)) {
             ProjectService.assertSupportedBigqueryKeyfile(credentials);
             await this.projectModel.bigqueryWorkloadIdentity.assertAllowedFor(
@@ -6696,11 +6709,12 @@ export class ProjectService
                                 'Bigquery ADC authentication should not have any sensitive fields set',
                             );
                         }
-                        if (!this.lightdashConfig.auth.google.enableGCloudADC) {
-                            throw new ParameterError(
-                                'Bigquery ADC authentication is not enabled in the configuration',
-                            );
-                        }
+                        assertBigqueryAdcEnabled(
+                            project.warehouseConnection,
+                            () =>
+                                this.lightdashConfig.auth.google
+                                    .enableGCloudADC,
+                        );
                         break;
                     default:
                         assertUnreachable(
