@@ -35,11 +35,13 @@ import {
     type LearnProgress,
     type RegisteredAccount,
 } from '@lightdash/common';
+import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
 import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { LightdashConfig } from '../config/parseConfig';
+import { FeatureFlagsTableName } from '../database/entities/featureFlags';
 import * as winston from '../logging/winston';
 import { AgentCapabilityPolicyModel } from '../models/AgentCapabilityPolicyModel';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
@@ -1352,19 +1354,34 @@ describe('UserService', () => {
     describe('personal email sign-up block', () => {
         const blockedMessage =
             "You can't sign up with a personal email. Use your work email.";
+        // Real resolver over a Console instance default; no ENV lists, preview off.
         const createService = (blockEnabled: boolean) => {
+            const database = ((table: string) => {
+                let flagId: unknown;
+                const query = {
+                    where: (column: string, value: unknown) => {
+                        if (column === 'flag_id') flagId = value;
+                        return query;
+                    },
+                    whereNull: () => query,
+                    first: async () =>
+                        table === FeatureFlagsTableName &&
+                        flagId === FeatureFlags.BlockPersonalEmailSignup
+                            ? { flag_id: flagId, default_enabled: blockEnabled }
+                            : undefined,
+                };
+                return query;
+            }) as unknown as Knex;
             const service = createUserService(lightdashConfigMock, {
-                featureFlagModel: {
-                    get: vi.fn<FeatureFlagModel['get']>(
-                        async ({ featureFlagId }) => ({
-                            id: featureFlagId,
-                            enabled:
-                                blockEnabled &&
-                                featureFlagId ===
-                                    FeatureFlags.BlockPersonalEmailSignup,
-                        }),
-                    ),
-                },
+                featureFlagModel: new FeatureFlagModel({
+                    database,
+                    lightdashConfig: {
+                        ...lightdashConfigMock,
+                        enabledFeatureFlags: new Set<string>(),
+                        disabledFeatureFlags: new Set<string>(),
+                        previewFeatureFlags: { enabled: false },
+                    },
+                }),
             });
             vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
             vi.spyOn(
