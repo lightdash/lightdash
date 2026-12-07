@@ -541,7 +541,7 @@ const BLOCKED_STATEMENT_TYPES_INTERNAL_SQL = new Set([
 // DuckDB resolves to the same function; `\b` already covers schema-qualified
 // calls (`main.read_json(...)`) since `.` and `"` are word boundaries.
 const BLOCKED_FUNCTION_PATTERN =
-    /\b(current_setting|duckdb_settings|duckdb_secrets|query|query_table)\s*"?\s*\(/i;
+    /\b(current_setting|duckdb_settings|duckdb_secrets|query|query_table|json_execute_serialized_sql)\s*"?\s*\(/i;
 
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
@@ -1128,9 +1128,25 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
      * loaded and the lockdown cannot be lifted afterwards, while the storage
      * secret can still be replaced on the running instance.
      */
+    private static async getServeTempDirectory(
+        client: DuckdbWarehouseClient,
+    ): Promise<string> {
+        if (client.instanceCacheKey) {
+            return path.join(
+                os.tmpdir(),
+                `duckdb-serve-${createHash('sha256')
+                    .update(client.instanceCacheKey)
+                    .digest('hex')
+                    .slice(0, 16)}`,
+            );
+        }
+        return fs.mkdtemp(path.join(os.tmpdir(), 'duckdb-serve-'));
+    }
+
     private static async restrictToObjectStorage(
         db: DuckdbConnection,
         client: DuckdbWarehouseClient,
+        sessionTempDirectory?: string,
     ): Promise<void> {
         const escape = DuckdbWarehouseClient.escapeDuckdbString;
         const buckets = new Set(
@@ -1144,15 +1160,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'DuckDB object-storage sessions need a storage scope',
             );
         }
-        const tempDirectory = client.instanceCacheKey
-            ? path.join(
-                  os.tmpdir(),
-                  `duckdb-serve-${createHash('sha256')
-                      .update(client.instanceCacheKey)
-                      .digest('hex')
-                      .slice(0, 16)}`,
-              )
-            : await fs.mkdtemp(path.join(os.tmpdir(), 'duckdb-serve-'));
+        const tempDirectory =
+            sessionTempDirectory ??
+            (await DuckdbWarehouseClient.getServeTempDirectory(client));
         await fs.mkdir(tempDirectory, { recursive: true });
         await db.run(`SET temp_directory = '${escape(tempDirectory)}';`);
         await db.run(
@@ -2415,6 +2425,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
 
         await DuckdbWarehouseClient.hardenInstance(db);
+
+        if (this.objectStorageOnly) {
+            await DuckdbWarehouseClient.restrictToObjectStorage(
+                db,
+                this,
+                tempDir,
+            );
+        }
 
         if (this.localFiles) {
             const paths = this.localFiles.map(
