@@ -97,6 +97,7 @@ export class GitIntegrationController extends BaseController {
         body: {
             customDimensions: CustomDimension[];
             quoteChar?: `"` | `'`;
+            exploreName?: string;
         },
         @Request() req: express.Request,
     ): Promise<ApiCustomDimensionWriteBackPreview> {
@@ -111,6 +112,7 @@ export class GitIntegrationController extends BaseController {
                     projectUuid,
                     body.customDimensions,
                     body.quoteChar || '"',
+                    body.exploreName,
                 ),
         };
     }
@@ -133,6 +135,7 @@ export class GitIntegrationController extends BaseController {
         body: {
             customDimensions: CustomDimension[];
             quoteChar?: `"` | `'`; // to be used in the yml dump options
+            exploreName?: string;
         },
         @Request() req: express.Request,
     ): Promise<{ status: 'ok'; results: PullRequestCreated }> {
@@ -149,6 +152,7 @@ export class GitIntegrationController extends BaseController {
                     {
                         type: 'customDimensions',
                         fields: body.customDimensions,
+                        exploreName: body.exploreName,
                     },
                 ),
         };

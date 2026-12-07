@@ -23,12 +23,14 @@ const writeBackCustomDimensions = async (
     lightdashApi: LightdashApi,
     projectUuid: string,
     payload: CustomDimension[],
+    exploreName?: string,
 ): Promise<PullRequestCreated> => {
     return lightdashApi<PullRequestCreated>({
         url: `/projects/${projectUuid}/git-integration/pull-requests/custom-dimensions`,
         method: 'POST',
         body: JSON.stringify({
             customDimensions: payload,
+            exploreName,
         }),
     });
 };
@@ -37,16 +39,18 @@ const getCustomDimensionsWriteBackPreview = async (
     lightdashApi: LightdashApi,
     projectUuid: string,
     customDimensions: CustomDimension[],
+    exploreName?: string,
 ): Promise<ApiCustomDimensionWriteBackPreview['results']> =>
     lightdashApi<ApiCustomDimensionWriteBackPreview['results']>({
         url: `/projects/${projectUuid}/git-integration/pull-requests/custom-dimensions/preview`,
         method: 'POST',
-        body: JSON.stringify({ customDimensions }),
+        body: JSON.stringify({ customDimensions, exploreName }),
     });
 
 export const useCustomDimensionsWriteBackPreview = (
     projectUuid: string,
     customDimensions: CustomDimension[],
+    exploreName?: string,
 ) => {
     const lightdashApi = useLightdashApi();
     return useQuery<ApiCustomDimensionWriteBackPreview['results'], ApiError>({
@@ -54,23 +58,34 @@ export const useCustomDimensionsWriteBackPreview = (
             'custom_dimension_write_back_preview',
             projectUuid,
             customDimensions,
+            ...(exploreName === undefined ? [] : [exploreName]),
         ],
         queryFn: () =>
             getCustomDimensionsWriteBackPreview(
                 lightdashApi,
                 projectUuid,
                 customDimensions,
+                exploreName,
             ),
         enabled: customDimensions.length > 0,
         retry: false,
     });
 };
 
-export const useWriteBackCustomDimensions = (projectUuid: string) => {
+export const useWriteBackCustomDimensions = (
+    projectUuid: string,
+    exploreName?: string,
+) => {
     const lightdashApi = useLightdashApi();
     const { showToastSuccess, showToastApiError } = useToaster();
     return useMutation<PullRequestCreated, ApiError, CustomDimension[]>(
-        (data) => writeBackCustomDimensions(lightdashApi, projectUuid, data),
+        (data) =>
+            writeBackCustomDimensions(
+                lightdashApi,
+                projectUuid,
+                data,
+                exploreName,
+            ),
         {
             mutationKey: ['custom_dimension_write_back', projectUuid],
             onSuccess: (pullRequest) => {

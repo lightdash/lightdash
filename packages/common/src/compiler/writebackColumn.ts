@@ -190,16 +190,37 @@ const hasAllocatedName = (explore: Explore, table: CompiledTable) =>
     (table.canonicalName !== undefined || table.name === explore.baseTable) &&
     table.originalName !== (table.canonicalName ?? table.name);
 
+const getModelSourceUuid = (explore: Explore, table: CompiledTable) =>
+    table.dbtSourceUuid ??
+    (table.name === explore.baseTable
+        ? (explore.dbtModelIdentity?.sourceUuid ?? undefined)
+        : undefined);
+
+export const hasSourceSpecificWritebackContext = (
+    explore: Explore,
+): boolean => {
+    const tables = Object.values(explore.tables);
+    const sourceUuids = tables
+        .map((table) => getModelSourceUuid(explore, table))
+        .filter((uuid) => uuid !== undefined);
+    return (
+        new Set(sourceUuids).size > 1 ||
+        tables.some((table) => hasAllocatedName(explore, table))
+    );
+};
+
 export const resolveCustomDimensionWriteback = async (
     explore: Explore,
     field: CustomDimension,
     findModelExplore?: (table: string) => Promise<Explore | undefined>,
+    validateCrossSourceReferences = false,
 ): Promise<CustomDimensionWriteback> => {
     const column = resolveCustomDimensionWritebackColumn(explore, field);
     if (!findModelExplore) return { field, column };
 
     const table = getWritebackTable(explore, field.table);
     const model = getRootTable(explore, table);
+    const modelSourceUuid = getModelSourceUuid(explore, model);
     const sql = isCustomBinDimension(field) ? column.sql : field.sql;
     const references = getAllReferences(sql)
         .filter((ref) => ref !== 'TABLE')
@@ -212,16 +233,29 @@ export const resolveCustomDimensionWriteback = async (
         });
     if (
         !hasAllocatedName(explore, model) &&
-        !references.some(({ refTable, referenced }) =>
-            referenced
-                ? hasAllocatedName(explore, getRootTable(explore, referenced))
-                : refTable.includes('__'),
-        )
+        !references.some(({ refTable, referenced }) => {
+            if (!referenced) return refTable.includes('__');
+            const referencedModel = getRootTable(explore, referenced);
+            const referencedSourceUuid = getModelSourceUuid(
+                explore,
+                referencedModel,
+            );
+            return (
+                hasAllocatedName(explore, referencedModel) ||
+                (validateCrossSourceReferences &&
+                    modelSourceUuid !== undefined &&
+                    referencedSourceUuid !== undefined &&
+                    modelSourceUuid !== referencedSourceUuid)
+            );
+        })
     ) {
         return { field, column };
     }
 
-    const modelTableName = model.canonicalName ?? model.name;
+    const modelTableName =
+        model.canonicalName ??
+        (validateCrossSourceReferences ? model.originalName : undefined) ??
+        model.name;
     let modelExplore: Explore | undefined;
     if (explore.name === modelTableName && explore.baseTable === model.name) {
         modelExplore = explore;

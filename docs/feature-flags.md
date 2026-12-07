@@ -1044,7 +1044,10 @@ owns the model of each custom field. It edits that model's YAML file when
 multiple sources use the same model name. The preview and the pull request use
 source-local field references and the aliases declared by the model's joins.
 If the model cannot reach a referenced field through its own joins, the preview
-explains the missing reference and write-back refuses the field. Additional
+explains the missing reference and write-back refuses the field. When a custom
+dimension uses a field from another source, the request names the Explore where
+the dimension was created so both checks can resolve that field. Requests
+without an Explore name use the existing table lookup. Additional
 Lightdash YAML sources on Bitbucket Cloud support custom field previews and
 write-back. A model of the primary source, or a model without a source, uses
 the project's own dbt connection. With the flag off, Explore write-back is

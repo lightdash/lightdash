@@ -22,6 +22,7 @@ import {
     GitBranch,
     GitFileOrDirectory,
     GitIntegrationConfiguration,
+    hasSourceSpecificWritebackContext,
     isCustomBinDimension,
     isExploreError,
     isGitProjectType,
@@ -164,7 +165,11 @@ type WriteBackGitArgs = DbtWritebackGitProps & { projectUuid: UUID };
 type WriteBackFileArgs = WriteBackGitArgs & WritebackFields;
 
 type CreatePullRequestArgs =
-    | { type: 'customDimensions'; fields: CustomDimension[] }
+    | {
+          type: 'customDimensions';
+          fields: CustomDimension[];
+          exploreName?: string;
+      }
     | { type: 'customMetrics'; fields: AdditionalMetric[] };
 
 type YamlEditor = DbtSchemaEditor | LightdashModelEditor;
@@ -772,6 +777,7 @@ Affected charts:
         fields: CustomDimension[],
         getExplore: ((table: string) => Promise<Explore>) | undefined,
         useCompiledTargets: boolean,
+        validateCrossSourceReferences = false,
     ) {
         const findModelExplore = useCompiledTargets
             ? async (name: string) => {
@@ -793,7 +799,12 @@ Affected charts:
             getExplore,
             useCompiledTargets,
         )(fields, (explore, field) =>
-            resolveCustomDimensionWriteback(explore, field, findModelExplore),
+            resolveCustomDimensionWriteback(
+                explore,
+                field,
+                findModelExplore,
+                validateCrossSourceReferences,
+            ),
         );
     }
 
@@ -802,6 +813,7 @@ Affected charts:
         fields: WritebackFields,
         getExplore?: (table: string) => Promise<Explore>,
         useCompiledTargets = false,
+        validateCrossSourceReferences = false,
     ): Promise<ResolvedWritebacks> {
         if (fields.fields.length === 0) {
             throw new ParameterError(
@@ -816,6 +828,7 @@ Affected charts:
                       fields.fields,
                       getExplore,
                       useCompiledTargets,
+                      validateCrossSourceReferences,
                   ),
               }
             : {
@@ -1094,7 +1107,8 @@ Affected charts:
         projectUuid: string,
         tables: string[],
         getExplore: (table: string) => Promise<Explore>,
-    ): Promise<{ source: ExploreWritebackSource | undefined } | undefined> {
+        exploreName?: string,
+    ) {
         const { enabled } = await this.featureFlagModel.get({
             featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
             user: { userUuid: user.userUuid, organizationUuid },
@@ -1103,12 +1117,26 @@ Affected charts:
             await this.assertExploreWritebackSourceIsUnambiguous(projectUuid);
             return undefined;
         }
+        const currentExplore =
+            exploreName === undefined
+                ? undefined
+                : await this.projectModel.getExploreFromCache(
+                      projectUuid,
+                      exploreName,
+                  );
+        const getCurrentExplore =
+            currentExplore &&
+            !isExploreError(currentExplore) &&
+            hasSourceSpecificWritebackContext(currentExplore)
+                ? async () => currentExplore
+                : undefined;
         return {
             source: await this.resolveExploreWritebackSource(
                 projectUuid,
                 tables,
-                getExplore,
+                getCurrentExplore ?? getExplore,
             ),
+            getCurrentExplore,
         };
     }
 
@@ -1344,6 +1372,7 @@ Affected charts:
         projectUuid: UUID,
         customDimensions: CustomDimension[],
         quoteChar: string,
+        exploreName?: string,
     ): Promise<ApiCustomDimensionWriteBackPreview['results']> {
         if (customDimensions.length === 0) {
             throw new ParameterError('No custom dimensions found');
@@ -1382,6 +1411,7 @@ Affected charts:
             projectUuid,
             customDimensions.map((dimension) => dimension.table),
             getExplore,
+            exploreName,
         );
         const source = sourceContext?.source;
 
@@ -1394,8 +1424,9 @@ Affected charts:
         const writebacks = await this.resolveDimensionWritebacks(
             projectUuid,
             customDimensions,
-            getExplore,
+            sourceContext?.getCurrentExplore ?? getExplore,
             sourceContext !== undefined,
+            sourceContext?.getCurrentExplore !== undefined,
         );
         const targets = GitIntegrationService.getWritebackTargets(writebacks);
         const files = await this.openYamlFiles(
@@ -1484,6 +1515,7 @@ Affected charts:
             projectUuid,
             GitIntegrationService.getFieldTables(writebackFields.fields),
             getExplore,
+            args.type === 'customDimensions' ? args.exploreName : undefined,
         );
         const source = sourceContext?.source;
         const gitProps = await this.getDbtWritebackGitProps(
@@ -1498,8 +1530,9 @@ Affected charts:
         const writebacks = await this.resolveWritebacks(
             projectUuid,
             writebackFields,
-            getExplore,
+            sourceContext?.getCurrentExplore ?? getExplore,
             sourceContext !== undefined,
+            sourceContext?.getCurrentExplore !== undefined,
         );
         const baseCommitSha =
             await GitIntegrationService.getBaseCommitSha(gitProps);

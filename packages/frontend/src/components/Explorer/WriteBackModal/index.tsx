@@ -28,6 +28,7 @@ import {
     useExplorerSelector,
 } from '../../../features/explorer/store';
 import { selectTableName } from '../../../features/explorer/store/selectors';
+import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividualDbtSourceCompileEnabled';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import Callout from '../../common/Callout';
 import CodeBlock from '../../common/CodeBlock/CodeBlock';
@@ -112,7 +113,7 @@ export const SingleItemModalContent = ({
         mutate: writeBackCustomDimension,
         data: writeBackCustomDimensionData,
         isLoading: writeBackCustomDimensionIsLoading,
-    } = useWriteBackCustomDimensions(projectUuid!);
+    } = useWriteBackCustomDimensions(projectUuid, exploreName);
     const {
         mutate: writeBackCustomMetrics,
         data: writeBackCustomMetricsData,
@@ -152,6 +153,7 @@ export const SingleItemModalContent = ({
     const previewQuery = useCustomDimensionsWriteBackPreview(
         projectUuid,
         customDimensionsForPreview,
+        exploreName,
     );
     const metricPreview = useMemo(() => {
         if (isCustomDimension(item)) return { code: '', error: null };
@@ -298,7 +300,7 @@ const MultipleItemsModalContent = ({
         mutate: writeBackCustomDimension,
         data: writeBackCustomDimensionData,
         isLoading: writeBackCustomDimensionIsLoading,
-    } = useWriteBackCustomDimensions(projectUuid!);
+    } = useWriteBackCustomDimensions(projectUuid, exploreName);
     const {
         mutate: writeBackCustomMetrics,
         data: writeBackCustomMetricsData,
@@ -341,6 +343,7 @@ const MultipleItemsModalContent = ({
     const previewQuery = useCustomDimensionsWriteBackPreview(
         projectUuid,
         selectedCustomDimensions,
+        exploreName,
     );
     const metricPreview = useMemo(() => {
         if (selectedItems.length === 0 || selectedCustomDimensions.length > 0)
@@ -534,7 +537,10 @@ export const WriteBackModal = memo(() => {
     const dispatch = useExplorerDispatch();
 
     const projectUuid = useProjectUuid();
-    const exploreName = useExplorerSelector(selectTableName);
+    const tableName = useExplorerSelector(selectTableName);
+    const exploreName = useIndividualDbtSourceCompileEnabled()
+        ? tableName
+        : undefined;
 
     const toggleModal = () => dispatch(explorerActions.toggleWriteBackModal());
 
