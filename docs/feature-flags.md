@@ -753,10 +753,15 @@ model with that name. The bare join stays skipped until you change it to a name
 in the list. A model with no saved name yet and a model in the source of the
 joining model are found as before. With the flag off, nothing changes.
 
+Removing the first source frees its plain explore names. If another source
+still has a model of the same name, the plain name stays reserved until no
+source has that model. The other model keeps its qualified explore name.
+A source added later can use a freed plain name for a model of the same name.
+
 When a join is skipped because the source of the joined model failed in this
 refresh, and the project has a saved explore of the same name that has that
-join, the refresh keeps the saved explore, whole, instead of the new one. This
-is also true when the explore has other joins that still work. The refresh
+join, the refresh keeps the saved explore and its joins. This is also true
+when the explore has other joins that still work. The refresh
 result gets a warning that names the explore, the join and the failed source,
 and says that the explore is from the last successful refresh. The explore,
 refresh result, and compilation history show the same time. The kept
@@ -764,14 +769,19 @@ explore and its pre-aggregate explores are saved in the same way as the
 explores of the failed source. The kept explore also gets a warning of its own,
 so the Explore page shows it as out of date. The time comes from the first
 refresh that kept the explore. Later refreshes that keep it again keep that
-time. While the source fails, an edit to the model of the kept explore does not
-show, with two exceptions. First, the refresh keeps the saved
-explore only when the rules that limit who reads it and which rows they read
+time. For tables that compile again in the kept explore, the refresh
+removes fields and metrics that the model no longer has and updates definitions
+of existing fields and metrics. The refresh adds new fields and metrics when
+the joined source compiles again. Fields of an unavailable joined table keep
+their saved definitions. If a field fails to compile or needs a join missing
+from the saved explore, the field keeps its saved definition and the warning
+names it. The refresh keeps the saved explore only when the rules that limit
+who reads it and which rows they read
 are the same in the saved explore and in the new compile. These rules are, for
 each table of both explores: the required attributes and any attributes of the
 table and of each of its dimensions and metrics, the SQL filter, the required
 and default filters, the SQL of the table, and the SQL of a field or a join
-condition that reads a user attribute. Second, the refresh keeps the saved
+condition that reads a user attribute. The refresh also keeps the saved
 explore only when the new compile runs on the warehouse connection of the
 saved explore. In both cases the refresh uses the new explore without the
 join, and a warning on the explore and in the refresh result says which rule
@@ -1084,10 +1094,8 @@ Mixed projects have these limits:
   rename the dimension.
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
-- The removal of the first source keeps the record of its explore names. When
-  the project gets its own dbt connection again, the first source gets the same
-  explore names back. The removal of any other source deletes the record of
-  its explore names.
+- Removing a source deletes its explore names. Plain names of the first
+  source stay reserved while another source still has a model of the same name.
 - The project name of a Lightdash YAML source comes from its repository and
   folder. Two Lightdash YAML sources can read the same repository and folder:
   the source with the lowest precedence keeps the name, and a later source adds
@@ -1112,8 +1120,9 @@ removal deletes the explores of that source in one transaction. It waits for
 any catalog index write for the same project to finish. After the removal
 commits, the server queues chart validation and catalog indexing.
 Validation marks charts on the removed explores as broken. When the first
-source is removed, the project's own dbt connection becomes "none". A project
-with no sources left behaves like a project with no dbt connection: a refresh
+source is removed, the project's own dbt connection becomes "none" and the old
+connection settings are deleted. A project with no sources left behaves like
+a project with no dbt connection: a refresh
 fails, and the CLI can still deploy explores. A refresh of a project with no
 dbt connection of its own compiles its other sources and keeps the explores
 that have no source or that the CLI deployed. A first source of a preview
@@ -1177,8 +1186,8 @@ them. Otherwise it stops with "Lightdash project must be connected to a remote
 repository", as with the flag off. The refresh item in the Semantic Studio
 menu follows the same rule.
 
-While the project has no dbt connection of its own and keeps the record of
-the explore names of its removed first source, the name of that source is
+While the project has no dbt connection of its own and a plain explore name
+of its removed first source stays reserved, the name of that source is
 reserved. The sources API refuses to add a source with that name or to rename a
 source to it, with "The name "<name>" belongs to the first source of this
 project, which was removed. Choose another name for this source." A join
@@ -1304,7 +1313,9 @@ so the explores carry the preview's source IDs. When the preview is created,
 it inherits the upstream project's saved explore names and reservations.
 An app preview also starts with the explores that the CLI deployed directly to
 the upstream project. The preview keeps those explores
-when it refreshes its pulled sources. A preview whose upstream
+when it refreshes its pulled sources. A CLI preview starts with the explores
+of its copied CLI sources and uses the preview's source IDs for those explores.
+A preview whose upstream
 project has its own dbt connection, and a preview with no sources, still copy
 the upstream explores. A copy uses the preview's source IDs for matching
 sources and omits explores whose upstream CLI source is missing from the

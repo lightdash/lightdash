@@ -434,6 +434,7 @@ import {
     PREVIEW_CANNOT_KEEP_FIRST_SOURCE_BINDING_MESSAGE,
     ProjectDbtSourcesModel,
     type BoundProjectDbtSource,
+    type PreviewSourceCopyOptions,
 } from '../../models/ProjectDbtSourcesModel';
 import { type SavedExplores } from '../../models/ProjectModel/carriedExplores';
 import {
@@ -4518,48 +4519,49 @@ export class ProjectService
                   )
                 : null;
         if (connectionRoute !== 'multi' && hasAdditionalDbtSources !== true) {
-            if (
-                !(await this.projectModel.hasExploreNameAllocations(
+            const hasAllocations =
+                await this.projectModel.hasExploreNameAllocations(
                     args.projectUuid,
-                ))
-            ) {
-                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
-                    deploy,
-                    false,
-                    individualCompile ? false : hasAdditionalDbtSources,
-                    assertFirstSourcePresent,
                 );
-            }
+            const stampPartialDeploy = !isComplete && individualCompile;
             const savedModelNames =
-                !isComplete && individualCompile
+                hasAllocations && stampPartialDeploy
                     ? await this.projectModel.getPlainPrimaryExploreModelNames(
                           args.projectUuid,
                       )
                     : null;
             if (
-                savedModelNames &&
-                args.explores.every((explore) =>
-                    savedModelNames.has(
-                        explore.preAggregateSource?.sourceExploreName ??
-                            explore.baseTable ??
-                            explore.name,
-                    ),
-                )
-            ) {
-                const identity = await this.projectModel.getDbtSourceIdentity(
-                    args.projectUuid,
-                );
-                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
-                    {
-                        ...deploy,
-                        explores: deploy.explores.map((explore) =>
-                            isUserManagedExplore(explore)
-                                ? explore
-                                : stampCliDeployExplore(explore, identity),
+                !hasAllocations ||
+                (savedModelNames &&
+                    args.explores.every((explore) =>
+                        savedModelNames.has(
+                            explore.preAggregateSource?.sourceExploreName ??
+                                explore.baseTable ??
+                                explore.name,
                         ),
-                    },
+                    ))
+            ) {
+                const identity = stampPartialDeploy
+                    ? await this.projectModel.getDbtSourceIdentity(
+                          args.projectUuid,
+                      )
+                    : null;
+                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                    identity
+                        ? {
+                              ...deploy,
+                              explores: deploy.explores.map((explore) =>
+                                  isUserManagedExplore(explore)
+                                      ? explore
+                                      : stampCliDeployExplore(
+                                            explore,
+                                            identity,
+                                        ),
+                              ),
+                          }
+                        : deploy,
                     false,
-                    false,
+                    individualCompile ? false : hasAdditionalDbtSources,
                     assertFirstSourcePresent,
                 );
             }
@@ -5461,14 +5463,21 @@ export class ProjectService
         previewProjectUuid,
         warehouseConnectionUuidMap,
         copyExploreNames = false,
+        copyCliExplores = false,
     }: {
         upstreamProjectUuid: string;
         previewProjectUuid: string;
         warehouseConnectionUuidMap: ReadonlyMap<string, string>;
         copyExploreNames?: boolean;
+        copyCliExplores?: boolean;
     }): Promise<void> {
-        const options: [{ copyExploreNames: true }] | [] = copyExploreNames
-            ? [{ copyExploreNames: true }]
+        const options: [PreviewSourceCopyOptions] | [] = copyExploreNames
+            ? [
+                  {
+                      copyExploreNames: true,
+                      ...(copyCliExplores && { copyCliExplores: true }),
+                  },
+              ]
             : [];
         if (
             (await this.projectModel.getConnectionRoute(upstreamProjectUuid, {
@@ -5717,6 +5726,9 @@ export class ProjectService
                 previewProjectUuid: projectUuid,
                 warehouseConnectionUuidMap: connectionMap?.uuids ?? new Map(),
                 copyExploreNames: compileSourcesIndividually,
+                copyCliExplores:
+                    method === RequestMethod.CLI ||
+                    method === RequestMethod.CLI_CI,
             });
             if (
                 compileSourcesIndividually &&

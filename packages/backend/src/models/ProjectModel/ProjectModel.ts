@@ -287,6 +287,8 @@ import { copyComposerChartsToPreview } from './copyComposerChartsToPreview';
 import {
     allocateStagedExploreNames,
     getLegacyPrimaryExploreNames,
+    REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY,
+    removeSourceExploreNameAllocations,
     type ExploreNaming,
 } from './exploreNameAllocation';
 import { validateExplorePublication } from './explorePublication';
@@ -974,8 +976,14 @@ export class ProjectModel {
         return (
             (await database('explore_name_allocations')
                 .where('project_uuid', projectUuid)
-                .where('source_key', 'primary')
-                .where('is_reserved', false)
+                .where((query) => {
+                    void query
+                        .where({ source_key: 'primary', is_reserved: false })
+                        .orWhere(
+                            'source_key',
+                            REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY,
+                        );
+                })
                 .select('name')
                 .first()) !== undefined
         );
@@ -4619,12 +4627,11 @@ export class ProjectModel {
                 ])
                 .delete();
         }
-        if (noDbtConnection === null) {
-            await trx('explore_name_allocations')
-                .where('project_uuid', projectUuid)
-                .where('source_key', dbtSourceUuid)
-                .delete();
-        }
+        await removeSourceExploreNameAllocations(
+            trx,
+            projectUuid,
+            noDbtConnection === null ? dbtSourceUuid : 'primary',
+        );
         await trx(DbtSourceRefCatalogsTableName)
             .where('project_uuid', projectUuid)
             .where('dbt_source_uuid', dbtSourceUuid)

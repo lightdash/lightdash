@@ -4,13 +4,17 @@ import {
     DbtProjectConfig,
     DbtProjectType,
     getLightdashYamlProjectNameSuffix,
+    isUserManagedExplore,
     NotFoundError,
     ParameterError,
     PROJECT_DBT_SOURCE_NAME_MAX_LENGTH,
     ProjectDbtSource,
     UnexpectedServerError,
     UpdateProjectDbtSource,
+    type Explore,
+    type ExploreError,
 } from '@lightdash/common';
+import { chunk } from 'es-toolkit/compat';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
 import {
@@ -21,9 +25,13 @@ import {
     DbProjectDbtSource,
     ProjectDbtSourcesTableName,
 } from '../database/entities/projectDbtSources';
-import { ProjectTableName } from '../database/entities/projects';
+import {
+    CachedExploreTableName,
+    ProjectTableName,
+} from '../database/entities/projects';
 import { EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
 import { normalizeStoredDbtConnection } from './ProjectModel/normalizeStoredDbtConnection';
+import { remapPreviewExplore } from './ProjectModel/remapPreviewExplore';
 
 const PG_UNIQUE_VIOLATION = '23505';
 
@@ -43,8 +51,9 @@ type ProjectDbtSourcesModelArguments = {
     encryptionUtil: EncryptionUtil;
 };
 
-type PreviewSourceCopyOptions = {
+export type PreviewSourceCopyOptions = {
     copyExploreNames: true;
+    copyCliExplores?: true;
 };
 
 /**
@@ -254,11 +263,13 @@ export class ProjectDbtSourcesModel {
                     project_dbt_source_uuid,
                 ]),
             );
-            const copiedSourceIds = new Map(
-                copiedSources.map(({ name, project_dbt_source_uuid }) => [
-                    upstreamSourceIds.get(name),
-                    project_dbt_source_uuid,
-                ]),
+            const copiedSourceIds = new Map<string, string>(
+                copiedSources.flatMap(({ name, project_dbt_source_uuid }) => {
+                    const upstreamId = upstreamSourceIds.get(name);
+                    return upstreamId
+                        ? [[upstreamId, project_dbt_source_uuid]]
+                        : [];
+                }),
             );
 
             const allocations = await database<DbExploreNameAllocation>(
@@ -310,6 +321,79 @@ export class ProjectDbtSourcesModel {
                 await database(ExploreNameAllocationsTableName).insert(
                     previewAllocations,
                 );
+            if (!options.copyCliExplores) return;
+
+            const cliSourceUuids = sources
+                .filter(
+                    ({ dbt_connection_type }) =>
+                        dbt_connection_type === DbtProjectType.NONE,
+                )
+                .map(({ project_dbt_source_uuid }) => project_dbt_source_uuid);
+            if (cliSourceUuids.length === 0) return;
+
+            const cached = await database(CachedExploreTableName)
+                .select<
+                    {
+                        name: string;
+                        table_names: string[];
+                        explore: Explore | ExploreError;
+                        warehouse_connection_uuid: string | null;
+                    }[]
+                >('name', 'table_names', 'explore', 'warehouse_connection_uuid')
+                .where('project_uuid', sourceProjectUuid)
+                .whereRaw(
+                    `COALESCE(explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtSourceUuid',
+                        explore->>'dbtSourceUuid', explore->'dbtModelIdentity'->>'sourceUuid') = ANY(?::text[])`,
+                    [cliSourceUuids],
+                );
+            if (cached.length === 0) return;
+
+            const projects = await database(ProjectTableName)
+                .select('project_uuid', 'dbt_source_uuid')
+                .whereIn('project_uuid', [
+                    sourceProjectUuid,
+                    targetProjectUuid,
+                ]);
+            const primarySourceId = (projectUuid: string) =>
+                projects.find((project) => project.project_uuid === projectUuid)
+                    ?.dbt_source_uuid ?? projectUuid;
+            copiedSourceIds.set(
+                primarySourceId(sourceProjectUuid),
+                primarySourceId(targetProjectUuid),
+            );
+            const copiedExplores = cached.flatMap(
+                ({ explore, warehouse_connection_uuid: binding, ...row }) => {
+                    if (isUserManagedExplore(explore)) return [];
+                    const remapped = remapPreviewExplore(
+                        explore,
+                        copiedSourceIds,
+                    );
+                    if (!remapped) return [];
+                    const previewBinding =
+                        binding === null
+                            ? null
+                            : warehouseConnectionUuidMap?.get(binding);
+                    if (previewBinding === undefined)
+                        throw new ParameterError(
+                            `The preview has no warehouse connection for explore "${row.name}"`,
+                        );
+                    return [
+                        {
+                            ...row,
+                            project_uuid: targetProjectUuid,
+                            explore: remapped,
+                            warehouse_connection_uuid: previewBinding,
+                        },
+                    ];
+                },
+            );
+            await chunk(copiedExplores, 1000).reduce(
+                async (previous, batch) => {
+                    await previous;
+                    await database(CachedExploreTableName).insert(batch);
+                },
+                Promise.resolve(),
+            );
         };
         if (options) await this.database.transaction(copy);
         else await copy(this.database);

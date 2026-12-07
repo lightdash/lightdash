@@ -1101,8 +1101,12 @@ const RemoveSourceMessage: FC<{
         <Stack gap="xs">
             <Text>
                 Remove {name}? This removes the source and its explores at once.
-                Charts on those explores stop working until you add a source
-                with the same models again.
+                Charts on those explores stop working. To restore them, add the
+                same models with the same explore names.
+            </Text>
+            <Text>
+                The connection settings for this source are deleted and cannot
+                be restored.
             </Text>
             <Text>
                 {isLastSource

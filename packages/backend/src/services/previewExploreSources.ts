@@ -1,12 +1,12 @@
 import {
     getExploreSourceUuid,
-    isExploreError,
     isUserManagedExplore,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
 import { type ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
+import { remapPreviewExplore } from '../models/ProjectModel/remapPreviewExplore';
 import { isCliDeployedSource } from './cliDeployedSource';
 
 type PreviewSourceModels = {
@@ -43,50 +43,6 @@ const loadPreviewSourceUuids = async (
     return sourceUuids;
 };
 
-const remapExplore = (
-    explore: Explore | ExploreError,
-    owner: string | null | undefined,
-    sourceUuids: ReadonlyMap<string, string | null>,
-): Explore | ExploreError | null => {
-    const remap = (uuid: string | null | undefined) =>
-        uuid ? sourceUuids.get(uuid) : undefined;
-    const { dbtModelIdentity, tables } = explore;
-    const localOwner = remap(owner);
-    if (localOwner === null) return null;
-
-    const localModelSource = remap(dbtModelIdentity?.sourceUuid);
-    const copied: (Explore | ExploreError) & { dbtSourceUuid?: string } = {
-        ...explore,
-        ...(localOwner && isExploreError(explore)
-            ? { dbtSourceUuid: localOwner }
-            : {}),
-        ...(dbtModelIdentity && localModelSource
-            ? {
-                  dbtModelIdentity: {
-                      ...dbtModelIdentity,
-                      sourceUuid: localModelSource,
-                  },
-              }
-            : {}),
-        ...(tables
-            ? {
-                  tables: Object.fromEntries(
-                      Object.entries(tables).map(([name, table]) => {
-                          const localUuid = remap(table.dbtSourceUuid);
-                          return [
-                              name,
-                              localUuid
-                                  ? { ...table, dbtSourceUuid: localUuid }
-                                  : table,
-                          ];
-                      }),
-                  ),
-              }
-            : {}),
-    };
-    return copied;
-};
-
 export async function* remapPreviewExploreSources(
     models: PreviewSourceModels,
     upstreamProjectUuid: string,
@@ -109,7 +65,7 @@ export async function* remapPreviewExploreSources(
                 upstreamProjectUuid,
                 previewProjectUuid,
             );
-            const copy = remapExplore(explore, owner, sourceUuids);
+            const copy = remapPreviewExplore(explore, sourceUuids);
             if (copy) yield copy;
         } else {
             yield explore;

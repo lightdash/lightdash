@@ -82,6 +82,62 @@ export const getExploreIdentities = (
 
 type Candidate = { identity: DbtExploreIdentity; references: Set<string> };
 
+export const REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY =
+    '__removed_primary__';
+
+export const removeSourceExploreNameAllocations = async (
+    trx: Knex.Transaction,
+    projectUuid: string,
+    sourceKey: string,
+): Promise<void> => {
+    const allocations = () =>
+        trx<DbExploreNameAllocation>(ExploreNameAllocationsTableName).where(
+            'project_uuid',
+            projectUuid,
+        );
+    if (sourceKey === 'primary') {
+        const owners = await allocations()
+            .where('is_reserved', false)
+            .select('name', 'source_key', 'model_name');
+        const remainingModels = new Set(
+            owners
+                .filter((owner) => owner.source_key !== 'primary')
+                .map((owner) => boundExploreName(owner.model_name)),
+        );
+        const reservedNames = owners.flatMap((owner) =>
+            owner.source_key === 'primary' &&
+            owner.name === boundExploreName(owner.model_name) &&
+            remainingModels.has(owner.name)
+                ? [owner.name]
+                : [],
+        );
+        if (reservedNames.length > 0)
+            await allocations().whereIn('name', reservedNames).update({
+                source_key: REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY,
+                source_name: null,
+                is_reserved: true,
+            });
+    }
+    await allocations().where('source_key', sourceKey).delete();
+    if (sourceKey !== 'primary')
+        await allocations()
+            .where('source_key', REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY)
+            .whereNotExists(
+                trx({ remaining: ExploreNameAllocationsTableName })
+                    .select('remaining.name')
+                    .whereRaw('?? = ??', [
+                        'remaining.project_uuid',
+                        `${ExploreNameAllocationsTableName}.project_uuid`,
+                    ])
+                    .whereRaw('?? = ??', [
+                        'remaining.model_name',
+                        `${ExploreNameAllocationsTableName}.model_name`,
+                    ])
+                    .where('remaining.is_reserved', false),
+            )
+            .delete();
+};
+
 const withoutNamingMarker = (
     identity: ExploreNamingModel,
 ): DbtExploreIdentity => {
@@ -1050,6 +1106,25 @@ export const allocateStagedExploreNames = async (
         sourceKey: allocation.source_key,
         modelName: boundExploreName(allocation.model_name),
     }));
+    if (naming.compileSourcesIndividually) {
+        const savedModelNames = new Set(
+            savedModels.map(({ modelName }) => modelName),
+        );
+        const released = existing.filter(
+            (allocation) =>
+                allocation.source_key ===
+                    REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY &&
+                !savedModelNames.has(allocation.name),
+        );
+        if (released.length > 0) {
+            const names = released.map(({ name }) => name);
+            await trx(ExploreNameAllocationsTableName)
+                .where('project_uuid', projectUuid)
+                .whereIn('name', names)
+                .delete();
+            names.forEach((name) => byName.delete(name));
+        }
+    }
     const blocked = new Map<string, string>();
     const warnings: string[] = [];
     const warningsByOwner = new Map<string, string>();

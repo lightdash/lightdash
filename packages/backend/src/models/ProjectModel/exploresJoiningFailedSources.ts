@@ -2,6 +2,9 @@ import {
     ExploreType,
     InlineErrorType,
     isExploreError,
+    type CompiledDimension,
+    type CompiledMetric,
+    type CompiledTable,
     type Explore,
     type ExploreError,
     type SkippedJoin,
@@ -148,9 +151,81 @@ const refusalReasons = (
 const keptSinceText = (since: string): string =>
     `${since.slice(0, 16).replace('T', ' ')} UTC`;
 
+const updateKeptFields = (saved: Explore, compiled: Explore) => {
+    const keptFields = new Set<string>();
+    const isSameTable = (before: CompiledTable, after: CompiledTable) =>
+        before.dbtSourceUuid === after.dbtSourceUuid &&
+        (before.originalName ?? before.name) ===
+            (after.originalName ?? after.name);
+    const updateFields = <Field extends CompiledDimension | CompiledMetric>(
+        tableName: string,
+        previous: Record<string, Field>,
+        next: Record<string, Field>,
+    ): Record<string, Field> =>
+        Object.fromEntries(
+            Object.entries(previous).flatMap(([name, field]) => {
+                const updated = next[name];
+                if (!updated) return [];
+                const needsNewTable = updated.tablesReferences?.some(
+                    (table) => {
+                        const newTable = compiled.tables[table];
+                        const savedTable = saved.tables[table];
+                        return (
+                            newTable &&
+                            (!savedTable || !isSameTable(savedTable, newTable))
+                        );
+                    },
+                );
+                if (!updated.compilationError && !needsNewTable)
+                    return [[name, updated]];
+                keptFields.add(`${tableName}.${name}`);
+                return [[name, field]];
+            }),
+        );
+    const updateTables = (
+        previous: Explore['tables'],
+        next: Explore['tables'],
+    ) =>
+        Object.fromEntries(
+            Object.entries(previous).map(([name, table]) => {
+                const updated = next[name];
+                return [
+                    name,
+                    updated && isSameTable(table, updated)
+                        ? {
+                              ...table,
+                              dimensions: updateFields(
+                                  name,
+                                  table.dimensions,
+                                  updated.dimensions,
+                              ),
+                              metrics: updateFields(
+                                  name,
+                                  table.metrics,
+                                  updated.metrics,
+                              ),
+                          }
+                        : table,
+                ];
+            }),
+        );
+    const explore = {
+        ...saved,
+        tables: updateTables(saved.tables, compiled.tables),
+        ...(saved.unfilteredTables && {
+            unfilteredTables: updateTables(
+                saved.unfilteredTables,
+                compiled.unfilteredTables ?? compiled.tables,
+            ),
+        }),
+    };
+    return { explore, keptFields };
+};
+
 export const keptJoiningExploreWarning = (
     { name, joins }: KeptJoiningExplore,
     since: string,
+    keptFields: Iterable<string> = [],
 ): string =>
     [
         `Explore "${name}" is kept from the last successful refresh before ${keptSinceText(since)}.`,
@@ -158,21 +233,28 @@ export const keptJoiningExploreWarning = (
             ({ joinName, sourceName }) =>
                 `Join "${joinName}" needs source "${sourceName}", which failed in the last refresh.`,
         ),
+        ...Array.from(
+            keptFields,
+            (field) =>
+                `Field "${field}" still uses its last saved definition because this refresh could not update it with the saved joins.`,
+        ),
     ].join(' ');
 
 const withKeptExploreWarning = (
     plan: KeptJoiningExplore,
     saved: Explore,
+    compiled: Explore,
     keptAt: Date,
 ): { explore: Explore; plan: KeptJoiningExploreWithWarning } => {
     const since =
         saved.warnings?.find(({ keptFromRefresh }) => keptFromRefresh)
             ?.keptFromRefresh?.since ?? keptAt.toISOString();
-    const warning = keptJoiningExploreWarning(plan, since);
+    const { explore, keptFields } = updateKeptFields(saved, compiled);
+    const warning = keptJoiningExploreWarning(plan, since, keptFields);
     return {
         plan: { ...plan, warning },
         explore: {
-            ...saved,
+            ...explore,
             warnings: [
                 ...(saved.warnings ?? []).filter(
                     ({ keptFromRefresh }) => keptFromRefresh === undefined,
@@ -218,7 +300,8 @@ export const planKeptJoiningExplores = ({
         saved: savedByName,
         failedSources,
     });
-    const kept: { plan: KeptJoiningExplore; saved: Explore }[] = [];
+    const kept: { plan: KeptJoiningExploreWithWarning; explore: Explore }[] =
+        [];
     const refused: { plan: RefusedJoiningExplore; compiled: Explore }[] = [];
     candidates.forEach((candidate) => {
         const savedExplore = savedByName.get(candidate.name);
@@ -240,7 +323,15 @@ export const planKeptJoiningExplores = ({
                 plan: { ...candidate, reasons },
                 compiled: compiledExplore,
             });
-        else kept.push({ plan: candidate, saved: savedExplore });
+        else
+            kept.push(
+                withKeptExploreWarning(
+                    candidate,
+                    savedExplore,
+                    compiledExplore,
+                    keptAt,
+                ),
+            );
     });
     const keptNames = new Set(kept.map(({ plan }) => plan.name));
     const isKeptOrItsPreAggregate = (explore: Explore | ExploreError) => {
@@ -253,12 +344,9 @@ export const planKeptJoiningExplores = ({
     const refusedWarnings = refused.map(({ plan }) =>
         refusedJoiningExploreWarning(plan),
     );
-    const keptExplores = kept.map(({ plan, saved: savedExplore }) =>
-        withKeptExploreWarning(plan, savedExplore, keptAt),
-    );
     return {
-        kept: keptExplores.map(({ plan }) => plan),
-        keptExplores: keptExplores.map(({ explore }) => explore),
+        kept: kept.map(({ plan }) => plan),
+        keptExplores: kept.map(({ explore }) => explore),
         refusedExplores: refused.map(({ compiled }, index) => ({
             ...compiled,
             warnings: [
@@ -275,10 +363,7 @@ export const planKeptJoiningExplores = ({
         stagedNames: staged
             .filter(isKeptOrItsPreAggregate)
             .map(({ name }) => name),
-        warnings: [
-            ...keptExplores.map(({ plan }) => plan.warning),
-            ...refusedWarnings,
-        ],
+        warnings: [...kept.map(({ plan }) => plan.warning), ...refusedWarnings],
     };
 };
 
