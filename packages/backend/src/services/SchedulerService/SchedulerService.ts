@@ -1323,6 +1323,12 @@ export class SchedulerService extends BaseService {
             throw new ForbiddenError('User is not part of an organization');
         }
 
+        if (newOwnerUserUuid !== user.userUuid) {
+            throw new ForbiddenError(
+                'Scheduled deliveries can only be reassigned to yourself',
+            );
+        }
+
         if (schedulerUuids.length === 0) {
             throw new ParameterError('At least one scheduler UUID is required');
         }
@@ -2384,6 +2390,18 @@ export class SchedulerService extends BaseService {
         }
 
         const { organizationUuid } = user;
+
+        if (
+            newOwnerUserUuid !== user.userUuid &&
+            this.createAuditedAbility(user).cannot(
+                'manage',
+                subject('Organization', { organizationUuid }),
+            )
+        ) {
+            throw new ForbiddenError(
+                'Only organization admins can reassign scheduled deliveries to another user',
+            );
+        }
 
         // Validate fromUser exists and is in the same organization
         try {

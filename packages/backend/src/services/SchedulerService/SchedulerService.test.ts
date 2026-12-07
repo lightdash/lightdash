@@ -1300,6 +1300,22 @@ describe('SchedulerService', () => {
             expect(reassignSchedulerModel.updateOwner).not.toHaveBeenCalled();
         });
 
+        test('should throw ForbiddenError when the new owner is not the actor', async () => {
+            const { reassignService, reassignSchedulerModel } =
+                buildReassignService(newOwnerWithGoogleSheets);
+
+            await expect(
+                reassignService.reassignSchedulerOwner(
+                    actorWithGoogleSheets,
+                    projectUuid,
+                    [gsheetsScheduler.schedulerUuid],
+                    'otherUserUuid',
+                ),
+            ).rejects.toThrowError(ForbiddenError);
+
+            expect(reassignSchedulerModel.updateOwner).not.toHaveBeenCalled();
+        });
+
         test('should reassign GSHEETS scheduler when both actor and new owner have manage:GoogleSheets', async () => {
             const { reassignService, reassignSchedulerModel } =
                 buildReassignService(newOwnerWithGoogleSheets);
@@ -1315,6 +1331,26 @@ describe('SchedulerService', () => {
                 [gsheetsScheduler.schedulerUuid],
                 newOwnerWithGoogleSheets.userUuid,
             );
+        });
+    });
+
+    describe('reassignUserSchedulers', () => {
+        test('should throw ForbiddenError when a non-admin names another user as the new owner', async () => {
+            const projectManager = buildUser([
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: ['manage'],
+                    conditions: { organizationUuid },
+                },
+            ]);
+
+            await expect(
+                buildService().reassignUserSchedulers(
+                    projectManager,
+                    projectManager.userUuid,
+                    'otherUserUuid',
+                ),
+            ).rejects.toThrowError(ForbiddenError);
         });
     });
 
