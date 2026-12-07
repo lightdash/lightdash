@@ -709,16 +709,18 @@ scope; it does not revoke tokens already granted.
 
 ## Block personal email sign-up
 
-`block-personal-email-signup` is off by default, including in previews. When
-on, creating a new account without an invite fails for public email provider
+`block-personal-email-signup` is on by default in Lightdash Cloud (when
+`LIGHTDASH_CLOUD_INSTANCE` is set) and off when self-hosted and in previews. A
+stored Console instance default wins over that fallback, so Console can still
+turn it off per Cloud instance. When on, creating a new account without an invite fails for public email provider
 domains. This covers password, email-only, and first SSO sign-up. The check
 runs `isPublicEmailProviderDomain` in `UserService.registerUser`, the only path
 that creates a self-serve account. It does not affect existing users or invite
 acceptance.
 
 The check runs before a user exists, so the resolver evaluates the flag with
-no user or organization scope. Only the generic ENV lists and the Console
-instance default in `default_enabled` apply. The resolver ignores user and
+no user or organization scope. Only the generic ENV lists, the Console
+instance default in `default_enabled` and the Cloud fallback apply. The resolver ignores user and
 organization overrides. A Console change applies to the next sign-up attempt
 without a restart. With the flag on, the first admin of a new self-hosted
 instance also needs a work email to sign up.
