@@ -14,13 +14,35 @@ import { once } from 'node:events';
 import { request, type Server } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { Passport } from 'passport';
-import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
+
+// The real switch is hardcoded off; these tests drive it.
+const killSwitch = vi.hoisted(() => ({ disabled: false }));
+vi.mock(
+    '../services/UnfurlService/headlessBrowserKillSwitch',
+    async (importOriginal) => {
+        const actual =
+            await importOriginal<
+                typeof import('../services/UnfurlService/headlessBrowserKillSwitch')
+            >();
+        return {
+            ...actual,
+            get HEADLESS_BROWSER_DISABLED() {
+                return killSwitch.disabled;
+            },
+            assertHeadlessBrowserEnabled: () => {
+                if (killSwitch.disabled) {
+                    throw new actual.HeadlessBrowserDisabledError();
+                }
+            },
+        };
+    },
+);
 
 const ORG_UUID = 'org-0000-test';
 const SA_USER_UUID = 'sa-user-0000-test';
@@ -332,7 +354,7 @@ describe('POST /api/v1/headless-browser/login', () => {
     });
 
     it('refuses to sign the browser in while the kill switch is on', async () => {
-        lightdashConfigMock.headlessBrowser.disabled = true;
+        killSwitch.disabled = true;
         try {
             const response = await send(
                 origin,
@@ -345,7 +367,7 @@ describe('POST /api/v1/headless-browser/login', () => {
                 name: 'HeadlessBrowserDisabledError',
             });
         } finally {
-            lightdashConfigMock.headlessBrowser.disabled = false;
+            killSwitch.disabled = false;
         }
     });
 

@@ -98,7 +98,10 @@ import type { DocumentService } from '../DocumentService/DocumentService';
 import { getOrganizationSettingsInstanceDefaults } from '../OrganizationSettingsService/getInstanceDefaults';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { countPdfPages } from './countPdfPages';
-import { assertHeadlessBrowserEnabled } from './headlessBrowserKillSwitch';
+import {
+    assertHeadlessBrowserEnabled,
+    HEADLESS_BROWSER_DISABLED,
+} from './headlessBrowserKillSwitch';
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const uuidRegex = new RegExp(uuid, 'g');
@@ -2031,7 +2034,7 @@ export class UnfurlService extends BaseService {
                 sqlChartTileUuids,
             )}`,
         );
-        assertHeadlessBrowserEnabled(this.lightdashConfig);
+        assertHeadlessBrowserEnabled();
         if (this.lightdashConfig.headlessBrowser?.host === undefined) {
             this.logger.error(
                 `Can't get screenshot if HEADLESS_BROWSER_HOST env variable is not defined`,
@@ -3339,7 +3342,7 @@ export class UnfurlService extends BaseService {
         authUserUuid: string;
         contextId?: string;
     }): Promise<DeliveryCaptureManifest> {
-        assertHeadlessBrowserEnabled(this.lightdashConfig);
+        assertHeadlessBrowserEnabled();
         if (this.lightdashConfig.headlessBrowser?.host === undefined) {
             throw new UnexpectedServerError(
                 `Can't capture app delivery queries if HEADLESS_BROWSER_HOST env variable is not defined`,
@@ -3459,7 +3462,7 @@ export class UnfurlService extends BaseService {
         imageId: string;
         contextId?: string;
     }): Promise<{ pdfFile: { source: string; fileName: string } }> {
-        assertHeadlessBrowserEnabled(this.lightdashConfig);
+        assertHeadlessBrowserEnabled();
         if (this.lightdashConfig.headlessBrowser?.host === undefined) {
             throw new UnexpectedServerError(
                 `Can't export app PDF if HEADLESS_BROWSER_HOST env variable is not defined`,
@@ -3830,7 +3833,7 @@ export class UnfurlService extends BaseService {
     }
 
     private async getUserCookie(userUuid: string): Promise<string> {
-        assertHeadlessBrowserEnabled(this.lightdashConfig);
+        assertHeadlessBrowserEnabled();
         this.logger.debug(`Getting cookie for user ${userUuid}`);
         const token =
             await this.headlessBrowserLoginGrantModel.createLoginGrant(
@@ -4000,7 +4003,7 @@ export class UnfurlService extends BaseService {
                     if (
                         !this.lightdashConfig.slack
                             ?.linkShareImagePreviewEnabled ||
-                        this.lightdashConfig.headlessBrowser.disabled
+                        HEADLESS_BROWSER_DISABLED
                     ) {
                         return;
                     }

@@ -67,18 +67,6 @@ describe('Python E2B template configuration', () => {
     });
 });
 
-describe('HEADLESS_BROWSER_DISABLED', () => {
-    it.each([
-        [undefined, true],
-        ['true', true],
-        ['', true],
-        ['false', false],
-    ])('%o disables the headless browser: %o', (value, disabled) => {
-        if (value !== undefined) process.env.HEADLESS_BROWSER_DISABLED = value;
-        expect(parseConfig().headlessBrowser.disabled).toBe(disabled);
-    });
-});
-
 describe('RESULTS_CACHE_ENABLED', () => {
     it.each([
         [undefined, null],

@@ -1,5 +1,8 @@
 import { LightdashError } from '@lightdash/common';
-import type { LightdashConfig } from '../../config/parseConfig';
+
+// TODO: re-enable the headless browser (set to false) once image and PDF
+// rendering is safe to turn back on.
+export const HEADLESS_BROWSER_DISABLED: boolean = true;
 
 export class HeadlessBrowserDisabledError extends LightdashError {
     constructor() {
@@ -17,10 +20,8 @@ export class HeadlessBrowserDisabledError extends LightdashError {
  * Kill switch for every feature that renders through the headless browser.
  * Call before connecting to the browser or signing it in.
  */
-export const assertHeadlessBrowserEnabled = (
-    config: Pick<LightdashConfig, 'headlessBrowser'>,
-): void => {
-    if (config.headlessBrowser.disabled) {
+export const assertHeadlessBrowserEnabled = (): void => {
+    if (HEADLESS_BROWSER_DISABLED) {
         throw new HeadlessBrowserDisabledError();
     }
 };

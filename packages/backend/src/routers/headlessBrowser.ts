@@ -12,7 +12,7 @@ export const headlessBrowserRouter: Router = express.Router({
 
 headlessBrowserRouter.use((req, res, next) => {
     try {
-        assertHeadlessBrowserEnabled(lightdashConfig);
+        assertHeadlessBrowserEnabled();
         next();
     } catch (e) {
         next(e);
