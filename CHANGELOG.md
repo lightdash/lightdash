@@ -1,3 +1,10 @@
+## [3.550.1](https://github.com/lightdash/lightdash/compare/3.550.0...3.550.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **oauth:** accept consent only from the authorization page ([#34391](https://github.com/lightdash/lightdash/issues/34391)) ([2685c26](https://github.com/lightdash/lightdash/commit/2685c265b5c2d765900e263ec0e244b8f461e946))
+
 # [3.550.0](https://github.com/lightdash/lightdash/compare/3.549.3...3.550.0) (2026-12-07)
 
 
