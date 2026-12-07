@@ -3452,3 +3452,15 @@ describe('LD_SETUP_ANALYTICS_PROJECT', () => {
         expect(getUpdateSetupConfig()?.analyticsProject).toBe(true);
     });
 });
+
+describe('AUTH_REQUIRE_WORK_EMAIL_SIGNUP', () => {
+    test('asks for a work email unless switched off', () => {
+        expect(parseConfig().auth.requireWorkEmailSignup).toBe(true);
+
+        process.env.AUTH_REQUIRE_WORK_EMAIL_SIGNUP = 'true';
+        expect(parseConfig().auth.requireWorkEmailSignup).toBe(true);
+
+        process.env.AUTH_REQUIRE_WORK_EMAIL_SIGNUP = 'false';
+        expect(parseConfig().auth.requireWorkEmailSignup).toBe(false);
+    });
+});

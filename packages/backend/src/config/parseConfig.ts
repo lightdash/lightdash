@@ -3632,8 +3632,9 @@ export const parseConfig = (): LightdashConfig => {
             },
             disablePasswordAuthentication:
                 process.env.AUTH_DISABLE_PASSWORD_AUTHENTICATION === 'true',
+            // On unless switched off
             requireWorkEmailSignup:
-                process.env.AUTH_REQUIRE_WORK_EMAIL_SIGNUP === 'true',
+                process.env.AUTH_REQUIRE_WORK_EMAIL_SIGNUP !== 'false',
             enableGroupSync: process.env.AUTH_ENABLE_GROUP_SYNC === 'true',
             enableOidcLinking: process.env.AUTH_ENABLE_OIDC_LINKING === 'true',
             enableOidcToEmailLinking:

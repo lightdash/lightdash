@@ -1049,9 +1049,10 @@ export class UserService extends BaseService {
         inviteCode: string | undefined,
         email: string,
     ) {
-        // Someone invited is vouched for by the organization that invited them
+        // Someone invited is vouched for by the organization that invited them.
+        // A blank code is no invite: single sign-on passes one from an empty ?inviteCode=
         if (
-            inviteCode === undefined &&
+            !inviteCode &&
             this.lightdashConfig.auth.requireWorkEmailSignup &&
             isPersonalEmail(email)
         ) {

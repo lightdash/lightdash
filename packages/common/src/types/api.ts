@@ -820,7 +820,7 @@ export type HealthState = {
     >;
     auth: {
         disablePasswordAuthentication: boolean;
-        /** New accounts need a work email (`AUTH_REQUIRE_WORK_EMAIL_SIGNUP`); invites are exempt. */
+        /** New accounts need a work email, unless `AUTH_REQUIRE_WORK_EMAIL_SIGNUP` is `false`; invites are exempt. */
         requireWorkEmailSignup: boolean;
         google: {
             oauth2ClientId: string | undefined;

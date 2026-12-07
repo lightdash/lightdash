@@ -1375,6 +1375,19 @@ describe('UserService', () => {
                 );
             });
 
+            test('refuses a first single sign-on that carries a blank invite code', async () => {
+                const service = createUserService(workEmailConfig);
+
+                await expect(
+                    service.checkNewUserRegistrationAllowed(
+                        '',
+                        'maya@gmail.com',
+                    ),
+                ).rejects.toThrow(
+                    new ForbiddenError(WORK_EMAIL_REQUIRED_MESSAGE),
+                );
+            });
+
             test('lets an invited person join with a personal email', async () => {
                 const service = createUserService(workEmailConfig);
 

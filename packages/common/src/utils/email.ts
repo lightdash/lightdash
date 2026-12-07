@@ -53,12 +53,18 @@ export const isPublicEmailProviderDomain = (domain: string): boolean => {
 export const WORK_EMAIL_REQUIRED_MESSAGE = 'Please use your work email';
 
 /**
- * Whether an email is on a public/consumer provider, such as gmail.com. An
- * address that isn't a valid email is not personal: other checks report it.
+ * Whether an email is on a consumer provider, such as gmail.com. Narrower than
+ * isPublicEmailProviderDomain: people who work at google.com or microsoft.com
+ * have a work email there. An address that isn't a valid email is not
+ * personal: other checks report it.
  */
 export const isPersonalEmail = (email: string): boolean => {
     try {
-        return isPublicEmailProviderDomain(getEmailDomain(email.trim()));
+        const domain = getEmailDomain(email.trim());
+        return (
+            !CORPORATE_DOMAIN_OVERRIDE_SET.has(domain) &&
+            !isCompanyDomain(domain)
+        );
     } catch {
         return false;
     }

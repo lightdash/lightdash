@@ -183,6 +183,10 @@ describe('isPersonalEmail', () => {
     it('accepts addresses on a company domain', () => {
         expect(isPersonalEmail('maya@acme.com')).toBe(false);
         expect(isPersonalEmail('maya@lightdash.com')).toBe(false);
+        // Not consumer mail, though no organization can claim them as its own
+        expect(isPersonalEmail('maya@google.com')).toBe(false);
+        expect(isPersonalEmail('maya@microsoft.com')).toBe(false);
+        expect(isPersonalEmail('maya@telekom.de')).toBe(false);
     });
 
     it('leaves an invalid address to the email check', () => {
