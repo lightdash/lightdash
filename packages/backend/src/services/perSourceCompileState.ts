@@ -4,6 +4,7 @@ import { isCliDeployedSource } from './cliDeployedSource';
 
 export type PerSourceCompileState =
     | 'firstSourceOnAnotherConnection'
+    | 'firstSourceRemoved'
     | 'cliDeployedSource'
     | 'sourceInAnotherPlace';
 
@@ -52,9 +53,13 @@ const getStoredSourcesState = (
 
 export const getPerSourceCompileState = ({
     sources,
+    firstSourceRemoved = false,
 }: {
     sources: PerSourceCompileStateSource[];
-}): PerSourceCompileState | null => getStoredSourcesState(sources);
+    firstSourceRemoved?: boolean;
+}): PerSourceCompileState | null =>
+    getStoredSourcesState(sources) ??
+    (firstSourceRemoved ? 'firstSourceRemoved' : null);
 
 const stateReasons: Record<
     PerSourceCompileState,
@@ -62,6 +67,7 @@ const stateReasons: Record<
 > = {
     firstSourceOnAnotherConnection: () =>
         'The first source in this project runs on another warehouse connection',
+    firstSourceRemoved: () => 'The first source was removed from this project',
     cliDeployedSource: () => 'This project has a source that the CLI deploys',
     sourceInAnotherPlace: (sources) =>
         `This project has a source in ${findSourceInAnotherPlace(sources)}`,

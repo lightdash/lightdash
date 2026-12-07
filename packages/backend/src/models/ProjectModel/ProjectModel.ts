@@ -1096,6 +1096,44 @@ export class ProjectModel {
         return project.dbt_connection_type;
     }
 
+    async hasRemovedPrimaryDbtSource(projectUuid: string): Promise<boolean> {
+        const project = await this.database<DbProject>(ProjectTableName)
+            .where({
+                project_uuid: projectUuid,
+                dbt_connection_type: DbtProjectType.NONE,
+            })
+            .select('dbt_connection')
+            .first();
+        if (!project) return false;
+
+        if (project.dbt_connection) {
+            try {
+                const config: unknown = JSON.parse(
+                    this.encryptionUtil.decrypt(project.dbt_connection),
+                );
+                if (
+                    typeof config === 'object' &&
+                    config !== null &&
+                    'firstSourceRemoved' in config &&
+                    config.firstSourceRemoved === true
+                )
+                    return true;
+            } catch {
+                return false;
+            }
+        }
+        return (
+            (await this.database('explore_name_allocations')
+                .where({
+                    project_uuid: projectUuid,
+                    source_key: REMOVED_PRIMARY_EXPLORE_NAME_RESERVATION_KEY,
+                    is_reserved: true,
+                })
+                .select('name')
+                .first()) !== undefined
+        );
+    }
+
     async getPrimaryDbtSourceBinding(
         projectUuid: string,
     ): Promise<string | null> {
@@ -2920,11 +2958,11 @@ export class ProjectModel {
                 }
                 let dbtSensitiveCredentials: DbtProjectConfig;
                 try {
-                    dbtSensitiveCredentials = normalizeStoredDbtConnection(
-                        JSON.parse(
-                            this.encryptionUtil.decrypt(project.dbt_connection),
-                        ) as DbtProjectConfig,
-                    );
+                    const { firstSourceRemoved, ...connection } = JSON.parse(
+                        this.encryptionUtil.decrypt(project.dbt_connection),
+                    ) as DbtProjectConfig & { firstSourceRemoved?: true };
+                    dbtSensitiveCredentials =
+                        normalizeStoredDbtConnection(connection);
                 } catch (e) {
                     throw new UnexpectedServerError(
                         'Failed to load dbt credentials',
@@ -4632,7 +4670,9 @@ export class ProjectModel {
         database: Knex = this.database,
     ): Promise<void> {
         const noDbtConnection =
-            source === 'project' ? this.encryptNoDbtConnection() : null;
+            source === 'project'
+                ? this.encryptRemovedPrimaryConnection()
+                : null;
         await ProjectModel.inTransaction(database, (trx) =>
             ProjectModel.removeDbtSourceInTransaction(
                 trx,
@@ -4663,10 +4703,13 @@ export class ProjectModel {
         });
     }
 
-    private encryptNoDbtConnection(): Buffer {
+    private encryptRemovedPrimaryConnection(): Buffer {
         try {
             return this.encryptionUtil.encrypt(
-                JSON.stringify({ type: DbtProjectType.NONE }),
+                JSON.stringify({
+                    type: DbtProjectType.NONE,
+                    firstSourceRemoved: true,
+                }),
             );
         } catch (e) {
             throw new UnexpectedServerError('Could not save credentials.');

@@ -7695,6 +7695,7 @@ export class ProjectService
                         if (!compileSourcesIndividually)
                             await this.assertProjectCompilesWithFlagOff(
                                 projectUuid,
+                                updatedProject.dbtConnection.type,
                             );
                         // Merge additional dbt sources (flag-gated, N=0
                         // short-circuit) so "Test & deploy" yields the same
@@ -14962,12 +14963,26 @@ export class ProjectService
         return enabled;
     }
 
-    private async assertProjectCompilesWithFlagOff(projectUuid: string) {
+    private async assertProjectCompilesWithFlagOff(
+        projectUuid: string,
+        dbtConnectionType: DbtProjectType,
+    ) {
+        const sources =
+            await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+                projectUuid,
+            );
         assertFlagOffCompileSupported({
-            sources:
-                await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+            sources,
+            firstSourceRemoved:
+                dbtConnectionType === DbtProjectType.NONE &&
+                sources.some(
+                    ({ dbtConnection }) =>
+                        dbtConnection !== null &&
+                        dbtConnection.type !== DbtProjectType.NONE,
+                ) &&
+                (await this.projectModel.hasRemovedPrimaryDbtSource(
                     projectUuid,
-                ),
+                )),
         });
     }
 
@@ -15124,7 +15139,10 @@ export class ProjectService
         }
 
         if (!compileSourcesIndividually)
-            await this.assertProjectCompilesWithFlagOff(projectUuid);
+            await this.assertProjectCompilesWithFlagOff(
+                projectUuid,
+                project.dbtConnection.type,
+            );
 
         // Force refresh adapter (refetch git repos, check for changed credentials, etc.)
         // Might want to cache parts of this in future if slow

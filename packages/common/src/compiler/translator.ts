@@ -1997,20 +1997,23 @@ export async function* iterateExplores(
                 }
                 const unavailableSources =
                     joinAvailability?.unavailableSources ?? [];
-                const unavailableTarget = unavailableSources.find((source) =>
-                    join.join.startsWith(`${source.sourceName}__`),
-                );
+                const unavailableTarget = unavailableSources.find((source) => {
+                    const prefix = `${source.sourceName}__`;
+                    return (
+                        join.join.startsWith(prefix) &&
+                        (!source.withoutSavedExplores ||
+                            plainExploreNameOwners?.get(
+                                join.join.slice(prefix.length),
+                            )?.sourceUuid === source.sourceUuid)
+                    );
+                });
                 if (unavailableTarget) {
                     const modelName = join.join.slice(
                         unavailableTarget.sourceName.length + 2,
                     );
-                    const wasRemoved =
-                        unavailableTarget.withoutSavedExplores &&
-                        plainExploreNameOwners?.get(modelName)?.sourceUuid ===
-                            unavailableTarget.sourceUuid;
                     joinResolutionErrors.set(
                         join,
-                        wasRemoved
+                        unavailableTarget.withoutSavedExplores
                             ? `source "${unavailableTarget.sourceName}" was removed from the project`
                             : `source "${unavailableTarget.sourceName}" inventory is unavailable`,
                     );
@@ -2081,7 +2084,8 @@ export async function* iterateExplores(
                     joinAvailability?.unavailableSources ?? [];
                 const unavailableSiblings = unavailableSources.filter(
                     (source) =>
-                        source.sourceUuid !== model.lightdash_source_uuid,
+                        source.sourceUuid !== model.lightdash_source_uuid &&
+                        !source.withoutSavedExplores,
                 );
                 if (unavailableSiblings.length > 0) {
                     const reason = describeUnreadableSources(

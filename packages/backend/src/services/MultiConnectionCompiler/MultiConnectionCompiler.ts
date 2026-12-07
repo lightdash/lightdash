@@ -1,5 +1,6 @@
 import {
     assertValidDbtManifestIdentifiers,
+    boundExploreName,
     compilationSourceStatuses,
     getDeferredExploreName,
     getErrorMessage,
@@ -180,12 +181,36 @@ const modelSources = (manifest: DbtManifest): ReadonlyMap<string, string> =>
         ),
     );
 
-const qualifiedModelNames = (sources: SourceManifest[]): string[] =>
-    sources.flatMap((source) =>
-        getModelsFromManifest(source.manifest).map(
-            (model) => `${source.name}__${model.name}`,
-        ),
-    );
+const crossConnectionModelNames = (
+    modelNames: string[],
+    sources: SourceManifest[],
+    plainExploreNameOwners?: PlainExploreNameOwners,
+    prefixedExploreNames?: PrefixedExploreNames,
+): Map<string, string> => {
+    const names = new Map(modelNames.map((name) => [name, name]));
+    if (!plainExploreNameOwners) return names;
+    sources.forEach(({ name, dbtSourceUuid, manifest }) => {
+        getModelsFromManifest(manifest).forEach((model) => {
+            const qualifiedName = `${name}__${model.name}`;
+            const savedName = prefixedExploreNames
+                ?.get(model.name)
+                ?.find(
+                    ({ sourceUuid }) => sourceUuid === dbtSourceUuid,
+                )?.exploreName;
+            const displayName =
+                plainExploreNameOwners.get(model.name)?.sourceUuid ===
+                dbtSourceUuid
+                    ? boundExploreName(model.name)
+                    : (savedName ??
+                      getDeferredExploreName({
+                          unique_id: model.unique_id,
+                          lightdash_source_uuid: dbtSourceUuid,
+                      }));
+            names.set(qualifiedName, displayName);
+        });
+    });
+    return names;
+};
 
 const withErrorSource = (
     explore: Explore | ExploreError,
@@ -533,14 +558,9 @@ export class MultiConnectionCompiler {
                     plan,
                     sourceManifests,
                     compileExplores,
-                    modelNames: [
-                        ...getModelsFromManifest(manifest).map(
-                            (model) => model.name,
-                        ),
-                        ...(compileSourcesIndividually
-                            ? qualifiedModelNames(sourceManifests)
-                            : []),
-                    ],
+                    modelNames: getModelsFromManifest(manifest).map(
+                        (model) => model.name,
+                    ),
                     manifest: await gzipAsync(
                         JSON.stringify(projectMergedManifest(manifest)),
                     ),
@@ -561,15 +581,28 @@ export class MultiConnectionCompiler {
             sourceUuid: string;
             sourceName: string;
         }[] = [],
+        originalSourceManifests: SourceManifest[] = [],
+        plainExploreNameOwners?: PlainExploreNameOwners,
+        prefixedExploreNames?: PrefixedExploreNames,
     ): AsyncIterable<Explore | ExploreError> {
         const groups = [
             {
                 connectionName: originalConnectionName,
-                modelNames: originalModelNames,
+                modelNames: crossConnectionModelNames(
+                    originalModelNames,
+                    originalSourceManifests,
+                    plainExploreNameOwners,
+                    prefixedExploreNames,
+                ),
             },
             ...extraGroups.map((group) => ({
                 connectionName: group.plan.connectionName,
-                modelNames: group.modelNames,
+                modelNames: crossConnectionModelNames(
+                    group.modelNames,
+                    group.sourceManifests,
+                    plainExploreNameOwners,
+                    prefixedExploreNames,
+                ),
             })),
         ];
         const withJoinWarnings = (
@@ -618,12 +651,12 @@ export class MultiConnectionCompiler {
                     const otherGroup = groups.find(
                         (group) =>
                             group.connectionName !== connectionName &&
-                            group.modelNames.includes(table),
+                            group.modelNames.has(table),
                     );
                     return otherGroup
                         ? {
                               ...warning,
-                              message: `Join "${joinName}" was skipped: model "${table}" is on connection "${otherGroup.connectionName}", and this explore runs on connection "${connectionName}". Joins across connections are not supported.`,
+                              message: `Join "${joinName}" was skipped: model "${otherGroup.modelNames.get(table)}" is on connection "${otherGroup.connectionName}", and this explore runs on connection "${connectionName}". Joins across connections are not supported.`,
                           }
                         : warning;
                 }),
@@ -1106,16 +1139,14 @@ export class MultiConnectionCompiler {
                 compiledExtraGroups,
                 originalMerged === null
                     ? []
-                    : [
-                          ...getModelsFromManifest(originalMerged.manifest).map(
-                              (model) => model.name,
-                          ),
-                          ...(compileSourcesIndividually
-                              ? qualifiedModelNames(originalSources)
-                              : []),
-                      ],
+                    : getModelsFromManifest(originalMerged.manifest).map(
+                          (model) => model.name,
+                      ),
                 mixedWarehouseConnectionsEnabled,
                 failedSources,
+                originalSources,
+                plainExploreNameOwners,
+                prefixedExploreNames,
             ),
             bindingOf: (exploreName) => extraBindings.get(exploreName) ?? null,
             carry: {

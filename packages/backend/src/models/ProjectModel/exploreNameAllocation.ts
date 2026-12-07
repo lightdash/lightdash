@@ -1329,6 +1329,16 @@ export const allocateStagedExploreNames = async (
             if (table.canonicalName && allocation)
                 names.set(table.canonicalName, allocation.name);
         });
+        if (naming.compileSourcesIndividually && !isExploreError(explore)) {
+            explore.warnings?.forEach(({ type, message }) => {
+                if (type !== InlineErrorType.MISSING_TABLE) return;
+                for (const reference of message.match(/__model_[0-9a-f]+/g) ??
+                    []) {
+                    const targetName = referenceNames.get(reference);
+                    if (targetName) names.set(reference, targetName);
+                }
+            });
+        }
         allocatedReferences.set(explore.name, names);
         let result: Explore | ExploreError = conflict
             ? {
