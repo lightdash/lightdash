@@ -503,3 +503,50 @@ describe('bare join names and models saved with a source prefix', () => {
         expect(explore.warnings ?? []).toEqual([]);
     });
 });
+
+describe('a source whose name an explore name cannot hold', () => {
+    const repositoryCustomers = (): DbtModelNode => ({
+        ...node('fixture/repository', 'customers'),
+        unique_id: 'model.repository_pkg.customers',
+        package_name: 'repository_pkg',
+        lightdash_source_uuid: 'repository-id',
+        relation_name: 'repository.customers',
+    });
+    const joiningSavedName = (target: string): DbtModelNode => {
+        const orders = node('shop', 'orders');
+        orders.meta = {
+            joins: [
+                {
+                    join: target,
+                    sql_on: `\${orders.id} = \${${target}.id}`,
+                },
+            ],
+        };
+        return orders;
+    };
+
+    it('reaches the model by its saved explore name and compiles the join', async () => {
+        const orders = joiningSavedName('fixture_repository__customers');
+        const explore = exploreOf(
+            await compile([orders, repositoryCustomers()], {
+                plainExploreNameOwners: owners([]),
+                prefixedExploreNames: new Map([
+                    [
+                        'customers',
+                        [
+                            {
+                                sourceUuid: 'repository-id',
+                                exploreName: 'fixture_repository__customers',
+                            },
+                        ],
+                    ],
+                ]),
+            }),
+            orders,
+        );
+
+        expect(joinedModel(explore)).toBe('model.repository_pkg.customers');
+        expect(explore.joinedTables[0].compiledSqlOn).not.toContain('${');
+        expect(explore.warnings ?? []).toEqual([]);
+    });
+});

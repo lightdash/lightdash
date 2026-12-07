@@ -756,4 +756,127 @@ describe('allocateStagedExploreNames', () => {
             });
         });
     });
+
+    describe('a source whose name an explore name cannot hold', () => {
+        const savedCustomers = ownedAllocation(
+            'customers',
+            'primary',
+            'jaffle_core',
+            primaryCustomers,
+        );
+        const sourceCustomers = (uuid: string, name: string) =>
+            identity(uuid, name, `${uuid}_models`);
+        const refresh = (
+            sources: { uuid: string; name: string }[],
+            naming: Partial<ExploreNaming>,
+            allocations: object[] = [savedCustomers],
+        ) => {
+            const models = sources.map(({ uuid, name }) =>
+                sourceCustomers(uuid, name),
+            );
+            respond({
+                sources: sources.map(({ uuid, name }) => ({
+                    project_dbt_source_uuid: uuid,
+                    name,
+                })),
+                allocations,
+                staged: models.map((model) =>
+                    stagedExplore(
+                        getDeferredExploreName({
+                            unique_id: model.uniqueId,
+                            lightdash_source_uuid:
+                                model.sourceUuid ?? undefined,
+                        }),
+                        model,
+                    ),
+                ),
+            });
+            return allocate(models, {
+                refreshedSourceUuids: sources.map(({ uuid }) => uuid),
+                ...naming,
+            });
+        };
+
+        test('gives the explore a name with only letters, numbers, underscores and hyphens', async () => {
+            const result = await refresh(
+                [{ uuid: 'repository-source', name: 'fixture/repository' }],
+                { compileSourcesIndividually: true },
+            );
+
+            expect(result.names).toEqual(['fixture_repository__customers']);
+            expect(insertedNames()).toEqual(['fixture_repository__customers']);
+        });
+
+        test('keeps the hyphen in the name of a source', async () => {
+            const result = await refresh(
+                [{ uuid: 'mart-source', name: 'data-mart' }],
+                { compileSourcesIndividually: true },
+            );
+
+            expect(result.names).toEqual(['data-mart__customers']);
+        });
+
+        test('gives two sources with the same name after the change two different names', async () => {
+            const result = await refresh(
+                [
+                    { uuid: 'repository-source', name: 'fixture/repository' },
+                    { uuid: 'underscore-source', name: 'fixture_repository' },
+                    { uuid: 'space-source', name: 'fixture repository' },
+                ],
+                { compileSourcesIndividually: true },
+            );
+
+            expect(result.explores.filter(isExploreError)).toEqual([]);
+            expect([...result.names].sort()).toEqual([
+                'fixture_repository_2__customers',
+                'fixture_repository_3__customers',
+                'fixture_repository__customers',
+            ]);
+            expect(
+                Object.fromEntries(
+                    result.explores.map((explore) => [
+                        explore.name,
+                        (explore as Explore).tables[explore.name]
+                            ?.dbtSourceName,
+                    ]),
+                ),
+            ).toEqual({
+                fixture_repository__customers: 'fixture_repository',
+                fixture_repository_2__customers: 'fixture repository',
+                fixture_repository_3__customers: 'fixture/repository',
+            });
+        });
+
+        test('keeps a saved explore name at the next refresh', async () => {
+            const repository = sourceCustomers(
+                'repository-source',
+                'fixture/repository',
+            );
+            const result = await refresh(
+                [{ uuid: 'repository-source', name: 'fixture/repository' }],
+                { compileSourcesIndividually: true },
+                [
+                    savedCustomers,
+                    ownedAllocation(
+                        'fixture/repository__customers',
+                        'repository-source',
+                        'fixture/repository',
+                        repository,
+                    ),
+                ],
+            );
+
+            expect(result.names).toEqual(['fixture/repository__customers']);
+            expect(insertedNames()).toEqual([]);
+        });
+
+        test('keeps the name with the source name as it is with the flag off', async () => {
+            const result = await refresh(
+                [{ uuid: 'repository-source', name: 'fixture/repository' }],
+                {},
+            );
+
+            expect(result.names).toEqual(['fixture/repository__customers']);
+        });
+    });
 });
