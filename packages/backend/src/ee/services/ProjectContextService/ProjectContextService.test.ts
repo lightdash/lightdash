@@ -5,6 +5,7 @@ import {
     ForbiddenError,
     NotFoundError,
     ParseError,
+    RequestMethod,
     type MemberAbility,
     type ProjectContextEntry,
     type SessionUser,
@@ -117,6 +118,8 @@ const makeService = (overrides: {
     projectSummary?: unknown;
     installationId?: string | undefined;
     initialEntries?: ProjectContextEntry[];
+    individualCompile?: boolean;
+    extraSourceType?: DbtProjectType;
 }) => {
     let cachedEntries = overrides.initialEntries ?? existingEntries();
     const projectModel = {
@@ -152,17 +155,36 @@ const makeService = (overrides: {
     const agentActionLogModel = {
         insert: vi.fn().mockResolvedValue(undefined),
     };
-    const service = new ProjectContextService({
+    const scheduleCompileProject = vi
+        .fn()
+        .mockResolvedValue({ jobUuid: 'refresh-job' });
+    const deps = {
         agentActionLogModel:
             agentActionLogModel as unknown as AgentActionLogModel,
         projectModel,
         githubAppInstallationsModel,
         projectContextModel,
-    });
+        featureFlagModel: {
+            get: vi.fn().mockResolvedValue({
+                enabled: overrides.individualCompile ?? false,
+            }),
+        },
+        projectDbtSourcesModel: {
+            hasServerCompiledSources: vi
+                .fn()
+                .mockResolvedValue(
+                    overrides.extraSourceType !== undefined &&
+                        overrides.extraSourceType !== DbtProjectType.NONE,
+                ),
+        },
+        scheduleCompileProject,
+    };
+    const service = new ProjectContextService(deps);
     return {
         service,
         agentActionLogModel,
         getCachedEntries: () => cachedEntries,
+        scheduleCompileProject,
     };
 };
 
@@ -183,6 +205,52 @@ describe('projectContextFilePath', () => {
 });
 
 describe('ProjectContextService.ingestProjectContext', () => {
+    test('queues a refresh instead of replacing the context of multiple compiled sources', async () => {
+        mockGetFileContent.mockRejectedValue(new NotFoundError('missing'));
+        const { service, getCachedEntries, scheduleCompileProject } =
+            makeService({
+                individualCompile: true,
+                extraSourceType: DbtProjectType.GITHUB,
+            });
+        const user = userWithProjectContextAccess();
+
+        await service.ingestProjectContext(user, PROJECT_UUID);
+
+        expect(getCachedEntries()).toEqual(existingEntries());
+        expect(mockGetFileContent).not.toHaveBeenCalled();
+        expect(scheduleCompileProject).toHaveBeenCalledExactlyOnceWith(
+            user,
+            PROJECT_UUID,
+            RequestMethod.BACKEND,
+        );
+    });
+
+    test.each([
+        [false, DbtProjectType.GITHUB],
+        [true, undefined],
+        [true, DbtProjectType.NONE],
+    ] as const)(
+        'keeps the single repository ingest with individual compile %s and additional source %s',
+        async (individualCompile, extraSourceType) => {
+            mockGetFileContent.mockRejectedValue(new NotFoundError('missing'));
+            const { service, getCachedEntries, scheduleCompileProject } =
+                makeService({
+                    individualCompile,
+                    extraSourceType,
+                });
+            const user = userWithProjectContextAccess();
+
+            await expect(
+                service.ingestProjectContext(user, PROJECT_UUID),
+            ).resolves.toEqual({
+                ingested: true,
+                entryCount: 0,
+            });
+            expect(getCachedEntries()).toEqual([]);
+            expect(scheduleCompileProject).not.toHaveBeenCalled();
+        },
+    );
+
     test('requires compile-project access', async () => {
         const { service, getCachedEntries } = makeService({});
 

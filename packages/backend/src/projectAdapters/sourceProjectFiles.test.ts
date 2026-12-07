@@ -1,9 +1,73 @@
 import {
+    DEFAULT_SPOTLIGHT_CONFIG,
     loadLightdashProjectConfig,
+    SupportedDbtVersions,
     type LightdashProjectConfig,
 } from '@lightdash/common';
-import { type SourceProjectFiles } from '../types';
-import { SourceProjectFilesRegistry } from './sourceProjectFiles';
+import fs from 'fs/promises';
+import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
+import { type DbtClient, type SourceProjectFiles } from '../types';
+import { warehouseClientMock } from '../utils/QueryBuilder/MetricQueryBuilder.mock';
+import { DbtBaseProjectAdapter } from './dbtBaseProjectAdapter';
+import {
+    readSourceProjectFiles,
+    SourceProjectFilesRegistry,
+} from './sourceProjectFiles';
+
+describe('readSourceProjectFiles', () => {
+    it.each([
+        'spotlight',
+        'parameters',
+        'defaults',
+        'table_groups',
+        'custom_granularities',
+        'content_as_code',
+    ])(
+        'reads an empty %s section during an individual compile',
+        async (section) => {
+            const adapter = new DbtBaseProjectAdapter(
+                vi.fn() as unknown as DbtClient,
+                warehouseClientMock,
+                {
+                    warehouseCatalog: undefined,
+                    onWarehouseCatalogChange: vi.fn(),
+                },
+                SupportedDbtVersions.V1_12,
+                './source',
+                analyticsMock,
+            );
+            const track = vi.spyOn(analyticsMock, 'track');
+            const readFile = vi
+                .spyOn(fs, 'readFile')
+                .mockResolvedValueOnce(`${section}:\n`);
+            try {
+                const files = await readSourceProjectFiles(adapter, {
+                    readProjectContext: false,
+                    trackingParams: {
+                        userUuid: 'user',
+                        organizationUuid: 'org',
+                        projectUuid: 'project',
+                    },
+                });
+                expect(files.lightdashProjectConfig).toStrictEqual({
+                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                });
+                expect(track).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        event: 'lightdashconfig.loaded',
+                        properties: expect.objectContaining({
+                            categories_count: 0,
+                            default_visibility: 'show',
+                        }),
+                    }),
+                );
+            } finally {
+                readFile.mockRestore();
+                track.mockRestore();
+            }
+        },
+    );
+});
 
 const projectFiles = (
     config: Partial<LightdashProjectConfig>,

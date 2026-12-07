@@ -2,6 +2,7 @@ import {
     convertLightdashModelsToDbtManifest,
     CustomDimensionType,
     DbtSchemaEditor,
+    DEFAULT_SPOTLIGHT_CONFIG,
     DimensionType,
     getDeferredExploreName,
     InlineErrorType,
@@ -16,6 +17,7 @@ import {
     type DbtRawModelNode,
     type Explore,
     type ExploreError,
+    type ProjectContextEntry,
     type WarehouseClient,
 } from '@lightdash/common';
 import { isMap, parseDocument } from 'yaml';
@@ -413,6 +415,108 @@ models:
         expect(explores.filter(isExploreError)).toEqual([]);
         expect(explores.map(({ name }) => name)).toEqual(names);
         expect(copiedReferences).toBe(0);
+    });
+
+    it('reports duplicate context IDs and keeps the entry from the first source', async () => {
+        const sharedEntry: ProjectContextEntry = {
+            id: 'order-status',
+            kind: 'definition',
+            content: 'An order has a status.',
+            terms: [],
+            objects: [],
+        };
+        const contextSources = [shared, jaffle].map((source) => ({
+            ...source,
+            projectFiles: {
+                lightdashProjectConfig: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
+                projectContext: [
+                    source === jaffle
+                        ? sharedEntry
+                        : { ...sharedEntry, content: 'An order has a state.' },
+                ],
+            },
+        }));
+        const { args } = adapterArgs(contextSources);
+        const adapter = new DbtSourceSetProjectAdapter({
+            ...args,
+            sources: contextSources,
+        });
+
+        expect(await adapter.getProjectContext()).toEqual([sharedEntry]);
+        expect(adapter.getProjectFileWarnings()).toEqual([
+            'Project context entry "order-status" is defined in sources "jaffle" and "shared". The entry from "jaffle" is used.',
+        ]);
+    });
+
+    it('uses published explore names in context references of the same source', async () => {
+        const entry: ProjectContextEntry = {
+            id: 'order-status',
+            kind: 'context',
+            content: 'An order has a status.',
+            terms: [],
+            objects: [
+                'orders',
+                { type: 'explore', name: 'orders' },
+                { type: 'field', explore: 'orders', fieldId: 'orders_id' },
+                { type: 'explore', name: 'calendar' },
+                { type: 'explore', name: 'shared__orders' },
+            ],
+        };
+        const ownSource = {
+            ...jaffle,
+            manifest: manifest('jaffle', [model('jaffle', 'orders')]),
+            projectFiles: {
+                lightdashProjectConfig: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
+                projectContext: [entry],
+            },
+        };
+        const contextSources = [ownSource, shared];
+        const { args } = adapterArgs(contextSources);
+        const adapter = new DbtSourceSetProjectAdapter({
+            ...args,
+            sources: contextSources,
+        });
+        const stagedExplores = await adapter.compileAllExplores(
+            undefined,
+            false,
+            true,
+            true,
+        );
+        const published = stagedExplores.map((explore) => {
+            const identity = explore.dbtModelIdentity;
+            if (
+                identity?.modelName === 'orders' ||
+                identity?.modelName === 'calendar'
+            ) {
+                return rewriteAllocatedExplore(
+                    explore,
+                    new Map([
+                        [
+                            explore.name,
+                            `${identity.sourceName}__${identity.modelName}`,
+                        ],
+                    ]),
+                );
+            }
+            return explore;
+        });
+
+        expect(await adapter.getProjectContext(published)).toEqual([
+            {
+                ...entry,
+                objects: [
+                    'jaffle__orders',
+                    { type: 'explore', name: 'jaffle__orders' },
+                    {
+                        type: 'field',
+                        explore: 'jaffle__orders',
+                        fieldId: 'jaffle__orders_id',
+                    },
+                    { type: 'explore', name: 'calendar' },
+                    { type: 'explore', name: 'shared__orders' },
+                ],
+            },
+        ]);
     });
 
     it.each([true, false])(
@@ -1006,7 +1110,7 @@ models:
                     currency: { label: 'Currency' },
                 },
             });
-            expect(adapter.getProjectConfigWarnings()).toEqual([
+            expect(adapter.getProjectFileWarnings()).toEqual([
                 'Project config "spotlight.categories.sales" is defined in sources "jaffle" and "finance" with different values. The value from "jaffle" is used.',
             ]);
         });

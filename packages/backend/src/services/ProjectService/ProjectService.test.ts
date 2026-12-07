@@ -128,6 +128,7 @@ import {
     type MergeQueryMetricSource,
     type PossibleAbilities,
     type Project,
+    type ProjectContextEntry,
     type ProjectDbtSource,
     type ProjectMemberProfile,
     type ProjectSummary,
@@ -197,6 +198,7 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
 import {
     planPlainExploreNameOwners,
     planPrefixedExploreNames,
@@ -11914,13 +11916,34 @@ describe('ProjectService', () => {
         '%s settings from individually compiled sources',
         (method) => {
             it.each([false, true])(
-                'replaces empty settings only when all source config was read (saved settings kept: %s)',
+                'saves context with published explore names and handles unread settings (saved settings kept: %s)',
                 async (keepsSavedSettings) => {
                     const saved = {
                         spotlight: DEFAULT_SPOTLIGHT_CONFIG,
                         parameters: { region: { label: 'Region' } },
                         defaults: { pre_aggregate_execution_fallback: false },
                     };
+                    const contextEntry: ProjectContextEntry = {
+                        id: 'order-status',
+                        kind: 'context',
+                        content: 'An order has a status.',
+                        terms: [],
+                        objects: [{ type: 'explore', name: 'orders' }],
+                    };
+                    const publishedExplore: Explore = {
+                        ...validExplore,
+                        name: 'orders__orders',
+                        dbtModelIdentity: {
+                            sourceUuid: 'orders-uuid',
+                            sourceName: 'orders',
+                            modelName: 'orders',
+                            packageName: 'shop',
+                            uniqueId: 'model.shop.orders',
+                        },
+                    };
+                    const replaceEntriesForProject = vi.fn(
+                        async () => undefined,
+                    );
                     const projectFiles = new SourceProjectFilesRegistry();
                     projectFiles.register(
                         ['orders', 'inventory'].map((name, precedence) => ({
@@ -11931,7 +11954,8 @@ describe('ProjectService', () => {
                                 lightdashProjectConfig: {
                                     spotlight: DEFAULT_SPOTLIGHT_CONFIG,
                                 },
-                                projectContext: [],
+                                projectContext:
+                                    precedence === 0 ? [contextEntry] : [],
                             },
                         })),
                     );
@@ -11953,6 +11977,8 @@ describe('ProjectService', () => {
                     const configured = getMockedProjectService(
                         lightdashConfigWithGoogleOAuthMock,
                         {
+                            projectContextModel: { replaceEntriesForProject },
+                            isProjectContextEnabled: async () => true,
                             projectModel: {
                                 ...projectModel,
                                 getWithSensitiveFields: vi.fn(async () => ({
@@ -11961,6 +11987,30 @@ describe('ProjectService', () => {
                                         warehouseClientMock.credentials,
                                 })),
                                 updateProjectDefaults,
+                                saveMultiConnectionExplores: vi.fn<
+                                    ProjectModel['saveMultiConnectionExplores']
+                                >(
+                                    async (
+                                        _project,
+                                        stream,
+                                        _carry,
+                                        _beforeWrite,
+                                        naming,
+                                    ) => {
+                                        for await (const {
+                                            explore,
+                                        } of stream) {
+                                            expect(explore.name).toBe('orders');
+                                        }
+                                        expect(
+                                            replaceEntriesForProject,
+                                        ).not.toHaveBeenCalled();
+                                        naming?.onPublished?.([
+                                            publishedExplore,
+                                        ]);
+                                        return { cachedExploreUuids: [] };
+                                    },
+                                ),
                             } as unknown as ProjectModel,
                         },
                     );
@@ -11980,10 +12030,20 @@ describe('ProjectService', () => {
                             }) => Promise<T>,
                         ) => Promise<T>;
                     };
+                    const exploreNaming = {
+                        mode: 'refresh',
+                        compileSourcesIndividually: true,
+                        models: [],
+                        refreshedSourceUuids: ['orders-uuid', 'inventory-uuid'],
+                        warnings: [],
+                    } satisfies ExploreNaming;
                     vi.spyOn(
                         internals,
                         'resolveCompileAdapter',
-                    ).mockResolvedValue({ adapter });
+                    ).mockResolvedValue({
+                        adapter,
+                        exploreNaming,
+                    });
                     vi.spyOn(
                         internals,
                         'withCompileAdapter',
@@ -12001,7 +12061,7 @@ describe('ProjectService', () => {
                         'prepareExploreStream',
                     ).mockImplementation(async () =>
                         (async function* stream() {
-                            yield validExplore;
+                            yield { ...validExplore, name: 'orders' };
                         })(),
                     );
                     const caller = {
@@ -12035,6 +12095,16 @@ describe('ProjectService', () => {
                                 projectUuid,
                                 keepsSavedSettings ? saved.defaults : {},
                             );
+                        expect(
+                            replaceEntriesForProject,
+                        ).toHaveBeenCalledExactlyOnceWith(projectUuid, [
+                            {
+                                ...contextEntry,
+                                objects: [
+                                    { type: 'explore', name: 'orders__orders' },
+                                ],
+                            },
+                        ]);
                     } finally {
                         vi.restoreAllMocks();
                         vi.clearAllMocks();
