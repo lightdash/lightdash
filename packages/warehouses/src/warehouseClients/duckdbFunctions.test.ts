@@ -131,7 +131,7 @@ describe('DuckDB function lists', () => {
                         allowed.has(name) &&
                         !checkedMacros.has(name) &&
                         deniedNames.some((denied) =>
-                            new RegExp(`\\b${denied}\\s*\\(`, 'i').test(
+                            new RegExp(`\\b${denied}\\s*"?\\s*\\(`, 'i').test(
                                 definition,
                             ),
                         ),

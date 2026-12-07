@@ -1,12 +1,5 @@
-/**
- * Every function DuckDB offers, sorted by who may call it. The lists cover
- * DuckDB itself and every extension a session can load. A new DuckDB version
- * fails `duckdbFunctions.test.ts` until its functions are sorted.
- *
- * Table functions may be called only when allowed. Other functions may be
- * called unless denied, since a parse tree also names functions that DuckDB
- * does not list, such as `unnest`.
- */
+// Every DuckDB function (core and session extensions), sorted by who may call it.
+// Table functions need an allow entry; other functions run unless denied.
 export const DUCKDB_FUNCTIONS_VERSION = 'v1.5.2';
 
 /** Read only their arguments, or the names and types in the catalog. */
@@ -1203,10 +1196,8 @@ const TEXT_CHECKED_REASONS = new Set<DeniedReason>([
     'handles SQL held in a string',
 ]);
 
-// `\s*"?\s*\(` also catches quoted-identifier calls (`"read_json"(...)`), which
-// DuckDB resolves to the same function; `\b` already covers schema-qualified
-// calls (`main.read_json(...)`) since `.` and `"` are word boundaries.
-/** Calls, as written in SQL text, that the parse tree check also refuses. */
+// Calls in SQL text the parse tree check also refuses; `"?` catches quoted
+// calls and `\b` schema-qualified ones.
 export const BLOCKED_FUNCTION_PATTERN = new RegExp(
     `\\b(${Object.entries({ ...DENIED_TABLE_FUNCTIONS, ...DENIED_FUNCTIONS })
         .filter(([, reason]) => TEXT_CHECKED_REASONS.has(reason))
