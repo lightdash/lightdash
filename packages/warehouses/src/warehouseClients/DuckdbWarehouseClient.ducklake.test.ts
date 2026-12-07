@@ -4,13 +4,17 @@ import {
     DucklakeCatalogType,
     DucklakeDataPathType,
     WarehouseTypes,
+    type CreateDuckdbDucklakeCredentials,
 } from '@lightdash/common';
 import * as fs from 'fs/promises';
 import { createServer } from 'http';
 import { type AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { DuckdbWarehouseClient } from './DuckdbWarehouseClient';
+import {
+    DuckdbWarehouseClient,
+    type DuckdbWarehouseClientOptions,
+} from './DuckdbWarehouseClient';
 
 // Real DuckDB instances and DuckLake catalogs
 describe('DuckLake sessions', () => {
@@ -30,13 +34,14 @@ describe('DuckLake sessions', () => {
 
     const createClient = (
         catalog: DucklakeCatalogType.SQLITE | DucklakeCatalogType.DUCKDB,
-        schema = 'main',
+        overrides: Partial<CreateDuckdbDucklakeCredentials> = {},
+        options: DuckdbWarehouseClientOptions = {},
     ) => {
         const client = new DuckdbWarehouseClient(
             {
                 type: WarehouseTypes.DUCKDB,
                 connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema,
+                schema: 'main',
                 catalogAlias: 'lake',
                 catalog: {
                     type: catalog,
@@ -46,10 +51,12 @@ describe('DuckLake sessions', () => {
                     type: DucklakeDataPathType.LOCAL,
                     path: path.join(directory, 'data'),
                 },
+                ...overrides,
             },
             {
                 sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
                 allowDucklakeServerFiles: true,
+                ...options,
             },
         );
         clients.push(client);
@@ -158,7 +165,7 @@ describe('DuckLake sessions', () => {
         'keeps a local session in its data path (%s catalog)',
         async (catalog) => {
             const createInstance = vi.spyOn(DuckDBInstance, 'create');
-            const client = createClient(catalog, 'raw');
+            const client = createClient(catalog, { schema: 'raw' });
             try {
                 await client.runQuery('SELECT n FROM lake.raw.json');
                 // runSql skips the user SQL checks, so this is the session's own limit
@@ -187,36 +194,23 @@ describe('DuckLake sessions', () => {
         },
     );
 
-    it('runs a profiling client on a lake another client has already opened', async () => {
+    it('skips profiling on a lake another client has already opened', async () => {
         await createClient(DucklakeCatalogType.SQLITE).runQuery(
             'SELECT n FROM lake.orders',
         );
-        const client = new DuckdbWarehouseClient(
+        const onQueryProfile = vi.fn();
+        const client = createClient(
+            DucklakeCatalogType.SQLITE,
+            {},
             {
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalogAlias: 'lake',
-                catalog: {
-                    type: DucklakeCatalogType.SQLITE,
-                    path: path.join(directory, 'catalog.sqlite'),
-                },
-                dataPath: {
-                    type: DucklakeDataPathType.LOCAL,
-                    path: path.join(directory, 'data'),
-                },
-            },
-            {
-                sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
-                allowDucklakeServerFiles: true,
                 logger: { info: vi.fn() },
                 enableQueryProfiling: true,
-                onQueryProfile: vi.fn(),
+                onQueryProfile,
             },
         );
-        clients.push(client);
         const { rows } = await client.runQuery('SELECT n FROM lake.orders');
         expect(rows).toHaveLength(2);
+        expect(onQueryProfile).not.toHaveBeenCalled();
     });
 
     it('reads a local data path under the home directory', async () => {
@@ -230,27 +224,13 @@ describe('DuckLake sessions', () => {
                 `ATTACH 'ducklake:${catalog}' AS lake (DATA_PATH '~/home-data', DATA_INLINING_ROW_LIMIT 0)`,
                 'CREATE TABLE lake.orders AS SELECT * FROM (VALUES (1), (2)) t(n)',
             ]);
-            const client = new DuckdbWarehouseClient(
-                {
-                    type: WarehouseTypes.DUCKDB,
-                    connectionType: DuckdbConnectionType.DUCKLAKE,
-                    schema: 'main',
-                    catalogAlias: 'lake',
-                    catalog: {
-                        type: DucklakeCatalogType.DUCKDB,
-                        path: catalog,
-                    },
-                    dataPath: {
-                        type: DucklakeDataPathType.LOCAL,
-                        path: '~/home-data',
-                    },
+            const client = createClient(DucklakeCatalogType.DUCKDB, {
+                catalog: { type: DucklakeCatalogType.DUCKDB, path: catalog },
+                dataPath: {
+                    type: DucklakeDataPathType.LOCAL,
+                    path: '~/home-data',
                 },
-                {
-                    sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
-                    allowDucklakeServerFiles: true,
-                },
-            );
-            clients.push(client);
+            });
             const { rows } = await client.runQuery(
                 'SELECT n FROM lake.orders ORDER BY n',
             );

@@ -1232,7 +1232,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     /**
      * Where a query writes its profile, if it writes one. Profiles are written
      * to a local file. Locked-down sessions can only write to their own temp
-     * directory, when they have one.
+     * directory, when they have one; DuckLake sessions only reach their lake.
      */
     private getProfileDirectory(
         sessionTempDirectory: string | undefined,
@@ -1241,7 +1241,6 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             !this.logger ||
             !this.enableQueryProfiling ||
             this.embeddedConfig ||
-            // DuckLake sessions cannot write outside their storage
             this.ducklakeConfig ||
             this.isMotherduck()
         ) {
