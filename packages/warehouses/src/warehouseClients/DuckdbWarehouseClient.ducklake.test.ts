@@ -188,7 +188,10 @@ describe('DuckLake sessions', () => {
     );
 
     it('reads a local data path under the home directory', async () => {
-        vi.stubEnv('HOME', directory);
+        // A replacement pattern in the path must stay literal
+        const home = path.join(directory, 'home$&');
+        await fs.mkdir(home);
+        vi.stubEnv('HOME', home);
         try {
             const catalog = path.join(directory, 'home.duckdb');
             await write([

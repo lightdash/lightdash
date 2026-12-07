@@ -1350,8 +1350,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const escape = DuckdbWarehouseClient.escapeDuckdbString;
         if (dataPath.type === DucklakeDataPathType.LOCAL) {
             // DuckDB expands a leading ~ to the home directory; Node does not
-            const expanded = dataPath.path.replace(
-                /^~(?=$|[\\/])/,
+            const expanded = dataPath.path.replace(/^~(?=$|[\\/])/, () =>
                 os.homedir(),
             );
             const directory = path.join(path.resolve(expanded), path.sep);
