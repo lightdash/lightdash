@@ -46,6 +46,11 @@ import {
     getEmbeddedDatabaseFileName,
     resolveEmbeddedBundleDatabasePath,
 } from './duckdbEmbeddedBundle';
+import {
+    DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN,
+    STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
+    USER_TABLE_FUNCTION_PATTERN,
+} from './duckdbTableFunctions';
 import { classifyMotherduckError } from './MotherduckErrorClassifier';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 import WarehouseBaseClient from './WarehouseBaseClient';
@@ -545,11 +550,6 @@ const BLOCKED_FUNCTION_PATTERN =
 
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
-
-// Built-in table functions that only read their arguments or the catalog. The
-// others open files or servers, run SQL held in a string, or change settings.
-const DUCKLAKE_TABLE_FUNCTION_PATTERN =
-    /^(?:unnest|range|generate_series|repeat|repeat_row|json_each|json_tree|summary|which_secret|icu_calendar_names|pg_timezone_names|test_\w+|pragma_\w+|duckdb_(?!secrets|settings)\w+|ducklake_(?:snapshots|current_snapshot|last_committed_snapshot|list_files|options|settings|table_\w+))$/i;
 
 // DuckLake's own functions on a catalog that write to its storage
 const DUCKLAKE_WRITE_FUNCTION_PATTERN =
@@ -3458,6 +3458,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         db: DuckdbConnection,
         sql: string,
         blockedFunctions: RegExp[],
+        allowedTableFunctions: RegExp,
     ): Promise<void> {
         const extracted = await db.extractStatements(sql);
 
@@ -3477,6 +3478,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             sql,
             this.ducklakeConfig ?? null,
             blockedFunctions,
+            allowedTableFunctions,
         );
 
         const stmt = await extracted.prepare(0);
@@ -3523,10 +3525,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
         DuckdbWarehouseClient.validateSqlFunctions(sql);
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
-        await this.validateSelectSql(db, sql, [
-            BLOCKED_FUNCTION_PATTERN,
-            BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN,
-        ]);
+        await this.validateSelectSql(
+            db,
+            sql,
+            [BLOCKED_FUNCTION_PATTERN, BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN],
+            this.ducklakeConfig
+                ? DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN
+                : USER_TABLE_FUNCTION_PATTERN,
+        );
     }
 
     /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
@@ -3535,6 +3541,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         sql: string,
         ducklake: CreateDuckdbDucklakeCredentials | null,
         blockedFunctions: RegExp[],
+        allowedTableFunctions: RegExp,
     ): Promise<void> {
         const result = await db.run(
             'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
@@ -3577,10 +3584,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                         !isSettingsView(name))
                 );
             }
-            return (
-                ducklake === null ||
-                DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name)
-            );
+            return allowedTableFunctions.test(call.function_name);
         };
         // The patterns match a call in SQL text, so the name is written as a call
         const isBlockedFunction = (name: unknown) =>
@@ -3637,7 +3641,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         sql: string,
     ): Promise<void> {
         DuckdbWarehouseClient.validateSqlFunctions(sql);
-        await this.validateSelectSql(db, sql, [BLOCKED_FUNCTION_PATTERN]);
+        await this.validateSelectSql(
+            db,
+            sql,
+            [BLOCKED_FUNCTION_PATTERN],
+            STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
+        );
     }
 
     private async validateInternalSql(
