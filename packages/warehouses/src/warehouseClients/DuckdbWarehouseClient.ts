@@ -546,6 +546,19 @@ const BLOCKED_FUNCTION_PATTERN =
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
 
+// Built-in table functions that only read their arguments or the catalog. The
+// others open files or servers, run SQL held in a string, or change settings.
+const DUCKLAKE_TABLE_FUNCTION_PATTERN =
+    /^(?:unnest|range|generate_series|repeat|repeat_row|json_each|json_tree|summary|which_secret|icu_calendar_names|pg_timezone_names|test_\w+|pragma_\w+|duckdb_(?!secrets|settings)\w+|ducklake_(?:snapshots|current_snapshot|last_committed_snapshot|list_files|options|settings|table_\w+))$/i;
+
+// DuckLake's own functions on a catalog that write to its storage
+const DUCKLAKE_WRITE_FUNCTION_PATTERN =
+    /^(?:merge_adjacent_files|set_option|set_commit_message)$/i;
+
+// Names that DuckDB opens as a file when no table has them
+const FILE_TABLE_NAME_PATTERN =
+    /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
+
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
 export const buildMotherduckConnectionString = ({
@@ -1186,6 +1199,44 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    /**
+     * Keep server files out of a DuckLake instance that has its data in cloud
+     * storage. DuckDB still allows its catalog and temp files. Runs last in
+     * bootstrap.
+     */
+    private static async restrictToDucklake(
+        db: DuckdbConnection,
+        { dataPath }: CreateDuckdbDucklakeCredentials,
+    ): Promise<void> {
+        if (dataPath.type === DucklakeDataPathType.LOCAL) return;
+        if (dataPath.type !== DucklakeDataPathType.AZURE) {
+            // A path only names a file; its query string cannot change the secret's settings
+            await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
+        }
+        // Tables can include files from other storage than the data path
+        const schemes = [
+            's3',
+            's3a',
+            's3n',
+            'r2',
+            'gs',
+            'gcs',
+            'az',
+            'azure',
+            'abfs',
+            'abfss',
+            'hf',
+            'http',
+            'https',
+        ];
+        await db.run(
+            `SET allowed_directories = [${schemes
+                .map((scheme) => `'${scheme}://'`)
+                .join(', ')}];`,
+        );
+        await db.run('SET enable_external_access = false;');
+    }
+
     private static usesS3CredentialChain(
         s3Config: DuckdbS3SessionConfig,
     ): boolean {
@@ -1319,6 +1370,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
 
         await DuckdbWarehouseClient.hardenInstance(db);
+
+        if (client.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                client.ducklakeConfig,
+            );
+        }
 
         if (client.objectStorageOnly) {
             await DuckdbWarehouseClient.restrictToObjectStorage(db, client);
@@ -2453,6 +2511,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         this.logger?.info(
             `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
         );
+
+        if (this.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                this.ducklakeConfig,
+            );
+        }
     }
 
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
@@ -3311,6 +3376,15 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             );
         }
 
+        // Before prepare, which already runs some of these functions
+        if (this.ducklakeConfig) {
+            await DuckdbWarehouseClient.validateDucklakeSql(
+                db,
+                sql,
+                this.ducklakeConfig,
+            );
+        }
+
         const stmt = await extracted.prepare(0);
         try {
             if (!ALLOWED_STATEMENT_TYPES_USER_SQL.has(stmt.statementType)) {
@@ -3356,6 +3430,103 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         DuckdbWarehouseClient.validateSqlFunctions(sql);
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
         await this.validateSelectSql(db, sql);
+    }
+
+    /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
+    private static async validateDucklakeSql(
+        db: DuckdbConnection,
+        sql: string,
+        { catalogAlias }: CreateDuckdbDucklakeCredentials,
+    ): Promise<void> {
+        const result = await db.run(
+            'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
+            [sql],
+        );
+        const [row] = await result.getRowObjects();
+        if (!row?.ast.startsWith('{"error":false,"statements":[{')) {
+            throw new Error(
+                'SQL validation error: only SELECT statements are allowed',
+            );
+        }
+        const lake = (catalogAlias ?? 'ducklake').toLowerCase();
+        const isInLake = (name: string[]) =>
+            name.find(Boolean)?.toLowerCase() === lake;
+        const isFile = (name: string[]) =>
+            !isInLake(name) && FILE_TABLE_NAME_PATTERN.test(name.join('.'));
+        const isSettingsView = (name: string[]) =>
+            !isInLake(name) && /^pg_settings$/i.test(name.at(-1) ?? '');
+        const isAllowedTableFunction = (call: AnyType) => {
+            if (isInLake([call.catalog, call.schema])) {
+                return !DUCKLAKE_WRITE_FUNCTION_PATTERN.test(
+                    call.function_name,
+                );
+            }
+            if (/^histogram(?:_values)?$/i.test(call.function_name)) {
+                // These take a table name, and split it again at its dots
+                const source =
+                    call.children.find(({ alias }: AnyType) =>
+                        /^source$/i.test(alias),
+                    ) ??
+                    call.children.find(({ alias }: AnyType) => alias === '');
+                const text: unknown =
+                    source?.column_names?.join('.') ?? source?.value?.value;
+                if (typeof text !== 'string') return false;
+                const name = text.split('.').filter(Boolean);
+                return (
+                    isInLake(name) ||
+                    (!text.includes('"') &&
+                        !isFile(name) &&
+                        !isSettingsView(name))
+                );
+            }
+            return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
+        };
+        // DuckDB writes an infinite number as bare Infinity
+        let nodes: AnyType[];
+        try {
+            nodes = [
+                JSON.parse(row.ast.replace(/("value":)-?Infinity/g, '$1null')),
+            ];
+        } catch {
+            throw new Error(
+                'SQL validation error: the query cannot be checked',
+            );
+        }
+        // eslint-disable-next-line no-restricted-syntax
+        for (const node of nodes) {
+            if (
+                (node.type === 'TABLE_FUNCTION' &&
+                    !isAllowedTableFunction(node.function)) ||
+                /^(?:current_setting|json_serialize_plan)$/i.test(
+                    node.function_name,
+                )
+            ) {
+                const { function_name: name } = node.function ?? node;
+                throw new Error(
+                    `SQL validation error: function '${name}' is not allowed`,
+                );
+            }
+            if (node.type === 'BASE_TABLE') {
+                const name = [
+                    node.catalog_name,
+                    node.schema_name,
+                    node.table_name,
+                ].filter(Boolean);
+                if (isSettingsView(name)) {
+                    throw new Error(
+                        'SQL validation error: pg_settings is not allowed',
+                    );
+                }
+                if (isFile(name)) {
+                    throw new Error(
+                        'SQL validation error: file table paths are not allowed',
+                    );
+                }
+            }
+            Object.values(node).forEach((child) => {
+                if (child && typeof child === 'object') nodes.push(child);
+            });
+        }
     }
 
     private async validatePreAggregateSql(
