@@ -194,8 +194,14 @@ export const setPreviewProject = async (projectUuid: string, name: string) => {
     });
 };
 
-export const unsetPreviewProject = async () => {
+export const unsetPreviewProject = async (expectedProjectUuid?: string) => {
     const config = await getRawConfig();
+    if (
+        expectedProjectUuid !== undefined &&
+        config.context?.previewProject !== expectedProjectUuid
+    ) {
+        return;
+    }
     await setConfig({
         ...config,
         context: {

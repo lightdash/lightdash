@@ -7,6 +7,7 @@ import {
     AiAccessRefusedError,
     allowsOptionalUserCredentials,
     AlreadyExistsError,
+    AMBIGUOUS_CLI_PREVIEW_SOURCE_CODE,
     AndFilterGroup,
     AnyType,
     ApiChartAndResults,
@@ -615,7 +616,10 @@ import {
 } from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { toLiveSqlTable } from '../QuerySourceService/live/sqlTables';
-import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
+import {
+    AmbiguousCliPreviewSourceError,
+    resolveCliPreviewDeploy,
+} from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
 import {
@@ -4519,6 +4523,7 @@ export class ProjectService
                 },
             );
         }
+        const { upstreamProjectUuid } = deployProject;
         const previewResolution =
             hasAdditionalDbtSources === true &&
             deployProject.type === ProjectType.PREVIEW &&
@@ -4532,12 +4537,29 @@ export class ProjectService
                       },
                       {
                           projectUuid: args.projectUuid,
-                          upstreamProjectUuid:
-                              deployProject.upstreamProjectUuid,
+                          upstreamProjectUuid,
                           explores: args.explores,
                           sourceUuid: cliDeploy.sourceUuid,
                       },
-                  )
+                  ).catch(async (error: unknown) => {
+                      if (
+                          individualCompile &&
+                          error instanceof AmbiguousCliPreviewSourceError &&
+                          upstreamProjectUuid &&
+                          (await this.projectModel.getDbtConnectionType(
+                              upstreamProjectUuid,
+                          )) === DbtProjectType.NONE
+                      ) {
+                          throw new AmbiguousCliPreviewSourceError(
+                              error.message,
+                              {
+                                  ...error.data,
+                                  code: AMBIGUOUS_CLI_PREVIEW_SOURCE_CODE,
+                              },
+                          );
+                      }
+                      throw error;
+                  })
                 : null;
         const previewSources = previewResolution?.sourcesByPackage ?? null;
         const sourceSelection =
@@ -5552,19 +5574,28 @@ export class ProjectService
         previewProjectUuid,
         warehouseConnectionUuidMap,
         copyExploreNames = false,
-        copyCliExplores = false,
+        isCliPreview = false,
     }: {
         upstreamProjectUuid: string;
         previewProjectUuid: string;
         warehouseConnectionUuidMap: ReadonlyMap<string, string>;
         copyExploreNames?: boolean;
-        copyCliExplores?: boolean;
+        isCliPreview?: boolean;
     }): Promise<void> {
+        const copyCliExplores = copyExploreNames && isCliPreview;
+        const copyAllSourceExplores =
+            copyCliExplores &&
+            (await this.projectModel.getDbtConnectionType(
+                upstreamProjectUuid,
+            )) === DbtProjectType.NONE;
         const options: [PreviewSourceCopyOptions] | [] = copyExploreNames
             ? [
                   {
                       copyExploreNames: true,
                       ...(copyCliExplores && { copyCliExplores: true }),
+                      ...(copyAllSourceExplores && {
+                          copyAllSourceExplores: true,
+                      }),
                   },
               ]
             : [];
@@ -5815,7 +5846,7 @@ export class ProjectService
                 previewProjectUuid: projectUuid,
                 warehouseConnectionUuidMap: connectionMap?.uuids ?? new Map(),
                 copyExploreNames: compileSourcesIndividually,
-                copyCliExplores:
+                isCliPreview:
                     method === RequestMethod.CLI ||
                     method === RequestMethod.CLI_CI,
             });

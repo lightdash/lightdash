@@ -1,7 +1,9 @@
 import * as core from '@actions/core';
 import {
+    AMBIGUOUS_CLI_PREVIEW_SOURCE_CODE,
     CreateProjectTableConfiguration,
     getErrorMessage,
+    LightdashError,
     PreviewExpiresAt,
     Project,
     ProjectType,
@@ -955,18 +957,38 @@ export const startPreviewHandler = async (
 
         const { explores, isProjectComplete, fusionEmptyMeta } =
             await compileProject(options);
-        await deploy(explores, {
-            ...options,
-            projectUuid: project.projectUuid,
-            ...(await previewDeployDestination(
-                project,
-                options,
-                projectTypeConfig.type,
-                config.context?.project,
-            )),
-            complete: isProjectComplete,
-            fusionEmptyMeta,
-        });
+        const destination = await previewDeployDestination(
+            project,
+            options,
+            projectTypeConfig.type,
+            config.context?.project,
+        );
+        try {
+            await deploy(explores, {
+                ...options,
+                projectUuid: project.projectUuid,
+                ...destination,
+                complete: isProjectComplete,
+                fusionEmptyMeta,
+            });
+        } catch (error) {
+            if (
+                error instanceof LightdashError &&
+                error.data?.code === AMBIGUOUS_CLI_PREVIEW_SOURCE_CODE
+            ) {
+                try {
+                    await deletePreviewProject(project.projectUuid);
+                    await unsetPreviewProject(project.projectUuid);
+                } catch (cleanupError) {
+                    console.error(
+                        styles.warning(
+                            `Could not clean up preview "${projectName}": ${getErrorMessage(cleanupError)}`,
+                        ),
+                    );
+                }
+            }
+            throw error;
+        }
         const url = await projectUrl(project);
 
         if (!hasContentCopy) {

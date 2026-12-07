@@ -630,6 +630,8 @@ export class AlreadyExistsError extends LightdashError {
     }
 }
 
+export const AMBIGUOUS_CLI_PREVIEW_SOURCE_CODE = 'ambiguous_cli_preview_source';
+
 export class ConflictError extends LightdashError {
     constructor(message: string, data: { [key: string]: AnyType } = {}) {
         super({

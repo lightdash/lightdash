@@ -54,6 +54,7 @@ type ProjectDbtSourcesModelArguments = {
 export type PreviewSourceCopyOptions = {
     copyExploreNames: true;
     copyCliExplores?: true;
+    copyAllSourceExplores?: true;
 };
 
 /**
@@ -323,13 +324,31 @@ export class ProjectDbtSourcesModel {
                 );
             if (!options.copyCliExplores) return;
 
-            const cliSourceUuids = sources
+            const sourceUuids = sources
                 .filter(
                     ({ dbt_connection_type }) =>
+                        options.copyAllSourceExplores ||
                         dbt_connection_type === DbtProjectType.NONE,
                 )
                 .map(({ project_dbt_source_uuid }) => project_dbt_source_uuid);
-            if (cliSourceUuids.length === 0) return;
+            if (sourceUuids.length === 0) return;
+
+            const projects = await database(ProjectTableName)
+                .select('project_uuid', 'dbt_source_uuid')
+                .whereIn('project_uuid', [
+                    sourceProjectUuid,
+                    targetProjectUuid,
+                ]);
+            const primarySourceId = (projectUuid: string) =>
+                projects.find((project) => project.project_uuid === projectUuid)
+                    ?.dbt_source_uuid ?? projectUuid;
+            const upstreamPrimary = primarySourceId(sourceProjectUuid);
+            copiedSourceIds.set(
+                upstreamPrimary,
+                primarySourceId(targetProjectUuid),
+            );
+            if (options.copyAllSourceExplores)
+                sourceUuids.push(upstreamPrimary);
 
             const cached = await database(CachedExploreTableName)
                 .select<
@@ -344,23 +363,10 @@ export class ProjectDbtSourcesModel {
                 .whereRaw(
                     `COALESCE(explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtSourceUuid',
                         explore->>'dbtSourceUuid', explore->'dbtModelIdentity'->>'sourceUuid') = ANY(?::text[])`,
-                    [cliSourceUuids],
+                    [sourceUuids],
                 );
             if (cached.length === 0) return;
 
-            const projects = await database(ProjectTableName)
-                .select('project_uuid', 'dbt_source_uuid')
-                .whereIn('project_uuid', [
-                    sourceProjectUuid,
-                    targetProjectUuid,
-                ]);
-            const primarySourceId = (projectUuid: string) =>
-                projects.find((project) => project.project_uuid === projectUuid)
-                    ?.dbt_source_uuid ?? projectUuid;
-            copiedSourceIds.set(
-                primarySourceId(sourceProjectUuid),
-                primarySourceId(targetProjectUuid),
-            );
             const copiedExplores = cached.flatMap(
                 ({ explore, warehouse_connection_uuid: binding, ...row }) => {
                     if (isUserManagedExplore(explore)) return [];

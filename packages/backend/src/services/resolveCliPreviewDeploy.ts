@@ -1,4 +1,5 @@
 import {
+    ConflictError,
     isExploreError,
     isUserManagedExplore,
     ParameterError,
@@ -13,6 +14,8 @@ import {
     cliDeployCollisionReason,
     cliDeployConflictError,
 } from '../utils/cliDeployError';
+
+export class AmbiguousCliPreviewSourceError extends ConflictError {}
 
 const baseTable = (explore: Explore | ExploreError) =>
     explore.tables?.[explore.baseTable ?? explore.name];
@@ -61,8 +64,19 @@ export const resolveCliPreviewDeploy = async (
             (source) => [source.projectDbtSourceUuid, source.name] as const,
         ),
     ]);
-    const refuse = (reason: string, advice?: string): never => {
-        throw cliDeployConflictError(reason, [...sourceNames.values()], advice);
+    const refuse = (
+        reason: string,
+        advice?: string,
+        ambiguousSource = false,
+    ): never => {
+        const error = cliDeployConflictError(
+            reason,
+            [...sourceNames.values()],
+            advice,
+        );
+        if (ambiguousSource)
+            throw new AmbiguousCliPreviewSourceError(error.message);
+        throw error;
     };
     if (args.sourceUuid !== null && !sourceNames.has(args.sourceUuid)) {
         throw new ParameterError(
@@ -179,6 +193,7 @@ export const resolveCliPreviewDeploy = async (
             refuse(
                 `several sources (${names}) provide ${packageName}; ${detail}`,
                 `To fix it, deploy again and name one of these sources with --source: ${names}.`,
+                args.sourceUuid === null,
             );
         }
         return owners[0];

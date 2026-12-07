@@ -1104,8 +1104,8 @@ GitHub or Bitbucket, so this is not a state that the flag alone makes.
 
 Mixed projects have these limits:
 
-- Lightdash YAML models are not in the saved merged manifest, so a CLI preview
-  that reads it does not include them.
+- The saved merged manifest omits Lightdash YAML models. A CLI preview that
+  relies on the manifest for those sources leaves them out.
 - A broken metric or dimension in a Lightdash YAML model becomes a warning on
   its explore, as for a dbt model. A project with only a Lightdash YAML source
   still fails the whole compile.
@@ -1343,6 +1343,12 @@ An app preview also starts with the explores that the CLI deployed directly to
 the upstream project. The preview keeps those explores
 when it refreshes its pulled sources. A CLI preview starts with the explores
 of its copied CLI sources and uses the preview's source IDs for those explores.
+When its upstream project has additional sources and no dbt connection of its
+own, the CLI preview starts with the saved explores of all its sources. A
+deploy replaces the explores of the sources it updates and keeps the other
+copies. If the server cannot assign an unnamed upload to a source because
+several sources share a dbt project name, an updated CLI removes the preview
+it just created.
 A preview whose upstream
 project has its own dbt connection, and a preview with no sources, still copy
 the upstream explores. A copy uses the preview's source IDs for matching
