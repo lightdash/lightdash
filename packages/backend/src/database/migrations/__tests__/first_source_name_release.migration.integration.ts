@@ -62,7 +62,7 @@ const addSource = async (projectUuid: string, name: string) => {
     return sourceUuid;
 };
 
-const setup = async (otherModel: string) => {
+const setup = async (otherModel: string, saveNames = true) => {
     const [{ project_uuid: projectUuid, dbt_source_uuid: primaryUuid }] =
         await database('projects')
             .insert({
@@ -83,26 +83,27 @@ const setup = async (otherModel: string) => {
         .update({ dbt_source_name: 'original' });
     await ProjectDbtSourcesModel.upsertPrimarySource(database, projectUuid);
     const remainingSourceUuid = await addSource(projectUuid, 'remaining');
-    await database('explore_name_allocations').insert([
-        {
-            project_uuid: projectUuid,
-            name: 'orders',
-            source_key: 'primary',
-            source_name: 'original',
-            package_name: 'original',
-            model_unique_id: 'model.original.orders',
-            model_name: 'orders',
-        },
-        {
-            project_uuid: projectUuid,
-            name: `remaining__${otherModel}`,
-            source_key: remainingSourceUuid,
-            source_name: 'remaining',
-            package_name: 'remaining',
-            model_unique_id: `model.remaining.${otherModel}`,
-            model_name: otherModel,
-        },
-    ]);
+    if (saveNames)
+        await database('explore_name_allocations').insert([
+            {
+                project_uuid: projectUuid,
+                name: 'orders',
+                source_key: 'primary',
+                source_name: 'original',
+                package_name: 'original',
+                model_unique_id: 'model.original.orders',
+                model_name: 'orders',
+            },
+            {
+                project_uuid: projectUuid,
+                name: `remaining__${otherModel}`,
+                source_key: remainingSourceUuid,
+                source_name: 'remaining',
+                package_name: 'remaining',
+                model_unique_id: `model.remaining.${otherModel}`,
+                model_name: otherModel,
+            },
+        ]);
     const ordersName = () =>
         database('explore_name_allocations')
             .select('is_reserved')
@@ -164,6 +165,7 @@ const setup = async (otherModel: string) => {
         });
     };
     return {
+        projectUuid,
         firstSourceUuid,
         remainingSourceUuid,
         ordersName,
@@ -173,6 +175,63 @@ const setup = async (otherModel: string) => {
         addReplacement,
     };
 };
+
+test.each(['remaining', 'old_source_name'])(
+    'removes only the first source’s legacy explores when the other explore identifies %s',
+    async (savedSourceName) => {
+        const { projectUuid, firstSourceUuid, remainingSourceUuid, remove } =
+            await setup('customers', false);
+        await addSource(projectUuid, 'finance');
+        const cached = (
+            name: string,
+            sourceName: string,
+            packageName: string,
+        ) => ({
+            ...validExplore,
+            name,
+            baseTable: name,
+            joinedTables: [],
+            tables: {
+                [name]: {
+                    ...validExplore.tables.a,
+                    name,
+                    dbtSourceName: sourceName,
+                    dbtPackageName: packageName,
+                },
+            },
+        });
+        await projectModel.saveExploresToCache(projectUuid, [
+            cached('orders', 'original', 'core_models'),
+            cached('customers', savedSourceName, 'shared_models'),
+            cached('payments', 'finance', 'shared_models'),
+        ]);
+        const saved = () =>
+            database('cached_explore')
+                .where('project_uuid', projectUuid)
+                .orderBy('name')
+                .pluck('name');
+        const removeFirst = () => remove(firstSourceUuid, 'project');
+
+        if (savedSourceName === 'remaining') {
+            await removeFirst();
+            expect(await saved()).toEqual(['customers', 'payments']);
+            expect(await projectModel.getDbtConnectionType(projectUuid)).toBe(
+                DbtProjectType.NONE,
+            );
+        } else {
+            await expect(removeFirst()).rejects.toThrow('Refresh the project');
+            expect(await saved()).toEqual(['customers', 'orders', 'payments']);
+            expect(await projectModel.getDbtConnectionType(projectUuid)).toBe(
+                DbtProjectType.GITHUB,
+            );
+        }
+        expect(
+            await database('project_dbt_sources')
+                .where('project_dbt_source_uuid', remainingSourceUuid)
+                .first(),
+        ).toBeDefined();
+    },
+);
 
 test('frees the first source’s plain name when no other source has that model', async () => {
     const {

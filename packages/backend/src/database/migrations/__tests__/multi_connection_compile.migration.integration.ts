@@ -1997,6 +1997,44 @@ Sources in this project: Core models, marketing, finance.`;
                 return { fixture, primary, deploy, service };
             };
 
+            test.runIf(flagMode.enabled).each([true, false])(
+                'publishes a first-source deploy against legacy explores (complete %s)',
+                async (complete) => {
+                    const { fixture, primary, deploy } = await setup();
+                    await database('cached_explore')
+                        .where('project_uuid', fixture.projectUuid)
+                        .whereIn('name', ['orders', 'retired'])
+                        .update({
+                            explore: database.raw(
+                                `CASE WHEN name = 'retired' THEN
+                                    jsonb_set(explore #- ARRAY['tables', name, 'dbtSourceUuid'],
+                                        ARRAY['tables', name, 'dbtSourceName'], to_jsonb(?::text))
+                                    ELSE explore #- ARRAY['tables', name, 'dbtSourceUuid']
+                                END`,
+                                [primary.dbtSourceName],
+                            ),
+                        });
+                    const before = await cachedExplores(fixture.projectUuid);
+
+                    await deploy({ complete });
+
+                    const after = await cachedExplores(fixture.projectUuid);
+                    expect(after.map(({ name }) => name)).toEqual([
+                        'campaigns',
+                        'orders',
+                        'payments',
+                        ...(!complete ? ['retired'] : []),
+                    ]);
+                    expect(
+                        after.find(({ name }) => name === 'orders')?.explore
+                            .tables?.orders.dbtSourceUuid,
+                    ).toBe(primary.dbtSourceUuid);
+                    expect(
+                        after.find(({ name }) => name === 'payments'),
+                    ).toEqual(before.find(({ name }) => name === 'payments'));
+                },
+            );
+
             const seedGuardedState = async (projectUuid: string) => {
                 const user = await compilingUser(projectUuid);
                 const [project] = await database('projects').where(

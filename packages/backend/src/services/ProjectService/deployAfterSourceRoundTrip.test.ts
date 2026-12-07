@@ -463,3 +463,92 @@ describe('source ownership of partial CLI deploys', () => {
         },
     );
 });
+
+describe('first CLI deploy with legacy explores from several sources', () => {
+    const setupLegacy = (individualDbtSourceCompile = true) => {
+        const fixture = setup({
+            individualDbtSourceCompile,
+            dbtConnectionType: DbtProjectType.GITHUB,
+            hasAdditionalSources: true,
+            hasAllocations: false,
+        });
+        const saved = (
+            name: string,
+            sourceName: string,
+            packageName: string,
+        ) => {
+            const explore = deployedExplore(name);
+            explore.tables[name].dbtSourceName = sourceName;
+            explore.tables[name].dbtPackageName = packageName;
+            return explore;
+        };
+        fixture.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: saved('orders', 'core', 'core'),
+            customers: saved('customers', 'core', 'core'),
+            payments: saved('payments', 'finance', 'finance_models'),
+        });
+        return fixture;
+    };
+
+    test('accepts a full deploy of the first source without a refresh', async () => {
+        const { deploy, prepareSourceDeploy } = setupLegacy();
+
+        await expect(
+            deploy(true, [
+                deployedExplore('orders'),
+                deployedExplore('customers'),
+            ]),
+        ).resolves.toBe('job');
+        expect(prepareSourceDeploy).toHaveBeenCalledWith(
+            expect.objectContaining({ projectDbtSourceUuid: 'first' }),
+        );
+    });
+
+    test('keeps the legacy full deploy refusal with the flag off', async () => {
+        const { deploy, prepareSourceDeploy } = setupLegacy(false);
+
+        await expect(deploy(true, [deployedExplore('orders')])).rejects.toThrow(
+            'the saved explores do not identify their dbt source',
+        );
+        expect(prepareSourceDeploy).not.toHaveBeenCalled();
+    });
+
+    test.each([true, false])(
+        'accepts a partial deploy of an existing first-source explore with the flag %s',
+        async (individualDbtSourceCompile) => {
+            const { deploy, projectModel } = setupLegacy(
+                individualDbtSourceCompile,
+            );
+            const orders = deployedExplore('orders');
+
+            await expect(deploy(false, [orders], ['orders'])).resolves.toBe(
+                'job',
+            );
+            const [, saved, complete, modelNames] =
+                projectModel.saveExploresToCache.mock.calls[0];
+            expect(saved).toHaveLength(1);
+            expect(saved[0].tables?.orders.dbtSourceUuid).toBe(
+                individualDbtSourceCompile ? 'first' : undefined,
+            );
+            expect(complete).toBe(false);
+            expect(modelNames).toBeUndefined();
+        },
+    );
+
+    test('asks for a complete deploy when a partial deploy cannot identify the first source', async () => {
+        const { deploy, projectModel } = setupLegacy();
+        const unknownOwner = deployedExplore('payments');
+        unknownOwner.tables.payments.dbtSourceName = 'old_source_name';
+        projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: deployedExplore('orders'),
+            payments: unknownOwner,
+        });
+
+        await expect(
+            deploy(false, [deployedExplore('orders')], ['orders']),
+        ).rejects.toThrow(
+            'This project has several sources. Run the deploy without --select',
+        );
+        expect(projectModel.saveExploresToCache).not.toHaveBeenCalled();
+    });
+});

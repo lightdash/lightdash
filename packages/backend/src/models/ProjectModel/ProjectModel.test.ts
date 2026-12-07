@@ -870,21 +870,28 @@ describe('ProjectModel', () => {
             tracker.on.select('pg_advisory_xact_lock').response({ rows: [{}] });
             tracker.on.insert(table('cached_explores')).response([]);
             tracker.on.select(table('cached_explores')).response([{}]);
-            tracker.on
-                .select(table(ProjectTableName))
-                .response([{ dbt_source_uuid: firstSourceUuid }]);
-            tracker.on
-                .select(table('project_dbt_sources'))
-                .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
+            tracker.on.select(table(ProjectTableName)).response([
+                {
+                    dbt_source_uuid: firstSourceUuid,
+                    dbt_source_name: 'original',
+                },
+            ]);
+            tracker.on.select(table('project_dbt_sources')).response([
+                {
+                    project_dbt_source_uuid: marketingSourceUuid,
+                    name: 'marketing',
+                },
+            ]);
             tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
             tracker.on.select(table('explore_name_allocations')).response([]);
-            tracker.on
-                .select(table(CachedExploreTableName))
-                .response([
-                    cachedRow('orders', firstSourceUuid, 'core'),
-                    cachedRow('legacy_orders', null),
-                    cachedRow('campaigns', marketingSourceUuid, 'marketing'),
-                ]);
+            tracker.on.select(table(CachedExploreTableName)).response([
+                cachedRow('orders', firstSourceUuid, 'core'),
+                {
+                    ...cachedRow('legacy_orders', null, 'core'),
+                    sourceName: 'original',
+                },
+                cachedRow('campaigns', marketingSourceUuid, 'marketing'),
+            ]);
             tracker.on.update(table(ProjectTableName)).response(1);
             tracker.on.delete(table('project_dbt_sources')).response(1);
             tracker.on.delete(table(CachedExploreTableName)).response(2);
