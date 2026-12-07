@@ -154,6 +154,62 @@ describe('sendContentReviewNotification', () => {
         );
     });
 
+    test('in-place requests name the content space and never a move', async () => {
+        const { deps, run } = buildDeps();
+        deps.contentReviewRequestModel.findByUuid.mockResolvedValue({
+            ...request,
+            requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            sourceSpaceUuid: 'shared-space',
+            targetSpaceUuid: null,
+        });
+
+        await run(basePayload);
+
+        // No target to look up
+        expect(
+            deps.contentReviewRequestModel.findSpaceInfo,
+        ).toHaveBeenCalledWith(['shared-space']);
+        const message =
+            'Ada L asked for "Weekly revenue" in Finance to be verified';
+        expect(
+            deps.emailClient.sendGenericNotificationEmail,
+        ).toHaveBeenCalledWith(
+            ['editor@test.com', 'admin@test.com'],
+            'Content review requested',
+            'Content review requested',
+            expect.stringContaining(message),
+        );
+        expect(deps.slackClient.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ channel: 'C123', text: message }),
+        );
+    });
+
+    test('an in-place approval tells the requester the content is verified where it is', async () => {
+        const { deps, run } = buildDeps();
+        deps.contentReviewRequestModel.findByUuid.mockResolvedValue({
+            ...request,
+            requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            sourceSpaceUuid: 'shared-space',
+            targetSpaceUuid: null,
+            status: ContentReviewRequestStatus.APPROVED,
+            verifiedOnApprove: true,
+        });
+
+        await run({
+            ...basePayload,
+            event: ContentReviewNotificationEvent.APPROVED,
+            recipientUserUuids: ['requester'],
+            userUuid: 'admin',
+        });
+
+        expect(deps.slackClient.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({
+                channel: 'D123',
+                text: '"Weekly revenue" was approved and verified in Finance',
+            }),
+        );
+    });
+
     test('a project Slack channel wins over the org channel', async () => {
         const { deps, run } = buildDeps();
         deps.contentReviewSettingsModel.get.mockResolvedValue({
