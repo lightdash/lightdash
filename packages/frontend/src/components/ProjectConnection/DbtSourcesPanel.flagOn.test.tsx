@@ -563,8 +563,14 @@ describe('DbtSourcesPanel with individual source compile on', () => {
             ),
         ).toBeInTheDocument();
         expect(
+            within(dialog).getByText(/Charts on those explores stop working\./),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).queryByText(/with the same explore names/),
+        ).not.toBeInTheDocument();
+        expect(
             within(dialog).getByText(
-                /Charts on those explores stop working\. To restore them, add the same models with the same explore names\./,
+                'To restore them, add the same models in a new source. Give it another name, because dbt_project cannot be used again. An explore gets its old name back when no other source has a model with the same name. When another source has a model with the same name, edit each chart on that model to use one of the two explores.',
             ),
         ).toBeInTheDocument();
         expect(
@@ -614,6 +620,11 @@ describe('DbtSourcesPanel with individual source compile on', () => {
         expect(
             within(dialog).getByText(
                 /This is the last source, so the project will have no model sources/,
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                /To restore them, add the same models with the same explore names\./,
             ),
         ).toBeInTheDocument();
         await user.click(
