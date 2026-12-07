@@ -2661,6 +2661,7 @@ type AuthDatabricksConfig = {
 
 export type AuthConfig = {
     disablePasswordAuthentication: boolean;
+    firstAdminEmail: string | undefined;
     mobileLogin: {
         enabled: boolean;
     };
@@ -3634,6 +3635,9 @@ export const parseConfig = (): LightdashConfig => {
             },
             disablePasswordAuthentication:
                 process.env.AUTH_DISABLE_PASSWORD_AUTHENTICATION === 'true',
+            firstAdminEmail:
+                process.env.AUTH_FIRST_ADMIN_EMAIL?.trim().toLowerCase() ||
+                undefined,
             enableGroupSync: process.env.AUTH_ENABLE_GROUP_SYNC === 'true',
             enableOidcLinking: process.env.AUTH_ENABLE_OIDC_LINKING === 'true',
             enableOidcToEmailLinking:

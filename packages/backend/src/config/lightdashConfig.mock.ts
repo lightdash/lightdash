@@ -18,6 +18,7 @@ export const lightdashConfigMock: LightdashConfig = {
         },
         enableGroupSync: false,
         disablePasswordAuthentication: false,
+        firstAdminEmail: undefined,
         enableOidcLinking: false,
         enableOidcToEmailLinking: false,
         google: {
