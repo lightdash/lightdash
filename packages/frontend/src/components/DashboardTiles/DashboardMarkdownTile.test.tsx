@@ -119,5 +119,33 @@ describe('MarkdownTile content', () => {
             'width',
             '320',
         );
+        expect(container.querySelector('iframe')).toHaveAttribute(
+            'sandbox',
+            'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+        );
+    });
+
+    it('leaves frames out in minimal mode', () => {
+        const { container } = renderTile({
+            minimal: true,
+            content:
+                '<p>Dashboard notes</p><iframe src="https://example.com/embed"></iframe>',
+        });
+
+        expect(screen.getByText('Dashboard notes')).toBeInTheDocument();
+        expect(container.querySelector('iframe')).not.toBeInTheDocument();
+    });
+
+    it('leaves frames out in a capture render', () => {
+        window.sessionStorage.setItem('lightdashHeadlessCapture', 'true');
+        try {
+            const { container } = renderTile({
+                content: '<iframe src="https://example.com/embed"></iframe>',
+            });
+
+            expect(container.querySelector('iframe')).not.toBeInTheDocument();
+        } finally {
+            window.sessionStorage.removeItem('lightdashHeadlessCapture');
+        }
     });
 });

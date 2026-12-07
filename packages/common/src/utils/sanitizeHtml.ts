@@ -127,6 +127,38 @@ export const HTML_SANITIZE_MARKDOWN_TILE_RULES: sanitize.IOptions = {
     ),
 };
 
+const MARKDOWN_TILE_IFRAME_SANDBOX =
+    'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox';
+
+/**
+ * Rules for displaying a markdown tile: embeds keep working, but a frame cannot navigate the page around it.
+ */
+export const HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES: sanitize.IOptions = {
+    ...HTML_SANITIZE_MARKDOWN_TILE_RULES,
+    allowedAttributes: {
+        ...HTML_SANITIZE_MARKDOWN_TILE_RULES.allowedAttributes,
+        iframe: ['width', 'height', 'src', 'name', 'sandbox'],
+    },
+    transformTags: {
+        ...HTML_SANITIZE_MARKDOWN_TILE_RULES.transformTags,
+        iframe: sanitize.simpleTransform('iframe', {
+            sandbox: MARKDOWN_TILE_IFRAME_SANDBOX,
+        }),
+    },
+};
+
+/**
+ * Rules for displaying a markdown tile in an image or PDF export: frames are left out.
+ */
+export const HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES: sanitize.IOptions = {
+    ...HTML_SANITIZE_MARKDOWN_TILE_RULES,
+    allowedTags: (HTML_SANITIZE_MARKDOWN_TILE_RULES.allowedTags || []).filter(
+        (tagName) => tagName !== 'iframe',
+    ),
+    // The library's own list, plus iframe so its fallback text goes too
+    nonTextTags: ['style', 'script', 'textarea', 'option', 'iframe'],
+};
+
 export const sanitizeHtml = (
     input: string,
     ruleSet: sanitize.IOptions = HTML_SANITIZE_DEFAULT_RULES,
