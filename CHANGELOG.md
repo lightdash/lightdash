@@ -1,3 +1,10 @@
+## [3.547.1](https://github.com/lightdash/lightdash/compare/3.547.0...3.547.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **duckdb:** block serialized SQL helpers and more file readers in user SQL ([#34352](https://github.com/lightdash/lightdash/issues/34352)) ([fd238a6](https://github.com/lightdash/lightdash/commit/fd238a6bc704830c8fca5cb935ca2611b082bd46))
+
 # [3.547.0](https://github.com/lightdash/lightdash/compare/3.546.1...3.547.0) (2026-12-07)
 
 
