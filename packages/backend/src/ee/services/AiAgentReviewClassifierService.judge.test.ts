@@ -157,6 +157,7 @@ const makeService = () =>
                 hasActiveByoKey: false,
                 canJudgeOnByoKey: false,
             }),
+            isOrgBedrockRouted: vi.fn().mockResolvedValue(false),
         } as never,
         catalogModel: { getCatalogItemsSummary: vi.fn() },
         projectModel: {

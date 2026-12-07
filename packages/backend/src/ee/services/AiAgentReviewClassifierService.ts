@@ -367,12 +367,38 @@ export class AiAgentReviewClassifierService extends BaseService {
                 ...(decisions ? { supportingEvidenceLimit: 30 } : {}),
             });
         if (!decisions) return candidates;
+        // An org-wide batch can hold turns from a project on its own keys.
+        const clientByProject = new Map<
+            string,
+            ReturnType<OrgAiCopilotConfigResolver['getDecisionClient']>
+        >();
+        const getProjectClient = (projectUuid: string) => {
+            const cached = clientByProject.get(projectUuid);
+            if (cached) return cached;
+            const projectClient =
+                this.orgAiCopilotConfigResolver.getDecisionClient(
+                    args.organizationUuid,
+                    projectUuid,
+                );
+            clientByProject.set(projectUuid, projectClient);
+            return projectClient;
+        };
         const limit = pLimit(4);
         return Promise.all(
             candidates.map((candidate) =>
                 limit(async () => {
+                    const projectDecisions = await getProjectClient(
+                        candidate.subject.projectUuid,
+                    );
+                    if (!projectDecisions) {
+                        return {
+                            ...candidate,
+                            supportingEvidence:
+                                candidate.supportingEvidence.slice(0, 5),
+                        };
+                    }
                     const supportingEvidence = await rankReviewEvidence(
-                        decisions,
+                        projectDecisions,
                         candidate,
                     );
                     const successfulWriteback =
@@ -1653,6 +1679,7 @@ export class AiAgentReviewClassifierService extends BaseService {
         // credential, keeping turn data inside the pinned region.
         const { model } = await resolveReviewJudgeModel({
             organizationUuid: candidate.subject.organizationUuid,
+            projectUuid: candidate.subject.projectUuid,
             credentialUuid: await this.aiAgentModel.findProviderCredentialUuid(
                 candidate.subject.agentUuid,
             ),

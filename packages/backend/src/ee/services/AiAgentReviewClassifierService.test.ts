@@ -276,6 +276,7 @@ describe('AiAgentReviewClassifierService', () => {
     };
     const orgAiCopilotConfigResolver = {
         getReviewJudgeAvailability: vi.fn(),
+        isOrgBedrockRouted: vi.fn(),
         getDecisionClient: vi.fn(async () =>
             resolveAiDecisionClient(decisionConfig),
         ),
@@ -321,6 +322,7 @@ describe('AiAgentReviewClassifierService', () => {
                 byoJudgeProvider: null,
             },
         );
+        orgAiCopilotConfigResolver.isOrgBedrockRouted.mockResolvedValue(false);
         aiOrganizationSettingsModel.findByOrganizationUuid.mockResolvedValue({
             organizationUuid: ORGANIZATION_UUID,
             aiAgentsVisible: true,
@@ -429,6 +431,32 @@ describe('AiAgentReviewClassifierService', () => {
                 promptUuid: PROMPT_UUID,
                 limit: 1,
             });
+        } finally {
+            evaluate.mockRestore();
+        }
+    });
+
+    it('does not rank a turn from a project on its own keys in an org-wide batch', async () => {
+        decisionConfig.apiKey = 'test';
+        // The batch has no project; the candidate's own project has no client.
+        orgAiCopilotConfigResolver.getDecisionClient
+            .mockResolvedValueOnce(resolveAiDecisionClient(decisionConfig))
+            .mockResolvedValueOnce(undefined);
+        const candidate = makeCandidate({
+            supportingEvidence: Array.from({ length: 8 }, (_, index) => ({
+                ...makeWritebackEvidence('Some result'),
+                toolCallId: `tool-${index}`,
+            })),
+        });
+        model.listTurnReviewCandidates.mockResolvedValue([candidate]);
+        const evaluate = vi.spyOn(AiDecisionClient.prototype, 'evaluate');
+        try {
+            const input = await service.captureJudgeReplayInput({
+                organizationUuid: ORGANIZATION_UUID,
+                promptUuid: PROMPT_UUID,
+            });
+            expect(evaluate).not.toHaveBeenCalled();
+            expect(input?.candidate.supportingEvidence).toHaveLength(5);
         } finally {
             evaluate.mockRestore();
         }
