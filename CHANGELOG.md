@@ -1,3 +1,10 @@
+# [3.550.0](https://github.com/lightdash/lightdash/compare/3.549.3...3.550.0) (2026-12-07)
+
+
+### Features
+
+* **auth:** limit the first organization to a configured admin email ([#34390](https://github.com/lightdash/lightdash/issues/34390)) ([a4dbf1a](https://github.com/lightdash/lightdash/commit/a4dbf1a4c0408f268c835fae5527db8b59ed4d5f))
+
 ## [3.549.3](https://github.com/lightdash/lightdash/compare/3.549.2...3.549.3) (2026-12-07)
 
 
