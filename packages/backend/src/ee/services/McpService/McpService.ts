@@ -1323,6 +1323,7 @@ export class McpService extends BaseService {
         return this.aiAgentToolsService.createRuntime({
             user,
             account,
+            isEmbedActor: false,
             organizationUuid,
             projectUuid,
             source: 'mcp',

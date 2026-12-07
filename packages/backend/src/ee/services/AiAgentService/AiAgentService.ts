@@ -15114,6 +15114,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         const toolsRuntime = this.aiAgentToolsService.createRuntime({
             user,
             account: fromSession(user),
+            isEmbedActor: options?.runtimeOptions !== undefined,
             organizationUuid,
             projectUuid,
             source: 'ai_agent',
@@ -17042,10 +17043,12 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         user,
         prompt,
         agent,
+        isEmbedActor,
     }: {
         user: SessionUser;
         prompt: AiWebAppPrompt;
         agent: AiAgent;
+        isEmbedActor: boolean;
     }): Promise<DocumentTurnContext | null> {
         const [documentSlug, promptContext] = await Promise.all([
             this.aiAgentModel.findThreadDocumentSlug(prompt.threadUuid),
@@ -17070,6 +17073,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         const runtime = this.aiAgentToolsService.createRuntime({
             user,
             account: fromSession(user),
+            isEmbedActor,
             organizationUuid: prompt.organizationUuid,
             projectUuid: prompt.projectUuid,
             source: 'ai_agent',
@@ -17578,6 +17582,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                               user,
                               prompt,
                               agent: agentSettings,
+                              isEmbedActor:
+                                  options.runtimeOptions !== undefined,
                           }).catch(() => null)
                         : null,
                 ]);
@@ -17921,6 +17927,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     : false;
                 const canCreateScheduledDeliveries =
                     hasTrustedPromptUserIdentity &&
+                    options.runtimeOptions === undefined &&
                     this.createAuditedAbility(user).can(
                         'create',
                         subject('ScheduledDeliveries', {
@@ -18243,6 +18250,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         : [false, false];
                 const enableGenerateDataApp =
                     canUseContentWriteTools &&
+                    options.runtimeOptions === undefined &&
                     (await this.aiAgentToolsService.canGenerateDataApp({
                         user,
                         projectUuid: promptProject.projectUuid,
