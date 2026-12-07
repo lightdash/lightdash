@@ -16,16 +16,19 @@ import { DbtSourceError } from '../dbt/DbtSourceError';
 import Logger from '../logging/logger';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { CompileInterruptedError } from '../scheduler/compileShutdown';
+import { GithubAppNotInstalledError } from './githubAuthorization';
 import {
     CompileSecretValues,
     isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from './sourceFailureIsolation';
+import { markSourcePreparationFailure } from './sourcePreparationFailure';
 
 const setup = (
     count: number,
     secretValues: CompileSecretValues = new CompileSecretValues(),
+    keepsProjectConfig = false,
 ) => {
     const countCachedExploresForDbtSource = vi.fn(async () => count);
     const onWarning = vi.fn(async (_warning: string) => undefined);
@@ -35,6 +38,7 @@ const setup = (
         'primary',
         onWarning,
         secretValues,
+        keepsProjectConfig,
     );
     return { isolation, onWarning, countCachedExploresForDbtSource };
 };
@@ -113,6 +117,47 @@ const skipWith = async (
 };
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([false, true])(
+    'reports preparation failures only for individual source compiles (%s)',
+    async (individual) => {
+        const { isolation } = setup(1, undefined, individual);
+        const depsFailure = new DbtError('dbt deps failed');
+        markSourcePreparationFailure(depsFailure);
+        await isolation.skip(
+            'broken',
+            'Broken source',
+            new DbtSourceError('Fetch failed', depsFailure),
+            'manifest',
+        );
+        expect(isolation.warnings).toEqual([
+            expect.stringContaining(
+                individual
+                    ? 'could not load the repository or install dbt packages'
+                    : 'could not parse, list models, or validate the manifest',
+            ),
+        ]);
+    },
+);
+
+it('names the missing GitHub App and explains which settings the refresh keeps', async () => {
+    const { isolation } = setup(1, undefined, true);
+    const githubFailure = new GithubAppNotInstalledError(
+        'The app was not installed.',
+    );
+    await isolation.skip(
+        'broken',
+        'Broken source',
+        new DbtSourceError('Fetch failed', githubFailure),
+        'manifest',
+    );
+    expect(isolation.warnings).toEqual([
+        expect.stringContaining('the GitHub App is not installed'),
+    ]);
+    expect(isolation.warnings[0]).toContain(
+        'The project keeps previous parameters, table groups, categories, and defaults that are missing from this refresh until every source compiles.',
+    );
+});
 
 it('says why a source failed without exposing credentials', async () => {
     const { isolation, onWarning } = setup(3);

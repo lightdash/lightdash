@@ -173,7 +173,7 @@ describe('assertFlagOffCompileSupported', () => {
             }),
         ).toThrow(
             new ParameterError(
-                'This project uses per-source compile because its first source runs on another warehouse connection. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+                'The first source in this project runs on another warehouse connection. This workspace cannot refresh this project. Contact Lightdash support.',
             ),
         );
     });
@@ -195,7 +195,7 @@ describe('assertFlagOffCompileSupported', () => {
             }),
         ).toThrow(
             new ParameterError(
-                'This project uses per-source compile because it has a source that the Lightdash CLI deploys. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+                'This project has a source that the CLI deploys. This workspace cannot refresh this project. Contact Lightdash support.',
             ),
         );
     });
@@ -209,7 +209,7 @@ describe('assertFlagOffCompileSupported', () => {
                 }),
             ).toThrow(
                 new ParameterError(
-                    `This project uses per-source compile because it has a source in ${place}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                    `This project has a source in ${place}. This workspace cannot refresh this project. Contact Lightdash support.`,
                 ),
             );
         },
@@ -225,7 +225,7 @@ describe('assertFlagOffCompileSupported', () => {
             }),
         ).toThrow(
             new ParameterError(
-                'This project uses per-source compile because it has a source that the Lightdash CLI deploys. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+                'This project has a source that the CLI deploys. This workspace cannot refresh this project. Contact Lightdash support.',
             ),
         );
     });

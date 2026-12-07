@@ -7,9 +7,16 @@ import { renderWithProviders } from '../../testing/testUtils';
 import { crmSkippedMessage, sourcesReport } from './compilationReports.mock';
 import { CompilationSourcesPanel } from './CompilationSourcesPanel';
 
-const renderPanel = (report: CompilationHistoryReport) =>
+const renderPanel = (
+    report: CompilationHistoryReport,
+    showTimedKeptWarnings = false,
+) =>
     renderWithProviders(
-        <CompilationSourcesPanel id="sources-panel" report={report} />,
+        <CompilationSourcesPanel
+            id="sources-panel"
+            report={report}
+            showTimedKeptWarnings={showTimedKeptWarnings}
+        />,
     );
 
 const sourceRow = (sourceName: string) => {
@@ -103,6 +110,26 @@ describe('CompilationSourcesPanel', () => {
             shop.getByText('explore_49 is kept: it joins crm'),
         ).toBeVisible();
         expect(shop.getByText('and 12 more')).toBeInTheDocument();
+    });
+
+    test('shows the same timed warning as the refresh result', () => {
+        const warning =
+            'Explore "orders" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "customers" needs source "crm", which failed in the last refresh.';
+        renderPanel(
+            {
+                ...sourcesReport,
+                keptExplores: [
+                    {
+                        name: 'orders',
+                        warning,
+                        joins: [{ alias: 'customers', sourceName: 'crm' }],
+                    },
+                ],
+            },
+            true,
+        );
+
+        expect(screen.getByText(warning)).toBeInTheDocument();
     });
 
     test('names every skipped source that a kept explore joins', () => {

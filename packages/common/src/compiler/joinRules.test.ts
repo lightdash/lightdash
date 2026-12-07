@@ -204,7 +204,31 @@ describe('bare join names across sources', () => {
             expect.objectContaining({
                 type: InlineErrorType.MISSING_TABLE,
                 message:
-                    'Join "customers" to table "customers" was skipped because source "billing" inventory is unavailable.',
+                    'Join "customers" to table "customers" was skipped because this refresh could not read the models of source "billing".',
+            }),
+        ]);
+    });
+
+    it('says when the first source was removed without using another model with the same name', async () => {
+        const orders = joining('sales', 'customers');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            plainExploreNameOwners: owners([['customers', 'billing']]),
+            joinAvailability: {
+                unavailableSources: [
+                    {
+                        sourceUuid: 'billing-id',
+                        sourceName: 'billing',
+                        withoutSavedExplores: true,
+                    },
+                ],
+            },
+        });
+        const explore = exploreOf(explores, orders);
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            expect.objectContaining({
+                message:
+                    'Join "customers" to table "customers" was skipped because source "billing" was removed from the project.',
             }),
         ]);
     });
@@ -240,7 +264,7 @@ describe('bare join names across sources', () => {
             {
                 type: InlineErrorType.MISSING_TABLE,
                 message: expect.stringMatching(
-                    /^Join "customers" to table "billing__customers" was skipped because the model is not available in this project\./,
+                    /^Join "customers" to model "customers" was skipped because it is not available from source "billing"\./,
                 ),
             },
         ]);
@@ -258,7 +282,7 @@ describe('bare join names across sources', () => {
             {
                 type: InlineErrorType.MISSING_TABLE,
                 message: expect.stringMatching(
-                    /^Join "customers" to table "sales__customers" was skipped because the model is not available in this project\./,
+                    /^Join "customers" to model "customers" was skipped because it is not available from source "sales"\./,
                 ),
             },
         ]);

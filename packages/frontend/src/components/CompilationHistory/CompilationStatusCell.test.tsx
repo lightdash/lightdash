@@ -302,41 +302,54 @@ describe('CompilationStatusCell', () => {
         expect(details.closest('[data-offset-scrollbars="y"]')).not.toBeNull();
     });
 
-    test('a refresh whose only warnings are explore warnings shows a warning and counts the explores', async () => {
-        renderWithProviders(
-            <CompilationStatusCell
-                report={{
-                    ...cleanReport,
-                    warningCount: 3,
-                    warningExploreCount: 2,
-                    exploresWithWarnings: [
-                        {
-                            name: 'customer_revenue',
-                            warnings: [
-                                {
-                                    type: InlineErrorType.FIELD_ERROR,
-                                    message:
-                                        'Metric "revenue" failed to compile',
-                                },
-                            ],
-                        },
-                    ],
-                }}
-            />,
-        );
+    test.each([false, true])(
+        'counts explores with warnings and shows names when enabled (%s)',
+        async (showWarningExploreNames) => {
+            renderWithProviders(
+                <CompilationStatusCell
+                    showWarningExploreNames={showWarningExploreNames}
+                    report={{
+                        ...cleanReport,
+                        strategy: 'individual_sources',
+                        warningCount: 3,
+                        warningExploreCount: 2,
+                        exploresWithWarnings: [
+                            {
+                                name: 'customer_revenue',
+                                warnings: [
+                                    {
+                                        type: InlineErrorType.FIELD_ERROR,
+                                        message:
+                                            'Metric "revenue" failed to compile',
+                                    },
+                                ],
+                            },
+                        ],
+                    }}
+                />,
+            );
 
-        expect(screen.getByTestId('compilation-status')).toHaveAttribute(
-            'data-status',
-            'warning',
-        );
-        hoverStatus();
-        expect(
-            await screen.findByText('2 explores have warnings'),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByText('Compilation successful'),
-        ).not.toBeInTheDocument();
-    });
+            expect(screen.getByTestId('compilation-status')).toHaveAttribute(
+                'data-status',
+                'warning',
+            );
+            hoverStatus();
+            expect(
+                await screen.findByText('2 explores have warnings'),
+            ).toBeInTheDocument();
+            if (showWarningExploreNames)
+                expect(
+                    screen.getByText('customer_revenue'),
+                ).toBeInTheDocument();
+            else
+                expect(
+                    screen.queryByText('customer_revenue'),
+                ).not.toBeInTheDocument();
+            expect(
+                screen.queryByText('Compilation successful'),
+            ).not.toBeInTheDocument();
+        },
+    );
 
     test('one explore with warnings is counted in the singular next to a skipped source', async () => {
         renderWithProviders(

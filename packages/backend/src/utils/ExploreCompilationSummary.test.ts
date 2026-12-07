@@ -330,6 +330,7 @@ describe('ExploreCompilationSummary', () => {
                 keptJoiningExplores: [
                     {
                         name: 'revenue',
+                        warning: 'Revenue was kept from an earlier refresh.',
                         joins: [
                             { joinName: 'invoices', sourceName: 'Finance' },
                         ],
@@ -393,6 +394,7 @@ describe('ExploreCompilationSummary', () => {
                     {
                         name: 'revenue',
                         sourceName: 'Core',
+                        warning: 'Revenue was kept from an earlier refresh.',
                         joins: [{ alias: 'invoices', sourceName: 'Finance' }],
                     },
                 ],
@@ -441,6 +443,7 @@ describe('ExploreCompilationSummary', () => {
                     { length: total },
                     (_, index) => ({
                         name: `kept_${index}`,
+                        warning: `Kept explore ${index}`,
                         joins: [
                             { joinName: 'payments', sourceName: 'Finance' },
                         ],

@@ -6,6 +6,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
 import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { ProjectService } from './ProjectService';
 import { validExplore } from './ProjectService.mock';
@@ -41,6 +42,7 @@ const setup = ({
     connectionRoute = 'multi',
     atStart,
     inTransaction,
+    namingError,
 }: {
     individualDbtSourceCompile: boolean;
     sourceUuid: string | null;
@@ -48,6 +50,7 @@ const setup = ({
     connectionRoute?: 'single' | 'multi';
     atStart: string;
     inTransaction: string;
+    namingError?: ConflictError;
 }) => {
     const { trx, read } = presenceReads(atStart, inTransaction);
     const published = vi.fn();
@@ -118,13 +121,19 @@ const setup = ({
         },
     } as unknown as ConstructorParameters<typeof ProjectService>[0]);
     Object.assign(service.multiConnectionCompiler, {
-        prepareSourceDeploy: vi.fn().mockResolvedValue({}),
+        prepareSourceDeploy: vi
+            .fn()
+            .mockResolvedValue(
+                namingError === undefined ? {} : { naming: { warnings: [] } },
+            ),
         save: vi.fn(
             async (
                 _projectUuid: string,
-                _deploy: unknown,
+                { naming }: { naming?: ExploreNaming },
                 ...checks: ((trx: unknown, saveUuid: string) => unknown)[]
             ) => {
+                await naming?.beforeAllocate?.(trx as never, 'save');
+                if (namingError) throw namingError;
                 await checks.reduce<Promise<unknown>>(
                     (previous, check) =>
                         previous.then(() => check(trx, 'save')),
@@ -183,6 +192,21 @@ describe('a deploy whose source is removed while it runs', () => {
         await expect(deploy()).rejects.toThrow(
             new ConflictError(removedWhileDeploying),
         );
+        expect(published).not.toHaveBeenCalled();
+    });
+
+    test('reports a removed source before validating joined names', async () => {
+        const { deploy, published } = setup({
+            individualDbtSourceCompile: true,
+            sourceUuid: 'finance-source',
+            atStart: 'other_source',
+            inTransaction: 'missing',
+            namingError: new ConflictError(
+                'Cannot resolve joined model "orders"',
+            ),
+        });
+
+        await expect(deploy()).rejects.toThrow(removedWhileDeploying);
         expect(published).not.toHaveBeenCalled();
     });
 

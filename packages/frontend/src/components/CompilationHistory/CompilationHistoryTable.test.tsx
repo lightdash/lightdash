@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
     logs: [] as ProjectCompileLog[],
 }));
 
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => false,
+}));
+
 vi.mock('../../hooks/useProject', () => ({
     useProject: () => ({ data: { projectUuid: 'project-uuid' } }),
 }));

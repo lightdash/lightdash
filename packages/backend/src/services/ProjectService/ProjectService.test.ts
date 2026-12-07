@@ -50,6 +50,7 @@ import {
     getModelsFromManifest,
     getPreAggregateExploreName,
     getUserAbilityBuilder,
+    InlineErrorType,
     isAiAccessQueryContext,
     JobStatusType,
     JobStepStatusType,
@@ -14210,11 +14211,22 @@ describe('ProjectService', () => {
 
     describe('warnings that the save of a refresh adds', () => {
         const keptWarning =
-            'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.';
+            'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.';
 
         it.each(['one connection', 'several connections'] as const)(
             'puts a warning of the save in the refresh result (%s)',
             async (route) => {
+                const skippedJoin =
+                    'Join "refunds" to table "refunds" was skipped because the model is not available in this project.';
+                const publishedExplore = {
+                    ...validExplore,
+                    warnings: [
+                        {
+                            type: InlineErrorType.MISSING_TABLE,
+                            message: skippedJoin,
+                        },
+                    ],
+                };
                 projectModel.saveMultiConnectionExplores.mockImplementationOnce(
                     async (
                         _projectUuid,
@@ -14226,11 +14238,15 @@ describe('ProjectService', () => {
                         for await (const bound of stream)
                             expect(bound.explore.name).toBeDefined();
                         naming?.warnings.push(keptWarning);
-                        naming?.onPublished?.([]);
+                        naming?.onPublished?.([publishedExplore]);
                         return { cachedExploreUuids: [] };
                     },
                 );
                 projectCompileLogModel.insert.mockClear();
+                const compiledSources = {
+                    strategy: 'individual_sources' as const,
+                    sources: [],
+                };
                 const naming = {
                     mode: 'refresh' as const,
                     compileSourcesIndividually: true,
@@ -14250,7 +14266,13 @@ describe('ProjectService', () => {
                 const internals = service as unknown as {
                     saveExploreStreamToCacheAndIndexCatalog(
                         args: Record<string, unknown>,
-                    ): Promise<{ connectionWarnings?: string[] }>;
+                    ): Promise<{
+                        connectionWarnings?: string[];
+                        skippedJoins?: {
+                            exploreName: string;
+                            message: string;
+                        }[];
+                    }>;
                 };
 
                 const result =
@@ -14263,11 +14285,13 @@ describe('ProjectService', () => {
                             ? {
                                   multiConnection: null,
                                   exploreNaming: naming,
+                                  compiledSources,
                                   failedDbtSourceUuids: ['primary-source-uuid'],
                               }
                             : {
                                   multiConnection: {
                                       exploreStream,
+                                      compiledSources,
                                       bindingOf: () => null,
                                       carry: {
                                           kind: 'connections',
@@ -14284,6 +14308,12 @@ describe('ProjectService', () => {
                     });
 
                 expect(result.connectionWarnings).toEqual([keptWarning]);
+                expect(result.skippedJoins).toEqual([
+                    {
+                        exploreName: publishedExplore.name,
+                        message: skippedJoin,
+                    },
+                ]);
                 expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
                     expect.objectContaining({
                         report: expect.objectContaining({
@@ -14309,9 +14339,12 @@ describe('ProjectService', () => {
             { name: 'payments', sourceUuid: 'finance-uuid' },
             { name: 'revenue', sourceUuid: 'core-uuid' },
         ];
+        const keptWarning =
+            'Explore "revenue" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "invoices" needs source "Finance", which failed in the last refresh.';
         const keptJoiningExplores = [
             {
                 name: 'revenue',
+                warning: keptWarning,
                 joins: [{ joinName: 'invoices', sourceName: 'Finance' }],
             },
         ];
@@ -14476,6 +14509,7 @@ describe('ProjectService', () => {
                                 {
                                     name: 'revenue',
                                     sourceName: 'Core',
+                                    warning: keptWarning,
                                     joins: [
                                         {
                                             alias: 'invoices',
@@ -19386,7 +19420,8 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             },
             {
                 owners: [['customers', 'primary-source-uuid', 'dbt_project']],
-                bareReason: 'source "dbt_project" inventory is unavailable',
+                bareReason:
+                    'this refresh could not read the models of source "dbt_project"',
             },
         ])(
             'never lets a failed first source change the join of another source (owners $owners)',
@@ -19673,7 +19708,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 expect(orders.joinedTables).toEqual([]);
                 expect(orders.warnings?.map(({ message }) => message)).toEqual([
-                    'Join "customers" to table "customers" was skipped because source "dbt_project" inventory is unavailable.',
+                    'Join "customers" to table "customers" was skipped because this refresh could not read the models of source "dbt_project".',
                 ]);
                 expect(exploreNaming?.failedSources).toEqual([
                     {
@@ -19709,7 +19744,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 ),
             );
 
-            const { exploreNaming, failedDbtSourceUuids } =
+            const { exploreNaming, failedDbtSourceUuids, connectionWarnings } =
                 await projectService.buildMergedManifestAdapter({
                     ...baseArgs,
                     primary: {
@@ -19734,6 +19769,11 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     ],
                 });
 
+            expect(connectionWarnings).toEqual([
+                expect.stringContaining(
+                    'the connection settings of this source could not be read',
+                ),
+            ]);
             expect(failedDbtSourceUuids).toEqual(['source-c-uuid']);
             expect(exploreNaming?.failedSources).toEqual([
                 { sourceUuid: 'source-c-uuid', sourceName: 'source-c' },
@@ -20522,7 +20562,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 });
                 expect(resolved.connectionWarnings).toEqual([
                     expect.stringContaining(
-                        'Source "source-b" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh, and its project config from that refresh is still in use. The refresh excludes project context entries from this source.',
+                        'Source "source-b" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh, and its project config from that refresh is still in use. The refresh excludes project context entries from this source. The project keeps previous parameters, table groups, categories, and defaults that are missing from this refresh until every source compiles.',
                     ),
                 ]);
             });
@@ -21413,7 +21453,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                                         ? expect.stringContaining(
                                               'Join "customers" to table "customers" was skipped',
                                           )
-                                        : 'Join "customers" to table "customers" was skipped because source "dbt_project" inventory is unavailable.',
+                                        : 'Join "customers" to table "customers" was skipped because this refresh could not read the models of source "dbt_project".',
                                 }),
                             ],
                         });
@@ -31471,7 +31511,7 @@ describe('per-source compile state', () => {
 
         test.each([
             {
-                name: 'its first source runs on another warehouse connection',
+                name: 'The first source in this project runs on another warehouse connection',
                 dbtConnectionType: DbtProjectType.GITHUB,
                 sources: [
                     boundSource({
@@ -31491,7 +31531,7 @@ describe('per-source compile state', () => {
 
                 await expect(result).rejects.toThrow(
                     new ParameterError(
-                        `This project uses per-source compile because ${name}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                        `${name}. This workspace cannot refresh this project. Contact Lightdash support.`,
                     ),
                 );
                 expect(withCompileAdapter).not.toHaveBeenCalled();
@@ -31668,12 +31708,9 @@ describe('per-source compile state', () => {
             const getConnectionRoute = vi.fn(async () => {
                 throw compileStarted;
             });
-            const tryJobStep = vi.fn(
-                async <T>(
-                    _jobUuid: string,
-                    _stepType: JobStepType,
-                    callback: () => Promise<T>,
-                ) => callback(),
+            const tryJobStep = vi.fn(JobModel.prototype.tryJobStep);
+            const updateJobStep = vi.fn<JobModel['updateJobStep']>(
+                async () => undefined,
             );
             const service = getMockedProjectService(
                 lightdashConfigWithGoogleOAuthMock,
@@ -31682,6 +31719,8 @@ describe('per-source compile state', () => {
                     jobModel: {
                         ...jobModel,
                         update: vi.fn(async () => undefined),
+                        startJobStep: vi.fn(async () => undefined),
+                        updateJobStep,
                         tryJobStep,
                     } as unknown as JobModel,
                     projectModel: {
@@ -31733,6 +31772,7 @@ describe('per-source compile state', () => {
             return {
                 error,
                 tryJobStep,
+                updateJobStep,
                 getConnectionRoute,
                 getAllSourcesWithBindings,
             };
@@ -31740,7 +31780,7 @@ describe('per-source compile state', () => {
 
         test.each([
             {
-                reason: 'its first source runs on another warehouse connection',
+                reason: 'The first source in this project runs on another warehouse connection',
                 sources: [
                     boundSource({
                         isPrimary: true,
@@ -31749,7 +31789,7 @@ describe('per-source compile state', () => {
                 ],
             },
             {
-                reason: 'it has a source that the Lightdash CLI deploys',
+                reason: 'This project has a source that the CLI deploys',
                 sources: [
                     boundSource({ isPrimary: true }),
                     {
@@ -31759,7 +31799,7 @@ describe('per-source compile state', () => {
                 ],
             },
             {
-                reason: 'it has a source in GitLab',
+                reason: 'This project has a source in GitLab',
                 sources: [
                     boundSource({ isPrimary: true }),
                     {
@@ -31777,13 +31817,17 @@ describe('per-source compile state', () => {
         ])(
             'fails the compile step with the refresh text when $reason',
             async ({ reason, sources }) => {
-                const { error, tryJobStep, getConnectionRoute } =
+                const { error, tryJobStep, updateJobStep, getConnectionRoute } =
                     await testAndDeploy({ enabled: false, sources });
+                const message = `${reason}. This workspace cannot refresh this project. Contact Lightdash support.`;
 
-                expect(error).toEqual(
-                    new ParameterError(
-                        `This project uses per-source compile because ${reason}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
-                    ),
+                expect(error).toEqual(new ParameterError(message));
+                expect(updateJobStep).toHaveBeenCalledWith(
+                    'test-and-deploy-job',
+                    JobStepStatusType.ERROR,
+                    JobStepType.COMPILING,
+                    message,
+                    [],
                 );
                 expect(tryJobStep).toHaveBeenCalledWith(
                     'test-and-deploy-job',
@@ -32008,11 +32052,11 @@ describe('per-source compile state', () => {
 
         test.each([
             {
-                reason: 'it has a source in GitLab',
+                reason: 'This project has a source in GitLab',
                 sources: [gitlabSource],
             },
             {
-                reason: 'it has a source that the Lightdash CLI deploys',
+                reason: 'This project has a source that the CLI deploys',
                 sources: [githubSource, cliSource],
             },
         ])(
@@ -32027,7 +32071,7 @@ describe('per-source compile state', () => {
 
                 await expect(result).rejects.toThrow(
                     new ParameterError(
-                        `This project uses per-source compile because ${reason}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                        `${reason}. This workspace cannot copy those sources to a preview. Contact Lightdash support.`,
                     ),
                 );
                 expect(consume).not.toHaveBeenCalled();

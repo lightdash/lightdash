@@ -103,8 +103,8 @@ describe('exploresJoiningFailedSources', () => {
                 joins: [{ joinName: 'orders', sourceName: 'dbt_project' }],
             },
         ]);
-        expect(keptJoiningExploreWarning(kept[0])).toBe(
-            'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.',
+        expect(keptJoiningExploreWarning(kept[0], keptAt.toISOString())).toBe(
+            'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.',
         );
     });
 
@@ -432,6 +432,8 @@ describe('exploresJoiningFailedSources', () => {
                 {
                     name: 'payments',
                     joins: [{ joinName: 'orders', sourceName: 'dbt_project' }],
+                    warning:
+                        'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.',
                 },
             ],
             keptExplores: [expect.objectContaining({ name: 'payments' })],
@@ -439,7 +441,7 @@ describe('exploresJoiningFailedSources', () => {
             carriedNames: ['payments', 'payments__daily'],
             stagedNames: ['payments', 'payments__daily'],
             warnings: [
-                'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.',
+                'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.',
             ],
         });
     });
@@ -609,6 +611,8 @@ describe('keepExploresJoiningFailedSources', () => {
                 {
                     name: 'payments',
                     joins: [{ joinName: 'orders', sourceName: 'dbt_project' }],
+                    warning:
+                        'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.',
                 },
             ],
             carriedNames: ['payments'],
@@ -616,7 +620,7 @@ describe('keepExploresJoiningFailedSources', () => {
             keptExplores: [expect.objectContaining({ name: 'payments' })],
             refusedExplores: [],
             warnings: [
-                'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.',
+                'Explore "payments" is kept from the last successful refresh before 2026-12-04 10:00 UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.',
             ],
         });
         expect(tracker.history.select).toHaveLength(1);

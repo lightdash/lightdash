@@ -49,6 +49,21 @@ describe('getJobCompletionToast', () => {
         });
     });
 
+    test('warns and points to the compile log when joins were skipped', () => {
+        const job = compileJob(0, 10);
+        job.jobResults = {
+            ...job.jobResults!,
+            skippedJoins: [
+                { exploreName: 'orders', message: 'Join "items" was skipped.' },
+            ],
+        };
+        expect(getJobCompletionToast(job)).toEqual({
+            variant: 'warning',
+            title: 'Some joins were skipped',
+            showCompileLog: true,
+        });
+    });
+
     test('keeps the explore error count alongside connection warnings', () => {
         const job = compileJob(3, 10);
         job.jobResults = {

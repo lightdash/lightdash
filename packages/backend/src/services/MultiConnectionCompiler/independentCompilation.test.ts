@@ -1545,73 +1545,81 @@ describe('generation-local source availability', () => {
         expect(compilation.warnings).toEqual([]);
     });
 
-    it('keeps a bare join on the project source when its connection is absent on the multi-connection path', async () => {
-        const h = harness({ providerGroup: 'extra' });
-        const orders = model('analytics', 'orders');
-        orders.meta.joins = [
-            {
-                join: 'calendar',
-                sql_on: '${orders.id} = ${calendar.id}',
-            },
-        ];
-        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
-            manifest:
-                dbtSource.name === 'analytics'
-                    ? {
-                          ...manifest(
-                              'analytics',
-                              'orders',
+    it.each([
+        [2, 'this refresh could not read the models of source "primary"'],
+        [0, 'source "primary" was removed from the project'],
+    ])(
+        'keeps a bare join on the project source with %s previously saved explores',
+        async (savedCount, reason) => {
+            const h = harness({ providerGroup: 'extra' });
+            h.projectModel.countCachedExploresForDbtSource.mockResolvedValue(
+                savedCount,
+            );
+            const orders = model('analytics', 'orders');
+            orders.meta.joins = [
+                {
+                    join: 'calendar',
+                    sql_on: '${orders.id} = ${calendar.id}',
+                },
+            ];
+            h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+                manifest:
+                    dbtSource.name === 'analytics'
+                        ? {
+                              ...manifest(
+                                  'analytics',
+                                  'orders',
+                                  SupportedDbtAdapter.TRINO,
+                              ),
+                              nodes: { [orders.unique_id]: orders },
+                          }
+                        : manifest(
+                              'shared_dimensions',
+                              'calendar',
                               SupportedDbtAdapter.TRINO,
                           ),
-                          nodes: { [orders.unique_id]: orders },
-                      }
-                    : manifest(
-                          'shared_dimensions',
-                          'calendar',
-                          SupportedDbtAdapter.TRINO,
-                      ),
-            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
-        }));
-        h.projectModel.getPlainExploreNameOwners.mockImplementationOnce(
-            async (_projectUuid, primarySourceUuid, sources) =>
-                planPlainExploreNameOwners({
-                    primarySourceUuid,
-                    sources,
-                    allocations: [
-                        {
-                            name: 'calendar',
-                            model_name: 'calendar',
-                            source_key: 'primary',
-                            is_reserved: false,
-                        },
-                    ],
-                    cachedExplores: [],
-                }),
-        );
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            }));
+            h.projectModel.getPlainExploreNameOwners.mockImplementationOnce(
+                async (_projectUuid, primarySourceUuid, sources) =>
+                    planPlainExploreNameOwners({
+                        primarySourceUuid,
+                        sources,
+                        allocations: [
+                            {
+                                name: 'calendar',
+                                model_name: 'calendar',
+                                source_key: 'primary',
+                                is_reserved: false,
+                            },
+                        ],
+                        cachedExplores: [],
+                    }),
+            );
 
-        const compilation = await h.compiler.compile({
-            ...h.input,
-            compileSourcesIndividually: true,
-            dbtSources: h.plans.flatMap((plan) => plan.sources),
-        });
-        const explores = await collect(compilation.exploreStream);
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                compileSourcesIndividually: true,
+                dbtSources: h.plans.flatMap((plan) => plan.sources),
+            });
+            const explores = await collect(compilation.exploreStream);
 
-        expect(
-            explores.find(
-                (explore) =>
-                    explore.dbtModelIdentity?.uniqueId ===
-                    'model.analytics.orders',
-            ),
-        ).toMatchObject({
-            joinedTables: [],
-            warnings: [
-                expect.objectContaining({
-                    message:
-                        'Join "calendar" to table "calendar" was skipped because source "primary" inventory is unavailable.',
-                }),
-            ],
-        });
-    });
+            expect(
+                explores.find(
+                    (explore) =>
+                        explore.dbtModelIdentity?.uniqueId ===
+                        'model.analytics.orders',
+                ),
+            ).toMatchObject({
+                joinedTables: [],
+                warnings: [
+                    expect.objectContaining({
+                        message: `Join "calendar" to table "calendar" was skipped because ${reason}.`,
+                    }),
+                ],
+            });
+        },
+    );
 
     describe('a source that the Lightdash CLI deploys', () => {
         const cliSource = (): CompilableDbtSource => ({
@@ -2768,7 +2776,7 @@ describe('explores that join a source that failed', () => {
 
         expect(calendar.joinedTables).toEqual([]);
         expect(calendar.warnings?.map(({ message }) => message)).toEqual([
-            'Join "primary_orders" to table "primary_orders" was skipped because source "primary" inventory is unavailable.',
+            'Join "primary_orders" to table "primary_orders" was skipped because this refresh could not read the models of source "primary".',
         ]);
         expect(compilation.naming?.failedSources).toEqual([
             { sourceUuid: 'primary-uuid', sourceName: 'primary' },
