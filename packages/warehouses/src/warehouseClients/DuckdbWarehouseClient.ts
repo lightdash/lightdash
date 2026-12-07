@@ -1226,15 +1226,21 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         if (!extensionPath) {
             await db.run(`INSTALL ${extension};`);
             await db.run(`LOAD ${extension};`);
-            return;
+        } else {
+            // A bundled file should be valid because Docker verifies the version at
+            // build time. Surface load failures instead of hiding corruption or an
+            // ABI mismatch behind a network install.
+            await db.run(
+                `LOAD '${DuckdbWarehouseClient.escapeDuckdbString(extensionPath)}';`,
+            );
         }
 
-        // A bundled file should be valid because Docker verifies the version at
-        // build time. Surface load failures instead of hiding corruption or an
-        // ABI mismatch behind a network install.
-        await db.run(
-            `LOAD '${DuckdbWarehouseClient.escapeDuckdbString(extensionPath)}';`,
-        );
+        if (extension === 'httpfs') {
+            // httpfs copies AWS_* variables into settings; sessions use secrets
+            await db.run("SET GLOBAL s3_access_key_id = '';");
+            await db.run("SET GLOBAL s3_secret_access_key = '';");
+            await db.run("SET GLOBAL s3_session_token = '';");
+        }
     }
 
     private async loadAwsExtensionForCredentialChain(
