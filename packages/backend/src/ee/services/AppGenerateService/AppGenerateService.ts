@@ -2684,7 +2684,25 @@ export class AppGenerateService extends BaseService {
                 `Audio too large: ${contentLength} bytes. Maximum: ${maxSize} bytes`,
             );
         }
-        const { openai } = this.lightdashConfig.ai.copilot.providers;
+        const { organizationUuid } = user;
+        const copilot = await this.orgAiCopilotConfigResolver.getCopilotConfig({
+            organizationUuid,
+            projectUuid,
+            credentialUuid: null,
+        });
+        // Audio never goes to the instance key for a project on its own keys.
+        if (
+            !copilot.byoProviders.includes('openai') &&
+            (await this.orgAiCopilotConfigResolver.isOrgOnOwnProviderKeys(
+                organizationUuid,
+                projectUuid,
+            ))
+        ) {
+            throw new MissingConfigError(
+                'Voice transcription needs an OpenAI API key, and this project runs on its own AI provider keys without one.',
+            );
+        }
+        const { openai } = copilot.providers;
         if (!openai) {
             throw new MissingConfigError(
                 'Capture transcription needs an OpenAI API key',

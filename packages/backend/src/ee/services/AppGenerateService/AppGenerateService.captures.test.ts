@@ -64,11 +64,14 @@ const buildService = ({
     storedCapturesChoice = null,
     capturesEnabledOnInstance = true,
     designModeFlags = ['builder'],
+    ownProviderKeys = false,
 }: {
     storedCapturesChoice?: boolean | null;
     capturesEnabledOnInstance?: boolean;
     /** Which Design Mode flags are on: the builder's, the dashboard's. */
     designModeFlags?: Array<'builder' | 'dashboard'>;
+    /** The project runs on its own AI provider keys, with no OpenAI key. */
+    ownProviderKeys?: boolean;
 } = {}) => {
     const captures = { stored: storedCapturesChoice };
     const appRow = {
@@ -178,7 +181,16 @@ const buildService = ({
         promoteService: {} as never,
         externalConnectionModel: {} as never,
         sandboxRegistryModel: {} as never,
-        orgAiCopilotConfigResolver: {} as never,
+        orgAiCopilotConfigResolver: {
+            // The instance has an OpenAI key only where a test says so.
+            getCopilotConfig: async () => ({
+                providers: ownProviderKeys
+                    ? { openai: { apiKey: 'instance-key' } }
+                    : {},
+                byoProviders: [],
+            }),
+            isOrgOnOwnProviderKeys: async () => ownProviderKeys,
+        } as never,
         sandboxManager: null,
         appRuntimeS3: null,
         appThumbnailClient,
@@ -417,6 +429,17 @@ describe('AppGenerateService Design Mode transcription', () => {
             );
         },
     );
+
+    it('refuses before reading the audio in a project on its own keys, even with an instance OpenAI key', async () => {
+        const { service } = buildService({ ownProviderKeys: true });
+        const { result, bodyWasRead } = transcribe(service);
+
+        await expect(result).rejects.toThrow(
+            'this project runs on its own AI provider keys',
+        );
+        expect(bodyWasRead()).toBe(false);
+    });
+
     // Can talk to an agent in the project, cannot build data apps.
     const viewerAbility = new Ability([
         {
