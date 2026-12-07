@@ -34,7 +34,10 @@ const ChartTypePreviewTableModal: FC<Props> = ({
     const exploresQuery = useExplores(projectUuid, true);
     const options = (exploresQuery.data ?? [])
         .filter((explore) => !('errors' in explore))
-        .map((explore) => ({ value: explore.name, label: explore.label }));
+        .map((explore) => ({
+            value: explore.name,
+            label: explore.listLabel ?? explore.label,
+        }));
 
     return (
         <MantineModal

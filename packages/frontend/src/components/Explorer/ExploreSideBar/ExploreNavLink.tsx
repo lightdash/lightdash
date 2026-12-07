@@ -22,6 +22,7 @@ import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react';
 import React from 'react';
 import useIsEmbedded from '../../../ee/providers/Embed/useIsEmbedded';
 import { getExploreIcon } from '../../../features/externalSources/utils/exploreIcons';
+import { type ListedExplore } from '../../../hooks/useExplores';
 import ConnectionBadge from '../../common/ConnectionBadge';
 import MantineIcon from '../../common/MantineIcon';
 import { TableItemDetailPreview } from '../ExploreTree/TableTree/ItemDetailPreview';
@@ -46,7 +47,7 @@ const getPreAggregateSource = (explore: SummaryExplore) =>
     'preAggregateSource' in explore ? explore.preAggregateSource : undefined;
 
 type ExploreNavLinkProps = {
-    explore: SummaryExplore;
+    explore: ListedExplore;
     connectionName: string | null;
     query?: string;
     /** The person is looking at their own unpublished version of this table. Never true in an embed, which has no development view. */
@@ -81,6 +82,7 @@ const ExploreNavLink: React.FC<ExploreNavLinkProps> = ({
         explore.type === 'pre_aggregate' && preAggregateSource
             ? friendlyName(preAggregateSource.preAggregateName)
             : explore.label;
+    const listLabel = explore.listLabel ?? displayLabel;
     const displayDescription =
         explore.type === 'pre_aggregate' && preAggregateSource
             ? `Pre-aggregate for ${preAggregateSource.sourceExploreName}`
@@ -165,7 +167,7 @@ const ExploreNavLink: React.FC<ExploreNavLinkProps> = ({
                             fw={500}
                             highlight={query ?? ''}
                         >
-                            {displayLabel}
+                            {listLabel}
                         </Highlight>
                         {showUnderlyingName && (
                             <Highlight
@@ -180,7 +182,7 @@ const ExploreNavLink: React.FC<ExploreNavLinkProps> = ({
                     </Stack>
                 ) : (
                     <TableItemDetailPreview
-                        label={displayLabel}
+                        label={listLabel}
                         description={displayDescription}
                         showPreview={needsHoverCard ? false : isHover}
                         closePreview={() => toggleHover(false)}
@@ -195,7 +197,7 @@ const ExploreNavLink: React.FC<ExploreNavLinkProps> = ({
                                     c="ldDark.8"
                                     highlight={query ?? ''}
                                 >
-                                    {displayLabel}
+                                    {listLabel}
                                 </Highlight>
                                 <ConnectionBadge name={connectionName} />
                             </Group>

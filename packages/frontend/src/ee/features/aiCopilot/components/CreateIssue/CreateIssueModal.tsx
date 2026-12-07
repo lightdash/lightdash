@@ -140,7 +140,7 @@ export const CreateIssueModal: FC<Props> = ({ opened, onClose, context }) => {
         () =>
             explores.map((explore) => ({
                 value: explore.name,
-                label: explore.label,
+                label: explore.listLabel ?? explore.label,
             })),
         [explores],
     );

@@ -114,6 +114,16 @@ const ProjectTablesConfiguration: FC<Props> = ({ projectUuid, onSuccess }) => {
         return [];
     }, [form.values, explores]);
 
+    const modelOptions = (explores ?? []).map(
+        ({ name, label, sourceName }) => ({
+            value: name,
+            label: sourceName ? `${label || name} · ${sourceName}` : name,
+        }),
+    );
+    const modelLabels = new Map(
+        modelOptions.map(({ value, label }) => [value, label]),
+    );
+
     const availableTags = useMemo<string[]>(
         () =>
             Array.from(
@@ -211,12 +221,12 @@ const ProjectTablesConfiguration: FC<Props> = ({ projectUuid, onSuccess }) => {
                             {modelsIncluded.map((name) => (
                                 <Text
                                     key={name}
-                                    title={name}
+                                    title={modelLabels.get(name) ?? name}
                                     truncate
                                     size="sm"
                                     c="dimmed"
                                 >
-                                    {name}
+                                    {modelLabels.get(name) ?? name}
                                 </Text>
                             ))}
                         </ScrollArea>
@@ -330,9 +340,7 @@ const ProjectTablesConfiguration: FC<Props> = ({ projectUuid, onSuccess }) => {
                                         name="names"
                                         label="Names"
                                         required
-                                        data={(explores || []).map(
-                                            ({ name }) => name,
-                                        )}
+                                        data={modelOptions}
                                         disabled={disabled}
                                         placeholder="e.g users, orders"
                                         searchable

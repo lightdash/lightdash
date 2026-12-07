@@ -1,4 +1,9 @@
-import { getSkippedSourcesFailure, JobStatusType } from '@lightdash/common';
+import {
+    getSkippedSourcesFailure,
+    JobStatusType,
+    JobType,
+    type CompileJobSkippedSource,
+} from '@lightdash/common';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { useJob } from '../../hooks/useRefreshServer';
 
@@ -20,7 +25,10 @@ export const rememberGoingLive = (
 export const useGoingLive = (
     projectUuid: string,
     prUrl: string | null,
-): 'unknown' | 'running' | 'failed' | 'done' => {
+): {
+    status: 'unknown' | 'running' | 'failed' | 'done';
+    skippedSources: CompileJobSkippedSource[];
+} => {
     // Kept for the tab only, so after a reload a merge reads as merged, not live.
     const { data: jobUuid } = useQuery<string | null>({
         queryKey: [GOING_LIVE_KEY, projectUuid, prUrl],
@@ -34,12 +42,20 @@ export const useGoingLive = (
         () => {},
         () => {},
     );
-    if (!jobUuid) return 'unknown';
+    if (!jobUuid) return { status: 'unknown', skippedSources: [] };
     if (job?.jobStatus === JobStatusType.DONE) {
-        return getSkippedSourcesFailure(job.jobResults) === null
-            ? 'done'
-            : 'failed';
+        if (
+            job.jobType === JobType.COMPILE_PROJECT &&
+            getSkippedSourcesFailure(job.jobResults) !== null
+        ) {
+            return {
+                status: 'failed',
+                skippedSources: job.jobResults?.skippedSources ?? [],
+            };
+        }
+        return { status: 'done', skippedSources: [] };
     }
-    if (job?.jobStatus === JobStatusType.ERROR) return 'failed';
-    return 'running';
+    if (job?.jobStatus === JobStatusType.ERROR)
+        return { status: 'failed', skippedSources: [] };
+    return { status: 'running', skippedSources: [] };
 };

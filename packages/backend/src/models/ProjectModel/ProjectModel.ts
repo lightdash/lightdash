@@ -446,6 +446,7 @@ type RawSummaryRow = {
     customMeta: Explore['customMeta'] | null;
     apiSourceIntegration: ApiConnectorType | null;
     baseTableFieldTags?: Array<string | null> | null;
+    dbtSourceUuid?: string | null;
 };
 
 // Every tag on the base table's own dimensions and metrics; repeats are dropped when the rows are read
@@ -3715,9 +3716,13 @@ export class ProjectModel {
      */
     async getAllExploreSummaries(
         projectUuid: string,
-        { withBaseTableFieldTags }: { withBaseTableFieldTags: boolean } = {
-            withBaseTableFieldTags: false,
-        },
+        {
+            withBaseTableFieldTags = false,
+            withDbtSourceUuid = false,
+        }: {
+            withBaseTableFieldTags?: boolean;
+            withDbtSourceUuid?: boolean;
+        } = {},
     ): Promise<
         Array<
             SummaryExplore & {
@@ -3753,6 +3758,7 @@ export class ProjectModel {
                     explore_summary."customMeta" as "customMeta",
                     explore_summary."apiSource"->>'integration' as "apiSourceIntegration"
                     ${withBaseTableFieldTags ? `, ${BASE_TABLE_FIELD_TAGS_SQL}` : ''}
+                    ${withDbtSourceUuid ? `, COALESCE(base_table.value->>'dbtSourceUuid', explore_summary."dbtSourceUuid") as "dbtSourceUuid"` : ''}
                 `),
             )
             .joinRaw(
@@ -3778,6 +3784,7 @@ export class ProjectModel {
                     "aiHint" jsonb,
                     "customMeta" jsonb,
                     "apiSource" jsonb
+                    ${withDbtSourceUuid ? ', "dbtSourceUuid" text' : ''}
                 ) ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT explore_summary."tables" -> explore_summary."baseTable" AS value
@@ -3800,6 +3807,9 @@ export class ProjectModel {
                     : undefined,
             description: row.baseTableDescription ?? undefined,
             warehouseConnectionUuid: row.warehouseConnectionUuid,
+            ...(withDbtSourceUuid && row.dbtSourceUuid
+                ? { dbtSourceUuid: row.dbtSourceUuid }
+                : {}),
             aiHint: row.aiHint ?? undefined,
             customMeta: row.customMeta ?? undefined,
             type: row.type ?? undefined,

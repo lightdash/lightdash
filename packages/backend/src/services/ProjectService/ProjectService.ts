@@ -15890,13 +15890,15 @@ export class ProjectService
         account: Account,
         projectUuid: string,
         disabledIntegrations: ReadonlySet<ApiConnectorType>,
-        includeErrors: boolean = true,
-        withBaseTableFieldTags: boolean = false,
+        includeErrors: boolean,
+        withBaseTableFieldTags: boolean,
+        withDbtSourceUuid: boolean,
     ) {
         // Use optimized query that only fetches summary fields instead of full explore JSON
         const [liveSummaries, inDevelopment] = await Promise.all([
             this.projectModel.getAllExploreSummaries(projectUuid, {
                 withBaseTableFieldTags,
+                ...(withDbtSourceUuid ? { withDbtSourceUuid } : {}),
             }),
             developmentView.getStore()?.findExplores(account, projectUuid) ??
                 null,
@@ -15908,7 +15910,14 @@ export class ProjectService
                       ({ name }) => !inDevelopment.has(name),
                   ),
                   ...[...inDevelopment.values()].flatMap((explore) =>
-                      explore ? [toExploreSummaryWithAccess(explore)] : [],
+                      explore
+                          ? [
+                                toExploreSummaryWithAccess(
+                                    explore,
+                                    withDbtSourceUuid,
+                                ),
+                            ]
+                          : [],
                   ),
               ]
             : liveSummaries;
@@ -16001,15 +16010,24 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const allExploreSummaries = await this.getExploreSummaries(
-            account,
-            projectUuid,
-            await getDisabledLiveIntegrations(
+        const [disabledIntegrations, withDbtSourceUuid] = await Promise.all([
+            getDisabledLiveIntegrations(
                 this.featureFlagModel,
                 organizationUuid,
             ),
+            account.user.type === 'registered' &&
+                this.isIndividualDbtSourceCompileEnabled(
+                    account.user.userUuid,
+                    organizationUuid,
+                ),
+        ]);
+        const allExploreSummaries = await this.getExploreSummaries(
+            account,
+            projectUuid,
+            disabledIntegrations,
             includeErrors,
             includeBaseTableFieldTags,
+            withDbtSourceUuid,
         );
         const shouldIncludePreAggregateExplores =
             includePreAggregates &&

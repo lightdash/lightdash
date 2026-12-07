@@ -111,7 +111,7 @@ export const FunnelFieldsTab: FC<Props> = ({ projectUuid }) => {
         () =>
             [...(explores ?? [])]
                 .sort((a, b) => a.label.localeCompare(b.label))
-                .map((e) => ({ value: e.name, label: e.label })),
+                .map((e) => ({ value: e.name, label: e.listLabel ?? e.label })),
         [explores],
     );
 

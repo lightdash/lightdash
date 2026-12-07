@@ -1,10 +1,10 @@
-import { isSummaryExploreError, type SummaryExplore } from '@lightdash/common';
+import { isSummaryExploreError } from '@lightdash/common';
 import { useMemo, useState, type FC } from 'react';
 import { TableIcon } from '../../../../components/common/ContentIcons';
 import FilterFacet, {
     type FilterFacetOption,
 } from '../../../../components/common/FilterFacet';
-import { useExplores } from '../../../../hooks/useExplores';
+import { useExplores, type ListedExplore } from '../../../../hooks/useExplores';
 import { useAppSelector } from '../../../sqlRunner/store/hooks';
 import { useMetricTables } from '../../hooks/useMetricTables';
 
@@ -35,7 +35,7 @@ const TableFilter: FC<TableFilterProps> = ({
         const metricTableNames = new Set(metricTables);
         return explores
             .filter(
-                (explore): explore is SummaryExplore =>
+                (explore): explore is ListedExplore =>
                     !isSummaryExploreError(explore) &&
                     metricTableNames.has(explore.name),
             )
@@ -49,9 +49,14 @@ const TableFilter: FC<TableFilterProps> = ({
                 (table) =>
                     !search ||
                     table.name.toLowerCase().includes(search) ||
-                    table.label.toLowerCase().includes(search),
+                    (table.listLabel ?? table.label)
+                        .toLowerCase()
+                        .includes(search),
             )
-            .map((table) => ({ value: table.name, label: table.label }));
+            .map((table) => ({
+                value: table.name,
+                label: table.listLabel ?? table.label,
+            }));
     }, [tables, searchValue]);
 
     return (

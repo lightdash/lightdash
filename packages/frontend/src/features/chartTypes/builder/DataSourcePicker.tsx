@@ -41,7 +41,7 @@ import MantineIcon from '../../../components/common/MantineIcon';
 import { ChartIcon } from '../../../components/common/ResourceIcon';
 import { useSuggestedChartTypeExplore } from '../../../ee/features/ambientAi/hooks/useChartTypeSuggestions';
 import { useChartSummariesV2 } from '../../../hooks/useChartSummariesV2';
-import { useExplores } from '../../../hooks/useExplores';
+import { useExplores, type ListedExplore } from '../../../hooks/useExplores';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import scrollAreaClasses from '../../../styles/ScrollArea.module.css';
 import { useAttachResourceLink } from '../../apps/hooks/useAttachResourceLink';
@@ -72,7 +72,7 @@ type BodyProps = Omit<
     ref: Ref<PickerBodyHandle>;
 };
 
-type TableGroup = { label: string | null; explores: SummaryExplore[] };
+type TableGroup = { label: string | null; explores: ListedExplore[] };
 
 const PAGE_SIZE = 25;
 const LOAD_MORE_THRESHOLD = 80;
@@ -163,14 +163,16 @@ const PickerBody: FC<BodyProps> = ({
           ? exploreSource
           : null;
 
-    const matchingExplores = useMemo<SummaryExplore[]>(() => {
+    const matchingExplores = useMemo<ListedExplore[]>(() => {
         if (!exploreSource) return [];
         return (exploresQuery.data ?? [])
             .filter((explore) => !isSummaryExploreError(explore))
             .filter(
                 (explore) =>
                     needle === '' ||
-                    explore.label.toLowerCase().includes(needle) ||
+                    (explore.listLabel ?? explore.label)
+                        .toLowerCase()
+                        .includes(needle) ||
                     explore.name.toLowerCase().includes(needle),
             )
             .sort((a, b) => a.label.localeCompare(b.label));
@@ -191,8 +193,8 @@ const PickerBody: FC<BodyProps> = ({
 
     // Rendering is capped; the attached table always renders so it stays checked.
     const { tableGroups, hiddenTableCount } = useMemo(() => {
-        const grouped = new Map<string, SummaryExplore[]>();
-        const ungrouped: SummaryExplore[] = [];
+        const grouped = new Map<string, ListedExplore[]>();
+        const ungrouped: ListedExplore[] = [];
         matchingExplores.forEach((explore) => {
             if (!explore.groupLabel) {
                 ungrouped.push(explore);
@@ -441,7 +443,8 @@ const PickerBody: FC<BodyProps> = ({
                             />
                             <Stack gap={0} flex={1} miw={0}>
                                 <Text fz="xs" fw={500} truncate>
-                                    {suggestedExplore.explore.label}
+                                    {suggestedExplore.explore.listLabel ??
+                                        suggestedExplore.explore.label}
                                 </Text>
                                 <Text
                                     c="dimmed"
@@ -475,7 +478,7 @@ const PickerBody: FC<BodyProps> = ({
                                             color="dimmed"
                                         />
                                     }
-                                    label={explore.label}
+                                    label={explore.listLabel ?? explore.label}
                                 />
                             ));
                             return group.label === null ? (

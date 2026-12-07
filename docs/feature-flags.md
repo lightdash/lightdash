@@ -829,6 +829,10 @@ that another source uses then gets the explore name
 `<source name>__<model name>`. An explore name that is already saved does not
 change.
 
+When a project has several sources, the project table settings show the source
+name next to the table label. Explore lists and table pickers show the source
+name next to duplicate labels. The saved table names stay the same.
+
 When a refresh cannot give a model its `<source name>__<model name>` name,
 because another source already holds it, the model becomes the error explore
 `<source name>__<model name>__conflict`. A model that joins it also becomes an
@@ -883,7 +887,9 @@ When `skippedSourcesFailRefresh` is true, the AI agent sync tool reports the
 compile failure and gives the reason for each skip. AI remediation stops
 before it verifies the preview. Semantic Studio keeps showing the draft
 for a reused preview if one is available. After a merge, Semantic Studio
-reports that the update failed.
+reports that the update failed. It names each skipped source or connection,
+shows the first line of its reason, and links to compilation history. The
+refresh toast names model sources when a refresh skips them.
 
 The compile log report of that refresh has the same `skippedSources` list. The
 compilation history page shows that refresh with a yellow warning icon. The
@@ -1033,8 +1039,10 @@ With the flag on, the primary source is no longer special in three places:
   `lightdash refresh` exits with code 1 when a source is skipped. With the
   flag off, a failure of the primary source fails the compile.
 - **Warehouse connection.** On a project with multiple connections, the
-  primary source can be bound to any connection with the existing source
-  binding endpoint. With the flag off, the endpoint refuses the primary
+  Model sources page lets you change the connection of the first source as
+  you would for an added source. Saving the connection starts a compile.
+  The same source binding endpoint serves both. With the flag off, the
+  endpoint refuses the primary
   source, except a move back to the original connection. The primary source has a row in `project_dbt_sources` with
   `is_primary` set. The row copies the dbt connection of the `projects` row,
   and its `warehouse_connection_uuid` stores the binding, as for any other

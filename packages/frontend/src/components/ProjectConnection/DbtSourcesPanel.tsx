@@ -1395,7 +1395,12 @@ const DbtSourcesPanel: FC<{
             bindingsMissing || isLoadingBindings
                 ? undefined
                 : connectionFor(source);
-        const connectionPills = bindings && !source.isPrimary;
+        const connectionPills =
+            bindings &&
+            (!source.isPrimary ||
+                (anySourceRemovable &&
+                    !readOnly &&
+                    primaryEditor !== undefined));
         const compilesAgainst = connectionPills ? (
             <RailSection title="Compiles against">
                 <DbtSourceConnectionSelect

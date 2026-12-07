@@ -94,11 +94,22 @@ export const getJobCompletionToast = (
         };
     }
     if (connectionWarnings.length) {
+        const skipped = compileResults?.skippedSourcesFailRefresh
+            ? (compileResults.skippedSources ?? [])
+            : [];
+        const hasSkippedSource = skipped.some(({ kind }) => kind === 'source');
+        const hasSkippedConnection = skipped.some(
+            ({ kind }) => kind === 'connection',
+        );
+        const warning = hasSkippedSource
+            ? hasSkippedConnection
+                ? 'Some model sources and warehouse connections did not compile'
+                : 'Some model sources did not compile'
+            : 'Connections failed to compile';
+
         return {
             variant: 'warning',
-            title: tableErrors
-                ? `Connections failed to compile; ${tableErrors}`
-                : 'Connections failed to compile',
+            title: tableErrors ? `${warning}; ${tableErrors}` : warning,
             message: connectionWarnings
                 .map((warning) => `- ${warning}`)
                 .join('\n'),

@@ -20,7 +20,9 @@ import {
     IconBrandBitbucket,
     IconBrandGithub,
     IconBrandGitlab,
+    IconFileUpload,
     IconFolder,
+    IconTerminal2,
 } from '@tabler/icons-react';
 import { useMemo, useState, type FC, type ReactNode } from 'react';
 import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
@@ -85,6 +87,19 @@ const SOURCE_ONLY_TILES: {
         type: DbtProjectType.DBT,
         label: 'Local dbt project',
         icon: <MantineIcon icon={IconFolder} size={18} />,
+    },
+];
+
+const PROJECT_ONLY_TILES: typeof SOURCE_TILES = [
+    {
+        type: DbtProjectType.NONE,
+        label: 'Deploy with the CLI',
+        icon: <MantineIcon icon={IconTerminal2} size={18} />,
+    },
+    {
+        type: DbtProjectType.MANIFEST,
+        label: 'Upload a manifest',
+        icon: <MantineIcon icon={IconFileUpload} size={18} />,
     },
 ];
 
@@ -222,13 +237,21 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
 
     const awaitingSignIn = useAwaitingGithubSignIn();
 
+    const showProjectTiles =
+        settingsPage && sourcesInEveryPlace && !isDbtSource;
     const showTiles =
-        typePicker === 'tiles' || (progressive && typePicker !== 'none');
-    const tiles = progressive
-        ? [...SOURCE_TILES, ...SOURCE_ONLY_TILES].filter((tile) =>
-              options.some((option) => option.value === tile.type),
-          )
-        : SOURCE_TILES;
+        typePicker !== 'none' &&
+        (typePicker === 'tiles' || progressive || showProjectTiles);
+    const tiles =
+        progressive || showProjectTiles
+            ? [
+                  ...SOURCE_TILES,
+                  ...SOURCE_ONLY_TILES,
+                  ...(showProjectTiles ? PROJECT_ONLY_TILES : []),
+              ].filter((tile) =>
+                  options.some((option) => option.value === tile.type),
+              )
+            : SOURCE_TILES;
     const targetInAdvanced = settingsPage || progressive;
     const isDbtCloudSource =
         isDbtSource && type === DbtProjectType.DBT_CLOUD_IDE;
@@ -278,7 +301,15 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                 className={classes.sourceTile}
                                 data-active={type === tile.type}
                                 disabled={disabled}
-                                onClick={() => changeType(tile.type)}
+                                aria-pressed={
+                                    showProjectTiles
+                                        ? type === tile.type
+                                        : undefined
+                                }
+                                onClick={() => {
+                                    if (!showProjectTiles || type !== tile.type)
+                                        changeType(tile.type);
+                                }}
                             >
                                 <Box className={classes.sourceIcon}>
                                     {tile.icon}

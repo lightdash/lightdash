@@ -312,8 +312,10 @@ export const TryItModal: FC<{
         usage?.fields.find(({ fieldId }) => fieldId === field.fieldId)?.charts
             .length ?? 0;
     const { data: explores } = useExplores(projectUuid, true);
-    const labelOf = (name: string) =>
-        explores?.find((explore) => explore.name === name)?.label ?? name;
+    const labelOf = (name: string) => {
+        const explore = explores?.find((entry) => entry.name === name);
+        return explore?.listLabel ?? explore?.label ?? name;
+    };
     const number = pullRequestNumberOf(prUrl);
     const title = (
         <span className={classes.tryTitle}>

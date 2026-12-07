@@ -45,6 +45,7 @@ export const assertCanSaveInDevelopmentView = async (
 /** A compiled explore as the explore list carries it, with what decides who may see its base table. */
 export const toExploreSummaryWithAccess = (
     explore: Explore | ExploreError,
+    withDbtSourceUuid: boolean,
 ): SummaryExplore & {
     baseTableRequiredAttributes: Explore['tables'][string]['requiredAttributes'];
     baseTableAnyAttributes: Explore['tables'][string]['anyAttributes'];
@@ -53,8 +54,14 @@ export const toExploreSummaryWithAccess = (
     const baseTable = isExploreError(explore)
         ? undefined
         : explore.tables[explore.baseTable];
+    const dbtSourceUuid =
+        baseTable?.dbtSourceUuid ??
+        ('dbtSourceUuid' in explore && typeof explore.dbtSourceUuid === 'string'
+            ? explore.dbtSourceUuid
+            : null);
     return {
         ...toExploreSummary(explore),
+        ...(withDbtSourceUuid && dbtSourceUuid ? { dbtSourceUuid } : {}),
         baseTableRequiredAttributes: baseTable?.requiredAttributes,
         baseTableAnyAttributes: baseTable?.anyAttributes,
         baseTableFieldTags: baseTable

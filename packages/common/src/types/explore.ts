@@ -289,6 +289,7 @@ export const relationIdentifierOf = (
 
 type SummaryBindingFields = {
     warehouseConnectionUuid: string | null;
+    dbtSourceUuid?: string;
 };
 
 export type SummaryExplore =

@@ -107,6 +107,7 @@ import { useChatOpen, useStoredStudioThread } from './studioChange';
 import { AddToStudioChatContext, type StudioChatRef } from './studioChatRefs';
 import { stageOfWorkspace, type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
+import { StudioUpdateFailure } from './StudioUpdateFailure';
 import { StudioWorkspacesList } from './StudioWorkspacesList';
 import {
     draftNameOfPullRequest,
@@ -527,7 +528,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 pullRequestNumber: pullRequestNumberOf(development.prUrl),
             };
         }
-        if (isMerged) return { step: 'live', update: goingLive };
+        if (isMerged) return { step: 'live', update: goingLive.status };
         // A draft sent as a pull request is in review, though it can still be added to.
         if (
             hasProposal ||
@@ -975,6 +976,12 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 ) : null}
                 {changeLinks}
             </div>
+            {stage?.step === 'live' && goingLive.skippedSources.length > 0 && (
+                <StudioUpdateFailure
+                    projectUuid={view.project.id}
+                    skippedSources={goingLive.skippedSources}
+                />
+            )}
         </header>
     );
 

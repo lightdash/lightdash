@@ -111,7 +111,10 @@ const ChangeChartExploreModal: FC<ChangeChartExploreModalProps> = ({
                     !isSummaryExploreError(e) &&
                     (candidateSet === undefined || candidateSet.has(e.name))
                 ) {
-                    acc.push({ value: e.name, label: e.label ?? e.name });
+                    acc.push({
+                        value: e.name,
+                        label: e.listLabel ?? e.label ?? e.name,
+                    });
                 }
                 return acc;
             }, [])
