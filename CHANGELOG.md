@@ -1,3 +1,10 @@
+## [3.547.3](https://github.com/lightdash/lightdash/compare/3.547.2...3.547.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **query:** align pre-aggregate storage options ([#34371](https://github.com/lightdash/lightdash/issues/34371)) ([9b8828a](https://github.com/lightdash/lightdash/commit/9b8828ad0809cdb8478233126ebe87333d6dea60))
+
 ## [3.547.2](https://github.com/lightdash/lightdash/compare/3.547.1...3.547.2) (2026-12-07)
 
 
