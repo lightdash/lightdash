@@ -12,7 +12,7 @@ import {
 } from '@lightdash/common';
 import inquirer from 'inquirer';
 import ora from 'ora';
-import { getConfig } from '../config';
+import { getConfig, unsetPreviewProject } from '../config';
 import GlobalState from '../globalState';
 import { CliProjectType, detectProjectType } from '../lightdash/projectType';
 import { compileProject } from './compile';
@@ -266,6 +266,57 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('startPreviewHandler source conflicts', () => {
+    it.each([
+        {
+            existing: false,
+            code: 'ambiguous_cli_preview_source',
+            deletes: true,
+        },
+        {
+            existing: true,
+            code: 'ambiguous_cli_preview_source',
+            deletes: false,
+        },
+        { existing: false, code: undefined, deletes: false },
+    ])(
+        'cleans up only a new preview with a server-marked source conflict ($existing, $code)',
+        async ({ existing, code, deletes }) => {
+            existingPreview = existing;
+            vi.mocked(createProject).mockResolvedValue({
+                project,
+                hasContentCopy: true,
+            });
+            const refusal = new LightdashError({
+                name: 'ConflictError',
+                statusCode: 409,
+                message: 'Several sources provide the same dbt project.',
+                data: code ? { code } : {},
+            });
+            vi.mocked(deploy).mockRejectedValueOnce(refusal);
+
+            await expect(
+                startPreviewHandler({ ...options, source: undefined }),
+            ).rejects.toBe(refusal);
+
+            const deletesRequested = vi
+                .mocked(lightdashApi)
+                .mock.calls.filter(([request]) => request.method === 'DELETE');
+            expect(deletesRequested).toHaveLength(deletes ? 1 : 0);
+            if (deletes) {
+                expect(lightdashApi).toHaveBeenCalledWith({
+                    method: 'DELETE',
+                    url: '/api/v1/org/projects/preview',
+                    body: undefined,
+                });
+                expect(unsetPreviewProject).toHaveBeenCalledExactlyOnceWith(
+                    'preview',
+                );
+            }
+        },
+    );
+});
 
 describe('startPreviewHandler credential refresh', () => {
     it('keeps stored credentials when the profile cannot supply persistent credentials', async () => {

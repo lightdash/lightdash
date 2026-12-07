@@ -186,6 +186,7 @@ import { AnalyticsModel } from '../../models/AnalyticsModel';
 import type { CatalogModel } from '../../models/CatalogModel/CatalogModel';
 import { ContentModel } from '../../models/ContentModel/ContentModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
+import { type DbtSourceRefCatalogModel } from '../../models/DbtSourceRefCatalogModel';
 import { type DocumentModel } from '../../models/DocumentModel';
 import { DownloadFileModel } from '../../models/DownloadFileModel';
 import { EmailModel } from '../../models/EmailModel';
@@ -4524,13 +4525,34 @@ describe('ProjectService', () => {
     );
 
     test.each([
-        { requestMethod: RequestMethod.WEB_APP, individualCompile: false },
-        { requestMethod: RequestMethod.CLI, individualCompile: false },
-        { requestMethod: RequestMethod.CLI, individualCompile: true },
-        { requestMethod: RequestMethod.CLI_CI, individualCompile: true },
+        {
+            requestMethod: RequestMethod.WEB_APP,
+            individualCompile: false,
+            upstreamType: DbtProjectType.GITHUB,
+        },
+        {
+            requestMethod: RequestMethod.CLI,
+            individualCompile: false,
+            upstreamType: DbtProjectType.NONE,
+        },
+        {
+            requestMethod: RequestMethod.CLI,
+            individualCompile: true,
+            upstreamType: DbtProjectType.GITHUB,
+        },
+        {
+            requestMethod: RequestMethod.CLI,
+            individualCompile: true,
+            upstreamType: DbtProjectType.NONE,
+        },
+        {
+            requestMethod: RequestMethod.CLI_CI,
+            individualCompile: true,
+            upstreamType: DbtProjectType.NONE,
+        },
     ])(
-        'copies additional dbt sources for $requestMethod with individual compile $individualCompile',
-        async ({ requestMethod, individualCompile }) => {
+        'copies additional dbt sources for $requestMethod with individual compile $individualCompile and upstream $upstreamType',
+        async ({ requestMethod, individualCompile, upstreamType }) => {
             const upstreamProjectUuid = 'upstream-project-uuid';
             const previewProjectUuid = 'created-preview-project-uuid';
             const primaryDbtConnection = {
@@ -4542,9 +4564,14 @@ describe('ProjectService', () => {
                 installation_id: 'primary-installation-id',
             } as const;
             const copySources = vi.fn(async () => undefined);
+            const getDbtConnectionType = vi.fn(async () => upstreamType);
             const previewService = getMockedProjectService(
                 lightdashConfigWithGoogleOAuthMock,
                 {
+                    projectModel: {
+                        ...projectModel,
+                        getDbtConnectionType,
+                    } as unknown as ProjectModel,
                     projectDbtSourcesModel: {
                         copySources,
                     } as unknown as ProjectDbtSourcesModel,
@@ -4610,9 +4637,19 @@ describe('ProjectService', () => {
                     upstreamProjectUuid,
                     previewProjectUuid,
                     ...(individualCompile
-                        ? [{ copyExploreNames: true, copyCliExplores: true }]
+                        ? [
+                              {
+                                  copyExploreNames: true,
+                                  copyCliExplores: true,
+                                  ...(upstreamType === DbtProjectType.NONE && {
+                                      copyAllSourceExplores: true,
+                                  }),
+                              },
+                          ]
                         : []),
                 );
+                if (!individualCompile)
+                    expect(getDbtConnectionType).not.toHaveBeenCalled();
                 expect(projectModel.get).toHaveBeenCalledExactlyOnceWith(
                     previewProjectUuid,
                 );
@@ -31607,6 +31644,92 @@ describe('per-source compile state', () => {
         updatedAt: new Date(),
         warehouseConnectionUuid: overrides.warehouseConnectionUuid ?? null,
     });
+
+    test.each([
+        {
+            enabled: true,
+            upstreamType: DbtProjectType.NONE,
+            data: { code: 'ambiguous_cli_preview_source' },
+        },
+        { enabled: false, upstreamType: DbtProjectType.NONE, data: {} },
+        { enabled: true, upstreamType: DbtProjectType.GITHUB, data: {} },
+    ])(
+        'refuses an ambiguous preview deploy (individual compile: $enabled, upstream: $upstreamType)',
+        async ({ enabled, upstreamType, data }) => {
+            const previewProjectUuid = 'preview';
+            const upstreamProjectUuid = 'upstream';
+            const getDbtConnectionType = vi.fn(async () => upstreamType);
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    projectModel: {
+                        ...projectModel,
+                        getDbtConnectionType,
+                        getAllExploresFromCache: vi.fn(async () => ({})),
+                    } as unknown as ProjectModel,
+                    projectDbtSourcesModel: {
+                        hasSources: vi.fn(async () => true),
+                        getSourcesWithBindings: vi.fn(async () => [
+                            boundSource(),
+                        ]),
+                    } as unknown as ProjectDbtSourcesModel,
+                    dbtSourceRefCatalogModel: {
+                        getProjectNames: vi.fn(async (projectUuid: string) =>
+                            projectUuid === upstreamProjectUuid
+                                ? [
+                                      {
+                                          dbt_source_uuid:
+                                              'primary-source-uuid',
+                                          project_name: 'shared',
+                                      },
+                                      {
+                                          dbt_source_uuid: 'extra-source-uuid',
+                                          project_name: 'shared',
+                                      },
+                                  ]
+                                : [],
+                        ),
+                    } as unknown as DbtSourceRefCatalogModel,
+                },
+            );
+            const explore: Explore = {
+                ...validExplore,
+                baseTable: 'a',
+                tables: {
+                    a: { ...validExplore.tables.a, dbtPackageName: 'shared' },
+                },
+            };
+
+            const error = await service
+                .saveDeployExplores(
+                    {
+                        projectUuid: previewProjectUuid,
+                        userUuid: user.userUuid,
+                        explores: [explore],
+                        complete: true,
+                        compilationSource: 'cli_deploy',
+                        cliDeploy: { sourceUuid: null, target: null },
+                    },
+                    {
+                        type: ProjectType.PREVIEW,
+                        upstreamProjectUuid,
+                        organizationUuid:
+                            projectWithSensitiveFields.organizationUuid,
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    },
+                )
+                .catch((refusal: unknown) => refusal);
+            expect(error).toMatchObject({
+                statusCode: 409,
+                message: expect.stringContaining(
+                    'the preview cannot assign its models to one source',
+                ),
+            });
+            expect(error instanceof ConflictError && error.data).toEqual(data);
+            if (!enabled) expect(getDbtConnectionType).not.toHaveBeenCalled();
+        },
+    );
 
     describe('refresh with the flag off', () => {
         const compileStarted = new Error('compile started');
