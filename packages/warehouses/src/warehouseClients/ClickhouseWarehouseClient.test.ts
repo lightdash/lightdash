@@ -157,6 +157,105 @@ describe('ClickhouseWarehouseClient result cache', () => {
     );
 });
 
+describe('ClickhouseWarehouseClient connection URL', () => {
+    const credentials: CreateClickhouseCredentials = {
+        type: WarehouseTypes.CLICKHOUSE,
+        host: 'localhost',
+        port: 8123,
+        user: 'default',
+        password: 'password',
+        schema: 'default',
+        secure: false,
+    };
+
+    it.each([
+        ['localhost', false, 8123, 'http://localhost:8123'],
+        [
+            'abc.eu-west-1.aws.clickhouse.cloud',
+            true,
+            8443,
+            'https://abc.eu-west-1.aws.clickhouse.cloud:8443',
+        ],
+        ['10.0.0.5', false, 8123, 'http://10.0.0.5:8123'],
+        ['[::1]', false, 8123, 'http://[::1]:8123'],
+        ['ClickHouse.Internal', false, 8123, 'http://clickhouse.internal:8123'],
+    ])('connects to host %s', (host, secure, port, expectedUrl) => {
+        // eslint-disable-next-line no-new
+        new ClickhouseWarehouseClient({ ...credentials, host, secure, port });
+        expect(vi.mocked(createClient).mock.lastCall?.[0]?.url).toBe(
+            expectedUrl,
+        );
+    });
+
+    it.each([
+        'localhost/?pathname=%2Fother&http_header_X-Test=1&ch_setting=1#',
+        'localhost?pathname=/internal',
+        'localhost?http_header_X-Test=1',
+        'localhost#',
+        'localhost/internal',
+        'localhost:9000',
+        'user:password@localhost',
+        'internal\\@localhost',
+        'http://localhost',
+        ' localhost',
+        '',
+    ])('rejects host %j', (host) => {
+        vi.mocked(createClient).mockClear();
+        expect(
+            () => new ClickhouseWarehouseClient({ ...credentials, host }),
+        ).toThrow(
+            expect.objectContaining({ name: 'WarehouseConnectionError' }),
+        );
+        expect(createClient).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 65536, Number.NaN])('rejects port %s', (port) => {
+        expect(
+            () => new ClickhouseWarehouseClient({ ...credentials, port }),
+        ).toThrow(
+            expect.objectContaining({ name: 'WarehouseConnectionError' }),
+        );
+    });
+
+    it('sends no request to the host when the host field carries URL options', async () => {
+        const requests: string[] = [];
+        const server = createServer((request, response) => {
+            requests.push(request.url ?? '');
+            request.resume();
+            response.writeHead(403);
+            response.end('internal response body');
+        });
+        await new Promise<void>((resolve) => {
+            server.listen(0, '127.0.0.1', resolve);
+        });
+        const address = server.address();
+        if (!address || typeof address === 'string') {
+            throw new Error('Expected an ephemeral HTTP port');
+        }
+        const sdk =
+            await vi.importActual<typeof import('@clickhouse/client')>(
+                '@clickhouse/client',
+            );
+        vi.mocked(createClient).mockImplementationOnce(sdk.createClient);
+        try {
+            expect(
+                () =>
+                    new ClickhouseWarehouseClient({
+                        ...credentials,
+                        host: `127.0.0.1:${address.port}/?pathname=/internal&http_header_X-Internal=1#`,
+                    }),
+            ).toThrow(
+                expect.objectContaining({ name: 'WarehouseConnectionError' }),
+            );
+            expect(requests).toEqual([]);
+        } finally {
+            await new Promise<void>((resolve) => {
+                server.close(() => resolve());
+            });
+        }
+    });
+});
+
 describe('getMaxOpenConnections', () => {
     it('defaults to 10 when concurrency is unknown', () => {
         expect(getMaxOpenConnections()).toBe(10);
