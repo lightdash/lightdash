@@ -11,6 +11,7 @@ import {
     ApiSchedulersResponse,
     ApiTestSchedulerResponse,
     assertRegisteredAccount,
+    ForbiddenError,
     KnexPaginateArgs,
     ReassignSchedulerOwnerRequest,
     SchedulerJobStatus,
@@ -559,18 +560,7 @@ export class SchedulerController extends BaseController {
         @Body() body: ReassignSchedulerOwnerRequest,
     ): Promise<ApiReassignSchedulerOwnerResponse> {
         assertRegisteredAccount(req.account);
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results: await this.services
-                .getSchedulerService()
-                .reassignSchedulerOwner(
-                    toSessionUser(req.account),
-                    projectUuid,
-                    body.schedulerUuids,
-                    body.newOwnerUserUuid,
-                ),
-        };
+        throw new ForbiddenError('Scheduled deliveries cannot be reassigned');
     }
 
     /**
