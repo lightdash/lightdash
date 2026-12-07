@@ -14055,6 +14055,7 @@ describe('ProjectService', () => {
             };
             await agentExecutionContext.run(scope(true), () =>
                 internals.resolveCompileAdapter({
+                    compileSourcesIndividually: false,
                     projectUuid,
                     userUuid: user.userUuid,
                     organizationUuid: 'organizationUuid',
@@ -18320,6 +18321,7 @@ describe('QueryComposer reserved parameters', () => {
 });
 
 type ResolveCompileAdapterArgs = {
+    compileSourcesIndividually: boolean;
     projectUuid: string;
     organizationUuid: string | undefined;
     userUuid: string;
@@ -18340,6 +18342,7 @@ type ResolveCompileAdapterArgs = {
 };
 
 type BuildMergedManifestAdapterArgs = {
+    compileSourcesIndividually: boolean;
     jobUuid?: string;
     userUuid: string;
     projectUuid: string;
@@ -18435,6 +18438,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         dbtTargetPolicy: { explicitCredentials: false },
     };
     const baseArgs: ResolveCompileAdapterArgs = {
+        compileSourcesIndividually: false,
         projectUuid: 'project-uuid',
         organizationUuid: 'org-uuid',
         userUuid: 'user-uuid',
@@ -18613,6 +18617,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         );
 
         const adapter = projectService.buildMergedManifestAdapter({
+            compileSourcesIndividually: false,
             userUuid: 'user-uuid',
             projectUuid: 'project-uuid',
             organizationUuid: 'org-uuid',
@@ -18932,6 +18937,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const result = await projectService.buildMergedManifestAdapter({
                 ...baseArgs,
+                compileSourcesIndividually,
                 primary: { ...primary, adapter: upstream },
                 sources: [buildSource('analytics')],
                 manifestFetchAdapters: [],
@@ -19055,6 +19061,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 );
 
             await projectService.buildMergedManifestAdapter({
+                compileSourcesIndividually: false,
                 userUuid: 'user-uuid',
                 projectUuid: 'project-uuid',
                 organizationUuid: 'org-uuid',
@@ -19207,6 +19214,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 const { adapter, failedDbtSourceUuids } =
                     await projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: individual,
                         primary: {
                             ...primary,
                             cachedWarehouse: {
@@ -19342,6 +19350,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 const { adapter } =
                     await projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: individual,
                         primary: {
                             ...primary,
                             cachedWarehouse: {
@@ -19422,6 +19431,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     buildAdapterWithManifest(primaryManifest());
 
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: individual,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -19469,6 +19479,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     }),
                 } as unknown as ProjectAdapter;
                 const build = projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: individual,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -19598,6 +19609,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 const { adapter, failedDbtSourceUuids } =
                     await projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: true,
                         primary: {
                             ...primary,
                             cachedWarehouse: {
@@ -19742,6 +19754,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 const build = projectService.buildMergedManifestAdapter({
                     ...baseArgs,
+                    compileSourcesIndividually: individual,
                     primary: {
                         ...primary,
                         cachedWarehouse: {
@@ -19835,6 +19848,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             const { exploreNaming, failedDbtSourceUuids, connectionWarnings } =
                 await projectService.buildMergedManifestAdapter({
                     ...baseArgs,
+                    compileSourcesIndividually: true,
                     primary: {
                         ...primary,
                         adapter: buildAdapterWithManifest(
@@ -19896,6 +19910,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             const { compiledSources } =
                 await projectService.buildMergedManifestAdapter({
                     ...baseArgs,
+                    compileSourcesIndividually: true,
                     primary: {
                         ...primary,
                         adapter: buildAdapterWithManifest(
@@ -19961,6 +19976,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             await expect(
                 projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: true,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -19997,6 +20013,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             await expect(
                 projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: true,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -20053,6 +20070,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { adapter, connectionWarnings } =
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: true,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -20111,6 +20129,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { adapter } = await projectService.buildMergedManifestAdapter(
                 {
+                    compileSourcesIndividually: false,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -20151,6 +20170,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             );
 
             await projectService.buildMergedManifestAdapter({
+                compileSourcesIndividually: false,
                 userUuid: 'user-uuid',
                 projectUuid: 'project-uuid',
                 organizationUuid: 'org-uuid',
@@ -20234,6 +20254,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             );
 
             const resolved = await projectService.buildMergedManifestAdapter({
+                compileSourcesIndividually: true,
                 userUuid: 'user-uuid',
                 projectUuid: 'project-uuid',
                 organizationUuid: 'org-uuid',
@@ -20340,6 +20361,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             );
 
             const resolved = await projectService.buildMergedManifestAdapter({
+                compileSourcesIndividually: true,
                 userUuid: 'user-uuid',
                 projectUuid: 'project-uuid',
                 organizationUuid: 'org-uuid',
@@ -20569,6 +20591,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 );
                 const resolved =
                     await projectService.buildMergedManifestAdapter({
+                        compileSourcesIndividually: flagOn,
                         userUuid: 'user-uuid',
                         projectUuid: 'project-uuid',
                         organizationUuid: 'org-uuid',
@@ -20751,6 +20774,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             await expect(
                 projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: false,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -20794,6 +20818,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             await expect(
                 projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: false,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -20836,6 +20861,9 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                                     built: ResolveCompileAdapterArgs['primary'],
                                 ) => Promise<T>,
                                 adapters: ProjectAdapter[],
+                                options?: {
+                                    compileSourcesIndividually: boolean;
+                                },
                             ) => Promise<T>;
                         };
                     vi.spyOn(
@@ -20888,11 +20916,13 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         (built) =>
                             projectService.buildMergedManifestAdapter({
                                 ...baseArgs,
+                                compileSourcesIndividually: individual,
                                 primary: built,
                                 sources: [buildSource('source-b')],
                                 manifestFetchAdapters: [],
                             }),
                         [],
+                        { compileSourcesIndividually: individual },
                     );
 
                     if (!individual) {
@@ -20936,6 +20966,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                     const merge = projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: individual,
                         primary: {
                             ...primary,
                             adapter: buildAdapterWithManifest(unsupported),
@@ -21014,6 +21045,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 await expect(
                     internals.compileMultiConnectionProject({
+                        compileSourcesIndividually: true,
                         projectUuid: 'project-uuid',
                         organizationUuid: 'org-uuid',
                         userUuid: 'user-uuid',
@@ -21187,6 +21219,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 const resolved =
                     await projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: flagOn,
                         primary: { ...primary, adapter: ownAdapter },
                         sources,
                     });
@@ -21463,6 +21496,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     const { adapter } =
                         await projectService.buildMergedManifestAdapter({
                             ...baseArgs,
+                            compileSourcesIndividually: true,
                             primary: {
                                 ...primary,
                                 adapter: restorePrimary
@@ -21570,6 +21604,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 const resolved =
                     await projectService.buildMergedManifestAdapter({
                         ...baseArgs,
+                        compileSourcesIndividually: true,
                         primary: {
                             ...primary,
                             cachedWarehouse: {
@@ -21734,6 +21769,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     const resolved =
                         await projectService.buildMergedManifestAdapter({
                             ...baseArgs,
+                            compileSourcesIndividually: true,
                             primary: noneProjectPrimary(none.adapter),
                             sources: [pulledSource, cliSource()],
                         });
@@ -21785,6 +21821,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                     await expect(
                         projectService.buildMergedManifestAdapter({
                             ...baseArgs,
+                            compileSourcesIndividually: true,
                             primary: noneProjectPrimary(none.adapter),
                             sources: [cliSource()],
                         }),
@@ -21814,6 +21851,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 const resolved = await projectService.resolveCompileAdapter({
                     ...baseArgs,
+                    compileSourcesIndividually: true,
                     primary: { ...primary, adapter: none.adapter },
                 });
 
@@ -21850,6 +21888,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 await expect(
                     internals.compileMultiConnectionProject({
+                        compileSourcesIndividually: true,
                         projectUuid: 'project-uuid',
                         organizationUuid: 'org-uuid',
                         userUuid: 'user-uuid',
@@ -21897,6 +21936,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         );
 
         await projectService.buildMergedManifestAdapter({
+            compileSourcesIndividually: false,
             userUuid: 'user-uuid',
             projectUuid: 'project-uuid',
             organizationUuid: 'org-uuid',
@@ -22247,6 +22287,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         };
 
         await projectService.buildMergedManifestAdapter({
+            compileSourcesIndividually: false,
             userUuid: 'user-uuid',
             projectUuid: 'project-uuid',
             organizationUuid: 'org-uuid',
@@ -22269,17 +22310,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             manifestFetchAdapters: [],
         });
 
-        expect(getFlag.mock.calls).toEqual([
-            [
-                {
-                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                    user: {
-                        userUuid: 'user-uuid',
-                        organizationUuid: 'org-uuid',
-                    },
-                },
-            ],
-        ]);
+        expect(getFlag).not.toHaveBeenCalled();
         expect(projectModel.getSummary).not.toHaveBeenCalled();
         expect(buildSourceAdapter).toHaveBeenCalledTimes(2);
         expect(buildSourceAdapter).toHaveBeenNthCalledWith(
@@ -22416,6 +22447,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { stagedMergedManifest, failedDbtSourceUuids } =
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: false,
                     jobUuid: 'job-uuid',
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
@@ -22600,6 +22632,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 const { failedDbtSourceUuids } =
                     await projectService.buildMergedManifestAdapter({
+                        compileSourcesIndividually: true,
                         jobUuid: 'job-uuid',
                         userUuid: 'user-uuid',
                         projectUuid: 'project-uuid',
@@ -22697,6 +22730,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { failedDbtSourceUuids } =
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: false,
                     jobUuid: 'job-uuid',
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
@@ -22784,6 +22818,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
                 const { adapter, failedDbtSourceUuids } =
                     await projectService.buildMergedManifestAdapter({
+                        compileSourcesIndividually: true,
                         userUuid: 'user-uuid',
                         projectUuid: 'project-uuid',
                         organizationUuid: 'org-uuid',
@@ -22956,6 +22991,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { adapter, failedDbtSourceUuids } =
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: true,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',
@@ -23021,6 +23057,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
             const { adapter, failedDbtSourceUuids } =
                 await projectService.buildMergedManifestAdapter({
+                    compileSourcesIndividually: true,
                     jobUuid: 'job-uuid',
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
@@ -23084,6 +23121,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
 
         const { stagedMergedManifest } =
             await projectService.buildMergedManifestAdapter({
+                compileSourcesIndividually: false,
                 userUuid: 'user-uuid',
                 projectUuid: 'project-uuid',
                 organizationUuid: 'org-uuid',
@@ -24602,6 +24640,30 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         );
         expect(persistedManifest).toBeDefined();
     });
+
+    it.each(['compileProject', 'testAndCompileProject'] as const)(
+        '%s resolves individual source compilation once per job',
+        async (method) => {
+            const service = buildCompilationBoundaryService();
+
+            await service[method](
+                compileUser,
+                'projectUuid',
+                RequestMethod.WEB_APP,
+                'compile-job-uuid',
+            );
+
+            expect(
+                vi
+                    .mocked(service.featureFlagModel.get)
+                    .mock.calls.filter(
+                        ([{ featureFlagId }]) =>
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    ),
+            ).toHaveLength(1);
+        },
+    );
 
     it('BC-7: refresh publishes the staged manifest only after cache completion', async () => {
         let cacheCompleted = false;
@@ -29527,6 +29589,7 @@ describe('compile adapter connection credentials', () => {
             method: RequestMethod,
             projectUuid: null,
             projectOrganizationUuid: null,
+            compileSourcesIndividually?: boolean,
         ) => Promise<{ lease: WarehouseConnectionLease }>;
     };
 
@@ -29763,6 +29826,7 @@ describe('compile adapter connection credentials', () => {
                 RequestMethod.WEB_APP,
                 'project-uuid' as unknown as null,
                 'org-uuid' as unknown as null,
+                individual,
             );
             await tested.lease.release();
             expect(vi.mocked(testedAdapter.test).mock.calls).toEqual([
@@ -29883,6 +29947,7 @@ describe('compile adapter connection credentials', () => {
             async (connection) => {
                 const derive = vi.spyOn(connection, 'deriveClient');
                 await service.buildMergedManifestAdapter({
+                    compileSourcesIndividually: false,
                     userUuid: 'user-uuid',
                     projectUuid: 'project-uuid',
                     organizationUuid: 'org-uuid',

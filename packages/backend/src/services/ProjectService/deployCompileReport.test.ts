@@ -1,4 +1,5 @@
 import {
+    DbtProjectType,
     FeatureFlags,
     ProjectType,
     WarehouseTypes,
@@ -17,6 +18,12 @@ const deployedExplore = (name: string): Explore => ({
 
 const setup = (connectionRoute: 'single' | 'multi') => {
     const saved = vi.fn(async (_args: Record<string, unknown>) => 'job');
+    const getFlag = vi.fn(
+        async ({ featureFlagId }: { featureFlagId: string }) => ({
+            id: featureFlagId,
+            enabled: featureFlagId === FeatureFlags.IndividualDbtSourceCompile,
+        }),
+    );
     const service = new ProjectService({
         lightdashConfig: lightdashConfigMock,
         projectModel: {
@@ -25,6 +32,10 @@ const setup = (connectionRoute: 'single' | 'multi') => {
                 projectUuid: 'project',
                 organizationUuid: 'organization',
                 type: ProjectType.DEFAULT,
+            }),
+            get: vi.fn().mockResolvedValue({
+                organizationUuid: 'organization',
+                dbtConnection: { type: DbtProjectType.NONE },
             }),
             hasExploreNameAllocations: vi.fn().mockResolvedValue(false),
             assertSourceDeployOwnership: vi.fn(),
@@ -57,11 +68,7 @@ const setup = (connectionRoute: 'single' | 'multi') => {
         },
         warehouseConnectionModel: {},
         featureFlagModel: {
-            get: vi.fn(async ({ featureFlagId }) => ({
-                id: featureFlagId,
-                enabled:
-                    featureFlagId === FeatureFlags.IndividualDbtSourceCompile,
-            })),
+            get: getFlag,
         },
     } as unknown as ConstructorParameters<typeof ProjectService>[0]);
     Object.assign(service.multiConnectionCompiler, {
@@ -84,7 +91,7 @@ const setup = (connectionRoute: 'single' | 'multi') => {
         },
         'saveExploresAndIndexCatalog',
     ).mockImplementation(saved);
-    return { service, saved };
+    return { service, saved, getFlag };
 };
 
 describe('the deploy that the compile log records', () => {
@@ -128,5 +135,27 @@ describe('the deploy that the compile log records', () => {
         expect(saved).toHaveBeenCalledWith(
             expect.objectContaining({ deploy: { complete: false } }),
         );
+    });
+
+    test('uses the deploy flag value when a CLI-only project needs source selection advice', async () => {
+        const { service, getFlag } = setup('multi');
+
+        await expect(
+            service.saveDeployExplores({
+                userUuid: 'user',
+                projectUuid: 'project',
+                explores: [],
+                compilationSource: 'cli_deploy',
+                complete: true,
+                cliDeploy: { sourceUuid: null, target: null },
+            }),
+        ).rejects.toThrow('the upload contains no explores');
+
+        expect(
+            getFlag.mock.calls.filter(
+                ([{ featureFlagId }]) =>
+                    featureFlagId === FeatureFlags.IndividualDbtSourceCompile,
+            ),
+        ).toHaveLength(1);
     });
 });

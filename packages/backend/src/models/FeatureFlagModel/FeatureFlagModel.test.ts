@@ -1023,6 +1023,65 @@ describe('organization flag deployment defaults', () => {
     });
 });
 
+describe('individual dbt source compile', () => {
+    const featureFlagId = FeatureFlags.IndividualDbtSourceCompile;
+
+    it.each([false, true])(
+        'uses the organization override %s for users and background work',
+        async (enabled) => {
+            const model = buildModel(
+                { previewFeatureFlags: { enabled: false } },
+                buildFakeDatabase({
+                    flag: { default_enabled: false },
+                    userOverride: { enabled: !enabled },
+                    orgOverride: {
+                        organization_uuid: dbUser.organizationUuid,
+                        enabled,
+                    },
+                }),
+            );
+
+            await expect(
+                model.get({ featureFlagId, user: dbUser }),
+            ).resolves.toEqual({ id: featureFlagId, enabled });
+            await expect(
+                model.get({
+                    featureFlagId,
+                    user: { organizationUuid: dbUser.organizationUuid },
+                }),
+            ).resolves.toEqual({ id: featureFlagId, enabled });
+        },
+    );
+
+    it('requires explicit enablement in previews and accepts organization and ENV opt-ins', async () => {
+        const rows: FakeRows = {};
+        const config = { previewFeatureFlags: { enabled: true } };
+        const database = buildFakeDatabase(rows);
+        const model = buildModel(config, database);
+        const args = { featureFlagId, user: dbUser };
+
+        await expect(model.get(args)).resolves.toEqual({
+            id: featureFlagId,
+            enabled: false,
+        });
+        rows.flag = { default_enabled: null };
+        rows.orgOverride = { enabled: true };
+        await expect(model.get(args)).resolves.toEqual({
+            id: featureFlagId,
+            enabled: true,
+        });
+        delete rows.orgOverride;
+        const operatorEnabled = buildModel(
+            { ...config, enabledFeatureFlags: new Set([featureFlagId]) },
+            database,
+        );
+        await expect(operatorEnabled.get(args)).resolves.toEqual({
+            id: featureFlagId,
+            enabled: true,
+        });
+    });
+});
+
 describe('mobile app access', () => {
     const productionConfig: Partial<LightdashConfig> = {
         previewFeatureFlags: { enabled: false },

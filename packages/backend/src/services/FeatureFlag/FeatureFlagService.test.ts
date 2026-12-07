@@ -1,6 +1,7 @@
 import { Ability } from '@casl/ability';
 import {
     ALL_FEATURE_FLAG_IDS,
+    FeatureFlags,
     OrganizationMemberRole,
     type AnonymousAccount,
     type PossibleAbilities,
@@ -161,24 +162,29 @@ describe('FeatureFlagService', () => {
     });
 
     describe('preview flag management', () => {
-        it('upserts an organization override and returns the resolved flag', async () => {
-            const { service, upsertOrganizationOverride } = buildService({
-                previewFeatureFlagsEnabled: true,
-            });
+        it.each(['enable-data-apps', FeatureFlags.IndividualDbtSourceCompile])(
+            'upserts an organization override and returns the resolved value for %s',
+            async (featureFlagId) => {
+                const { service, upsertOrganizationOverride } = buildService({
+                    previewFeatureFlagsEnabled: true,
+                });
 
-            await expect(
-                service.setOrganizationOverride({
-                    account: buildAccount(adminAbility()),
-                    featureFlagId: 'enable-data-apps',
-                    enabled: false,
-                }),
-            ).resolves.toEqual({ id: 'enable-data-apps', enabled: true });
-            expect(upsertOrganizationOverride).toHaveBeenCalledExactlyOnceWith(
-                'enable-data-apps',
-                organizationUuid,
-                false,
-            );
-        });
+                await expect(
+                    service.setOrganizationOverride({
+                        account: buildAccount(adminAbility()),
+                        featureFlagId,
+                        enabled: false,
+                    }),
+                ).resolves.toEqual({ id: featureFlagId, enabled: true });
+                expect(
+                    upsertOrganizationOverride,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    featureFlagId,
+                    organizationUuid,
+                    false,
+                );
+            },
+        );
 
         it('deletes an organization override', async () => {
             const { service, deleteOrganizationOverride } = buildService({

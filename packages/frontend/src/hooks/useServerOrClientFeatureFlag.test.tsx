@@ -1,3 +1,4 @@
+import { FeatureFlags } from '@lightdash/common';
 import {
     focusManager,
     QueryClient,
@@ -6,6 +7,7 @@ import {
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { useIndividualDbtSourceCompileEnabled } from './useIndividualDbtSourceCompileEnabled';
 import {
     refetchFeatureFlags,
     useServerFeatureFlag,
@@ -92,5 +94,32 @@ describe('useServerFeatureFlag', () => {
 
         await waitFor(() => expect(result.current.data?.enabled).toBe(true));
         focusManager.setFocused(undefined);
+    });
+});
+
+describe('useIndividualDbtSourceCompileEnabled', () => {
+    it.each([false, true])('uses the server value %s', async (enabled) => {
+        const id = FeatureFlags.IndividualDbtSourceCompile;
+        const queryClient = createQueryClient();
+        mockApi.mockResolvedValueOnce({ id, enabled });
+
+        const { result } = renderHook(useIndividualDbtSourceCompileEnabled, {
+            wrapper: createWrapper(queryClient),
+        });
+
+        await waitFor(() =>
+            expect(queryClient.getQueryData(['feature-flag', id])).toEqual({
+                id,
+                enabled,
+            }),
+        );
+        await waitFor(() => expect(result.current).toBe(enabled));
+        expect(mockApi).toHaveBeenCalledWith(
+            expect.objectContaining({
+                method: 'GET',
+                url: `/feature-flag/${id}`,
+                version: 'v2',
+            }),
+        );
     });
 });

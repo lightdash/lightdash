@@ -829,6 +829,7 @@ describe('compile credential resolution', () => {
                 actor,
                 (primary) =>
                     probe.compileMultiConnectionProject({
+                        compileSourcesIndividually: false,
                         projectUuid: f.project.projectUuid,
                         organizationUuid: actor.organizationUuid,
                         userUuid: user.userUuid,
