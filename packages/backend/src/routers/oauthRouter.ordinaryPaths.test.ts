@@ -182,6 +182,7 @@ it.each(clients)(
                                     method: post ? 'POST' : 'GET',
                                     headers: {
                                         'content-type': 'application/json',
+                                        origin: 'https://instance.example',
                                         'x-signed-out': String(
                                             scenario === 'signed-out',
                                         ),
