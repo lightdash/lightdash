@@ -100,6 +100,11 @@ export async function runRotationCli(
         log(
             `  ${result.table}: total=${result.total} active=${result.active} fallback=[${result.fallback.join(', ')}] legacySha256=${result.legacySha256} unknown=${result.unknown}`,
         );
+        result.pendingFallback.forEach((pending) => {
+            log(
+                `    fallback[${pending.fallbackIndex}] ${result.table} ${pending.primaryKey} owner=${pending.ownerUserUuid ?? 'unknown'} lastUsedAt=${pending.lastUsedAt ? new Date(pending.lastUsedAt).toISOString() : 'never'} expiresAt=${pending.expiresAt ? new Date(pending.expiresAt).toISOString() : 'never'}${pending.expired ? ' (expired)' : ''} description=${JSON.stringify(pending.description ?? '')}`,
+            );
+        });
     });
 
     if (report.blockers.length > 0) {

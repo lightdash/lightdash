@@ -74,10 +74,11 @@ re-encrypts fallback-encrypted values with the active secret:
   against concurrent workers.
 - PAT and service-account hashes are classified as active, per-fallback,
   legacy sha256, or unknown. The command never rewrites token hashes: the
-  plaintext token is not stored and cannot be re-hashed offline. Hashes
-  produced under a fallback keep verifying only while that fallback stays
-  configured; the affected credentials must be reissued or revoked before
-  the fallback is removed.
+  plaintext token is not stored and cannot be re-hashed offline. Instead,
+  tokens **re-key on use** (see below). Every token still hashed under a
+  fallback is listed with its owner, last use, expiry and description, so
+  operators know which credentials have not migrated yet. Expired tokens are
+  listed but do not block removal.
 - Signed download links are not scanned or reported: a link stops working
   once the secret that signed it is no longer in the configured secrets.
   Links are time-bounded (default expiry 3 days via
@@ -87,6 +88,79 @@ re-encrypts fallback-encrypted values with the active secret:
 - Unreadable values (decryptable by no configured secret) are reported with
   their primary keys, never modified or deleted, and cause a non-zero exit
   after the full report completes.
+
+### Registered ciphertext
+
+The command re-encrypts these fields (`registry.ts`). Tables absent on an
+instance (EE-only or dormant) are skipped.
+
+| Table | Columns |
+| --- | --- |
+| `credentials` | `encrypted_secrets` |
+| `credential_token_state` | `encrypted_refresh_token` |
+| `organization_snowflake_agent_clients` | `encrypted_client_secret` |
+| `ai_service_account_credentials` | `encrypted_credentials` |
+| `projects` | `dbt_connection` |
+| `warehouse_credentials` | `encrypted_credentials` |
+| `warehouse_connections` | `encrypted_credentials` |
+| `organization_warehouse_credentials` | `warehouse_connection` |
+| `user_warehouse_credentials` | `encrypted_credentials` |
+| `project_dbt_sources` | `dbt_connection` |
+| `warehouse_connect_codes` | `encrypted_credentials` |
+| `ssh_key_pairs` | `private_key` |
+| `github_app_installations` | `encrypted_installation_id` |
+| `gitlab_app_installations` | `encrypted_installation_id` |
+| `linear_app_installations` | `encrypted_installation_id`, `encrypted_access_token`, `encrypted_refresh_token`, `encrypted_linear_client_secret` |
+| `jira_app_installations` | `encrypted_oauth_client_secret`, `encrypted_access_token`, `encrypted_refresh_token` |
+| `git_user_credentials` | `encrypted_auth_token`, `encrypted_refresh_token` |
+| `user_oauth_grants` | `encrypted_refresh_token` |
+| `organization_sso_configurations` | `config` |
+| `embedding` | `encoded_secret` |
+| `managed_agent_settings` | `service_account_token` |
+| `mobile_push_installations` | `encrypted_device_token`, `encrypted_push_to_start_token` |
+| `ai_agent_live_activities` | `encrypted_push_token` |
+| `ai_mcp_server_credential` | `encrypted_credentials` |
+| `ai_organization_settings` | `encrypted_provider_api_keys` |
+| `ai_organization_provider_credential` | `encrypted_config` |
+| `external_connection_secrets` | `encrypted_payload` |
+| `external_source_credentials` | `encrypted_refresh_token` |
+| `dbt_cloud_integrations` | `service_token` (dormant legacy field) |
+
+Every other `bytea` column is declared non-secret in
+`NON_SECRET_BINARY_COLUMNS`, and a real-schema test fails when a column is
+in neither list.
+
+Not covered, by design: short-lived ciphertext held in the session store
+during an OAuth install (Jira and Linear client secrets, pending Google live
+source tokens). It is written with the active secret, read back within the
+same browser flow, and expires with the session; an install in flight across
+fallback removal must be restarted.
+
+### Token re-key on use
+
+PAT and service-account hashes are `bcrypt(token, salt derived from the
+secret)`, and the plaintext is never stored. When a token authenticates
+through a fallback-secret hash or a legacy sha256 hash, the request rewrites
+its stored hash to the active-secret hash:
+
+- The update is a compare-and-swap on the previous hash value. A concurrent
+  re-key, rotation or revocation wins; the request still authenticates.
+- It is best-effort: a failed update is logged and never fails the request.
+  The token keeps verifying through the fallback and retries on its next use.
+- Lookups that miss on the active hash query the active and every fallback
+  hash together, so a token re-keyed by a concurrent request between the two
+  lookups still matches.
+- With the PAT session cache enabled (`EXPERIMENTAL_CACHE`), a cached token
+  skips the lookup for up to 30 seconds and re-keys on the next uncached use.
+- During the mixed-replica window of a rollout, replicas with opposite
+  orderings may re-key a token back and forth. Both hashes verify on every
+  replica, and the token settles on the new secret once the rollout
+  completes.
+
+Tokens used at least once while the old secret is still a fallback migrate
+themselves. Tokens **not used during that window** cannot be migrated: they
+must be reissued (rotated by their owner) or revoked before the fallback is
+removed, or they stop working.
 
 The command prints an explicit blocker list. **A successful exit does not
 mean the old secret can be removed** — only an empty blocker list plus the
@@ -142,12 +216,12 @@ Remove the old fallback only when **all** of the following hold:
 - The final dry run reports **zero fallback-encrypted ciphertext**, **zero
   unreadable ciphertext**, **zero concurrent skips**, and **zero eligible
   fallback-encrypted queued jobs**.
-- **Zero PAT or service-account hashes** are classified under the old
-  fallback. Token hashes never converge on their own: every credential the
-  dry run reports under the old fallback must be reissued (rotated by its
-  owner) or revoked, and that decision recorded. A token whose hash still
-  depends on the old secret stops working the moment the old secret is
-  removed.
+- **Zero unexpired PAT or service-account hashes** are classified under
+  the old fallback. Active tokens re-key on their next use; the dry run lists
+  the ones that have not, with owner and last use. Contact the owners, or
+  reissue (rotate) or revoke those credentials, and record the decision. A
+  token whose hash still depends on the old secret stops working the moment
+  the old secret is removed.
 - At least the configured session-cookie lifetime (`COOKIES_MAX_AGE_HOURS`,
   default 24h) has elapsed since the rollout-completion timestamp, so no
   valid session cookie signed with the old secret remains.
@@ -201,12 +275,12 @@ surfaces.
 - The PAT session cache keys entries by the active secret, so cached entries
   from before the rollout simply miss after it; no cache flush is needed.
 - A credential whose hash still derives from the old secret pays an extra
-  hashing round on every authentication for as long as the fallback is
-  configured. Reissue high-traffic tokens early in the overlap window
-  rather than leaving them on the blocker list.
+  hashing round on its first authentication after the rollout, then re-keys
+  to the active secret.
 - Legacy sha256 token hashes (from very old Lightdash versions) do not
   depend on `LIGHTDASH_SECRET`. They are reported separately and do not
-  block removal; they keep verifying regardless of rotation.
+  block removal; they keep verifying regardless of rotation and re-key to
+  the active secret on use.
 - Embed JWTs are signed with per-project embed secrets and are unaffected,
   except that the stored embed secret itself is registered ciphertext and is
   migrated by the command like any other field.

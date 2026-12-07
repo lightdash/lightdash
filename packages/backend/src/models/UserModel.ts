@@ -66,7 +66,10 @@ import {
     DbPasswordLoginIn,
     PasswordLoginTableName,
 } from '../database/entities/passwordLogins';
-import { DbPersonalAccessToken } from '../database/entities/personalAccessTokens';
+import {
+    DbPersonalAccessToken,
+    PersonalAccessTokenTableName,
+} from '../database/entities/personalAccessTokens';
 import { ProjectGroupAccessCustomRolesTableName } from '../database/entities/projectGroupAccessCustomRoles';
 import { ProjectMembershipCustomRolesTableName } from '../database/entities/projectMembershipCustomRoles';
 import { ProjectMembershipsTableName } from '../database/entities/projectMemberships';
@@ -83,8 +86,11 @@ import {
 } from '../database/entities/users';
 import { UserWarehouseCredentialsTableName } from '../database/entities/userWarehouseCredentials';
 import Logger from '../logging/logger';
-import { deprecatedHash, hashWithSecret } from '../utils/hash';
 import { getMissingUserNames } from '../utils/missingUserNames';
+import {
+    findByTokenHashWithKeyring,
+    reKeyTokenHash,
+} from '../utils/tokenHashKeyring';
 import {
     CachedPatSessionUser,
     PatSessionCache,
@@ -2042,43 +2048,22 @@ export class UserModel {
                     '*',
                     'organizations.created_at as organization_created_at',
                 );
-        // Active bcrypt and legacy sha256 hashes cover every non-rotation
-        // deployment with a single bcrypt operation; fallback bcrypt hashes
-        // are only derived after a miss — concurrently (config caps fallbacks
-        // at three) — and matched with one grouped query that prefers the
-        // earliest configured fallback.
-        const activeTokenHash = await hashWithSecret(
+        const match = await findByTokenHashWithKeyring(
             token,
-            this.lightdashConfig.lightdashSecrets.active,
+            this.lightdashConfig.lightdashSecrets,
+            findRowByTokenHashes,
         );
-        const activeRows = await findRowByTokenHashes([
-            activeTokenHash,
-            deprecatedHash(token),
-        ]);
-        let row: (typeof activeRows)[number] | undefined = activeRows[0];
-        if (row === undefined) {
-            const { fallbacks } = this.lightdashConfig.lightdashSecrets;
-            if (fallbacks.length > 0) {
-                const fallbackTokenHashes = await Promise.all(
-                    fallbacks.map((fallbackSecret) =>
-                        hashWithSecret(token, fallbackSecret),
-                    ),
-                );
-                const fallbackRows =
-                    await findRowByTokenHashes(fallbackTokenHashes);
-                row = fallbackTokenHashes
-                    .map((fallbackTokenHash) =>
-                        fallbackRows.find(
-                            (fallbackRow) =>
-                                fallbackRow.token_hash === fallbackTokenHash,
-                        ),
-                    )
-                    .find((match) => match !== undefined);
-            }
-        }
-        if (row === undefined) {
+        if (match === undefined) {
             return undefined;
         }
+        const { row } = match;
+        await reKeyTokenHash(this.database, {
+            table: PersonalAccessTokenTableName,
+            primaryKeyColumn: 'personal_access_token_uuid',
+            primaryKey: row.personal_access_token_uuid,
+            previousTokenHash: row.token_hash,
+            activeTokenHash: match.activeTokenHash,
+        });
         const { abilityBuilder, lightdashUser } =
             await this.generateUserAbilityBuilder(row);
 

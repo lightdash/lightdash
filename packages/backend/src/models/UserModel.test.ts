@@ -1952,6 +1952,7 @@ describe('UserModel', () => {
 
         it('matches a legacy sha256 hash without extra bcrypt work', async () => {
             tracker.on.select('users').responseOnce([patRow('sha256:token')]);
+            tracker.on.update('personal_access_tokens').responseOnce(1);
 
             const result =
                 await createPatUserModel().findSessionUserByPersonalAccessToken(
@@ -1967,6 +1968,7 @@ describe('UserModel', () => {
             tracker.on
                 .select('users')
                 .responseOnce([patRow('bcrypt:old secret:token')]);
+            tracker.on.update('personal_access_tokens').responseOnce(1);
 
             const result =
                 await createPatUserModel().findSessionUserByPersonalAccessToken(
@@ -1996,6 +1998,7 @@ describe('UserModel', () => {
                     patRow('bcrypt:older secret:token', 'older-pat-uuid'),
                     patRow('bcrypt:old secret:token', 'old-pat-uuid'),
                 ]);
+            tracker.on.update('personal_access_tokens').responseOnce(1);
 
             const result =
                 await createPatUserModel().findSessionUserByPersonalAccessToken(
@@ -2022,6 +2025,56 @@ describe('UserModel', () => {
                 ['token', 'older secret'],
             ]);
             expect(tracker.history.select).toHaveLength(2);
+        });
+
+        it('re-keys a fallback match to the active hash with a compare-and-swap', async () => {
+            tracker.on.select('users').responseOnce([]);
+            tracker.on
+                .select('users')
+                .responseOnce([patRow('bcrypt:old secret:token')]);
+            tracker.on.update('personal_access_tokens').responseOnce(1);
+
+            const result =
+                await createPatUserModel().findSessionUserByPersonalAccessToken(
+                    'token',
+                );
+
+            expect(result?.data.personalAccessToken.uuid).toEqual('pat-uuid');
+            expect(tracker.history.update).toHaveLength(1);
+            expect(tracker.history.update[0].sql).toContain(
+                '"personal_access_token_uuid" = $2',
+            );
+            expect(tracker.history.update[0].bindings).toEqual([
+                'bcrypt:new secret:token',
+                'pat-uuid',
+                'bcrypt:old secret:token',
+            ]);
+        });
+
+        it('does not rewrite an active-hash match', async () => {
+            tracker.on
+                .select('users')
+                .responseOnce([patRow('bcrypt:new secret:token')]);
+
+            await createPatUserModel().findSessionUserByPersonalAccessToken(
+                'token',
+            );
+
+            expect(tracker.history.update).toHaveLength(0);
+        });
+
+        it('authenticates when the re-key fails', async () => {
+            tracker.on.select('users').responseOnce([patRow('sha256:token')]);
+            tracker.on
+                .update('personal_access_tokens')
+                .simulateErrorOnce('connection lost');
+
+            const result =
+                await createPatUserModel().findSessionUserByPersonalAccessToken(
+                    'token',
+                );
+
+            expect(result?.data.personalAccessToken.uuid).toEqual('pat-uuid');
         });
     });
 });
