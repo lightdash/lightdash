@@ -1,3 +1,11 @@
+## [3.546.1](https://github.com/lightdash/lightdash/compare/3.546.0...3.546.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **bigquery:** validate connection settings in all client paths ([#34365](https://github.com/lightdash/lightdash/issues/34365)) ([f27abf8](https://github.com/lightdash/lightdash/commit/f27abf88a112f516169443e21f50027cfbb63a42))
+* **duckdb:** apply storage-only session settings to compose queries ([#34366](https://github.com/lightdash/lightdash/issues/34366)) ([c2e4f10](https://github.com/lightdash/lightdash/commit/c2e4f10a7dc4dc840fdc9695cb8791f8197995ee))
+
 # [3.546.0](https://github.com/lightdash/lightdash/compare/3.545.0...3.546.0) (2026-12-06)
 
 
