@@ -482,9 +482,8 @@
             }
         },
         "signup-requires-work-email": {
-            "reason": "Creating an account now needs a work email by default: a sign-up without an invite from an address on a consumer email provider (gmail.com, outlook.com and similar) is refused with 403 \"Please use your work email\", on the sign-up form, POST /api/v1/user and a first single sign-on. Invited people and existing accounts are not affected.",
-            "requiredStop": false,
-            "migration": "Set AUTH_REQUIRE_WORK_EMAIL_SIGNUP=false to keep letting people create accounts with personal email addresses."
+            "reason": "Creating an account now needs a work email by default: a sign-up without an invite from an address on a consumer email provider (gmail.com, outlook.com and similar) is refused with 403 \"Please use your work email\", on the sign-up form, POST /api/v1/user and a first single sign-on. Invited people and existing accounts are not affected. Set AUTH_REQUIRE_WORK_EMAIL_SIGNUP=false to keep letting people create accounts with personal email addresses.",
+            "requiredStop": false
         }
     }
 }
