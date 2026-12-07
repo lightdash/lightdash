@@ -2147,6 +2147,8 @@ export type SlackConfig = {
     linkShareImagePreviewEnabled: boolean;
 };
 export type HeadlessBrowserConfig = {
+    // Kill switch for every feature that renders through the headless browser.
+    disabled: boolean;
     host?: string;
     port?: string;
     internalLightdashHost: string;
@@ -3933,6 +3935,7 @@ export const parseConfig = (): LightdashConfig => {
         enableImprovedExcelDates:
             process.env.LIGHTDASH_ENABLE_IMPROVED_EXCEL_DATES === 'true',
         headlessBrowser: {
+            disabled: process.env.HEADLESS_BROWSER_DISABLED !== 'false',
             port: process.env.HEADLESS_BROWSER_PORT,
             host: process.env.HEADLESS_BROWSER_HOST,
             internalLightdashHost:

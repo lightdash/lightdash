@@ -42,6 +42,7 @@ import { type UserModel } from '../../models/UserModel';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { HeadlessBrowserDisabledError } from './headlessBrowserKillSwitch';
 import {
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
@@ -399,6 +400,28 @@ describe('UnfurlService', () => {
             expect(getUserCookie).not.toHaveBeenCalled();
         });
 
+        it('refuses embed exports without touching the browser when the kill switch is on', async () => {
+            const service = createService({
+                dashboardModel: {
+                    getByIdOrSlug: vi.fn().mockResolvedValue(dashboard),
+                },
+                headlessBrowser: {
+                    disabled: true,
+                    host: 'headless-browser',
+                    browserEndpoint: 'ws://headless-browser:3000',
+                    maxScreenshotRetries: 1,
+                },
+            });
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.exportEmbedDashboardImage(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
+        });
+
         it('returns an expiring storage URL for images, not a preview link', async () => {
             const { service } = setup();
             vi.spyOn(
@@ -436,6 +459,46 @@ describe('UnfurlService', () => {
                     projectUuid: '33333333-3333-4333-8333-333333333333',
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+    });
+
+    describe('headless browser kill switch', () => {
+        it('refuses app captures and browser sign-in before any work', async () => {
+            const createLoginGrant = vi.fn();
+            const service = createService({
+                headlessBrowser: {
+                    disabled: true,
+                    host: 'headless-browser',
+                    browserEndpoint: 'ws://headless-browser:3000',
+                },
+            });
+            Object.assign(service, {
+                headlessBrowserLoginGrantModel: { createLoginGrant },
+            });
+
+            await expect(
+                service.captureAppDeliveryManifest({
+                    url: 'https://app.lightdash.cloud/minimal',
+                    authUserUuid: 'user-uuid',
+                }),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.unfurlAppPdf({
+                    minimalUrl: 'https://app.lightdash.cloud/minimal',
+                    appName: 'App',
+                    authUserUuid: 'user-uuid',
+                    imageId: 'image-id',
+                }),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                (
+                    service as unknown as {
+                        getUserCookie: (userUuid: string) => Promise<string>;
+                    }
+                ).getUserCookie('user-uuid'),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            expect(createLoginGrant).not.toHaveBeenCalled();
+            expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
         });
     });
 

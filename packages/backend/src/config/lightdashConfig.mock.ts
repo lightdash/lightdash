@@ -408,6 +408,7 @@ export const lightdashConfigMock: LightdashConfig = {
         },
     },
     headlessBrowser: {
+        disabled: false,
         internalLightdashHost: 'https://test.lightdash.cloud',
         internalLightdashHostIgnoreHttpsErrors: false,
         browserEndpoint: 'ws://headless-browser:3000',

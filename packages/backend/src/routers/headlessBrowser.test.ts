@@ -14,6 +14,7 @@ import { once } from 'node:events';
 import { request, type Server } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { Passport } from 'passport';
+import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
@@ -328,6 +329,24 @@ describe('POST /api/v1/headless-browser/login', () => {
 
     afterEach(() => {
         server.close();
+    });
+
+    it('refuses to sign the browser in while the kill switch is on', async () => {
+        lightdashConfigMock.headlessBrowser.disabled = true;
+        try {
+            const response = await send(
+                origin,
+                'POST',
+                '/api/v1/headless-browser/login',
+                { body: { token: fixture.grantLogin(SA_USER_UUID) } },
+            );
+            expect(response.status).toBe(503);
+            expect(response.body).toEqual({
+                name: 'HeadlessBrowserDisabledError',
+            });
+        } finally {
+            lightdashConfigMock.headlessBrowser.disabled = false;
+        }
     });
 
     it('lets an inactive service-account row in with only its scoped abilities, the same as the bearer path', async () => {
