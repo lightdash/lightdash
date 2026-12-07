@@ -1,3 +1,10 @@
+# [3.547.0](https://github.com/lightdash/lightdash/compare/3.546.1...3.547.0) (2026-12-07)
+
+
+### Features
+
+* **backend:** complete LIGHTDASH_SECRET rotation support ([#34367](https://github.com/lightdash/lightdash/issues/34367)) ([538cbc7](https://github.com/lightdash/lightdash/commit/538cbc74fb1e3ee528d351d4245c39cba6703f6d))
+
 ## [3.546.1](https://github.com/lightdash/lightdash/compare/3.546.0...3.546.1) (2026-12-07)
 
 
