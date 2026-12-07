@@ -1241,6 +1241,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             !this.logger ||
             !this.enableQueryProfiling ||
             this.embeddedConfig ||
+            // DuckLake sessions cannot write outside their storage
+            this.ducklakeConfig ||
             this.isMotherduck()
         ) {
             return undefined;

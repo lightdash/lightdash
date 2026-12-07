@@ -187,6 +187,38 @@ describe('DuckLake sessions', () => {
         },
     );
 
+    it('runs a profiling client on a lake another client has already opened', async () => {
+        await createClient(DucklakeCatalogType.SQLITE).runQuery(
+            'SELECT n FROM lake.orders',
+        );
+        const client = new DuckdbWarehouseClient(
+            {
+                type: WarehouseTypes.DUCKDB,
+                connectionType: DuckdbConnectionType.DUCKLAKE,
+                schema: 'main',
+                catalogAlias: 'lake',
+                catalog: {
+                    type: DucklakeCatalogType.SQLITE,
+                    path: path.join(directory, 'catalog.sqlite'),
+                },
+                dataPath: {
+                    type: DucklakeDataPathType.LOCAL,
+                    path: path.join(directory, 'data'),
+                },
+            },
+            {
+                sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
+                allowDucklakeServerFiles: true,
+                logger: { info: vi.fn() },
+                enableQueryProfiling: true,
+                onQueryProfile: vi.fn(),
+            },
+        );
+        clients.push(client);
+        const { rows } = await client.runQuery('SELECT n FROM lake.orders');
+        expect(rows).toHaveLength(2);
+    });
+
     it('reads a local data path under the home directory', async () => {
         // A replacement pattern in the path must stay literal
         const home = path.join(directory, 'home$&');
