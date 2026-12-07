@@ -1,3 +1,10 @@
+# [3.548.0](https://github.com/lightdash/lightdash/compare/3.547.5...3.548.0) (2026-12-07)
+
+
+### Features
+
+* add flag to block personal email self-serve sign-up ([#34380](https://github.com/lightdash/lightdash/issues/34380)) ([80310f8](https://github.com/lightdash/lightdash/commit/80310f833bb26ff056b60162bd7f006419271596))
+
 ## [3.547.5](https://github.com/lightdash/lightdash/compare/3.547.4...3.547.5) (2026-12-07)
 
 
