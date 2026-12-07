@@ -1,3 +1,10 @@
+## [3.549.2](https://github.com/lightdash/lightdash/compare/3.549.1...3.549.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **warehouses:** tighten DuckLake connection settings ([#34384](https://github.com/lightdash/lightdash/issues/34384)) ([7c661ac](https://github.com/lightdash/lightdash/commit/7c661aca8c67a3fb133517367b01c9b1e46fa28e))
+
 ## [3.549.1](https://github.com/lightdash/lightdash/compare/3.549.0...3.549.1) (2026-12-07)
 
 
