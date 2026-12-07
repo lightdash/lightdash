@@ -47,10 +47,12 @@ import {
     resolveEmbeddedBundleDatabasePath,
 } from './duckdbEmbeddedBundle';
 import {
+    BLOCKED_FUNCTION_PATTERN,
+    DENIED_FUNCTION_NAMES,
     DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN,
     STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
     USER_TABLE_FUNCTION_PATTERN,
-} from './duckdbTableFunctions';
+} from './duckdbFunctions';
 import { classifyMotherduckError } from './MotherduckErrorClassifier';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 import WarehouseBaseClient from './WarehouseBaseClient';
@@ -541,12 +543,6 @@ const BLOCKED_STATEMENT_TYPES_INTERNAL_SQL = new Set([
     25, // ATTACH
     26, // DETACH
 ]);
-
-// `\s*"?\s*\(` also catches quoted-identifier calls (`"read_json"(...)`), which
-// DuckDB resolves to the same function; `\b` already covers schema-qualified
-// calls (`main.read_json(...)`) since `.` and `"` are word boundaries.
-const BLOCKED_FUNCTION_PATTERN =
-    /\b(current_setting|duckdb_settings|duckdb_secrets|which_secret|query|query_table|json_serialize_sql|json_serialize_plan|json_deserialize_sql|json_execute_serialized_sql|write_log|enable_logging|disable_logging|truncate_duckdb_logs)\s*"?\s*\(/i;
 
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
@@ -3589,7 +3585,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         // The patterns match a call in SQL text, so the name is written as a call
         const isBlockedFunction = (name: unknown) =>
             typeof name === 'string' &&
-            blockedFunctions.some((pattern) => pattern.test(`${name}(`));
+            (DENIED_FUNCTION_NAMES.has(name.toLowerCase()) ||
+                blockedFunctions.some((pattern) => pattern.test(`${name}(`)));
         // DuckDB writes an infinite number as bare Infinity
         let nodes: AnyType[];
         try {

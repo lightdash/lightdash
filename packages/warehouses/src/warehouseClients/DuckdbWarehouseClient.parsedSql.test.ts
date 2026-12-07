@@ -97,7 +97,11 @@ describe('parsed SQL checks on every DuckDB session', () => {
         "SELECT * FROM glob('/tmp/*')",
         'SELECT * FROM get_md_token()',
         "SELECT * FROM postgres_query('db', 'SELECT 1')",
-    ])('refuses table functions that are not allowed: %s', async (sql) => {
+        "SELECT getvariable('x') AS v",
+        'SELECT "current_setting"(\'threads\') AS v',
+        'SELECT md_version() AS v',
+        "SELECT get_block_size('memory') AS v",
+    ])('refuses functions that are not allowed: %s', async (sql) => {
         await expect(client.runQuery(sql)).rejects.toThrow(
             /function '\w+' is not allowed/,
         );
@@ -110,6 +114,8 @@ describe('parsed SQL checks on every DuckDB session', () => {
         'WITH "rows.json-cte" AS (SELECT 1 AS n) SELECT n FROM "rows.json-cte"',
         'WITH t AS (SELECT 1 AS n) SELECT * FROM histogram(t, n)',
         'SELECT 1 /* query( */ AS n',
+        'SELECT list_sum([1, 2]) AS n',
+        'SELECT unnest([1, 2]) + 1 AS n',
     ])('keeps running ordinary queries: %s', async (sql) => {
         const { rows } = await client.runQuery(sql);
         expect(rows.length).toBeGreaterThan(0);
