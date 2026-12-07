@@ -121,19 +121,21 @@ describe('DuckDB function lists', () => {
             ...allowedTableFunctions,
             ...ALLOWED_FUNCTIONS,
         ]);
-        // The parse tree check reads the source these query, so they may
-        const checkedMacros = new Set(['histogram', 'histogram_values']);
+        // The parse tree check vets the table histogram_values reads
+        const checkedCalls = new Set(['histogram_values:query_table']);
         expect(
             namesOf(
                 reported.filter(
                     ({ name, type, definition }) =>
                         (type === 'macro' || type === 'table_macro') &&
                         allowed.has(name) &&
-                        !checkedMacros.has(name) &&
-                        deniedNames.some((denied) =>
-                            new RegExp(`\\b${denied}\\s*"?\\s*\\(`, 'i').test(
-                                definition,
-                            ),
+                        deniedNames.some(
+                            (denied) =>
+                                !checkedCalls.has(`${name}:${denied}`) &&
+                                new RegExp(
+                                    `\\b${denied}\\s*"?\\s*\\(`,
+                                    'i',
+                                ).test(definition),
                         ),
                 ),
             ),
