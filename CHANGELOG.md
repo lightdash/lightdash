@@ -1,3 +1,10 @@
+# [3.549.0](https://github.com/lightdash/lightdash/compare/3.548.1...3.549.0) (2026-12-07)
+
+
+### Features
+
+* block personal email sign-up by default in Cloud ([#34382](https://github.com/lightdash/lightdash/issues/34382)) ([ee023ce](https://github.com/lightdash/lightdash/commit/ee023ce762ce58edcb350eae4d0cd5d7b5320d52))
+
 ## [3.548.1](https://github.com/lightdash/lightdash/compare/3.548.0...3.548.1) (2026-12-07)
 
 
