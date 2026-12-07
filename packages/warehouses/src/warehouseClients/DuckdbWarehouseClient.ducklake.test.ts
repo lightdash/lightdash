@@ -30,12 +30,13 @@ describe('DuckLake sessions', () => {
 
     const createClient = (
         catalog: DucklakeCatalogType.SQLITE | DucklakeCatalogType.DUCKDB,
+        schema = 'main',
     ) => {
         const client = new DuckdbWarehouseClient(
             {
                 type: WarehouseTypes.DUCKDB,
                 connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
+                schema,
                 catalogAlias: 'lake',
                 catalog: {
                     type: catalog,
@@ -46,7 +47,10 @@ describe('DuckLake sessions', () => {
                     path: path.join(directory, 'data'),
                 },
             },
-            { sharedResourceLimits: { memoryLimit: '64MB', threads: 2 } },
+            {
+                sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
+                allowDucklakeServerFiles: true,
+            },
         );
         clients.push(client);
         return client;
@@ -75,7 +79,10 @@ describe('DuckLake sessions', () => {
                     useSsl: false,
                 },
             },
-            { sharedResourceLimits: { memoryLimit: '64MB', threads: 2 } },
+            {
+                sharedResourceLimits: { memoryLimit: '64MB', threads: 2 },
+                allowDucklakeServerFiles: true,
+            },
         );
         clients.push(client);
         return client;
@@ -133,10 +140,10 @@ describe('DuckLake sessions', () => {
         },
     );
 
-    it('reads files registered outside the data path after it starts', async () => {
+    it('reads files registered in the data path after it starts', async () => {
         const client = createClient(DucklakeCatalogType.SQLITE);
         await client.runQuery('SELECT n FROM lake.orders');
-        const file = path.join(directory, 'existing.parquet');
+        const file = path.join(directory, 'data', 'existing.parquet');
         await write([
             `ATTACH 'ducklake:sqlite:${directory}/catalog.sqlite' AS lake`,
             'CREATE TABLE lake.existing (n INTEGER)',
@@ -146,6 +153,39 @@ describe('DuckLake sessions', () => {
         const { rows } = await client.runQuery('SELECT n FROM lake.existing');
         expect(rows).toEqual([{ n: 3 }]);
     });
+
+    it.each([DucklakeCatalogType.SQLITE, DucklakeCatalogType.DUCKDB] as const)(
+        'keeps a local session in its data path (%s catalog)',
+        async (catalog) => {
+            const createInstance = vi.spyOn(DuckDBInstance, 'create');
+            const client = createClient(catalog, 'raw');
+            try {
+                await client.runQuery('SELECT n FROM lake.raw.json');
+                // runSql skips the user SQL checks, so this is the session's own limit
+                for (const file of [
+                    path.join(directory, 'rows.jsonl'),
+                    path.join(directory, 'data', '..', 'rows.jsonl'),
+                    `${path.join(directory, 'data')}-other/rows.jsonl`,
+                ]) {
+                    // eslint-disable-next-line no-await-in-loop
+                    await expect(
+                        client.runSql(`SELECT * FROM "${file}"`),
+                    ).rejects.toThrow(/disabled by configuration/);
+                }
+                const instance = await createInstance.mock.results[0].value;
+                const connection = await instance.connect();
+                try {
+                    await expect(
+                        connection.run('SET enable_external_access = true;'),
+                    ).rejects.toThrow(/configuration has been locked/);
+                } finally {
+                    connection.disconnectSync();
+                }
+            } finally {
+                createInstance.mockRestore();
+            }
+        },
+    );
 
     it('keeps server files out of a cloud session, which can still spill to disk', async () => {
         const client = await createCloudClient('127.0.0.1:1');

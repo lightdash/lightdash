@@ -3,10 +3,12 @@ import {
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
+    ParameterError,
     QueryExecutionContext,
     WarehouseQueryError,
     WarehouseTypes,
     WeekDay,
+    type CreateDuckdbDucklakeCredentials,
 } from '@lightdash/common';
 import { createHash } from 'crypto';
 import fs from 'fs/promises';
@@ -1443,6 +1445,8 @@ describe('DuckdbWarehouseClient', () => {
                     type: DucklakeDataPathType.S3,
                     url: 's3://bucket/path/',
                     region: 'us-east-1',
+                    accessKeyId: 'key',
+                    secretAccessKey: 'secret',
                 },
             });
 
@@ -1455,7 +1459,7 @@ describe('DuckdbWarehouseClient', () => {
             );
         });
 
-        it('applies DuckLake session settings on every query', async () => {
+        it('locks DuckLake session settings after setup', async () => {
             const runMock = vi.fn().mockResolvedValue({
                 getRowObjects: async () => [
                     { ast: '{"error":false,"statements":[{}]}' },
@@ -1489,6 +1493,8 @@ describe('DuckdbWarehouseClient', () => {
                     type: DucklakeDataPathType.S3,
                     url: 's3://bucket/path/',
                     region: 'us-east-1',
+                    accessKeyId: 'key',
+                    secretAccessKey: 'secret',
                 },
             });
 
@@ -1497,14 +1503,15 @@ describe('DuckdbWarehouseClient', () => {
             await client.runQuery('SELECT 1 AS val');
 
             const statements = runMock.mock.calls.map(([sql]) => sql);
-            expect(statements).not.toContain('SET lock_configuration = true;');
-            expect(statements.slice(statementsAfterFirstQuery)).toEqual(
-                expect.arrayContaining([
-                    'SET allow_community_extensions = false;',
-                    'SET autoinstall_known_extensions = false;',
-                    'SET autoload_known_extensions = false;',
-                    'SET allow_unredacted_secrets = false;',
-                ]),
+            const lockIndex = statements.indexOf(
+                'SET lock_configuration = true;',
+            );
+            expect(lockIndex).toBeGreaterThan(
+                statements.indexOf('SET enable_external_access = false;'),
+            );
+            expect(lockIndex).toBeLessThan(statementsAfterFirstQuery);
+            expect(statements.slice(statementsAfterFirstQuery)).not.toContain(
+                'SET autoload_known_extensions = false;',
             );
         });
 
@@ -4170,19 +4177,22 @@ describe('DuckdbWarehouseClient', () => {
                 createMockConnection(streamMock, runMock),
             );
 
-            const client = new DuckdbWarehouseClient({
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalog: {
-                    type: DucklakeCatalogType.SQLITE,
-                    path: '/tmp/ducklake.sqlite',
+            const client = new DuckdbWarehouseClient(
+                {
+                    type: WarehouseTypes.DUCKDB,
+                    connectionType: DuckdbConnectionType.DUCKLAKE,
+                    schema: 'main',
+                    catalog: {
+                        type: DucklakeCatalogType.SQLITE,
+                        path: '/tmp/ducklake.sqlite',
+                    },
+                    dataPath: {
+                        type: DucklakeDataPathType.LOCAL,
+                        path: '/tmp/ducklake-data',
+                    },
                 },
-                dataPath: {
-                    type: DucklakeDataPathType.LOCAL,
-                    path: '/tmp/ducklake-data',
-                },
-            });
+                { allowDucklakeServerFiles: true },
+            );
 
             await client.runQuery('SELECT 1');
             const stmts = collectStatements(runMock);
@@ -4198,6 +4208,13 @@ describe('DuckdbWarehouseClient', () => {
                     ),
                 ),
             ).toBe(true);
+            expect(stmts).toEqual(
+                expect.arrayContaining([
+                    "SET allowed_directories = ['/tmp/ducklake-data/'];",
+                    'SET enable_external_access = false;',
+                    'SET lock_configuration = true;',
+                ]),
+            );
         });
 
         it('rejects user SQL that contains ATTACH even in DuckLake mode', async () => {
@@ -4216,23 +4233,194 @@ describe('DuckdbWarehouseClient', () => {
                 }),
             );
 
-            const client = new DuckdbWarehouseClient({
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalog: {
-                    type: DucklakeCatalogType.SQLITE,
-                    path: '/tmp/c.sqlite',
+            const client = new DuckdbWarehouseClient(
+                {
+                    type: WarehouseTypes.DUCKDB,
+                    connectionType: DuckdbConnectionType.DUCKLAKE,
+                    schema: 'main',
+                    catalog: {
+                        type: DucklakeCatalogType.SQLITE,
+                        path: '/tmp/c.sqlite',
+                    },
+                    dataPath: {
+                        type: DucklakeDataPathType.LOCAL,
+                        path: '/tmp/d',
+                    },
                 },
-                dataPath: {
-                    type: DucklakeDataPathType.LOCAL,
-                    path: '/tmp/d',
-                },
-            });
+                { allowDucklakeServerFiles: true },
+            );
 
             await expect(
                 client.runQuery("ATTACH 'ducklake:evil' AS bad;"),
             ).rejects.toThrow(/only SELECT statements are allowed/);
+        });
+
+        const postgresLake = (
+            overrides: Partial<CreateDuckdbDucklakeCredentials> = {},
+        ): CreateDuckdbDucklakeCredentials => ({
+            type: WarehouseTypes.DUCKDB,
+            connectionType: DuckdbConnectionType.DUCKLAKE,
+            schema: 'main',
+            catalog: {
+                type: DucklakeCatalogType.POSTGRES,
+                host: 'pg.example.com',
+                port: 5432,
+                database: 'catalog',
+                user: 'user',
+                password: 'password',
+            },
+            dataPath: {
+                type: DucklakeDataPathType.S3,
+                url: 's3://bucket/path/',
+                accessKeyId: 'key',
+                secretAccessKey: 'secret',
+            },
+            ...overrides,
+        });
+
+        it.each(['my_lake', '_Lake2'])(
+            'accepts the catalog alias %s',
+            (catalogAlias) => {
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(
+                            postgresLake({ catalogAlias }),
+                        ),
+                ).not.toThrow();
+            },
+        );
+
+        it.each([
+            '',
+            '1lake',
+            'my-lake',
+            'lake.raw',
+            'lake"',
+            '/tmp/lake',
+            'main',
+            'TEMP',
+            'system',
+            'memory',
+            'pg_catalog',
+            'information_schema',
+            'pg_settings',
+        ])('rejects the catalog alias %j', (catalogAlias) => {
+            expect(
+                () => new DuckdbWarehouseClient(postgresLake({ catalogAlias })),
+            ).toThrow(ParameterError);
+        });
+
+        it.each([
+            {
+                catalog: {
+                    type: DucklakeCatalogType.SQLITE as const,
+                    path: '/tmp/c.sqlite',
+                },
+            },
+            {
+                catalog: {
+                    type: DucklakeCatalogType.DUCKDB as const,
+                    path: '/tmp/c.duckdb',
+                },
+            },
+            {
+                dataPath: {
+                    type: DucklakeDataPathType.LOCAL as const,
+                    path: '/tmp/d',
+                },
+            },
+        ])('needs the instance to allow server files for %j', (overrides) => {
+            expect(
+                () => new DuckdbWarehouseClient(postgresLake(overrides)),
+            ).toThrow(/server filesystem are not enabled/);
+            expect(
+                () =>
+                    new DuckdbWarehouseClient(postgresLake(overrides), {
+                        allowDucklakeServerFiles: true,
+                    }),
+            ).not.toThrow();
+        });
+
+        it.each<CreateDuckdbDucklakeCredentials['dataPath']>([
+            { type: DucklakeDataPathType.S3, url: 's3://bucket/path/' },
+            {
+                type: DucklakeDataPathType.S3,
+                url: 's3://bucket/path/',
+                accessKeyId: 'key',
+            },
+            { type: DucklakeDataPathType.GCS, url: 'gs://bucket/path/' },
+            {
+                type: DucklakeDataPathType.AZURE,
+                url: 'az://container/path/',
+                accountName: 'account',
+            },
+            { type: DucklakeDataPathType.AZURE, url: 'az://container/path/' },
+        ])(
+            'needs the instance to allow ambient credentials for %j',
+            (dataPath) => {
+                expect(
+                    () => new DuckdbWarehouseClient(postgresLake({ dataPath })),
+                ).toThrow(/needs explicit credentials/);
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(postgresLake({ dataPath }), {
+                            allowDucklakeAmbientCredentials: true,
+                        }),
+                ).not.toThrow();
+            },
+        );
+
+        it('uses the credential chain only when the instance allows it', async () => {
+            const runMock = captureRunMock();
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(
+                    vi.fn(async () => getMockStreamResult([[]], [])),
+                    runMock,
+                ),
+            );
+
+            await new DuckdbWarehouseClient(
+                postgresLake({
+                    dataPath: {
+                        type: DucklakeDataPathType.S3,
+                        url: 's3://bucket/path/',
+                    },
+                }),
+                { allowDucklakeAmbientCredentials: true },
+            ).runQuery('SELECT 1');
+
+            expect(collectStatements(runMock).join('\n')).toMatch(
+                /PROVIDER credential_chain/,
+            );
+        });
+
+        it('limits a cloud session to object storage and its own secret', async () => {
+            const runMock = captureRunMock();
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(
+                    vi.fn(async () => getMockStreamResult([[]], [])),
+                    runMock,
+                ),
+            );
+
+            await new DuckdbWarehouseClient(postgresLake()).runQuery(
+                'SELECT 1',
+            );
+            const stmts = collectStatements(runMock);
+            const allowed = stmts.find((s) =>
+                s.startsWith('SET allowed_directories'),
+            );
+
+            expect(allowed).toContain("'s3://'");
+            expect(allowed).not.toMatch(/'https?:\/\/'/);
+            expect(stmts.join('\n')).not.toMatch(/credential_chain/);
+            expect(stmts).toEqual(
+                expect.arrayContaining([
+                    "SET GLOBAL s3_access_key_id = '';",
+                    "SET GLOBAL s3_secret_access_key = '';",
+                    "SET GLOBAL s3_session_token = '';",
+                ]),
+            );
         });
 
         it('keeps autoload disabled for non-DuckLake modes', async () => {

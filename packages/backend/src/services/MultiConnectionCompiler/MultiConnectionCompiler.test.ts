@@ -657,7 +657,15 @@ describe('DuckLake extra compile credentials', () => {
         };
         const projectModel = {
             getWarehouseClientFromCredentials: vi.fn(
-                warehouseClientFromCredentials,
+                (
+                    ...[warehouseCredentials, options]: Parameters<
+                        typeof warehouseClientFromCredentials
+                    >
+                ) =>
+                    warehouseClientFromCredentials(warehouseCredentials, {
+                        ...options,
+                        allowDucklakeServerFiles: true,
+                    }),
             ),
         };
         const factory = new WarehouseClientFactory({
