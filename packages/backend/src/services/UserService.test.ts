@@ -1363,7 +1363,6 @@ describe('UserService', () => {
                         if (column === 'flag_id') flagId = value;
                         return query;
                     },
-                    whereNull: () => query,
                     first: async () =>
                         table === FeatureFlagsTableName &&
                         flagId === FeatureFlags.BlockPersonalEmailSignup

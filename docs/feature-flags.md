@@ -717,10 +717,11 @@ that creates a self-serve account. It does not affect existing users or invite
 acceptance.
 
 The check runs before a user exists, so the resolver evaluates the flag with
-no user or organization scope. Only the generic ENV lists and the Console instance default in
-`default_enabled` apply. The resolver ignores user and organization overrides.
-A Console change applies to the next sign-up attempt without a restart. With
-the flag on, a new self-hosted instance's first admin also needs a work email.
+no user or organization scope. Only the generic ENV lists and the Console
+instance default in `default_enabled` apply. The resolver ignores user and
+organization overrides. A Console change applies to the next sign-up attempt
+without a restart. With the flag on, the first admin of a new self-hosted
+instance also needs a work email to sign up.
 
 ## Left navigation
 
