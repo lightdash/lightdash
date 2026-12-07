@@ -1,3 +1,12 @@
+## [3.547.2](https://github.com/lightdash/lightdash/compare/3.547.1...3.547.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **query:** let compose sessions read only the files they reference ([#34370](https://github.com/lightdash/lightdash/issues/34370)) ([4502f39](https://github.com/lightdash/lightdash/commit/4502f394c26756df4d166d46bdb4ec0f2e0b0ae1))
+* **warehouses:** keep environment values out of DuckDB settings ([#34368](https://github.com/lightdash/lightdash/issues/34368)) ([9862982](https://github.com/lightdash/lightdash/commit/9862982d293c7202ca5bf7c231ef1c4d2e12246e))
+* **warehouses:** limit DuckLake sessions to the lake and object storage ([#34369](https://github.com/lightdash/lightdash/issues/34369)) ([6eaf499](https://github.com/lightdash/lightdash/commit/6eaf499430d53d907a6800042862448b9262fceb))
+
 ## [3.547.1](https://github.com/lightdash/lightdash/compare/3.547.0...3.547.1) (2026-12-07)
 
 
