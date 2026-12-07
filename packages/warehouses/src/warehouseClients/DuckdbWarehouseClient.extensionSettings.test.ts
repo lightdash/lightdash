@@ -28,8 +28,13 @@ describe('object storage session settings', () => {
     });
 
     it('do not include values from the environment', async () => {
-        const { rows } = await client.runQuery(
-            "SELECT name FROM pg_settings WHERE setting LIKE 'env-%'",
+        // pg_settings is refused in user SQL, so read it on the session itself
+        const rows = await client['withSession'](async (db) =>
+            (
+                await db.run(
+                    "SELECT name FROM pg_settings WHERE setting LIKE 'env-%'",
+                )
+            ).getRowObjects(),
         );
         expect(rows).toEqual([]);
     });

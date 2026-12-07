@@ -130,6 +130,11 @@ const createMockExtractStatements = (
 
 const IN_MEMORY_INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
 
+// Every validated statement is parsed first; this is a well-formed parse tree
+const PARSED_SQL_RESULT = {
+    getRowObjects: async () => [{ ast: '{"error":false,"statements":[{}]}' }],
+};
+
 const createMockConnection = (
     streamMock: Mock,
     runMock: Mock = vi.fn(),
@@ -140,7 +145,9 @@ const createMockConnection = (
     },
 ) => ({
     connect: async () => ({
-        run: runMock,
+        // Unstubbed statements get a well-formed parse tree
+        run: async (...args: Parameters<Mock>) =>
+            (await runMock(...args)) ?? PARSED_SQL_RESULT,
         getTableNames: opts?.getTableNames ?? vi.fn(() => []),
         stream: streamMock,
         extractStatements:
@@ -2831,7 +2838,7 @@ describe('DuckdbWarehouseClient', () => {
 
     it('locks a shared instance once and only sets resource limits per query', async () => {
         const bootstrapRunMock = vi.fn();
-        const queryRunMock = vi.fn();
+        const queryRunMock = vi.fn().mockResolvedValue(PARSED_SQL_RESULT);
         const streamMock = vi.fn(async () =>
             getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
         );
@@ -2870,12 +2877,13 @@ describe('DuckdbWarehouseClient', () => {
         expect(queryRunMock.mock.calls.map(([sql]) => sql)).toEqual([
             "SET memory_limit = '256MB';",
             'SET threads = 1;',
+            'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
         ]);
     });
 
     it('points httpfs at the CA bundle the session config names', async () => {
         const bootstrapRunMock = vi.fn();
-        const queryRunMock = vi.fn();
+        const queryRunMock = vi.fn().mockResolvedValue(PARSED_SQL_RESULT);
         const streamMock = vi.fn(async () =>
             getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
         );
@@ -3970,7 +3978,9 @@ describe('DuckdbWarehouseClient', () => {
 
         await client.runQuery('SELECT 1 AS id');
 
-        expect(createInstanceMock).toHaveBeenCalledWith(expectedPath);
+        expect(createInstanceMock).toHaveBeenCalledWith(expectedPath, {
+            allow_persistent_secrets: 'false',
+        });
         expect(runMock).not.toHaveBeenCalledWith(
             expect.stringContaining('allow_community_extensions'),
         );

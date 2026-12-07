@@ -69,6 +69,10 @@ describe('MotherduckInstanceCache', () => {
         ]);
 
         expect(createInstanceMock).toHaveBeenCalledTimes(2);
+        expect(createInstanceMock).toHaveBeenCalledWith(
+            'md:analytics?motherduck_token=token-a',
+            { allow_persistent_secrets: 'false' },
+        );
         expect(entryIds[0]).toBe(entryIds[1]);
         expect(entryIds[2]).not.toBe(entryIds[0]);
     });
