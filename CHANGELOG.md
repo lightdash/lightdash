@@ -1,3 +1,10 @@
+## [3.548.1](https://github.com/lightdash/lightdash/compare/3.548.0...3.548.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **clickhouse:** build the connection URL from a validated host and port ([#34363](https://github.com/lightdash/lightdash/issues/34363)) ([1e451d3](https://github.com/lightdash/lightdash/commit/1e451d30c0991fab34952721181542540eaed5cd))
+
 # [3.548.0](https://github.com/lightdash/lightdash/compare/3.547.5...3.548.0) (2026-12-07)
 
 
