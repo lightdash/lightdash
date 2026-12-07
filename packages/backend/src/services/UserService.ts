@@ -159,6 +159,7 @@ import {
 } from '../models/UserWarehouseCredentials/UserWarehouseCredentialsModel';
 import { WarehouseAvailableTablesModel } from '../models/WarehouseAvailableTablesModel/WarehouseAvailableTablesModel';
 import { wrapSentryTransaction } from '../utils';
+import { canCreateFirstOrganization } from '../utils/firstOrganizationAdmin';
 import { getMissingUserNames } from '../utils/missingUserNames';
 import {
     getOrganizationSystemRoleScopes,
@@ -1038,9 +1039,11 @@ export class UserService extends BaseService {
 
     /**
      * In this method we check if the user is allowed to register in this instance before registerUser happens.
-     * If the instance is a single org, and there are already users and orgs,
-     * and the user's email domain is allowed in the org whitelisted,
-     * we throw a ForbiddenError.
+     * Without an invite code:
+     * - If the instance has no organization yet, only the first admin may register
+     *   (AUTH_FIRST_ADMIN_EMAIL; on Cloud, nobody when it is not set).
+     * - If the instance is a single org with users and orgs, the user's email domain
+     *   must be allowed by an organization.
      * @param inviteCode invite code
      * @param email email for the user registering
      */
@@ -1048,11 +1051,18 @@ export class UserService extends BaseService {
         inviteCode: string | undefined,
         email: string,
     ) {
+        if (inviteCode !== undefined) return;
+        if (!(await this.organizationModel.hasOrgs())) {
+            if (!canCreateFirstOrganization(this.lightdashConfig, email)) {
+                throw new ForbiddenError(
+                    `You can't register a new user with email ${email} on this instance. Please contact your organization administrator and ask for an invite`,
+                );
+            }
+            return;
+        }
         if (
-            inviteCode === undefined &&
             !this.lightdashConfig.allowMultiOrgs &&
             (await this.userModel.hasUsers()) &&
-            (await this.organizationModel.hasOrgs()) &&
             (
                 await this.organizationModel.getAllowedOrgsForDomain(
                     getEmailDomain(email),

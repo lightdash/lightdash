@@ -15,6 +15,7 @@ import {
     getUserAbilityBuilder,
     InvalidUser,
     InviteLinkPurpose,
+    LightdashMode,
     LightdashUser,
     LocalIssuerTypes,
     NotFoundError,
@@ -198,6 +199,7 @@ const emailClient = {
 const organizationModel = {
     get: vi.fn(async () => organisation),
     getAllowedOrgsForDomain: vi.fn(async () => []),
+    hasOrgs: vi.fn<OrganizationModel['hasOrgs']>(async () => false),
 };
 
 const projectModel = {
@@ -598,6 +600,121 @@ describe('UserService', () => {
                 }
             },
         );
+    });
+
+    describe('checkNewUserRegistrationAllowed', () => {
+        const configWith = (
+            mode: LightdashMode,
+            firstAdminEmail?: string,
+        ): LightdashConfig => ({
+            ...lightdashConfigMock,
+            mode,
+            auth: { ...lightdashConfigMock.auth, firstAdminEmail },
+        });
+
+        afterEach(() => {
+            vi.clearAllMocks();
+        });
+
+        test('refuses sign-up on a Cloud instance with no organization and no first admin', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('allows only the first admin email on an instance with no organization', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com'),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    ' Admin@Acme.com ',
+                ),
+            ).resolves.toBeUndefined();
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'admin@acme-analytics.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('refuses other emails on a self-hosted instance when a first admin is set', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.DEFAULT, 'admin@acme.com'),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('keeps first-visitor sign-up on a self-hosted instance without a first admin', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.DEFAULT),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('allows sign-up with an invite code', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    'invite-code',
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+            expect(organizationModel.hasOrgs).not.toHaveBeenCalled();
+        });
+
+        test('keeps the email domain rule once an organization exists', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+            organizationModel.hasOrgs.mockResolvedValue(true);
+            userModel.hasUsers.mockResolvedValue(true);
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            organizationModel.getAllowedOrgsForDomain.mockResolvedValueOnce([
+                organisation,
+            ] as never);
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+
+            organizationModel.hasOrgs.mockResolvedValue(false);
+            userModel.hasUsers.mockResolvedValue(false);
+        });
     });
 
     describe('joinOrg by allowed email domain', () => {
