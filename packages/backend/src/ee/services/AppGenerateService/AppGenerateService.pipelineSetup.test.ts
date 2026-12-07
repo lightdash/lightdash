@@ -104,6 +104,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         orgAiCopilotConfigResolver: {
             getClaudeCodeConfig: vi.fn().mockResolvedValue(copilot),
             getCodexConfig: vi.fn().mockResolvedValue(copilot),
+            isOrgBedrockRouted: vi.fn().mockResolvedValue(false),
         },
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ enabled: false }),

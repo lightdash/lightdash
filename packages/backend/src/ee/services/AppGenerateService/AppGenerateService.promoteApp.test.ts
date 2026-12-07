@@ -398,6 +398,7 @@ async function buildScenario() {
         sandboxRegistryModel: {} as never,
         orgAiCopilotConfigResolver: {
             getDataAppModelVisibility: async () => null,
+            isOrgBedrockRouted: async () => false,
             getClaudeCodeConfig: async () => ({
                 defaultProvider: 'anthropic',
                 providers: { anthropic: { apiKey: 'test-key' } },

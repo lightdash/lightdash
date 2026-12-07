@@ -1565,6 +1565,23 @@ export class AppGenerateService extends BaseService {
         });
     }
 
+    // The coding agent cannot run on a Bedrock credential, so it refuses rather than use another provider.
+    private async assertBuildProviderSupported(
+        organizationUuid: string | null | undefined,
+        projectUuid: string,
+    ): Promise<void> {
+        if (
+            await this.orgAiCopilotConfigResolver.isOrgBedrockRouted(
+                organizationUuid,
+                projectUuid,
+            )
+        ) {
+            throw new MissingConfigError(
+                'AI builds are not yet supported for projects configured with Amazon Bedrock.',
+            );
+        }
+    }
+
     private async getCodingAgentConfig(
         organizationUuid: string | null | undefined,
     ): Promise<CodingAgentConfig> {
@@ -6117,6 +6134,10 @@ export class AppGenerateService extends BaseService {
         let s3Client: S3Client;
         let bucket: string;
         try {
+            await this.assertBuildProviderSupported(
+                payload.organizationUuid,
+                projectUuid,
+            );
             copilot = await this.getCodingAgentConfig(payload.organizationUuid);
             codingAgentEnv = this.getCodingAgentEnv(copilot);
             if (this.dataAppCodingAgent === 'codex') {
@@ -7927,6 +7948,7 @@ export class AppGenerateService extends BaseService {
             projectUuid,
             'Insufficient permissions to create data apps',
         );
+        await this.assertBuildProviderSupported(organizationUuid, projectUuid);
         await this.assertDataAppCreditsAvailable(user);
         const claudeModel =
             this.dataAppCodingAgent === 'claude'
@@ -8234,6 +8256,7 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
         });
         AppGenerateService.assertNotRegistryManaged(app, 'edited');
+        await this.assertBuildProviderSupported(organizationUuid, projectUuid);
         await this.assertDataAppCreditsAvailable(user);
         const permittedFileIds = await this.permittedFileIds(
             organizationUuid,

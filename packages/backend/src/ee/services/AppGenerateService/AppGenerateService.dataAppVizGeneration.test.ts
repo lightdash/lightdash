@@ -31,6 +31,7 @@ function buildService(
         sampleDataEnabled?: boolean;
         dataAppsEnabled?: boolean;
         chartStudioAvailable?: boolean;
+        bedrockRouted?: boolean;
     } = {},
 ) {
     const analytics = { track: vi.fn() };
@@ -114,6 +115,7 @@ function buildService(
             // generateApp resolves the Claude model through this; null means
             // the org has no Data App model restrictions.
             getDataAppModelVisibility: async () => null,
+            isOrgBedrockRouted: async () => overrides.bedrockRouted ?? false,
         } as never,
         sandboxManager: null,
         appRuntimeS3: null,
@@ -201,6 +203,22 @@ describe('Chart Studio and data app gates', () => {
             unavailable,
         );
         await expect(iterate(service)).rejects.toThrow(unavailable);
+        expect(appModel.createWithVersion).not.toHaveBeenCalled();
+        expect(appModel.createVersion).not.toHaveBeenCalled();
+        expect(schedulerClient.appGeneratePipeline).not.toHaveBeenCalled();
+    });
+
+    it('refuses builds before writing anything in a project on a Bedrock credential', async () => {
+        const { service, appModel, schedulerClient } = buildService({
+            bedrockRouted: true,
+        });
+        const unsupported =
+            'AI builds are not yet supported for projects configured with Amazon Bedrock.';
+
+        await expect(generate(service, 'dashboard')).rejects.toThrow(
+            unsupported,
+        );
+        await expect(iterate(service)).rejects.toThrow(unsupported);
         expect(appModel.createWithVersion).not.toHaveBeenCalled();
         expect(appModel.createVersion).not.toHaveBeenCalled();
         expect(schedulerClient.appGeneratePipeline).not.toHaveBeenCalled();

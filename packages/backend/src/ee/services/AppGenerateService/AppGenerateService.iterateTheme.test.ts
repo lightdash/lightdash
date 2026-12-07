@@ -128,6 +128,7 @@ function buildService() {
         sandboxRegistryModel: {} as never,
         orgAiCopilotConfigResolver: {
             getDataAppModelVisibility: async () => null,
+            isOrgBedrockRouted: async () => false,
         } as never,
         sandboxManager: null,
         appRuntimeS3: null,
