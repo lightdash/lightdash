@@ -3863,6 +3863,7 @@ describe('AsyncQueryService', () => {
                     secretKey: undefined,
                     forcePathStyle: false,
                     useSsl: true,
+                    scope: ['s3://mock_bucket/'],
                 },
                 sharedResourceLimits: undefined,
                 instanceCacheKey: COMPOSE_ENGINE_INSTANCE_CACHE_KEY,
