@@ -1,3 +1,10 @@
+## [3.549.1](https://github.com/lightdash/lightdash/compare/3.549.0...3.549.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **duckdb:** restrict user SQL to listed functions ([#34383](https://github.com/lightdash/lightdash/issues/34383)) ([8c6c1a7](https://github.com/lightdash/lightdash/commit/8c6c1a7902170318dd82b40fe863c600334eb046))
+
 # [3.549.0](https://github.com/lightdash/lightdash/compare/3.548.1...3.549.0) (2026-12-07)
 
 
