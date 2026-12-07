@@ -42,6 +42,7 @@ import {
     isMobileLoginSsoProvider,
     isOpenIdIdentityIssuerType,
     isOpenIdUser,
+    isPublicEmailProviderDomain,
     isUserAvatarColorValue,
     isUserWithOrg,
     isValidTimezone,
@@ -2197,9 +2198,33 @@ export class UserService extends BaseService {
         return this.userModel.findSessionUserByUUID(lightdashUser.userUuid);
     }
 
+    private async assertSelfSignupEmailAllowed(email: string) {
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.BlockPersonalEmailSignup,
+        });
+        if (!enabled) return;
+        let domain: string;
+        try {
+            domain = getEmailDomain(email);
+        } catch {
+            throw new ParameterError('Invalid email address');
+        }
+        if (isPublicEmailProviderDomain(domain)) {
+            throw new ForbiddenError(
+                'Sign-up with a personal email address is not allowed. Please use your work email.',
+            );
+        }
+    }
+
+    // Only creates accounts without an invite; every self-serve sign-up ends here.
     private async registerUser(
         createUser: CreateUserArgs | CreatePasswordlessUserArgs | OpenIdUser,
     ) {
+        await this.assertSelfSignupEmailAllowed(
+            isOpenIdUser(createUser)
+                ? createUser.openId.email
+                : createUser.email,
+        );
         if (isOpenIdUser(createUser)) {
             if (
                 (await this.isLoginMethodAllowed(

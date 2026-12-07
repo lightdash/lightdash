@@ -707,6 +707,20 @@ login with `AUTH_GOOGLE_INCLUDE_BIGQUERY_SCOPE` does not request it, because the
 organization is unknown at login. Disabling the flag stops new requests for the
 scope; it does not revoke tokens already granted.
 
+## Block personal email sign-up
+
+`block-personal-email-signup` is off by default, including in previews. When
+on, creating a new account without an invite (password, email-only, or a
+first SSO login) fails if the email domain is a public provider
+(`isPublicEmailProviderDomain`). Existing users and invite acceptance are
+unaffected. The check runs in `UserService.registerUser`, the only place a
+self-serve account is created.
+
+No user or organization exists at sign-up, so it resolves with no actor: only
+the flag's `default_enabled` (the Console instance default) and the generic ENV
+lists apply; user and organization overrides are ignored. Changes take effect
+on the next sign-up attempt, without a restart.
+
 ## Left navigation
 
 `left-navigation` is off by default. When on, the top navbar is replaced by a
