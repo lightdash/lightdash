@@ -35,11 +35,13 @@ import {
     type LearnProgress,
     type RegisteredAccount,
 } from '@lightdash/common';
+import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
 import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { LightdashConfig } from '../config/parseConfig';
+import { FeatureFlagsTableName } from '../database/entities/featureFlags';
 import * as winston from '../logging/winston';
 import { AgentCapabilityPolicyModel } from '../models/AgentCapabilityPolicyModel';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
@@ -347,7 +349,9 @@ const createUserService = (
                         id: featureFlagId,
                         enabled:
                             featureFlagId !==
-                            CommercialFeatureFlags.PatScopeAuthoritative,
+                                CommercialFeatureFlags.PatScopeAuthoritative &&
+                            featureFlagId !==
+                                FeatureFlags.BlockPersonalEmailSignup,
                     }),
                 ),
             } as unknown as FeatureFlagModel),
@@ -1344,6 +1348,130 @@ describe('UserService', () => {
                 sessionUser,
                 'signup_verification',
             );
+        });
+    });
+
+    describe('personal email sign-up block', () => {
+        const blockedMessage =
+            "You can't sign up with a personal email. Use your work email.";
+        // Real resolver over a Console instance default; no ENV lists, preview off.
+        const createService = (blockEnabled: boolean) => {
+            const database = ((table: string) => {
+                let flagId: unknown;
+                const query = {
+                    where: (column: string, value: unknown) => {
+                        if (column === 'flag_id') flagId = value;
+                        return query;
+                    },
+                    first: async () =>
+                        table === FeatureFlagsTableName &&
+                        flagId === FeatureFlags.BlockPersonalEmailSignup
+                            ? { flag_id: flagId, default_enabled: blockEnabled }
+                            : undefined,
+                };
+                return query;
+            }) as unknown as Knex;
+            const service = createUserService(lightdashConfigMock, {
+                featureFlagModel: new FeatureFlagModel({
+                    database,
+                    lightdashConfig: {
+                        ...lightdashConfigMock,
+                        enabledFeatureFlags: new Set<string>(),
+                        disabledFeatureFlags: new Set<string>(),
+                        previewFeatureFlags: { enabled: false },
+                    },
+                }),
+            });
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            vi.spyOn(
+                service,
+                'sendOneTimePasscodeToPrimaryEmail',
+            ).mockResolvedValue({ email: 'user@gmail.com', isVerified: false });
+            return service;
+        };
+        const passwordSignup = (email: string) => ({
+            firstName: 'New',
+            lastName: 'User',
+            email,
+            password: 'password1!',
+        });
+        const gmailOpenIdUser = {
+            openId: { ...openIdUser.openId, email: 'user@gmail.com' },
+        };
+
+        test('blocks password sign-up with a personal email', async () => {
+            await expect(
+                createService(true).registerOrActivateUser(
+                    passwordSignup('User@Gmail.com'),
+                ),
+            ).rejects.toThrow(new ForbiddenError(blockedMessage));
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('blocks first-time SSO sign-up with a personal email', async () => {
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                createService(true).loginWithOpenId(
+                    gmailOpenIdUser,
+                    undefined,
+                    undefined,
+                ),
+            ).rejects.toThrow(new ForbiddenError(blockedMessage));
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('allows personal email sign-up when the flag is off', async () => {
+            await createService(false).registerOrActivateUser(
+                passwordSignup('user@gmail.com'),
+            );
+            expect(userModel.createUser).toHaveBeenCalledTimes(1);
+        });
+
+        test('allows sign-up with a company email', async () => {
+            await createService(true).registerOrActivateUser(
+                passwordSignup('user@acme.com'),
+            );
+            expect(userModel.createUser).toHaveBeenCalledTimes(1);
+        });
+
+        test('lets an existing SSO user with a personal email log in', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce({
+                ...sessionUser,
+                email: 'user@gmail.com',
+            });
+
+            await createService(true).loginWithOpenId(
+                gmailOpenIdUser,
+                undefined,
+                undefined,
+            );
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('lets an invited user with a personal email accept the invite', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: {
+                    ...inviteLink,
+                    email: 'user@gmail.com',
+                    expiresAt: new Date('2099-01-01'),
+                },
+                invitedByUserUuid: null,
+            });
+
+            await createService(true).registerOrActivateUser({
+                inviteCode: inviteLink.inviteCode,
+                firstName: 'Invited',
+                lastName: 'User',
+                password: 'password1!',
+            });
+
+            expect(userModel.activateUser).toHaveBeenCalledTimes(1);
+            expect(userModel.createUser).not.toHaveBeenCalled();
         });
     });
 
