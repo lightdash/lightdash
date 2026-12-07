@@ -575,19 +575,19 @@ const RESERVED_DUCKLAKE_CATALOG_ALIASES = new Set([
     'pg_settings',
 ]);
 
-const hasDucklakeStorageKeys = (dataPath: CreateDucklakeDataPath): boolean => {
+const usesAmbientCredentials = (dataPath: CreateDucklakeDataPath): boolean => {
     switch (dataPath.type) {
         case DucklakeDataPathType.S3:
-            return !!(dataPath.accessKeyId && dataPath.secretAccessKey);
+            return !(dataPath.accessKeyId && dataPath.secretAccessKey);
         case DucklakeDataPathType.GCS:
-            return !!(dataPath.hmacKeyId && dataPath.hmacSecret);
+            return !(dataPath.hmacKeyId && dataPath.hmacSecret);
         case DucklakeDataPathType.AZURE:
-            return !!(
+            return !(
                 dataPath.connectionString ||
                 (dataPath.accountName && dataPath.accountKey)
             );
         case DucklakeDataPathType.LOCAL:
-            return true;
+            return false;
         default:
             return assertUnreachable(
                 dataPath,
@@ -596,7 +596,7 @@ const hasDucklakeStorageKeys = (dataPath: CreateDucklakeDataPath): boolean => {
     }
 };
 
-const assertDucklakeConnectionAllowed = (
+const assertValidDucklakeConnection = (
     ducklake: CreateDuckdbDucklakeCredentials,
     options: DuckdbWarehouseClientOptions | undefined,
 ): void => {
@@ -606,7 +606,7 @@ const assertDucklakeConnectionAllowed = (
         RESERVED_DUCKLAKE_CATALOG_ALIASES.has(alias.toLowerCase())
     ) {
         throw new ParameterError(
-            'DuckLake catalog alias must start with a letter or underscore, contain only letters, numbers and underscores, and not be a reserved DuckDB name',
+            'The DuckLake catalog alias must start with a letter or underscore and contain only letters, numbers and underscores. It cannot be a reserved DuckDB name.',
         );
     }
     if (
@@ -615,15 +615,15 @@ const assertDucklakeConnectionAllowed = (
             ducklake.dataPath.type === DucklakeDataPathType.LOCAL)
     ) {
         throw new ParameterError(
-            'DuckLake catalogs and data paths on the server filesystem are not enabled on this instance',
+            'This instance does not allow DuckLake catalogs or data paths on the server filesystem',
         );
     }
     if (
         !options?.allowDucklakeAmbientCredentials &&
-        !hasDucklakeStorageKeys(ducklake.dataPath)
+        usesAmbientCredentials(ducklake.dataPath)
     ) {
         throw new ParameterError(
-            'DuckLake data storage needs explicit credentials on this instance',
+            'This instance requires explicit credentials for DuckLake data storage',
         );
     }
 };
@@ -879,7 +879,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             effectiveCredentials = DUCKDB_INTERNAL_CREDENTIALS;
         } else if (isDucklake) {
             const ducklake = credentials as CreateDuckdbDucklakeCredentials;
-            assertDucklakeConnectionAllowed(ducklake, options);
+            assertValidDucklakeConnection(ducklake, options);
             // DuckLake is attached on top of an in-memory base instance.
             // Surface the catalog alias as the DuckDB database name so the
             // existing information_schema queries line up.

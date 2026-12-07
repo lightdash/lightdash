@@ -123,7 +123,7 @@ const DucklakeFields: FC<{ disabled: boolean }> = ({ disabled }) => {
             <TextInput
                 name="warehouse.catalogAlias"
                 label="Catalog alias"
-                description="Name used to attach the DuckLake catalog (defaults to `ducklake`). Letters, numbers and underscores only."
+                description="Alias the DuckLake catalog is attached under. Defaults to `ducklake`. Use only letters, numbers and underscores."
                 placeholder="ducklake"
                 {...form.getInputProps('warehouse.catalogAlias')}
                 disabled={disabled}
@@ -266,7 +266,7 @@ const DucklakeFields: FC<{ disabled: boolean }> = ({ disabled }) => {
                     />
                     <TextInput
                         label="Access key ID"
-                        description="Leave blank to use the server credential chain (IAM role, web identity, …), if this instance allows it."
+                        description="Leave blank to use the server credential chain, such as an IAM role or web identity, if this instance allows it."
                         {...form.getInputProps(
                             'warehouse.dataPath.accessKeyId',
                         )}
@@ -352,7 +352,7 @@ const DucklakeFields: FC<{ disabled: boolean }> = ({ disabled }) => {
             {dataPathType === DucklakeDataPathType.LOCAL && (
                 <TextInput
                     label="Local data path"
-                    description="Server-local directory, if this instance allows it. Only viable for single-pod deployments."
+                    description="Server-local directory, if this instance allows it. Use only with single-pod deployments."
                     required
                     {...form.getInputProps('warehouse.dataPath.path')}
                     disabled={disabled}

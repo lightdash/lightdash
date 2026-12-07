@@ -178,7 +178,7 @@ describe('ProjectModel', () => {
             dataPath: { type: DucklakeDataPathType.S3, url: 's3://lake/' },
         };
 
-        test('refuses server files and ambient credentials unless configured', () => {
+        test('refuses server files and ambient credentials a caller asks for unless configured', () => {
             expect(() =>
                 model.getWarehouseClientFromCredentials(ducklakeCredentials, {
                     allowDucklakeServerFiles: true,

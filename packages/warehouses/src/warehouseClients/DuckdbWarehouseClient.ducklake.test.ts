@@ -188,15 +188,44 @@ describe('DuckLake sessions', () => {
     );
 
     it('keeps server files out of a cloud session, which can still spill to disk', async () => {
-        const client = await createCloudClient('127.0.0.1:1');
-        // runSql skips the user SQL checks, so this is the session's own limit
-        await expect(
-            client.runSql(`SELECT * FROM "${directory}/rows.jsonl"`),
-        ).rejects.toThrow(/disabled by configuration/);
-        const { rows } = await client.runQuery(
-            'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(1500000) t(i) ORDER BY h)',
-        );
-        expect(Number(rows[0].n)).toBe(1500000);
+        vi.stubEnv('AWS_ACCESS_KEY_ID', 'server-key');
+        const createInstance = vi.spyOn(DuckDBInstance, 'create');
+        try {
+            const client = await createCloudClient('127.0.0.1:1');
+            const created = createInstance.mock.results.length;
+            // runSql skips the user SQL checks, so this is the session's own limit
+            for (const file of [
+                `${directory}/rows.jsonl`,
+                'http://127.0.0.1:1/t.parquet',
+                'https://127.0.0.1:1/t.parquet',
+            ]) {
+                // eslint-disable-next-line no-await-in-loop
+                await expect(
+                    client.runSql(`SELECT * FROM "${file}"`),
+                ).rejects.toThrow(/disabled by configuration/);
+            }
+            const { rows } = await client.runQuery(
+                'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(1500000) t(i) ORDER BY h)',
+            );
+            expect(Number(rows[0].n)).toBe(1500000);
+
+            const instance = await createInstance.mock.results[created].value;
+            const connection = await instance.connect();
+            try {
+                const result = await connection.run(
+                    "SELECT current_setting('s3_access_key_id') AS key",
+                );
+                expect(await result.getRowObjects()).toEqual([{ key: '' }]);
+                await expect(
+                    connection.run('SET enable_external_access = true;'),
+                ).rejects.toThrow(/configuration has been locked/);
+            } finally {
+                connection.disconnectSync();
+            }
+        } finally {
+            createInstance.mockRestore();
+            vi.unstubAllEnvs();
+        }
     }, 60_000);
 
     it.each([

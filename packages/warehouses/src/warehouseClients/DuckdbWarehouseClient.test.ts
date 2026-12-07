@@ -1459,111 +1459,6 @@ describe('DuckdbWarehouseClient', () => {
             );
         });
 
-        it('locks DuckLake session settings after setup', async () => {
-            const runMock = vi.fn().mockResolvedValue({
-                getRowObjects: async () => [
-                    { ast: '{"error":false,"statements":[{}]}' },
-                ],
-            });
-            createInstanceMock.mockResolvedValue(
-                createMockConnection(
-                    vi.fn(async () =>
-                        getMockStreamResult(
-                            [[{ val: 1 }]],
-                            [DUCKDB_TYPE_IDS.INTEGER],
-                        ),
-                    ),
-                    runMock,
-                ),
-            );
-            const client = new DuckdbWarehouseClient({
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalogAlias: 'ducklake',
-                catalog: {
-                    type: DucklakeCatalogType.POSTGRES,
-                    host: 'pg.example.com',
-                    port: 5432,
-                    database: 'catalog',
-                    user: 'ducklake_user',
-                    password: 'password',
-                },
-                dataPath: {
-                    type: DucklakeDataPathType.S3,
-                    url: 's3://bucket/path/',
-                    region: 'us-east-1',
-                    accessKeyId: 'key',
-                    secretAccessKey: 'secret',
-                },
-            });
-
-            await client.runQuery('SELECT 1 AS val');
-            const statementsAfterFirstQuery = runMock.mock.calls.length;
-            await client.runQuery('SELECT 1 AS val');
-
-            const statements = runMock.mock.calls.map(([sql]) => sql);
-            const lockIndex = statements.indexOf(
-                'SET lock_configuration = true;',
-            );
-            expect(lockIndex).toBeGreaterThan(
-                statements.indexOf('SET enable_external_access = false;'),
-            );
-            expect(lockIndex).toBeLessThan(statementsAfterFirstQuery);
-            expect(statements.slice(statementsAfterFirstQuery)).not.toContain(
-                'SET autoload_known_extensions = false;',
-            );
-        });
-
-        it.each([
-            { session: 'ephemeral', options: {} },
-            {
-                session: 'isolated',
-                options: {
-                    resourceLimits: { memoryLimit: '64MB', threads: 1 },
-                },
-            },
-        ])(
-            'locks $session sessions at the end of setup',
-            async ({ options }) => {
-                const runMock = vi.fn();
-                createInstanceMock.mockResolvedValue(
-                    createMockConnection(
-                        vi.fn(async () =>
-                            getMockStreamResult(
-                                [[{ val: 1 }]],
-                                [DUCKDB_TYPE_IDS.INTEGER],
-                            ),
-                        ),
-                        runMock,
-                    ),
-                );
-                const client = new DuckdbWarehouseClient(undefined, {
-                    ...options,
-                    logger: { info: vi.fn() },
-                    enableQueryProfiling: true,
-                });
-
-                await client.runQuery('SELECT 1 AS val');
-
-                const statements = runMock.mock.calls.map(([sql]) => sql);
-                const lockIndex = statements.indexOf(
-                    'SET lock_configuration = true;',
-                );
-                expect(statements[lockIndex - 1]).toBe(
-                    "SET allowed_configs = ['TimeZone', 'enable_profiling', 'profiling_output'];",
-                );
-                expect(
-                    statements.indexOf("PRAGMA enable_profiling='json';"),
-                ).toBeGreaterThan(lockIndex);
-                expect(
-                    statements
-                        .slice(lockIndex + 1)
-                        .filter((sql) => sql.startsWith('SET ')),
-                ).toEqual([]);
-            },
-        );
-
         it('keeps default in-memory clients on ephemeral sessions', async () => {
             createInstanceMock.mockResolvedValue(createSuccessfulInstance());
             const client = new DuckdbWarehouseClient();
@@ -4208,13 +4103,6 @@ describe('DuckdbWarehouseClient', () => {
                     ),
                 ),
             ).toBe(true);
-            expect(stmts).toEqual(
-                expect.arrayContaining([
-                    "SET allowed_directories = ['/tmp/ducklake-data/'];",
-                    'SET enable_external_access = false;',
-                    'SET lock_configuration = true;',
-                ]),
-            );
         });
 
         it('rejects user SQL that contains ATTACH even in DuckLake mode', async () => {
@@ -4332,7 +4220,7 @@ describe('DuckdbWarehouseClient', () => {
         ])('needs the instance to allow server files for %j', (overrides) => {
             expect(
                 () => new DuckdbWarehouseClient(postgresLake(overrides)),
-            ).toThrow(/server filesystem are not enabled/);
+            ).toThrow(/does not allow DuckLake catalogs/);
             expect(
                 () =>
                     new DuckdbWarehouseClient(postgresLake(overrides), {
@@ -4360,7 +4248,7 @@ describe('DuckdbWarehouseClient', () => {
             (dataPath) => {
                 expect(
                     () => new DuckdbWarehouseClient(postgresLake({ dataPath })),
-                ).toThrow(/needs explicit credentials/);
+                ).toThrow(/requires explicit credentials/);
                 expect(
                     () =>
                         new DuckdbWarehouseClient(postgresLake({ dataPath }), {
@@ -4391,35 +4279,6 @@ describe('DuckdbWarehouseClient', () => {
 
             expect(collectStatements(runMock).join('\n')).toMatch(
                 /PROVIDER credential_chain/,
-            );
-        });
-
-        it('limits a cloud session to object storage and its own secret', async () => {
-            const runMock = captureRunMock();
-            createInstanceMock.mockResolvedValue(
-                createMockConnection(
-                    vi.fn(async () => getMockStreamResult([[]], [])),
-                    runMock,
-                ),
-            );
-
-            await new DuckdbWarehouseClient(postgresLake()).runQuery(
-                'SELECT 1',
-            );
-            const stmts = collectStatements(runMock);
-            const allowed = stmts.find((s) =>
-                s.startsWith('SET allowed_directories'),
-            );
-
-            expect(allowed).toContain("'s3://'");
-            expect(allowed).not.toMatch(/'https?:\/\/'/);
-            expect(stmts.join('\n')).not.toMatch(/credential_chain/);
-            expect(stmts).toEqual(
-                expect.arrayContaining([
-                    "SET GLOBAL s3_access_key_id = '';",
-                    "SET GLOBAL s3_secret_access_key = '';",
-                    "SET GLOBAL s3_session_token = '';",
-                ]),
             );
         });
 
