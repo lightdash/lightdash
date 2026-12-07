@@ -2,12 +2,14 @@ import { subject } from '@casl/ability';
 import {
     applyProjectContextWriteback,
     DbtProjectType,
+    FeatureFlags,
     ForbiddenError,
     loadProjectContextFile,
     NotFoundError,
     ParameterError,
     ParseError,
     persistedAiAgentJudgeProjectContextEntrySchema,
+    RequestMethod,
     type AiAgentJudgeProjectContextEntry,
     type DbtProjectConfig,
     type SessionUser,
@@ -22,7 +24,9 @@ import {
     getLastCommit,
 } from '../../../clients/github/Github';
 import type { AgentActionLogModel } from '../../../models/AgentActionLogModel';
+import type { FeatureFlagModel } from '../../../models/FeatureFlagModel/FeatureFlagModel';
 import type { GithubAppInstallationsModel } from '../../../models/GithubAppInstallations/GithubAppInstallationsModel';
+import type { ProjectDbtSourcesModel } from '../../../models/ProjectDbtSourcesModel';
 import type { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
 import { getContentWriteAgentIdentity } from '../../../services/AiAccessService/agentExecutionContext';
 import {
@@ -30,6 +34,7 @@ import {
     recordAgentRefusal,
 } from '../../../services/AiAccessService/logAgentContentWrite';
 import { BaseService } from '../../../services/BaseService';
+import type { ProjectService } from '../../../services/ProjectService/ProjectService';
 import type { ProjectContextModel } from '../../models/ProjectContextModel';
 
 // The living document is a sibling of lightdash.config.yml inside the dbt
@@ -78,6 +83,12 @@ type ProjectContextServiceDeps = {
     projectModel: ProjectModel;
     githubAppInstallationsModel: GithubAppInstallationsModel;
     projectContextModel: ProjectContextModel;
+    featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+    projectDbtSourcesModel: Pick<
+        ProjectDbtSourcesModel,
+        'hasServerCompiledSources'
+    >;
+    scheduleCompileProject: ProjectService['scheduleCompileProject'];
 };
 
 const parseWritebackEntry = (entry: AiAgentJudgeProjectContextEntry) => {
@@ -99,12 +110,21 @@ export class ProjectContextService extends BaseService {
 
     private readonly projectContextModel: ProjectContextModel;
 
+    private readonly featureFlagModel: ProjectContextServiceDeps['featureFlagModel'];
+
+    private readonly projectDbtSourcesModel: ProjectContextServiceDeps['projectDbtSourcesModel'];
+
+    private readonly scheduleCompileProject: ProjectContextServiceDeps['scheduleCompileProject'];
+
     constructor(deps: ProjectContextServiceDeps) {
         super();
         this.agentActionLogModel = deps.agentActionLogModel;
         this.projectModel = deps.projectModel;
         this.githubAppInstallationsModel = deps.githubAppInstallationsModel;
         this.projectContextModel = deps.projectContextModel;
+        this.featureFlagModel = deps.featureFlagModel;
+        this.projectDbtSourcesModel = deps.projectDbtSourcesModel;
+        this.scheduleCompileProject = deps.scheduleCompileProject;
     }
 
     private static resolveGithubConnection(connection: DbtProjectConfig): {
@@ -180,7 +200,7 @@ export class ProjectContextService extends BaseService {
     private async assertCanIngestProjectContext(
         user: SessionUser,
         projectUuid: string,
-    ): Promise<void> {
+    ): Promise<string> {
         const { organizationUuid, type } =
             await this.projectModel.getSummary(projectUuid);
         const auditedAbility = this.createAuditedAbility(user);
@@ -197,6 +217,7 @@ export class ProjectContextService extends BaseService {
         ) {
             throw new ForbiddenError();
         }
+        return organizationUuid;
     }
 
     /**
@@ -210,7 +231,10 @@ export class ProjectContextService extends BaseService {
         user: SessionUser,
         projectUuid: string,
     ): Promise<ProjectContextIngestResult> {
-        await this.assertCanIngestProjectContext(user, projectUuid);
+        const organizationUuid = await this.assertCanIngestProjectContext(
+            user,
+            projectUuid,
+        );
 
         const access = await this.resolveGithubAccess(
             user,
@@ -219,6 +243,23 @@ export class ProjectContextService extends BaseService {
         );
         if (!access) {
             return { ingested: false, reason: 'no_github_access' };
+        }
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+            user: { userUuid: user.userUuid, organizationUuid },
+        });
+        if (
+            enabled &&
+            (await this.projectDbtSourcesModel.hasServerCompiledSources(
+                projectUuid,
+            ))
+        ) {
+            await this.scheduleCompileProject(
+                user,
+                projectUuid,
+                RequestMethod.BACKEND,
+            );
+            return { ingested: false, reason: 'refresh_queued' };
         }
         const fileName = projectContextFilePath(access.projectSubPath);
 

@@ -1,5 +1,11 @@
 import {
+    findFieldByIdInExplore,
+    isExploreError,
     mergeLightdashProjectConfigs,
+    withoutEmptyProjectConfigSections,
+    type AiProjectContextObjectRef,
+    type Explore,
+    type ExploreError,
     type LightdashProjectConfig,
     type ProjectContextEntry,
 } from '@lightdash/common';
@@ -16,8 +22,11 @@ export const readSourceProjectFiles = async (
     >,
     options: { readProjectContext: boolean; trackingParams?: TrackingParams },
 ): Promise<SourceProjectFiles> => ({
-    lightdashProjectConfig: await adapter.getLightdashProjectConfig(
-        options.trackingParams,
+    lightdashProjectConfig: withoutEmptyProjectConfigSections(
+        await adapter.getLightdashProjectConfig(
+            options.trackingParams,
+            withoutEmptyProjectConfigSections,
+        ),
     ),
     projectContext: options.readProjectContext
         ? await adapter.getProjectContext()
@@ -79,6 +88,55 @@ type RegisteredSource = {
     precedence: number;
     dbtSourceUuid: string;
     projectFiles?: SourceProjectFiles;
+};
+
+const publishedExploresBySource = (
+    explores: readonly (Explore | ExploreError)[],
+) => {
+    const bySource = new Map<string, Map<string, Explore | null>>();
+    explores.forEach((explore) => {
+        const identity = explore.dbtModelIdentity;
+        if (!identity?.sourceUuid || isExploreError(explore)) return;
+        const byModel =
+            bySource.get(identity.sourceUuid) ??
+            new Map<string, Explore | null>();
+        bySource.set(identity.sourceUuid, byModel);
+        byModel.set(
+            identity.modelName,
+            byModel.has(identity.modelName) ? null : explore,
+        );
+    });
+    return bySource;
+};
+
+const withPublishedExploreName = (
+    ref: AiProjectContextObjectRef,
+    explores: ReadonlyMap<string, Explore | null>,
+): AiProjectContextObjectRef => {
+    let name: string;
+    if (typeof ref === 'string') {
+        name = ref;
+    } else {
+        name = ref.type === 'explore' ? ref.name : ref.explore;
+    }
+    const explore = explores.get(name);
+    if (!explore || explore.name === name) return ref;
+    if (typeof ref === 'string') return explore.name;
+    if (ref.type === 'explore') return { ...ref, name: explore.name };
+
+    const renamedFieldId = ref.fieldId.startsWith(`${name}_`)
+        ? `${explore.baseTable}${ref.fieldId.slice(name.length)}`
+        : ref.fieldId;
+    return {
+        ...ref,
+        explore: explore.name,
+        fieldId:
+            renamedFieldId !== ref.fieldId &&
+            !findFieldByIdInExplore(explore, ref.fieldId) &&
+            findFieldByIdInExplore(explore, renamedFieldId)
+                ? renamedFieldId
+                : ref.fieldId,
+    };
 };
 
 export class SourceProjectFilesRegistry {
@@ -148,13 +206,43 @@ export class SourceProjectFilesRegistry {
               };
     }
 
-    projectContext(): ProjectContextEntry[] {
-        const entries = new Map<string, ProjectContextEntry>();
-        this.ordered().forEach((source) =>
+    projectContext(
+        publishedExplores: readonly (Explore | ExploreError)[] = [],
+    ): { entries: ProjectContextEntry[]; warnings: string[] } {
+        const exploresBySource = publishedExploresBySource(publishedExplores);
+        const entries = new Map<
+            string,
+            { entry: ProjectContextEntry; sourceName: string }
+        >();
+        const warnings: string[] = [];
+        this.ordered().forEach((source) => {
+            const explores = exploresBySource.get(source.dbtSourceUuid);
             source.projectFiles.projectContext.forEach((entry) => {
-                if (!entries.has(entry.id)) entries.set(entry.id, entry);
-            }),
-        );
-        return [...entries.values()];
+                const existing = entries.get(entry.id);
+                if (existing) {
+                    if (existing.sourceName !== source.name) {
+                        warnings.push(
+                            `Project context entry "${entry.id}" is defined in sources "${existing.sourceName}" and "${source.name}". The entry from "${existing.sourceName}" is used.`,
+                        );
+                    }
+                    return;
+                }
+                entries.set(entry.id, {
+                    entry: explores
+                        ? {
+                              ...entry,
+                              objects: entry.objects.map((ref) =>
+                                  withPublishedExploreName(ref, explores),
+                              ),
+                          }
+                        : entry,
+                    sourceName: source.name,
+                });
+            });
+        });
+        return {
+            entries: [...entries.values()].map(({ entry }) => entry),
+            warnings,
+        };
     }
 }

@@ -14,7 +14,7 @@ export type MergedLightdashProjectConfig = {
     warnings: string[];
 };
 
-const withoutEmptySections = (
+export const withoutEmptyProjectConfigSections = (
     config: LightdashProjectConfig,
 ): LightdashProjectConfig => ({
     ...(Object.fromEntries(
@@ -24,7 +24,7 @@ const withoutEmptySections = (
 });
 
 const hasNoProjectConfig = (config: LightdashProjectConfig): boolean =>
-    isEqual(withoutEmptySections(config), {
+    isEqual(withoutEmptyProjectConfigSections(config), {
         spotlight: DEFAULT_SPOTLIGHT_CONFIG,
     });
 
@@ -72,13 +72,15 @@ export const mergeLightdashProjectConfigs = (
     }
     if (configuredSources.length === 1) {
         return {
-            config: withoutEmptySections(configuredSources[0].config),
+            config: withoutEmptyProjectConfigSections(
+                configuredSources[0].config,
+            ),
             warnings: [],
         };
     }
     const configured = configuredSources.map(({ sourceName, config }) => ({
         sourceName,
-        config: withoutEmptySections(config),
+        config: withoutEmptyProjectConfigSections(config),
     }));
     const warnings: string[] = [];
     const [first] = configured;

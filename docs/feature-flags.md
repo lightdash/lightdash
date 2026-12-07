@@ -1004,8 +1004,14 @@ With the flag on, the primary source is no longer special in three places:
   source's custom granularities are not kept. The project context is not kept either:
   the refresh replaces it with the project context of the sources of the
   compile. The warning for a skipped source says that the refresh excludes
-  its project context entries. With the flag off, the config comes from the
-  primary source only.
+  its project context entries. If two sources define the same project context
+  entry ID, the source with the lowest precedence wins and the refresh reports
+  a warning. The refresh updates references to renamed explores from the
+  same source. Use the published explore name to refer to a renamed explore
+  in another source. When a project context pull request is merged in a
+  project that compiles multiple sources, the server queues a project refresh
+  to read their context. With the flag off, the config comes from the primary
+  source only.
 - **Failure.** A primary source that fails to load is skipped like any other
   source and keeps its explores from the last successful refresh. On the
   single-connection path, this includes a primary source whose dbt connection
@@ -1411,6 +1417,10 @@ CLI sources have these limits:
   always removes the spotlight categories of the pulled sources. It removes
   their parameters, defaults and table groups when the deployed config has
   that section. The next refresh adds them again.
+- In a project with no dbt connection of its own, a refresh that compiles
+  connected sources replaces the project context that a CLI deploy or a
+  Semantic Studio publish saved. The refresh uses the context files of the
+  sources it compiles.
 - A deploy to a pulled source is still accepted. The next refresh replaces
   those explores.
 - A preview of a project that also has pulled sources has the CLI source and

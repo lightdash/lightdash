@@ -157,15 +157,20 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         };
     }
 
-    public async getProjectContext(): Promise<ProjectContextEntry[]> {
+    public async getProjectContext(
+        publishedExplores?: readonly (Explore | ExploreError)[],
+    ): Promise<ProjectContextEntry[]> {
         return this.projectFiles.hasProjectFiles()
-            ? this.projectFiles.projectContext()
+            ? this.projectFiles.projectContext(publishedExplores).entries
             : super.getProjectContext();
     }
 
-    public getProjectConfigWarnings(): string[] {
+    public getProjectFileWarnings(): string[] {
         return this.projectFiles.hasProjectFiles()
-            ? this.projectFiles.lightdashProjectConfig().warnings
+            ? [
+                  ...this.projectFiles.lightdashProjectConfig().warnings,
+                  ...this.projectFiles.projectContext().warnings,
+              ]
             : [];
     }
 

@@ -566,7 +566,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 }).execute;
                 return service;
             },
-            projectContextService: ({ models }) =>
+            projectContextService: ({ models, repository }) =>
                 new ProjectContextService({
                     agentActionLogModel: models.getAgentActionLogModel(),
                     projectModel: models.getProjectModel(),
@@ -574,6 +574,20 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getGithubAppInstallationsModel(),
                     projectContextModel:
                         models.getProjectContextModel<ProjectContextModel>(),
+                    featureFlagModel: models.getFeatureFlagModel(),
+                    projectDbtSourcesModel: models.getProjectDbtSourcesModel(),
+                    scheduleCompileProject: (
+                        user,
+                        projectUuid,
+                        requestMethod,
+                    ) =>
+                        repository
+                            .getProjectService()
+                            .scheduleCompileProject(
+                                user,
+                                projectUuid,
+                                requestMethod,
+                            ),
                 }),
             aiWritebackService: ({
                 context,

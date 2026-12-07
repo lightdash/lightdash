@@ -978,10 +978,15 @@ const connectionCheckedExploreStreams = new WeakSet<
     AsyncIterable<Explore | ExploreError>
 >();
 
+type WriteProjectContextAfterNaming = (
+    publishedExplores: readonly (Explore | ExploreError)[],
+) => Promise<void>;
+
 type PreparedExploreStream = {
     exploreStream: AsyncIterable<Explore | ExploreError>;
     lightdashProjectConfig: LightdashProjectConfig;
     projectContext: ProjectContextEntry[] | undefined;
+    writeProjectContextAfterNaming?: WriteProjectContextAfterNaming;
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
@@ -4821,6 +4826,7 @@ export class ProjectService
             onCompiled?: (summary: ExploreCompilationSummary) => void;
             multiConnection: PreparedMultiConnectionSave | null;
             exploreNaming?: ExploreNaming;
+            writeProjectContextAfterNaming?: WriteProjectContextAfterNaming;
             beforeWrite?: StagedExploreWriteCheck;
         },
     ) {
@@ -4833,6 +4839,7 @@ export class ProjectService
             failedDbtSourceUuids = [],
             skippedSources = [],
             compiledSources,
+            writeProjectContextAfterNaming,
             beforeWrite,
             ...metadata
         } = args;
@@ -4895,6 +4902,7 @@ export class ProjectService
                     if (!multiConnection?.naming) onCompiled?.(summary);
                 }
                 if (multiConnection) {
+                    let publishedExplores: (Explore | ExploreError)[] = [];
                     const saved = await this.multiConnectionCompiler.save(
                         args.projectUuid,
                         {
@@ -4904,6 +4912,7 @@ export class ProjectService
                                       naming: {
                                           ...multiConnection.naming,
                                           onPublished: (published, save) => {
+                                              publishedExplores = published;
                                               multiConnection.naming?.onPublished?.(
                                                   published,
                                                   save,
@@ -4931,6 +4940,7 @@ export class ProjectService
                             ? ([publicationCheck] as const)
                             : []),
                     );
+                    await writeProjectContextAfterNaming?.(publishedExplores);
                     publishedWarnings.splice(
                         0,
                         publishedWarnings.length,
@@ -4940,12 +4950,14 @@ export class ProjectService
                     return saved;
                 }
                 throwIfCompileAborted();
-                return this.projectModel.saveExploreStreamToCache(
+                const saved = await this.projectModel.saveExploreStreamToCache(
                     args.projectUuid,
                     observedExplores(),
                     publicationCheck,
                     failedDbtSourceUuids,
                 );
+                await writeProjectContextAfterNaming?.([]);
+                return saved;
             },
         });
         if (
@@ -7678,6 +7690,12 @@ export class ProjectService
                                     user,
                                     organizationUuid: user.organizationUuid,
                                 });
+                            const writeProjectContextAfterNaming =
+                                this.prepareProjectContextAfterNaming(
+                                    projectUuid,
+                                    compileAdapter,
+                                    projectContext,
+                                );
                             timings.getConfig.end = performance.now();
 
                             throwIfCompileAborted();
@@ -7720,10 +7738,12 @@ export class ProjectService
                                     lightdashProjectConfig.defaults,
                                 );
                             }
-                            await this.replaceProjectContext(
-                                projectUuid,
-                                projectContext,
-                            );
+                            if (!writeProjectContextAfterNaming) {
+                                await this.replaceProjectContext(
+                                    projectUuid,
+                                    projectContext,
+                                );
+                            }
                             timings.parameters.end = performance.now();
                             timings.cacheExplores.start = performance.now();
                             const assertFirstSourcePresent =
@@ -7747,6 +7767,7 @@ export class ProjectService
                                         skippedSources,
                                         compiledSources,
                                         exploreNaming,
+                                        writeProjectContextAfterNaming,
                                         beforeWrite: assertFirstSourcePresent,
                                         compilationSource,
                                         jobUuid: job.jobUuid,
@@ -10083,11 +10104,11 @@ export class ProjectService
                       joinAvailability,
                   },
               );
-        const projectConfigWarnings =
+        const projectFileWarnings =
             compileAdapter instanceof DbtSourceSetProjectAdapter
-                ? compileAdapter.getProjectConfigWarnings()
+                ? compileAdapter.getProjectFileWarnings()
                 : [];
-        await projectConfigWarnings.reduce(async (previous, warning) => {
+        await projectFileWarnings.reduce(async (previous, warning) => {
             await previous;
             await appendCompileWarning(warning);
         }, Promise.resolve());
@@ -10106,10 +10127,7 @@ export class ProjectService
         return {
             adapter: compileAdapter,
             stagedMergedManifest,
-            connectionWarnings: [
-                ...isolation.warnings,
-                ...projectConfigWarnings,
-            ],
+            connectionWarnings: [...isolation.warnings, ...projectFileWarnings],
             failedDbtSourceUuids: [
                 ...isolation.failedSourceUuids,
                 ...carriedDbtSourceUuids,
@@ -14812,6 +14830,29 @@ export class ProjectService
         );
     }
 
+    private prepareProjectContextAfterNaming(
+        projectUuid: string,
+        adapter: ProjectAdapter,
+        entries: ProjectContextEntry[] | undefined,
+    ): WriteProjectContextAfterNaming | undefined {
+        if (
+            !(adapter instanceof DbtSourceSetProjectAdapter) ||
+            !entries?.length
+        )
+            return undefined;
+        return async (publishedExplores) => {
+            if (agentExecutionContext.getStore()?.agentConnectionExecution)
+                await this.assertAgentConnectionEffect(
+                    projectUuid,
+                    'compileProject',
+                );
+            await this.replaceProjectContext(
+                projectUuid,
+                await adapter.getProjectContext(publishedExplores),
+            );
+        };
+    }
+
     private async isIndividualDbtSourceCompileEnabled(
         userUuid: string,
         organizationUuid: string,
@@ -15159,6 +15200,12 @@ export class ProjectService
                             exploreStream,
                             lightdashProjectConfig,
                             projectContext,
+                            writeProjectContextAfterNaming:
+                                this.prepareProjectContextAfterNaming(
+                                    projectUuid,
+                                    adapter,
+                                    projectContext,
+                                ),
                             stagedMergedManifest,
                             connectionWarnings,
                             failedDbtSourceUuids,
@@ -15665,6 +15712,7 @@ export class ProjectService
                                 exploreStream,
                                 lightdashProjectConfig,
                                 projectContext,
+                                writeProjectContextAfterNaming,
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
@@ -15755,10 +15803,12 @@ export class ProjectService
                                         projectUuid,
                                         'compileProject',
                                     );
-                                await this.replaceProjectContext(
-                                    projectUuid,
-                                    projectContext,
-                                );
+                                if (!writeProjectContextAfterNaming) {
+                                    await this.replaceProjectContext(
+                                        projectUuid,
+                                        projectContext,
+                                    );
+                                }
                                 timings.parameters.end = performance.now();
                                 timings.cacheExplores.start = performance.now();
                                 const result =
@@ -15774,6 +15824,7 @@ export class ProjectService
                                             skippedSources,
                                             compiledSources,
                                             exploreNaming,
+                                            writeProjectContextAfterNaming,
                                             compilationSource: 'refresh_dbt',
                                             jobUuid: job.jobUuid,
                                             requestMethod,

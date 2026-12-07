@@ -1026,13 +1026,13 @@ export class MultiConnectionCompiler {
 
         warnings.push(...isolation.warnings);
         if (originalAdapter instanceof DbtSourceSetProjectAdapter) {
-            const projectConfigWarnings =
-                originalAdapter.getProjectConfigWarnings();
-            await projectConfigWarnings.reduce(async (previous, warning) => {
+            const projectFileWarnings =
+                originalAdapter.getProjectFileWarnings();
+            await projectFileWarnings.reduce(async (previous, warning) => {
                 await previous;
                 await onSourceWarning(warning);
             }, Promise.resolve());
-            warnings.push(...projectConfigWarnings);
+            warnings.push(...projectFileWarnings);
         }
         const skippedPlanSources = [originalPlan, ...extraPlans].flatMap(
             (plan) =>

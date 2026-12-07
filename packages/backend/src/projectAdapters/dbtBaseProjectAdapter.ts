@@ -223,6 +223,9 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
 
     public async getLightdashProjectConfig(
         trackingParams?: TrackingParams,
+        configForTracking?: (
+            config: LightdashProjectConfig,
+        ) => LightdashProjectConfig,
     ): Promise<LightdashProjectConfig> {
         if (!this.dbtProjectDir) {
             return {
@@ -237,30 +240,34 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
 
         try {
             const fileContents = await fs.readFile(configPath, 'utf8');
+            const trackLoadedConfig = async (
+                lightdashConfig: LightdashProjectConfig,
+            ) => {
+                if (trackingParams) {
+                    void this.analytics?.track({
+                        event: 'lightdashconfig.loaded',
+                        userId: trackingParams.userUuid,
+                        properties: {
+                            projectId: trackingParams.projectUuid,
+                            userId: trackingParams.userUuid,
+                            organizationId: trackingParams.organizationUuid,
+                            categories_count: Number(
+                                Object.keys(
+                                    lightdashConfig.spotlight.categories ?? {},
+                                ).length,
+                            ),
+                            default_visibility:
+                                lightdashConfig.spotlight.default_visibility,
+                        },
+                    });
+                }
+            };
             const config = await loadLightdashProjectConfig(
                 fileContents,
-                async (lightdashConfig) => {
-                    if (trackingParams) {
-                        void this.analytics?.track({
-                            event: 'lightdashconfig.loaded',
-                            userId: trackingParams.userUuid,
-                            properties: {
-                                projectId: trackingParams.projectUuid,
-                                userId: trackingParams.userUuid,
-                                organizationId: trackingParams.organizationUuid,
-                                categories_count: Number(
-                                    Object.keys(
-                                        lightdashConfig.spotlight.categories ??
-                                            {},
-                                    ).length,
-                                ),
-                                default_visibility:
-                                    lightdashConfig.spotlight
-                                        .default_visibility,
-                            },
-                        });
-                    }
-                },
+                configForTracking
+                    ? (loadedConfig) =>
+                          trackLoadedConfig(configForTracking(loadedConfig))
+                    : trackLoadedConfig,
             );
             return config;
         } catch (e) {

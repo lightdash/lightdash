@@ -87,6 +87,9 @@ export interface ProjectAdapter {
 
     getLightdashProjectConfig(
         trackingParams: TrackingParams | undefined,
+        configForTracking?: (
+            config: LightdashProjectConfig,
+        ) => LightdashProjectConfig,
     ): Promise<LightdashProjectConfig>;
 
     getProjectContext(): Promise<ProjectContextEntry[]>;
