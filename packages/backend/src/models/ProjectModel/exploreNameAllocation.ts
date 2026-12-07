@@ -138,6 +138,36 @@ export const removeSourceExploreNameAllocations = async (
             .delete();
 };
 
+const EXPLORE_NAME_PREFIX_PATTERN = /^[a-zA-Z0-9_-]+$/;
+
+const planExploreNamePrefixes = (namespaces: readonly string[]) => {
+    const known = [...new Set(namespaces)];
+    const valid = known.filter((namespace) =>
+        EXPLORE_NAME_PREFIX_PATTERN.test(namespace),
+    );
+    const prefixes = new Map(valid.map((namespace) => [namespace, namespace]));
+    const taken = new Set(valid);
+    const prefixOf = (namespace: string): string => {
+        const planned = prefixes.get(namespace);
+        if (planned !== undefined) return planned;
+        const base = namespace.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        let prefix = base;
+        let suffix = 1;
+        while (taken.has(prefix)) {
+            suffix += 1;
+            prefix = `${base}_${suffix}`;
+        }
+        taken.add(prefix);
+        prefixes.set(namespace, prefix);
+        return prefix;
+    };
+    known
+        .filter((namespace) => !prefixes.has(namespace))
+        .sort()
+        .forEach(prefixOf);
+    return prefixOf;
+};
+
 const withoutNamingMarker = (
     identity: ExploreNamingModel,
 ): DbtExploreIdentity => {
@@ -220,6 +250,16 @@ export const allocateStagedExploreNames = async (
             (source) => [source.project_dbt_source_uuid, source.name] as const,
         ),
     ]);
+    const exploreNamePrefixOf = naming.compileSourcesIndividually
+        ? planExploreNamePrefixes([
+              ...sourceNames.values(),
+              ...naming.models.map(
+                  (model) => model.sourceName ?? model.packageName,
+              ),
+          ])
+        : (namespace: string) => namespace;
+    const exploreNamespace = (identity: DbtExploreIdentity) =>
+        exploreNamePrefixOf(identity.sourceName ?? identity.packageName);
     const keyForSource = (uuid: string | null) =>
         uuid === null || uuid === primaryUuid ? 'primary' : uuid;
     const sourceKey = (identity: DbtExploreIdentity) =>
@@ -894,7 +934,7 @@ export const allocateStagedExploreNames = async (
             if (keptIndex === undefined || keptIndex === index) return explore;
             const identity = identityOf(staged[index].explore);
             const keptIdentity = identityOf(staged[keptIndex].explore);
-            const base = `${identity.sourceName ?? identity.packageName}__${identity.modelName}__conflict`;
+            const base = `${exploreNamespace(identity)}__${identity.modelName}__conflict`;
             let name = boundExploreName(base);
             let suffix = 1;
             while (takenNames.has(name)) {
@@ -1171,9 +1211,8 @@ export const allocateStagedExploreNames = async (
     };
     for (const [key, { identity }] of candidates) {
         if (!byOwner.has(key)) {
-            const namespace = identity.sourceName ?? identity.packageName;
             const qualified = boundExploreName(
-                `${namespace}__${identity.modelName}`,
+                `${exploreNamespace(identity)}__${identity.modelName}`,
             );
             const qualifiedOwner = byName.get(qualified);
             if (qualifiedOwner) {
@@ -1248,7 +1287,7 @@ export const allocateStagedExploreNames = async (
     const errorNames = new Map<string, string>();
     for (const [key] of blocked) {
         const { identity } = candidates.get(key)!;
-        const base = `${identity.sourceName ?? identity.packageName}__${identity.modelName}__conflict`;
+        const base = `${exploreNamespace(identity)}__${identity.modelName}__conflict`;
         let name = boundExploreName(base);
         let suffix = 1;
         while (byName.has(name) || [...errorNames.values()].includes(name)) {

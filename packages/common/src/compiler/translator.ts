@@ -1814,6 +1814,22 @@ export async function* iterateExplores(
             ? `${model.lightdash_source_uuid}\u0000${model.name}`
             : undefined,
     );
+    const modelKeysBySavedPrefixedName = new Map(
+        [...(prefixedExploreNames ?? [])].flatMap(([modelName, names]) =>
+            names.map(
+                ({ sourceUuid, exploreName }) =>
+                    [exploreName, `${sourceUuid}\u0000${modelName}`] as const,
+            ),
+        ),
+    );
+    const modelByQualifiedOrSavedName = (joinName: string) => {
+        if (modelsByQualifiedName.has(joinName))
+            return modelsByQualifiedName.get(joinName);
+        const key = modelKeysBySavedPrefixedName.get(joinName);
+        return key === undefined
+            ? undefined
+            : (modelsBySourceAndName.get(key) ?? undefined);
+    };
     const inventoryNamespaceKeys = new Set(
         modelInventory.map((model) =>
             getManifestNamespaceKey(model, model.name),
@@ -1956,7 +1972,7 @@ export async function* iterateExplores(
                 modelsByNamespaceAndName.has(namespaceKey);
             let joinedModel = joinsOwnSourceModel
                 ? modelsByNamespaceAndName.get(namespaceKey)
-                : modelsByQualifiedName.get(join.join);
+                : modelByQualifiedOrSavedName(join.join);
             let note =
                 joinsOwnSourceModel && joinedModel
                     ? describeOtherSources(join.join, joinedModel)
