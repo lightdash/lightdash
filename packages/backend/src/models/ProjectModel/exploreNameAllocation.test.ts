@@ -515,6 +515,37 @@ describe('allocateStagedExploreNames', () => {
             expect(insertedNames()).toEqual(['pair2_b__customers']);
         });
 
+        test('names the explore allocated to a cross-connection join target', async () => {
+            const [joining, target] = [pairA, pairB].map(staged);
+            joining.warnings = [
+                {
+                    type: InlineErrorType.MISSING_TABLE,
+                    message: `Join "customers" was skipped: model "${target.name}" is on connection "Reporting", and this explore runs on connection "Main". Joins across connections are not supported.`,
+                },
+            ];
+            respond({
+                sourceName: 'pair2_a',
+                sources: pairSources,
+                allocations: [],
+                staged: [joining, target],
+            });
+
+            const result = await allocate([pairA, pairB], {
+                compileSourcesIndividually: true,
+            });
+
+            expect(result.names).toContain('pair2_b__customers');
+            expect(result.explores[0]).toMatchObject({
+                warnings: expect.arrayContaining([
+                    {
+                        type: InlineErrorType.MISSING_TABLE,
+                        message:
+                            'Join "customers" was skipped: model "pair2_b__customers" is on connection "Reporting", and this explore runs on connection "Main". Joins across connections are not supported.',
+                    },
+                ]),
+            });
+        });
+
         test('keeps a saved qualified name that uses the dbt package name', async () => {
             respond({
                 sourceName: 'pair2_a',

@@ -179,6 +179,26 @@ describe('bare join names across sources', () => {
         expect(explore.warnings ?? []).toEqual([]);
     });
 
+    it('joins the only model after the old first source is removed', async () => {
+        const orders = joining('sales', 'customers');
+        const explores = await compile([orders, node('store', 'customers')], {
+            plainExploreNameOwners: owners([]),
+            joinAvailability: {
+                unavailableSources: [
+                    {
+                        sourceUuid: 'shop-id',
+                        sourceName: 'shop',
+                        withoutSavedExplores: true,
+                    },
+                ],
+            },
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(joinedModel(explore)).toBe('model.store_pkg.customers');
+        expect(explore.warnings ?? []).toEqual([]);
+    });
+
     it('reaches a model that does not hold the plain explore name by its source name', async () => {
         const orders = joining('sales', 'crm__customers');
         const explores = await compile(

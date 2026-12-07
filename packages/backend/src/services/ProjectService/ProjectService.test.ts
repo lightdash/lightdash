@@ -445,6 +445,7 @@ const projectModel = {
         tokenSource: { getIdToken: vi.fn() },
     }),
     countCachedExploresForDbtSource: vi.fn(async () => 2),
+    hasRemovedPrimaryDbtSource: vi.fn(async () => false),
     findApiSourceExploreNamesByIntegration: vi.fn(async () => []),
     hasExploreNameAllocations: vi.fn(async () => false),
     getPlainExploreNameOwners: vi.fn<ProjectModel['getPlainExploreNameOwners']>(
@@ -31738,11 +31739,13 @@ describe('per-source compile state', () => {
             dbtConnectionType = DbtProjectType.GITHUB,
             sources,
             compileError = compileStarted,
+            firstSourceRemoved = false,
         }: {
             enabled: boolean;
             dbtConnectionType?: DbtProjectType;
             sources: ReturnType<typeof boundSource>[];
             compileError?: Error;
+            firstSourceRemoved?: boolean;
         }) => {
             const getAllSourcesWithBindings = vi.fn(async () => sources);
             const service = getMockedProjectService(
@@ -31751,6 +31754,9 @@ describe('per-source compile state', () => {
                     featureFlagModel: flagModel(enabled),
                     projectModel: {
                         ...projectModel,
+                        hasRemovedPrimaryDbtSource: vi.fn(
+                            async () => firstSourceRemoved,
+                        ),
                         get: vi.fn(async () => ({
                             ...projectWithSensitiveFields,
                             dbtConnection: { type: dbtConnectionType },
@@ -31853,6 +31859,25 @@ describe('per-source compile state', () => {
                 ),
             );
             expect(withCompileAdapter).toHaveBeenCalled();
+        });
+
+        test('explains why a project whose first source was removed cannot refresh', async () => {
+            const { result, withCompileAdapter } = await refresh({
+                enabled: false,
+                dbtConnectionType: DbtProjectType.NONE,
+                sources: [boundSource()],
+                compileError: new ParameterError(
+                    NO_DBT_CONNECTION_MANIFEST_MESSAGE,
+                ),
+                firstSourceRemoved: true,
+            });
+
+            await expect(result).rejects.toThrow(
+                new ParameterError(
+                    'The first source was removed from this project. This workspace cannot refresh this project. Contact Lightdash support.',
+                ),
+            );
+            expect(withCompileAdapter).not.toHaveBeenCalled();
         });
 
         test('does not check the sources when the flag is on', async () => {

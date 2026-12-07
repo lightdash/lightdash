@@ -2164,7 +2164,7 @@ describe('join rules across connections when sources compile individually', () =
             {
                 type: InlineErrorType.MISSING_TABLE,
                 message:
-                    'Join "target" was skipped: model "shared__calendar" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+                    'Join "target" was skipped: model "calendar" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
             },
         ]);
         expect(h.projectModel.getPlainExploreNameOwners).toHaveBeenCalledWith(
@@ -2177,6 +2177,7 @@ describe('join rules across connections when sources compile individually', () =
     it('says a join with a source name is across connections', async () => {
         const { h, input } = setUp({
             orders: ordersJoining('primary__primary_orders'),
+            owners: [['primary_orders', 'primary']],
         });
 
         const [orders] = await compiledOrders(h, input);
@@ -2186,7 +2187,7 @@ describe('join rules across connections when sources compile individually', () =
             {
                 type: InlineErrorType.MISSING_TABLE,
                 message:
-                    'Join "target" was skipped: model "primary__primary_orders" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+                    'Join "target" was skipped: model "primary_orders" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
             },
         ]);
     });
