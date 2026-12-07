@@ -285,6 +285,7 @@ describe('UnfurlService', () => {
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
+                    connectHeaders: { Authorization: 'Bearer browser-token' },
                     maxScreenshotRetries: 1,
                 },
             });
@@ -325,6 +326,21 @@ describe('UnfurlService', () => {
             expect(navigatedUrl.hash).toBe('#embed.jwt.token');
             expect(getUserCookie).not.toHaveBeenCalled();
             expect(page.pageContext.addCookies).not.toHaveBeenCalled();
+        });
+
+        it('sends the configured headers when connecting to the browser', async () => {
+            const { service } = setup();
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toThrow();
+
+            expect(playwrightMocks.connectOverCDP).toHaveBeenCalledWith(
+                'ws://headless-browser:3000',
+                expect.objectContaining({
+                    headers: { Authorization: 'Bearer browser-token' },
+                }),
+            );
         });
 
         it.each(['pdf', 'image'] as const)(
