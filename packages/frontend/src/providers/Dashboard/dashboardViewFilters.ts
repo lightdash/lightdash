@@ -2,11 +2,10 @@ import {
     createDashboardFilterRuleFromField,
     FilterOperator,
     isFilterLockedOnTab,
+    type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardViewFilter,
-    type FilterableDimension,
-    type Metric,
 } from '@lightdash/common';
 
 type FilterUpdate = {
@@ -23,11 +22,8 @@ type PlanArgs = {
     requested: DashboardViewFilter[];
     savedFilters: DashboardFilters;
     temporaryFilters: DashboardFilters;
-    fieldsById: Record<string, FilterableDimension>;
-    fieldsByTileUuid: Record<
-        string,
-        (FilterableDimension | Metric)[] | undefined
-    >;
+    fieldsById: Record<string, DashboardFilterableField>;
+    fieldsByTileUuid: Record<string, DashboardFilterableField[] | undefined>;
     activeTabUuid: string | undefined;
     hasTabs: boolean;
 };
@@ -176,7 +172,7 @@ const MAX_LISTED_FIELDS = 30;
 export const describeFilterOptions = (
     savedFilters: DashboardFilters,
     temporaryFilters: DashboardFilters,
-    fieldsById: Record<string, FilterableDimension>,
+    fieldsById: Record<string, DashboardFilterableField>,
 ): string => {
     const rules = [...savedFilters.dimensions, ...temporaryFilters.dimensions];
     const filtered = new Set(rules.map(({ target }) => target.fieldId));
