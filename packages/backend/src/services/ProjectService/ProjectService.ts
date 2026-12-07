@@ -587,7 +587,10 @@ import {
 } from '../cliDeployedSource';
 import { assertDeploySourceStillPresent } from '../deploySourcePresence';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
-import { inferCliDeploySource } from '../inferCliDeploySource';
+import {
+    inferCliDeploySource,
+    resolveLegacyPrimaryPartialDeploy,
+} from '../inferCliDeploySource';
 import {
     isNoDbtConnectionError,
     loadModelSourceCompileState,
@@ -4438,8 +4441,15 @@ export class ProjectService
             ));
         const incompleteDeployError =
             'A deploy to a project with multiple connections must send every explore of its dbt source';
+        const hasAdditionalSourcesForPartialDeploy =
+            !isComplete &&
+            individualCompile &&
+            (await this.projectDbtSourcesModel.hasSources(args.projectUuid));
         if (!isComplete && individualCompile) {
-            if (await this.projectDbtSourcesModel.hasSources(args.projectUuid))
+            if (
+                hasAdditionalSourcesForPartialDeploy &&
+                (connectionRoute === 'multi' || cliDeploy.sourceUuid !== null)
+            )
                 throw new ParameterError(incompleteDeployError);
             if (cliDeploy.sourceUuid !== null)
                 throw new ParameterError(
@@ -4461,6 +4471,54 @@ export class ProjectService
         const assertFirstSourcePresent = firstSourceHadDbtConnection
             ? this.checkFirstSourceAtPublication(args.projectUuid)
             : undefined;
+        const canRecoverLegacyOwnership =
+            firstSourceHadDbtConnection &&
+            connectionRoute !== 'multi' &&
+            deployProject.type !== ProjectType.PREVIEW;
+        if (hasAdditionalSourcesForPartialDeploy) {
+            const legacy =
+                canRecoverLegacyOwnership &&
+                !(await this.projectModel.hasExploreNameAllocations(
+                    args.projectUuid,
+                ))
+                    ? await resolveLegacyPrimaryPartialDeploy(
+                          {
+                              projectModel: this.projectModel,
+                              projectDbtSourcesModel:
+                                  this.projectDbtSourcesModel,
+                          },
+                          args.projectUuid,
+                          args.explores,
+                      )
+                    : null;
+            if (legacy === 'needs_full_deploy')
+                throw new ParameterError(
+                    'This project has several sources. Run the deploy without --select to send every explore. If that deploy also fails to identify the source, refresh the project and try again.',
+                );
+            if (!legacy) throw new ParameterError(incompleteDeployError);
+            return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                {
+                    ...deploy,
+                    explores: deploy.explores.map((explore) =>
+                        stampCliDeployExplore(
+                            withoutClientBindings(explore),
+                            legacy.primary,
+                        ),
+                    ),
+                },
+                false,
+                true,
+                async (trx) => {
+                    await assertFirstSourcePresent?.(trx);
+                    await this.projectModel.checkLegacyDeployExploreOwners(
+                        args.projectUuid,
+                        legacy.owners,
+                        trx,
+                        'verify',
+                    );
+                },
+            );
+        }
         const previewResolution =
             hasAdditionalDbtSources === true &&
             deployProject.type === ProjectType.PREVIEW &&
@@ -4494,6 +4552,12 @@ export class ProjectService
                               this.warehouseConnectionModel,
                           isIndividualDbtSourceCompileEnabled: async () =>
                               individualCompile,
+                          ...(canRecoverLegacyOwnership && {
+                              canRecoverLegacyOwnership: async () =>
+                                  !(await this.projectModel.hasExploreNameAllocations(
+                                      args.projectUuid,
+                                  )),
+                          }),
                           loadCompileState: async () => {
                               const configuredProject =
                                   await this.projectModel.get(args.projectUuid);
@@ -4686,8 +4750,19 @@ export class ProjectService
             );
         };
         if (sourceDeploy.naming) {
-            if (sourcePresence.length)
-                sourceDeploy.naming.beforeAllocate = checkDeploySources;
+            const legacyOwners = sourceSelection?.legacyOwners;
+            if (sourcePresence.length || legacyOwners) {
+                sourceDeploy.naming.beforeAllocate = async (trx, saveUuid) => {
+                    await checkDeploySources(trx, saveUuid);
+                    if (legacyOwners)
+                        await this.projectModel.checkLegacyDeployExploreOwners(
+                            args.projectUuid,
+                            legacyOwners,
+                            trx,
+                            'stamp',
+                        );
+                };
+            }
             const { onPublished } = sourceDeploy.naming;
             sourceDeploy.naming.onPublished = (published) => {
                 onPublished?.(published);

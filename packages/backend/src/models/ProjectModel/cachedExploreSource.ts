@@ -5,6 +5,67 @@ export type CachedExploreSource = {
     isError?: boolean;
 };
 
+export type NamedCachedExploreSource = CachedExploreSource & {
+    sourceName: string | null;
+};
+
+export const resolveNamedCachedExploreSources = (
+    explores: readonly NamedCachedExploreSource[],
+    sourceNames: ReadonlyMap<string, string>,
+    {
+        catalogs = [],
+        inferPackagesFromExplores = false,
+    }: {
+        catalogs?: readonly CachedSourceCatalog[];
+        inferPackagesFromExplores?: boolean;
+    } = {},
+): Map<string, string> => {
+    const uuidsByName = new Map<string, string | null>();
+    for (const [uuid, name] of sourceNames) {
+        uuidsByName.set(name, uuidsByName.has(name) ? null : uuid);
+    }
+    const owners = new Map<string, string>();
+    const knownSources = new Set<string>();
+    const packageOwners = new Map<string, string | null>();
+    const notePackageOwner = (packageName: string, sourceUuid: string) => {
+        const existing = packageOwners.get(packageName);
+        packageOwners.set(
+            packageName,
+            existing === undefined || existing === sourceUuid
+                ? sourceUuid
+                : null,
+        );
+    };
+    catalogs.forEach(({ sourceUuid, packageName, nodePackageNames }) => {
+        if (!sourceNames.has(sourceUuid)) return;
+        knownSources.add(sourceUuid);
+        for (const name of [packageName, ...nodePackageNames]) {
+            notePackageOwner(name, sourceUuid);
+        }
+    });
+    explores.forEach((explore) => {
+        const sourceUuid =
+            explore.sourceUuid ??
+            (explore.sourceName && explore.packageName
+                ? uuidsByName.get(explore.sourceName)
+                : null);
+        if (!sourceUuid || !sourceNames.has(sourceUuid)) return;
+        owners.set(explore.name, sourceUuid);
+        knownSources.add(sourceUuid);
+        if (inferPackagesFromExplores && explore.packageName)
+            notePackageOwner(explore.packageName, sourceUuid);
+    });
+    if (inferPackagesFromExplores && knownSources.size !== sourceNames.size)
+        return owners;
+    explores.forEach((explore) => {
+        if (explore.sourceUuid || explore.sourceName || !explore.packageName)
+            return;
+        const owner = packageOwners.get(explore.packageName);
+        if (owner) owners.set(explore.name, owner);
+    });
+    return owners;
+};
+
 export type CachedSourceCatalog = {
     sourceUuid: string;
     packageName: string;

@@ -279,8 +279,9 @@ import {
 } from '../WarehouseConnectionRouter/WarehouseConnectionRouter';
 import {
     cachedExploreSourcesForSources,
-    type CachedExploreSource,
+    resolveNamedCachedExploreSources,
     type CachedSourceCatalog,
+    type NamedCachedExploreSource,
 } from './cachedExploreSource';
 import { carriedExploreSources, type SavedExplores } from './carriedExplores';
 import { copyComposerChartsToPreview } from './copyComposerChartsToPreview';
@@ -4440,18 +4441,48 @@ export class ProjectModel {
         });
     }
 
+    private static cachedExploreSourceRows(
+        database: Knex,
+        projectUuid: string,
+    ) {
+        return database(CachedExploreTableName)
+            .select<NamedCachedExploreSource[]>(
+                'name',
+                database.raw(
+                    "COALESCE(explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtSourceUuid', explore->>'dbtSourceUuid') AS ??",
+                    ['sourceUuid'],
+                ),
+                database.raw(
+                    "explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtSourceName' AS ??",
+                    ['sourceName'],
+                ),
+                database.raw(
+                    "explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtPackageName' AS ??",
+                    ['packageName'],
+                ),
+                database.raw("explore->'errors' IS NOT NULL AS ??", [
+                    'isError',
+                ]),
+            )
+            .where('project_uuid', projectUuid)
+            .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
+                [...USER_MANAGED_EXPLORE_TYPES],
+            ]);
+    }
+
     private static async cachedExploreSourcesForDbtSources(
         database: Knex,
         projectUuid: string,
         dbtSourceUuids: string[],
+        removingFirstSource = false,
     ): Promise<Map<string, string>> {
         const [project, sources, packages, explores] = await Promise.all([
             database(ProjectTableName)
-                .select('dbt_source_uuid')
+                .select('dbt_source_uuid', 'dbt_source_name')
                 .where('project_uuid', projectUuid)
                 .first(),
             database(ProjectDbtSourcesTableName)
-                .select('project_dbt_source_uuid')
+                .select('project_dbt_source_uuid', 'name')
                 .where('project_uuid', projectUuid)
                 .where('is_primary', false),
             database(DbtSourceRefCatalogsTableName)
@@ -4466,36 +4497,102 @@ export class ProjectModel {
                     ),
                 )
                 .where('project_uuid', projectUuid),
-            database(CachedExploreTableName)
-                .select<CachedExploreSource[]>(
-                    'name',
-                    database.raw(
-                        "COALESCE(explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtSourceUuid', explore->>'dbtSourceUuid') AS ??",
-                        ['sourceUuid'],
-                    ),
-                    database.raw(
-                        "explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtPackageName' AS ??",
-                        ['packageName'],
-                    ),
-                    database.raw("explore->'errors' IS NOT NULL AS ??", [
-                        'isError',
-                    ]),
-                )
-                .where('project_uuid', projectUuid)
-                .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
-                    [...USER_MANAGED_EXPLORE_TYPES],
-                ]),
+            ProjectModel.cachedExploreSourceRows(database, projectUuid),
         ]);
         const projectDbtSourceUuid = project?.dbt_source_uuid ?? projectUuid;
+        const currentSourceUuids = [
+            projectDbtSourceUuid,
+            ...sources.map((source) => source.project_dbt_source_uuid),
+        ];
+        if (removingFirstSource && sources.length > 0) {
+            const sourceNames = new Map([
+                [projectDbtSourceUuid, project?.dbt_source_name ?? ''],
+                ...sources.map(
+                    (source) =>
+                        [source.project_dbt_source_uuid, source.name] as const,
+                ),
+            ]);
+            const owners = resolveNamedCachedExploreSources(
+                explores,
+                sourceNames,
+                { catalogs: packages },
+            );
+            if (owners.size !== explores.length)
+                throw new ConflictError(
+                    'The source could not be removed because some saved explores have no known source. Refresh the project and try again.',
+                );
+            const requested = new Set(dbtSourceUuids);
+            return new Map(
+                [...owners].filter(([, uuid]) => requested.has(uuid)),
+            );
+        }
         return cachedExploreSourcesForSources(
             explores,
             packages,
-            [
-                projectDbtSourceUuid,
-                ...sources.map((source) => source.project_dbt_source_uuid),
-            ],
+            currentSourceUuids,
             dbtSourceUuids,
             projectDbtSourceUuid,
+        );
+    }
+
+    async checkLegacyDeployExploreOwners(
+        projectUuid: string,
+        expectedOwners: ReadonlyMap<string, string>,
+        trx: Transaction,
+        action: 'verify' | 'stamp',
+    ): Promise<void> {
+        const [primary, additional, explores] = await Promise.all([
+            this.getDbtSourceIdentity(projectUuid, trx),
+            trx(ProjectDbtSourcesTableName)
+                .select('project_dbt_source_uuid', 'name')
+                .where('project_uuid', projectUuid)
+                .where('is_primary', false),
+            ProjectModel.cachedExploreSourceRows(trx, projectUuid),
+        ]);
+        const sourceNames = new Map([
+            [primary.dbtSourceUuid, primary.dbtSourceName],
+            ...additional.map(
+                (source) =>
+                    [source.project_dbt_source_uuid, source.name] as const,
+            ),
+        ]);
+        const owners = resolveNamedCachedExploreSources(explores, sourceNames, {
+            inferPackagesFromExplores: true,
+        });
+        for (const [name, uuid] of expectedOwners) {
+            if (owners.get(name) !== uuid)
+                throw new ConflictError(
+                    'The saved explores changed while this deploy ran. Refresh the project and run the deploy again.',
+                );
+        }
+        if (action === 'verify') return;
+        const namesBySource = new Map<string, string[]>();
+        explores.forEach(({ name, sourceUuid }) => {
+            const expected = expectedOwners.get(name);
+            if (sourceUuid || !expected) return;
+            const names = namesBySource.get(expected) ?? [];
+            names.push(name);
+            namesBySource.set(expected, names);
+        });
+        await Promise.all(
+            Array.from(namesBySource, ([uuid, names]) =>
+                trx(CachedExploreTableName)
+                    .where('project_uuid', projectUuid)
+                    .whereIn('name', names)
+                    .update({
+                        explore: trx.raw(
+                            `jsonb_set(
+                            CASE WHEN jsonb_typeof(explore->'dbtModelIdentity') = 'object'
+                                THEN jsonb_set(explore, '{dbtModelIdentity,sourceUuid}', to_jsonb(?::text))
+                                ELSE explore
+                            END,
+                            ARRAY['tables', COALESCE(explore->>'baseTable', name), 'dbtSourceUuid'],
+                            to_jsonb(?::text)
+                        )`,
+                            [uuid, uuid],
+                        ),
+                    }),
+            ),
         );
     }
 
@@ -4595,11 +4692,16 @@ export class ProjectModel {
         }
         await lockCatalogIndex(trx, projectUuid, 'exclusive');
         await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
-        const exploreNames = await ProjectModel.cachedExploreNamesForDbtSources(
-            trx,
-            projectUuid,
-            [dbtSourceUuid],
-        );
+        const exploreNames = [
+            ...(
+                await ProjectModel.cachedExploreSourcesForDbtSources(
+                    trx,
+                    projectUuid,
+                    [dbtSourceUuid],
+                    noDbtConnection !== null,
+                )
+            ).keys(),
+        ];
         if (noDbtConnection !== null) {
             const updated = await trx(ProjectTableName)
                 .where('project_uuid', projectUuid)

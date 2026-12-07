@@ -1139,6 +1139,8 @@ the last source. No other source takes the place of a removed source. The
 removal deletes the explores of that source in one transaction. It waits for
 any catalog index write for the same project to finish. After the removal
 commits, the server queues chart validation and catalog indexing.
+If the server cannot identify the source of a saved explore in a project with
+several sources, refresh the project before removing its first source.
 Validation marks charts on the removed explores as broken. When the first
 source is removed, the project's own dbt connection becomes "none" and the old
 connection settings are deleted. A project with no sources left behaves like
@@ -1162,6 +1164,12 @@ name. Otherwise the deploy is refused with "A deploy to a project with multiple
 connections must send every explore of its dbt source": deploy every explore
 with a current CLI to add the new model. With the flag off, such a deploy is
 refused in the same way.
+
+When an existing project has several sources and has yet to save their explore
+names, a complete CLI deploy can establish ownership from the saved source
+and dbt package names. A partial deploy without `--source` can update existing
+explores on the first source when it uses the original warehouse connection and
+the server can identify the saved owners. Other cached explores stay available.
 
 A removal is refused while a "Refresh dbt" compile of the project runs. Try
 again when the compile ends. A "Test & deploy" compile does not take the
@@ -1439,8 +1447,8 @@ CLI sources have these limits:
   those explores.
 - A preview of a project that also has pulled sources has the CLI source and
   no explores for it, until someone deploys to the preview.
-- A partial deploy that names a source or targets a project with additional
-  sources is refused.
+- A partial deploy must leave out `--source`. A project with several sources
+  accepts partial deploys only under the first-source recovery conditions above.
 
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off

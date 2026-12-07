@@ -8,6 +8,7 @@ import {
 } from '@lightdash/common';
 import { type DbtSourceRefCatalogModel } from '../models/DbtSourceRefCatalogModel';
 import { type ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
+import { resolveNamedCachedExploreSources } from '../models/ProjectModel/cachedExploreSource';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { type WarehouseConnectionModel } from '../models/WarehouseConnectionModel/WarehouseConnectionModel';
 import {
@@ -40,6 +41,7 @@ type InferenceModels = {
     >;
     loadCompileState?: () => Promise<ModelSourceCompileState>;
     isIndividualDbtSourceCompileEnabled?: () => Promise<boolean>;
+    canRecoverLegacyOwnership?: () => Promise<boolean>;
 };
 
 export type ResolvedCliDeploySource = {
@@ -51,6 +53,7 @@ export type ResolvedCliDeploySource = {
         | 'explicit';
     explores: (Explore | ExploreError)[];
     droppedExploreCount: number;
+    legacyOwners?: ReadonlyMap<string, string>;
 };
 
 const baseTable = (explore: Explore | ExploreError) =>
@@ -61,6 +64,77 @@ const cachedSourceUuid = (explore: Explore | ExploreError) =>
     (isExploreError(explore)
         ? (explore as ExploreError & { dbtSourceUuid?: string }).dbtSourceUuid
         : undefined);
+
+type LegacySourceModels = {
+    projectModel: Pick<
+        ProjectModel,
+        'getAllExploresFromCache' | 'getDbtSourceIdentity'
+    >;
+    projectDbtSourcesModel: Pick<
+        ProjectDbtSourcesModel,
+        'getSourcesWithBindings'
+    >;
+};
+
+const resolveLegacyOwners = (
+    cached: readonly (Explore | ExploreError)[],
+    primary: { dbtSourceUuid: string; dbtSourceName: string },
+    sources: readonly { projectDbtSourceUuid: string; name: string }[],
+) =>
+    resolveNamedCachedExploreSources(
+        cached.map((explore) => ({
+            name: explore.name,
+            sourceUuid: cachedSourceUuid(explore) ?? null,
+            sourceName: baseTable(explore)?.dbtSourceName ?? null,
+            packageName: baseTable(explore)?.dbtPackageName ?? null,
+        })),
+        new Map([
+            [primary.dbtSourceUuid, primary.dbtSourceName],
+            ...sources.map(
+                (source) => [source.projectDbtSourceUuid, source.name] as const,
+            ),
+        ]),
+        { inferPackagesFromExplores: true },
+    );
+
+export const resolveLegacyPrimaryPartialDeploy = async (
+    { projectModel, projectDbtSourcesModel }: LegacySourceModels,
+    projectUuid: string,
+    explores: readonly (Explore | ExploreError)[],
+) => {
+    if (explores.length === 0) return null;
+    const [primary, sources, cachedExplores] = await Promise.all([
+        projectModel.getDbtSourceIdentity(projectUuid),
+        projectDbtSourcesModel.getSourcesWithBindings(projectUuid),
+        projectModel.getAllExploresFromCache(projectUuid),
+    ]);
+    const cached = Object.values(cachedExplores).filter(
+        (explore) => !isUserManagedExplore(explore),
+    );
+    const owners = resolveLegacyOwners(cached, primary, sources);
+    const savedExplores = new Map(
+        cached.map((explore) => [explore.name, explore]),
+    );
+    if (
+        owners.size !== cached.length ||
+        explores.some((explore) => {
+            const saved = savedExplores.get(explore.name);
+            const incomingTable = baseTable(explore);
+            const savedTable = saved && baseTable(saved);
+            return (
+                owners.get(explore.name) !== primary.dbtSourceUuid ||
+                !incomingTable?.dbtPackageName ||
+                savedTable?.dbtPackageName !== incomingTable.dbtPackageName ||
+                (savedTable.originalName ?? savedTable.name) !==
+                    (incomingTable.originalName ?? incomingTable.name)
+            );
+        })
+    )
+        return cached.some((explore) => !cachedSourceUuid(explore))
+            ? 'needs_full_deploy'
+            : null;
+    return { primary, owners };
+};
 
 export const inferCliDeploySource = async (
     models: InferenceModels,
@@ -129,17 +203,34 @@ export const inferCliDeploySource = async (
     const cached = Object.values(
         await models.projectModel.getAllExploresFromCache(projectUuid),
     ).filter((explore) => !isUserManagedExplore(explore));
-    const legacyPrimaryNames = cached.some(
+    const hasUnstamped = cached.some(
         (explore) => cachedSourceUuid(explore) === undefined,
-    )
-        ? new Set(
-              await models.projectModel.getLegacyPrimaryExploreNames(
-                  projectUuid,
-              ),
-          )
-        : new Set<string>();
+    );
+    const namedOwners =
+        hasUnstamped && models.canRecoverLegacyOwnership
+            ? resolveLegacyOwners(cached, identity, sources)
+            : null;
+    const legacyOwners =
+        namedOwners?.size === cached.length &&
+        cached.some(
+            (explore) =>
+                !cachedSourceUuid(explore) &&
+                namedOwners.get(explore.name) === identity.dbtSourceUuid,
+        ) &&
+        (await models.canRecoverLegacyOwnership?.())
+            ? namedOwners
+            : undefined;
+    const legacyPrimaryNames =
+        hasUnstamped && !legacyOwners
+            ? new Set(
+                  await models.projectModel.getLegacyPrimaryExploreNames(
+                      projectUuid,
+                  ),
+              )
+            : new Set<string>();
     const sourceOf = (explore: Explore | ExploreError) =>
         cachedSourceUuid(explore) ??
+        legacyOwners?.get(explore.name) ??
         (legacyPrimaryNames.has(explore.name)
             ? identity.dbtSourceUuid
             : undefined);
@@ -352,6 +443,10 @@ export const inferCliDeploySource = async (
         'reason' in inferred
             ? { sourceUuid: explicitSourceUuid!, method: 'explicit' as const }
             : inferred;
+    if (legacyOwners && sourceUuid !== identity.dbtSourceUuid)
+        throw await conflictError(
+            'the saved explores do not identify their dbt source; refresh the project in Lightdash',
+        );
     const cachedByName = new Map(
         cached.map((explore) => [explore.name, explore]),
     );
@@ -377,5 +472,6 @@ export const inferCliDeploySource = async (
         method,
         explores: kept,
         droppedExploreCount: explores.length - kept.length,
+        ...(legacyOwners && { legacyOwners }),
     };
 };
