@@ -4511,6 +4511,8 @@ export class ProjectService
                                       organizationUuid:
                                           configuredProject.organizationUuid,
                                       includeCliDeployedSources: true,
+                                      compileSourcesIndividually:
+                                          individualCompile,
                                   },
                               );
                           },
@@ -7469,9 +7471,15 @@ export class ProjectService
 
         const updatedProject =
             await this.projectModel.getWithSensitiveFields(projectUuid);
+        const compileSourcesIndividually =
+            await this.isIndividualDbtSourceCompileEnabled(
+                user.userUuid,
+                updatedProject.organizationUuid,
+            );
         const compilesSources = await this.serverCompilesProject(
             updatedProject,
             user.userUuid,
+            compileSourcesIndividually,
         );
 
         // This job is the job model we use to compile projects
@@ -7563,6 +7571,7 @@ export class ProjectService
                         method,
                         projectUuid,
                         updatedProject.organizationUuid,
+                        compileSourcesIndividually,
                     );
                     cleanup.adapter = tested.adapter;
                     cleanup.lease = tested.lease;
@@ -7577,10 +7586,8 @@ export class ProjectService
                     job.jobUuid,
                     JobStepType.COMPILING,
                     async () => {
-                        const individualCompile =
+                        if (!compileSourcesIndividually)
                             await this.assertProjectCompilesWithFlagOff(
-                                user.userUuid,
-                                user.organizationUuid,
                                 projectUuid,
                             );
                         // Merge additional dbt sources (flag-gated, N=0
@@ -7623,6 +7630,7 @@ export class ProjectService
                             ) {
                                 multiConnection =
                                     await this.compileMultiConnectionProject({
+                                        compileSourcesIndividually,
                                         projectUuid,
                                         jobUuid: job.jobUuid,
                                         organizationUuid: user.organizationUuid,
@@ -7644,6 +7652,7 @@ export class ProjectService
                                     exploreNaming: pendingNaming,
                                     compiledSources,
                                 } = await this.resolveCompileAdapter({
+                                    compileSourcesIndividually,
                                     projectUuid,
                                     jobUuid: job.jobUuid,
                                     organizationUuid: user.organizationUuid,
@@ -7747,7 +7756,7 @@ export class ProjectService
                             timings.parameters.end = performance.now();
                             timings.cacheExplores.start = performance.now();
                             const assertFirstSourcePresent =
-                                individualCompile &&
+                                compileSourcesIndividually &&
                                 updatedProject.dbtConnection.type !==
                                     DbtProjectType.NONE
                                     ? this.checkFirstSourceAtPublication(
@@ -7960,6 +7969,7 @@ export class ProjectService
         method: RequestMethod,
         projectUuid: string | null,
         projectOrganizationUuid: string | null,
+        compileSourcesIndividually = false,
     ): Promise<{
         adapter: ProjectAdapter;
         lease: WarehouseConnectionLease;
@@ -8098,8 +8108,7 @@ export class ProjectService
                 await this.compilesWithOtherSources(
                     dbtConnection,
                     projectUuid,
-                    user.userUuid,
-                    organizationUuid,
+                    compileSourcesIndividually,
                 )
             )
                 await adapter.test({ compilesWithOtherSources: true });
@@ -8159,10 +8168,10 @@ export class ProjectService
     private async compilesWithOtherSources(
         dbtConnection: DbtProjectConfig,
         projectUuid: string | null,
-        userUuid: string,
-        organizationUuid: string,
+        compileSourcesIndividually: boolean,
     ): Promise<boolean> {
         if (
+            !compileSourcesIndividually ||
             projectUuid === null ||
             !(
                 dbtConnection.type === DbtProjectType.GITHUB ||
@@ -8171,11 +8180,6 @@ export class ProjectService
             dbtConnection.semanticLayer !== 'lightdash'
         )
             return false;
-        const { enabled } = await this.featureFlagModel.get({
-            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-            user: { userUuid, organizationUuid },
-        });
-        if (!enabled) return false;
         return this.projectDbtSourcesModel.hasSources(projectUuid);
     }
 
@@ -8905,8 +8909,13 @@ export class ProjectService
             secretValues?: CompileSecretValues;
         }) => Promise<T>,
         manifestFetchAdapters: ProjectAdapter[],
-        /** Compiles this branch of the project's repository instead, leaving the live project as it is. */
-        branch: string | null = null,
+        {
+            branch = null,
+            compileSourcesIndividually = false,
+        }: {
+            branch?: string | null;
+            compileSourcesIndividually?: boolean;
+        } = {},
     ): Promise<T> {
         const prepared = await this.prepareCompileAdapter(projectUuid, user);
         const {
@@ -8936,16 +8945,7 @@ export class ProjectService
                 'compileProject',
             );
         const skipsUnbuiltPrimary =
-            branch === null &&
-            (
-                await this.featureFlagModel.get({
-                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                    user: {
-                        userUuid: user.userUuid,
-                        organizationUuid: project.organizationUuid,
-                    },
-                })
-            ).enabled;
+            branch === null && compileSourcesIndividually;
         return this.warehouseClientFactory.withWarehouseClient(
             { kind: 'compile', projectUuid, credentials: warehouseCredentials },
             connectionContextFromUser(
@@ -9050,7 +9050,7 @@ export class ProjectService
                 };
             },
             [],
-            branch,
+            { branch },
         );
     }
 
@@ -9457,6 +9457,7 @@ export class ProjectService
     }
 
     private async buildMergedManifestAdapter({
+        compileSourcesIndividually,
         projectUuid,
         organizationUuid,
         userUuid,
@@ -9465,6 +9466,7 @@ export class ProjectService
         manifestFetchAdapters,
         jobUuid,
     }: {
+        compileSourcesIndividually: boolean;
         projectUuid: string;
         organizationUuid: string | undefined;
         userUuid: string;
@@ -9493,11 +9495,6 @@ export class ProjectService
         // MANIFEST adapter is what compiles, so destroy the primary clone in finally.
         manifestFetchAdapters.push(primary.adapter);
 
-        const { enabled: compileSourcesIndividually } =
-            await this.featureFlagModel.get({
-                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                user: { userUuid, organizationUuid },
-            });
         const lightdashYamlOption = compileSourcesIndividually
             ? { allowLightdashYaml: true }
             : {};
@@ -10269,6 +10266,7 @@ export class ProjectService
     }
 
     private async compileMultiConnectionProject({
+        compileSourcesIndividually,
         projectUuid,
         organizationUuid,
         userUuid,
@@ -10277,6 +10275,7 @@ export class ProjectService
         trackingParams,
         jobUuid,
     }: {
+        compileSourcesIndividually: boolean;
         projectUuid: string;
         organizationUuid: string | undefined;
         userUuid: string;
@@ -10299,11 +10298,6 @@ export class ProjectService
         const { enabled: mixedWarehouseConnectionsEnabled } =
             await this.featureFlagModel.get({
                 featureFlagId: FeatureFlags.MixedWarehouseConnections,
-                user: { userUuid, organizationUuid },
-            });
-        const { enabled: compileSourcesIndividually } =
-            await this.featureFlagModel.get({
-                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
                 user: { userUuid, organizationUuid },
             });
         this.logger.info(
@@ -10555,6 +10549,7 @@ export class ProjectService
     }
 
     private async resolveCompileAdapter({
+        compileSourcesIndividually,
         projectUuid,
         organizationUuid,
         userUuid,
@@ -10563,6 +10558,7 @@ export class ProjectService
         onDbtSourceCount,
         jobUuid,
     }: {
+        compileSourcesIndividually: boolean;
         projectUuid: string;
         organizationUuid: string | undefined;
         userUuid: string;
@@ -10593,12 +10589,7 @@ export class ProjectService
                 await this.projectModel.getDbtSourceIdentity(projectUuid);
             const standaloneYamlProjectName =
                 primary.adapter instanceof NativeGitProjectAdapter &&
-                (
-                    await this.featureFlagModel.get({
-                        featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                        user: { userUuid, organizationUuid },
-                    })
-                ).enabled
+                compileSourcesIndividually
                     ? primary.adapter.yamlProjectName
                     : undefined;
             return {
@@ -10625,6 +10616,7 @@ export class ProjectService
         }
         onDbtSourceCount?.(sources.length + 1);
         return this.buildMergedManifestAdapter({
+            compileSourcesIndividually,
             projectUuid,
             organizationUuid,
             userUuid,
@@ -14864,45 +14856,13 @@ export class ProjectService
         return enabled;
     }
 
-    private async assertProjectCompilesWithFlagOff(
-        userUuid: string,
-        organizationUuid: string,
-        projectUuid: string,
-    ): Promise<boolean> {
-        if (
-            await this.isIndividualDbtSourceCompileEnabled(
-                userUuid,
-                organizationUuid,
-            )
-        )
-            return true;
+    private async assertProjectCompilesWithFlagOff(projectUuid: string) {
         assertFlagOffCompileSupported({
             sources:
                 await this.projectDbtSourcesModel.getAllSourcesWithBindings(
                     projectUuid,
                 ),
         });
-        return false;
-    }
-
-    private async assertPreviewCopiesUpstreamWithFlagOff(
-        userUuid: string,
-        organizationUuid: string,
-        projectUuid: string,
-    ): Promise<boolean> {
-        if (
-            await this.isIndividualDbtSourceCompileEnabled(
-                userUuid,
-                organizationUuid,
-            )
-        )
-            return true;
-        assertFlagOffPreviewCopySupported(
-            await this.projectDbtSourcesModel.getAllSourcesWithBindings(
-                projectUuid,
-            ),
-        );
-        return false;
     }
 
     private async serverCompilesProject(
@@ -14911,6 +14871,7 @@ export class ProjectService
             'projectUuid' | 'organizationUuid' | 'dbtConnection'
         >,
         userUuid: string,
+        compileSourcesIndividually?: boolean,
     ): Promise<boolean> {
         return (
             (await loadModelSourceCompileState(
@@ -14923,6 +14884,7 @@ export class ProjectService
                     dbtConnectionType: project.dbtConnection.type,
                     userUuid,
                     organizationUuid: project.organizationUuid,
+                    compileSourcesIndividually,
                 },
             )) !== 'cli_only'
         );
@@ -14935,6 +14897,7 @@ export class ProjectService
         >,
         upstreamProjectUuid: string,
         user: Pick<SessionUser, 'userUuid'>,
+        compileSourcesIndividually: boolean,
     ): Promise<boolean> {
         const models = {
             featureFlagModel: this.featureFlagModel,
@@ -14945,18 +14908,12 @@ export class ProjectService
             dbtConnectionType: preview.dbtConnection.type,
             userUuid: user.userUuid,
             organizationUuid: preview.organizationUuid,
+            compileSourcesIndividually,
         });
         if (previewState !== 'model_sources')
             return previewState === 'cli_only';
         const upstream = await this.projectModel.get(upstreamProjectUuid);
-        return (
-            (await loadModelSourceCompileState(models, {
-                projectUuid: upstreamProjectUuid,
-                dbtConnectionType: upstream.dbtConnection.type,
-                userUuid: user.userUuid,
-                organizationUuid: upstream.organizationUuid,
-            })) === 'project_connection'
-        );
+        return upstream.dbtConnection.type !== DbtProjectType.NONE;
     }
 
     private async refreshTablesAndProjectConfig<T>(
@@ -14986,6 +14943,11 @@ export class ProjectService
             : consumePrepared;
         // Checks that project exists
         const project = await this.projectModel.get(projectUuid);
+        const compileSourcesIndividually =
+            await this.isIndividualDbtSourceCompileEnabled(
+                user.userUuid,
+                project.organizationUuid,
+            );
 
         // A preview of a CLI/NONE project has no dbt files to compile from.
         // Reuse the upstream project's already-compiled explores and config
@@ -14996,13 +14958,14 @@ export class ProjectService
                 project,
                 project.upstreamProjectUuid,
                 user,
+                compileSourcesIndividually,
             ))
         ) {
-            const individualCompile =
-                await this.assertPreviewCopiesUpstreamWithFlagOff(
-                    user.userUuid,
-                    project.organizationUuid,
-                    projectUuid,
+            if (!compileSourcesIndividually)
+                assertFlagOffPreviewCopySupported(
+                    await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+                        projectUuid,
+                    ),
                 );
             const { upstreamProjectUuid } = project;
             const multiUpstreamExplores = await this.getMultiUpstreamExplores(
@@ -15025,7 +14988,7 @@ export class ProjectService
                 (async function* cachedUpstreamExplores() {
                     yield* Object.values(upstreamExplores);
                 })();
-            const exploreStream = individualCompile
+            const exploreStream = compileSourcesIndividually
                 ? remapPreviewExploreSources(
                       {
                           projectModel: this.projectModel,
@@ -15054,11 +15017,8 @@ export class ProjectService
             });
         }
 
-        await this.assertProjectCompilesWithFlagOff(
-            user.userUuid,
-            project.organizationUuid,
-            projectUuid,
-        );
+        if (!compileSourcesIndividually)
+            await this.assertProjectCompilesWithFlagOff(projectUuid);
 
         // Force refresh adapter (refetch git repos, check for changed credentials, etc.)
         // Might want to cache parts of this in future if slow
@@ -15100,6 +15060,7 @@ export class ProjectService
                         ) {
                             multiConnection =
                                 await this.compileMultiConnectionProject({
+                                    compileSourcesIndividually,
                                     projectUuid,
                                     jobUuid,
                                     organizationUuid: project.organizationUuid,
@@ -15126,6 +15087,7 @@ export class ProjectService
                                 exploreNaming: pendingNaming,
                                 compiledSources,
                             } = await this.resolveCompileAdapter({
+                                compileSourcesIndividually,
                                 projectUuid,
                                 jobUuid,
                                 organizationUuid: project.organizationUuid,
@@ -15248,20 +15210,10 @@ export class ProjectService
                     }
                 },
                 manifestFetchAdapters,
+                { compileSourcesIndividually },
             );
         } catch (e) {
-            if (
-                isNoDbtConnectionError(e) &&
-                (
-                    await this.featureFlagModel.get({
-                        featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                        user: {
-                            userUuid: user.userUuid,
-                            organizationUuid: project.organizationUuid,
-                        },
-                    })
-                ).enabled
-            ) {
+            if (compileSourcesIndividually && isNoDbtConnectionError(e)) {
                 throw new ParameterError(NO_MODEL_SOURCES_MESSAGE);
             }
             throw e;

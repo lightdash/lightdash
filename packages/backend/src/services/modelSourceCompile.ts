@@ -56,19 +56,25 @@ export const loadModelSourceCompileState = async (
         userUuid,
         organizationUuid,
         includeCliDeployedSources = false,
+        compileSourcesIndividually,
     }: {
         projectUuid: string;
         dbtConnectionType: DbtProjectType;
         userUuid: string;
         organizationUuid: string;
         includeCliDeployedSources?: boolean;
+        compileSourcesIndividually?: boolean;
     },
 ): Promise<ModelSourceCompileState> => {
     if (dbtConnectionType !== DbtProjectType.NONE) return 'project_connection';
-    const { enabled } = await models.featureFlagModel.get({
-        featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-        user: { userUuid, organizationUuid },
-    });
+    const enabled =
+        compileSourcesIndividually ??
+        (
+            await models.featureFlagModel.get({
+                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                user: { userUuid, organizationUuid },
+            })
+        ).enabled;
     return getModelSourceCompileState({
         dbtConnectionType,
         individualDbtSourceCompileEnabled: enabled,

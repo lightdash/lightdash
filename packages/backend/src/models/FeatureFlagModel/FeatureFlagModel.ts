@@ -27,6 +27,7 @@ const ORG_OVERRIDE_CONFLICT_TARGET =
 // for anyone in it, or by the scheduler, agrees with what admins see.
 const ORGANIZATION_ONLY_FLAGS: ReadonlySet<string> = new Set([
     FeatureFlags.FastDuckdbReferences,
+    FeatureFlags.IndividualDbtSourceCompile,
     FeatureFlags.MobileAppAccess,
     ...LIVE_SOURCE_FEATURE_FLAGS,
 ]);

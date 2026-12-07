@@ -710,7 +710,13 @@ scope; it does not revoke tokens already granted.
 ## Individual dbt source compile
 
 `individual-dbt-source-compile` is a proof of concept. It is off by default on
-Cloud and self-hosted; organisation scope; no handler.
+Cloud, self-hosted instances and previews. It applies to the whole organisation.
+Overrides for individual users have no effect. Enable it for an organisation
+through Console or the preview flag API. Operators can also enable it for an
+instance with `LIGHTDASH_ENABLE_FEATURE_FLAGS`.
+
+Each refresh, CLI deploy and Test & deploy job uses one flag value throughout
+the job. A change to the flag applies the next time a job reads it.
 
 It applies only to a project that has more than one dbt source. With the flag
 off, the backend merges the manifests of the sources on a warehouse connection
