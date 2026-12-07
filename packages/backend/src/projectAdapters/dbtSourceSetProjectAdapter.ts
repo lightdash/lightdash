@@ -275,6 +275,9 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             prefixedExploreNames,
         } = this;
 
+        const readableSourceUuids = new Set(
+            prepared.map(({ source }) => source.dbtSourceUuid),
+        );
         const readProjectConfig = () =>
             this.getLightdashProjectConfig(trackingParams);
         const sourceExplores = (
@@ -297,6 +300,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                         modelInventory,
                         joinAvailability,
                         plainExploreNameOwners,
+                        readableSourceUuids,
                         prefixedExploreNames,
                         unavailableModels,
                         allowCrossSourceJoinFallback:

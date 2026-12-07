@@ -737,11 +737,11 @@ model, in this order:
 
 When another source also has a model with that name, the explore gets a warning.
 The warning says which source the join uses and which name reaches the other
-model. A source that is added later does not change the join. When the source of
-the joined model fails, the join is skipped with "source ... inventory is
-unavailable". When the source that has the plain name still compiles but no
-longer has the model, the join is skipped with "the model is not available in
-this project". The join never moves to another model with the same name.
+model. A source that is added later does not change the join. When the saved owner of a plain
+name fails, the warning says the refresh could not read its models. If the
+first source was removed, the warning says so. When the source that has the
+plain name still compiles but no longer has the model, the warning names the
+model and its source. The join never moves to another model with the same name.
 
 That refresh also deletes the saved plain name, and so does the removal of the
 source. After that, no model has the plain name. A bare name never reaches a
@@ -758,13 +758,14 @@ refresh, and the project has a saved explore of the same name that has that
 join, the refresh keeps the saved explore, whole, instead of the new one. This
 is also true when the explore has other joins that still work. The refresh
 result gets a warning that names the explore, the join and the failed source,
-and says that the explore is from the last successful refresh. The kept
+and says that the explore is from the last successful refresh. The explore,
+refresh result, and compilation history show the same time. The kept
 explore and its pre-aggregate explores are saved in the same way as the
 explores of the failed source. The kept explore also gets a warning of its own,
-so the Explore page shows it as out of date. The warning gives the time of the
-first refresh that kept the explore, and later refreshes that keep it again
-keep that time. While the source fails, an edit to the model of the kept
-explore does not show, with two exceptions. First, the refresh keeps the saved
+so the Explore page shows it as out of date. The time comes from the first
+refresh that kept the explore. Later refreshes that keep it again keep that
+time. While the source fails, an edit to the model of the kept explore does not
+show, with two exceptions. First, the refresh keeps the saved
 explore only when the rules that limit who reads it and which rows they read
 are the same in the saved explore and in the new compile. These rules are, for
 each table of both explores: the required attributes and any attributes of the
@@ -789,6 +790,10 @@ does not fail: a join to it is skipped and no explore is kept. A connection
 that fails counts as a failure of each of its sources. A saved explore never
 has a join across connections, so no explore is kept for that join. With the
 flag off, no explore is kept for a skipped join.
+
+With the flag on, the refresh result lists skipped joins. The refresh toast
+points to the compile log, and the history status tooltip names the explores
+with warnings.
 
 While a
 source fails or is a CLI source, a bare name with no plain name owner is
@@ -983,8 +988,9 @@ With the flag on, the primary source is no longer special in three places:
   and the config of a removed source goes away. This also clears saved
   parameters or defaults when the last definition is removed. The warning for
   the skipped source or connection says that its project config from the last
-  successful refresh is still in use. A kept CLI or manifest source gets no
-  warning. The project does not save custom granularities, so a skipped or kept
+  successful refresh is still in use. A skipped-source warning also explains
+  that the project keeps previous settings that are missing from this refresh.
+  A kept CLI or manifest source gets no warning. The project does not save custom granularities, so a skipped or kept
   source's custom granularities are not kept. The project context is not kept either:
   the refresh replaces it with the project context of the sources of the
   compile. The warning for a skipped source says that the refresh excludes
@@ -1176,8 +1182,9 @@ the explore names of its removed first source, the name of that source is
 reserved. The sources API refuses to add a source with that name or to rename a
 source to it, with "The name "<name>" belongs to the first source of this
 project, which was removed. Choose another name for this source." A join
-`<name>__<model name>` is skipped with "the model is not available in this
-project" until the first source returns under its own name. A source that
+`<name>__<model name>` is skipped until the first source returns under its own
+name. If the saved plain name belongs to that first source, the warning says
+the source was removed. A source that
 took the name before this rule keeps it, and an edit that keeps its name is
 still saved.
 
@@ -1194,17 +1201,19 @@ The flag is a one-way switch for a project in one of these states:
   folder. The message names the place;
 - an additional source is a source that the Lightdash CLI deploys.
 
-With the flag off, a refresh of such a project fails at the start with a
-message that names the flag. The compile step of "Test & deploy" fails with the
-same message, after the connection test. Nothing is deleted. With the flag off,
+With the flag off, a refresh of such a project fails at the start. The message
+describes the source setup the workspace cannot refresh and directs the user to
+Lightdash support. The compile step of "Save and compile" gives the same
+message in the log after the connection test. Nothing is deleted. With the flag off,
 a CLI deploy to a primary source that is bound to another connection still
 checks the dbt target against that connection and saves the explores there,
 where its explores already are. With the flag off, a preview
 with no dbt connection of its own copies the upstream explores when it has no
 sources, when its sources are in GitHub or Bitbucket or are uploaded manifests
 only, or when the CLI deploys every source. When its sources are in
-one of the other states, its refresh fails at the start with the same message
-and copies nothing.
+one of the other states, its refresh fails before it copies any explores. The
+message describes the source setup the workspace cannot copy and directs the
+user to Lightdash support.
 
 A project with no dbt connection of its own and with sources is not one of
 these states. The stored data cannot tell a project whose first source was

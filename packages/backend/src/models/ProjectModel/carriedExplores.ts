@@ -3,7 +3,7 @@ import {
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
-import { type KeptJoiningExplore } from './exploresJoiningFailedSources';
+import { type KeptJoiningExploreWithWarning } from './exploresJoiningFailedSources';
 
 export type CarriedExplore = {
     name: string;
@@ -12,7 +12,7 @@ export type CarriedExplore = {
 
 export type PublishedSave = {
     carriedExplores: CarriedExplore[];
-    keptJoiningExplores: KeptJoiningExplore[];
+    keptJoiningExplores: KeptJoiningExploreWithWarning[];
 };
 
 export type SavedExplores = Partial<PublishedSave> & {

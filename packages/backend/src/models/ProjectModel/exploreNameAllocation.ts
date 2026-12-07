@@ -42,6 +42,7 @@ export type ExploreNaming = {
     refreshedSourceUuids: string[];
     failedSources?: readonly FailedDbtSource[];
     warnings: string[];
+    beforeAllocate?: (trx: Knex.Transaction, saveUuid: string) => Promise<void>;
     onPublished?: (
         explores: (Explore | ExploreError)[],
         save?: PublishedSave,
@@ -147,6 +148,7 @@ export const allocateStagedExploreNames = async (
     warnings: string[];
     activeSourceUuids: string[];
 }> => {
+    await naming.beforeAllocate?.(trx, saveUuid);
     const project = await trx('projects')
         .select('dbt_source_uuid', 'dbt_source_name')
         .where('project_uuid', projectUuid)

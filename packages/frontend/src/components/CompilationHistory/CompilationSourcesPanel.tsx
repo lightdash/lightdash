@@ -36,16 +36,19 @@ const STATUS_ICONS: Record<
     not_read: { icon: IconCircleDashed, color: 'ldGray.5' },
 };
 
-const KeptExploreLines: FC<{ report: CompilationHistoryReport }> = ({
-    report,
-}) => {
+const KeptExploreLines: FC<{
+    report: CompilationHistoryReport;
+    showTimedKeptWarnings: boolean;
+}> = ({ report, showTimedKeptWarnings }) => {
     const moreCount = getMoreKeptExploresCount(report);
     return (
         <ScrollArea.Autosize mah={160} type="auto">
             <Stack gap={0}>
                 {(report.keptExplores ?? []).map((explore) => (
                     <Text key={explore.name} fz="xs" c="dimmed">
-                        {getKeptExploreLine(explore)}
+                        {(showTimedKeptWarnings
+                            ? explore.warning
+                            : undefined) ?? getKeptExploreLine(explore)}
                     </Text>
                 ))}
                 {moreCount > 0 && (
@@ -62,7 +65,8 @@ const SourceReason: FC<{
     report: CompilationHistoryReport;
     source: CompiledSourceReport;
     keptExploreOwner: string | undefined;
-}> = ({ report, source, keptExploreOwner }) => {
+    showTimedKeptWarnings: boolean;
+}> = ({ report, source, keptExploreOwner, showTimedKeptWarnings }) => {
     if (source.status === 'not_read') {
         return (
             <Text fz="xs" c="dimmed">
@@ -87,7 +91,12 @@ const SourceReason: FC<{
     }
     if (source.keptExploreCount === 0) return null;
     if (keptExploreOwner === source.sourceUuid && report.keptExplores?.length) {
-        return <KeptExploreLines report={report} />;
+        return (
+            <KeptExploreLines
+                report={report}
+                showTimedKeptWarnings={showTimedKeptWarnings}
+            />
+        );
     }
     return (
         <Text fz="xs" c="dimmed">
@@ -130,11 +139,13 @@ const ExploreWarnings: FC<{ report: CompilationHistoryReport }> = ({
 type CompilationSourcesPanelProps = {
     id: string;
     report: CompilationHistoryReport;
+    showTimedKeptWarnings?: boolean;
 };
 
 export const CompilationSourcesPanel: FC<CompilationSourcesPanelProps> = ({
     id,
     report,
+    showTimedKeptWarnings = false,
 }) => {
     const sources = getReportSources(report) ?? [];
     const keptExploreOwner = getKeptExploreOwner(sources);
@@ -178,6 +189,9 @@ export const CompilationSourcesPanel: FC<CompilationSourcesPanelProps> = ({
                                     report={report}
                                     source={source}
                                     keptExploreOwner={keptExploreOwner}
+                                    showTimedKeptWarnings={
+                                        showTimedKeptWarnings
+                                    }
                                 />
                             </Table.Td>
                         </Table.Tr>
@@ -189,7 +203,10 @@ export const CompilationSourcesPanel: FC<CompilationSourcesPanelProps> = ({
                     <Text fz="xs" fw={600}>
                         Kept because they join a skipped source
                     </Text>
-                    <KeptExploreLines report={report} />
+                    <KeptExploreLines
+                        report={report}
+                        showTimedKeptWarnings={showTimedKeptWarnings}
+                    />
                 </Box>
             )}
             <ExploreWarnings report={report} />

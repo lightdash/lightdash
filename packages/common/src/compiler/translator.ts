@@ -1619,6 +1619,7 @@ export type DbtJoinAvailability = Readonly<{
     unavailableSources: readonly Readonly<{
         sourceUuid: string;
         sourceName: string;
+        withoutSavedExplores?: true;
     }>[];
 }>;
 
@@ -1642,6 +1643,7 @@ export type PrefixedExploreNames = ReadonlyMap<
 export type ConvertExploresOptions = {
     joinAvailability?: DbtJoinAvailability;
     plainExploreNameOwners?: PlainExploreNameOwners;
+    readableSourceUuids?: ReadonlySet<string>;
     prefixedExploreNames?: PrefixedExploreNames;
     unavailableModels?: readonly ModelInventoryEntry[];
     disableTimestampConversion?: boolean;
@@ -1686,6 +1688,7 @@ export async function* iterateExplores(
         allowCrossSourceJoinFallback = true,
         joinAvailability,
         plainExploreNameOwners,
+        readableSourceUuids,
         prefixedExploreNames,
         unavailableModels = [],
         joinOnlyModels = [],
@@ -1816,6 +1819,10 @@ export async function* iterateExplores(
             getManifestNamespaceKey(model, model.name),
         ),
     );
+    const missingJoinModels = new WeakMap<
+        DbtModelJoin,
+        PlainExploreNameOwner
+    >();
     const joinResolutionErrors = new WeakMap<DbtModelJoin, string>();
     const skippedJoinsBySourceFailure = new WeakMap<
         DbtModelJoin,
@@ -1978,17 +1985,20 @@ export async function* iterateExplores(
                     join.join.startsWith(`${source.sourceName}__`),
                 );
                 if (unavailableTarget) {
+                    const modelName = join.join.slice(
+                        unavailableTarget.sourceName.length + 2,
+                    );
+                    const wasRemoved =
+                        unavailableTarget.withoutSavedExplores &&
+                        plainExploreNameOwners?.get(modelName)?.sourceUuid ===
+                            unavailableTarget.sourceUuid;
                     joinResolutionErrors.set(
                         join,
-                        `source "${unavailableTarget.sourceName}" inventory is unavailable`,
+                        wasRemoved
+                            ? `source "${unavailableTarget.sourceName}" was removed from the project`
+                            : `source "${unavailableTarget.sourceName}" inventory is unavailable`,
                     );
-                    recordSkippedJoin(
-                        join,
-                        join.join.slice(
-                            unavailableTarget.sourceName.length + 2,
-                        ),
-                        [unavailableTarget],
-                    );
+                    recordSkippedJoin(join, modelName, [unavailableTarget]);
                     return join;
                 }
                 if (!(
@@ -2009,13 +2019,26 @@ export async function* iterateExplores(
                     if (failedOwner) {
                         joinResolutionErrors.set(
                             join,
-                            `source "${failedOwner.sourceName}" inventory is unavailable`,
+                            failedOwner.withoutSavedExplores
+                                ? `source "${failedOwner.sourceName}" was removed from the project`
+                                : `this refresh could not read the models of source "${failedOwner.sourceName}"`,
                         );
                         recordSkippedJoin(join, join.join, [failedOwner]);
                         return join;
                     }
                     const ownerModelKey = `${owner.sourceUuid}\u0000${join.join}`;
                     if (!modelsBySourceAndName.has(ownerModelKey)) {
+                        if (
+                            readableSourceUuids?.has(owner.sourceUuid) ||
+                            compiledSourceNames.has(owner.sourceName)
+                        ) {
+                            joinResolutionErrors.set(
+                                join,
+                                MISSING_JOIN_MODEL_REASON,
+                            );
+                            missingJoinModels.set(join, owner);
+                            return join;
+                        }
                         return {
                             ...join,
                             join: `${owner.sourceName}__${join.join}`,
@@ -2546,7 +2569,10 @@ export async function* iterateExplores(
                             ];
                         const reason = joinResolutionErrors.get(join);
                         if (reason === undefined) return [];
-                        const message = `Join "${join.alias || join.join}" to table "${join.join}" was skipped because ${reason}.`;
+                        const missingModel = missingJoinModels.get(join);
+                        const message = missingModel
+                            ? `Join "${join.alias || join.join}" to model "${join.join}" was skipped because it is not available from source "${missingModel.sourceName}". Check that the model exists, is included by the project's tags/selector, and compiles successfully, then refresh the project.`
+                            : `Join "${join.alias || join.join}" to table "${join.join}" was skipped because ${reason}.`;
                         if (!allowPartialCompilation)
                             throw new CompileError(message, {});
                         const skippedJoin =

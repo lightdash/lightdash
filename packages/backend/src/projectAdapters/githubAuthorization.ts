@@ -10,6 +10,8 @@ import {
     normalizeCredentialHost,
 } from '../utils/credentialDestination';
 
+export class GithubAppNotInstalledError extends ParameterError {}
+
 // Worded for "this connection" because the same errors surface for a project's
 // own connection and for its additional dbt sources.
 export const GITHUB_APP_NOT_INSTALLED_MESSAGE =
@@ -29,7 +31,7 @@ export const assertGithubInstallationResolved = (
         config.authorization_method === 'installation_id' &&
         !config.installation_id
     ) {
-        throw new ParameterError(GITHUB_APP_NOT_INSTALLED_MESSAGE);
+        throw new GithubAppNotInstalledError(GITHUB_APP_NOT_INSTALLED_MESSAGE);
     }
 };
 
@@ -59,7 +61,9 @@ export const getGithubToken = async (
         // A stored id that outlived its installation used to fail refresh
         // with GitHub's bare "Not Found", which tells the user nothing.
         if (isInstallationNotFound(error)) {
-            throw new ParameterError(GITHUB_APP_INSTALLATION_GONE_MESSAGE);
+            throw new GithubAppNotInstalledError(
+                GITHUB_APP_INSTALLATION_GONE_MESSAGE,
+            );
         }
         throw error;
     }

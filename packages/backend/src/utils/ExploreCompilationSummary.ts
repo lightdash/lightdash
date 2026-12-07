@@ -5,6 +5,7 @@ import {
     getExploreSourceUuid,
     getFields,
     getMetrics,
+    InlineErrorType,
     isExploreError,
     limitCompilationList,
     type CompilationDeployReport,
@@ -277,7 +278,7 @@ export class ExploreCompilationSummary {
                 ? {
                       keptExplores: limitCompilationList(
                           keptJoiningExplores,
-                      ).map(({ name, joins }) => {
+                      ).map(({ name, joins, warning }) => {
                           const sourceUuid = sourceUuidByExplore.get(name);
                           const owner = compiledSources?.sources.find(
                               (source) => source.sourceUuid === sourceUuid,
@@ -287,6 +288,7 @@ export class ExploreCompilationSummary {
                               ...(owner
                                   ? { sourceName: owner.sourceName }
                                   : {}),
+                              warning,
                               joins: joins.map(({ joinName, sourceName }) => ({
                                   alias: joinName,
                                   sourceName,
@@ -315,6 +317,23 @@ export class ExploreCompilationSummary {
             ...(failsRefresh !== undefined ? { failsRefresh } : {}),
             ...(cliVersion ? { cliVersion } : {}),
         };
+    }
+
+    public getSkippedJoinWarnings(): {
+        exploreName: string;
+        message: string;
+    }[] {
+        return [...this.exploresWithWarnings.values()].flatMap(
+            ({ name, warnings }) =>
+                warnings
+                    .filter(
+                        ({ type, message }) =>
+                            type === InlineErrorType.SKIPPED_JOIN ||
+                            (type === InlineErrorType.MISSING_TABLE &&
+                                message.startsWith('Join "')),
+                    )
+                    .map(({ message }) => ({ exploreName: name, message })),
+        );
     }
 
     public get report(): CompilationHistoryReport {

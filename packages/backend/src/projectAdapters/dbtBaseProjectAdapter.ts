@@ -64,6 +64,7 @@ import {
     ProjectAdapter,
     type TrackingParams,
 } from '../types';
+import { markSourcePreparationFailure } from './sourcePreparationFailure';
 
 export const explorePostProcessors = [preAggregatePostProcessor];
 
@@ -200,7 +201,10 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
     ): Promise<DbtManifestFetchResult> {
         const preparation = await this.prepareDbtSource(
             options?.signal ? { signal: options.signal } : undefined,
-        );
+        ).catch((error: unknown) => {
+            markSourcePreparationFailure(error);
+            throw error;
+        });
         const timings = this.preparationTimingsReported
             ? { gitRefreshMs: null, depsMs: null }
             : preparation.timings;

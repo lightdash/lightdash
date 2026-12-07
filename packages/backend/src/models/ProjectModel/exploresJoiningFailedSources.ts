@@ -23,6 +23,10 @@ export type KeptJoiningExplore = {
     joins: { joinName: string; sourceName: string }[];
 };
 
+export type KeptJoiningExploreWithWarning = KeptJoiningExplore & {
+    warning: string;
+};
+
 const skippedJoinsIntoFailedSources = (
     explore: Explore | ExploreError,
     failedSources: readonly FailedDbtSource[],
@@ -144,48 +148,44 @@ const refusalReasons = (
 const keptSinceText = (since: string): string =>
     `${since.slice(0, 16).replace('T', ' ')} UTC`;
 
-export const withKeptExploreWarning = (
+export const keptJoiningExploreWarning = (
     { name, joins }: KeptJoiningExplore,
+    since: string,
+): string =>
+    [
+        `Explore "${name}" is kept from the last successful refresh before ${keptSinceText(since)}.`,
+        ...joins.map(
+            ({ joinName, sourceName }) =>
+                `Join "${joinName}" needs source "${sourceName}", which failed in the last refresh.`,
+        ),
+    ].join(' ');
+
+const withKeptExploreWarning = (
+    plan: KeptJoiningExplore,
     saved: Explore,
     keptAt: Date,
-): Explore => {
+): { explore: Explore; plan: KeptJoiningExploreWithWarning } => {
     const since =
         saved.warnings?.find(({ keptFromRefresh }) => keptFromRefresh)
             ?.keptFromRefresh?.since ?? keptAt.toISOString();
+    const warning = keptJoiningExploreWarning(plan, since);
     return {
-        ...saved,
-        warnings: [
-            ...(saved.warnings ?? []).filter(
-                ({ keptFromRefresh }) => keptFromRefresh === undefined,
-            ),
-            {
-                type: InlineErrorType.MISSING_TABLE,
-                message: [
-                    `Explore "${name}" is kept from the last successful refresh before ${keptSinceText(
-                        since,
-                    )}.`,
-                    ...joins.map(
-                        ({ joinName, sourceName }) =>
-                            `Join "${joinName}" needs source "${sourceName}", which failed in the last refresh.`,
-                    ),
-                ].join(' '),
-                keptFromRefresh: { since },
-            },
-        ],
+        plan: { ...plan, warning },
+        explore: {
+            ...saved,
+            warnings: [
+                ...(saved.warnings ?? []).filter(
+                    ({ keptFromRefresh }) => keptFromRefresh === undefined,
+                ),
+                {
+                    type: InlineErrorType.MISSING_TABLE,
+                    message: warning,
+                    keptFromRefresh: { since },
+                },
+            ],
+        },
     };
 };
-
-export const keptJoiningExploreWarning = ({
-    name,
-    joins,
-}: KeptJoiningExplore): string =>
-    [
-        `Explore "${name}" is kept from the last successful refresh.`,
-        ...joins.map(
-            ({ joinName, sourceName }) =>
-                `Join "${joinName}" needs source "${sourceName}", which failed in this refresh.`,
-        ),
-    ].join(' ');
 
 export const planKeptJoiningExplores = ({
     staged,
@@ -200,7 +200,7 @@ export const planKeptJoiningExplores = ({
     connections: JoiningExploreConnections;
     keptAt: Date;
 }): {
-    kept: KeptJoiningExplore[];
+    kept: KeptJoiningExploreWithWarning[];
     keptExplores: Explore[];
     refusedExplores: Explore[];
     carriedNames: string[];
@@ -253,11 +253,12 @@ export const planKeptJoiningExplores = ({
     const refusedWarnings = refused.map(({ plan }) =>
         refusedJoiningExploreWarning(plan),
     );
+    const keptExplores = kept.map(({ plan, saved: savedExplore }) =>
+        withKeptExploreWarning(plan, savedExplore, keptAt),
+    );
     return {
-        kept: kept.map(({ plan }) => plan),
-        keptExplores: kept.map(({ plan, saved: savedExplore }) =>
-            withKeptExploreWarning(plan, savedExplore, keptAt),
-        ),
+        kept: keptExplores.map(({ plan }) => plan),
+        keptExplores: keptExplores.map(({ explore }) => explore),
         refusedExplores: refused.map(({ compiled }, index) => ({
             ...compiled,
             warnings: [
@@ -275,7 +276,7 @@ export const planKeptJoiningExplores = ({
             .filter(isKeptOrItsPreAggregate)
             .map(({ name }) => name),
         warnings: [
-            ...kept.map(({ plan }) => keptJoiningExploreWarning(plan)),
+            ...keptExplores.map(({ plan }) => plan.warning),
             ...refusedWarnings,
         ],
     };
@@ -322,7 +323,7 @@ export const keepExploresJoiningFailedSources = async (
     stagedConnections: ReadonlyMap<string, string | null>,
     keptAt: Date,
 ): Promise<{
-    kept: KeptJoiningExplore[];
+    kept: KeptJoiningExploreWithWarning[];
     carriedNames: string[];
     stagedNames: string[];
     keptExplores: Explore[];

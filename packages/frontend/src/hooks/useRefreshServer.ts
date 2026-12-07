@@ -61,7 +61,12 @@ export const jobStatusLabel = (status: JobStatusType, jobType?: JobType) => {
 
 export const getJobCompletionToast = (
     job: Job,
-): { variant: 'success' | 'warning'; title: string; message?: string } => {
+): {
+    variant: 'success' | 'warning';
+    title: string;
+    message?: string;
+    showCompileLog?: true;
+} => {
     const tableErrors =
         job.jobType === JobType.COMPILE_PROJECT &&
         job.jobResults?.errorCount !== undefined &&
@@ -69,16 +74,32 @@ export const getJobCompletionToast = (
         job.jobResults.total !== undefined
             ? `${job.jobResults.errorCount} of ${job.jobResults.total} tables have errors`
             : null;
-    if (
-        job.jobType === JobType.COMPILE_PROJECT &&
-        job.jobResults?.connectionWarnings?.length
-    ) {
+    const compileResults =
+        job.jobType === JobType.COMPILE_PROJECT ? job.jobResults : undefined;
+    const connectionWarnings = compileResults?.connectionWarnings ?? [];
+    if (compileResults?.skippedJoins?.length) {
+        return {
+            variant: 'warning',
+            title: tableErrors
+                ? `Some joins were skipped. ${tableErrors}`
+                : 'Some joins were skipped',
+            ...(connectionWarnings.length > 0
+                ? {
+                      message: connectionWarnings
+                          .map((warning) => `- ${warning}`)
+                          .join('\n'),
+                  }
+                : {}),
+            showCompileLog: true,
+        };
+    }
+    if (connectionWarnings.length) {
         return {
             variant: 'warning',
             title: tableErrors
                 ? `Connections failed to compile; ${tableErrors}`
                 : 'Connections failed to compile',
-            message: job.jobResults.connectionWarnings
+            message: connectionWarnings
                 .map((warning) => `- ${warning}`)
                 .join('\n'),
         };

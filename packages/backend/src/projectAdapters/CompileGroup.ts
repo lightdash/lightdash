@@ -41,6 +41,7 @@ export const compileGroupAvailability = (
     cliDeployedSources: readonly {
         projectDbtSourceUuid: string;
         name: string;
+        withoutSavedExplores?: true;
     }[] = [],
 ): DbtJoinAvailability =>
     Object.freeze({
@@ -55,6 +56,10 @@ export const compileGroupAvailability = (
                     Object.freeze({
                         sourceUuid: source.projectDbtSourceUuid,
                         sourceName: source.name,
+                        ...('withoutSavedExplores' in source &&
+                        source.withoutSavedExplores === true
+                            ? { withoutSavedExplores: true }
+                            : {}),
                     }),
                 )
                 .sort((left, right) =>

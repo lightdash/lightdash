@@ -17,7 +17,7 @@ export const isCliDeployedSource = (
 ): boolean =>
     !source.isPrimary && source.dbtConnection?.type === DbtProjectType.NONE;
 
-export const listUnlistedProjectSources = (
+export const listUnlistedProjectSources = async (
     sources: readonly { isPrimary: boolean }[] | null | undefined,
     {
         dbtSourceUuid,
@@ -26,10 +26,25 @@ export const listUnlistedProjectSources = (
         dbtSourceUuid: string;
         dbtSourceName: string;
     },
-): { projectDbtSourceUuid: string; name: string }[] =>
-    sources && !sources.some((source) => source.isPrimary)
-        ? [{ projectDbtSourceUuid: dbtSourceUuid, name: dbtSourceName }]
-        : [];
+    countSavedExplores: (sourceUuid: string) => Promise<number>,
+): Promise<
+    {
+        projectDbtSourceUuid: string;
+        name: string;
+        withoutSavedExplores?: true;
+    }[]
+> => {
+    if (!sources || sources.some((source) => source.isPrimary)) return [];
+    return [
+        {
+            projectDbtSourceUuid: dbtSourceUuid,
+            name: dbtSourceName,
+            ...((await countSavedExplores(dbtSourceUuid)) === 0
+                ? { withoutSavedExplores: true }
+                : {}),
+        },
+    ];
+};
 
 export const splitCliDeployedSources = <
     T extends CliDeployedSourceCandidate & { projectDbtSourceUuid: string },

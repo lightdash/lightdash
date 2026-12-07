@@ -493,6 +493,7 @@ import {
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
+import { markSourcePreparationFailure } from '../../projectAdapters/sourcePreparationFailure';
 import { readSourceProjectFiles } from '../../projectAdapters/sourceProjectFiles';
 import { UnbuiltProjectAdapter } from '../../projectAdapters/unbuiltProjectAdapter';
 import {
@@ -4661,7 +4662,23 @@ export class ProjectService
                   projectDbtSourceUuid,
                   explores: explores.map(withoutClientBindings),
               });
+        const checkDeploySources: StagedExploreWriteCheck = async (trx) => {
+            await Promise.all(
+                sourcePresence.map(async ({ sourceUuid, presence }) =>
+                    assertDeploySourceStillPresent(
+                        presence,
+                        await this.projectModel.getDeploySourcePresence(
+                            args.projectUuid,
+                            sourceUuid,
+                            trx,
+                        ),
+                    ),
+                ),
+            );
+        };
         if (sourceDeploy.naming) {
+            if (sourcePresence.length)
+                sourceDeploy.naming.beforeAllocate = checkDeploySources;
             const { onPublished } = sourceDeploy.naming;
             sourceDeploy.naming.onPublished = (published) => {
                 onPublished?.(published);
@@ -4696,19 +4713,8 @@ export class ProjectService
                     writeChecks = [
                         async (trx, saveUuid) => {
                             await checkWrite?.(trx, saveUuid);
-                            await Promise.all(
-                                sourcePresence.map(
-                                    async ({ sourceUuid, presence }) =>
-                                        assertDeploySourceStillPresent(
-                                            presence,
-                                            await this.projectModel.getDeploySourcePresence(
-                                                args.projectUuid,
-                                                sourceUuid,
-                                                trx,
-                                            ),
-                                        ),
-                                ),
-                            );
+                            if (!sourceDeploy.naming)
+                                await checkDeploySources(trx, saveUuid);
                             if (!sourceSelection && !previewSources) return;
                             await this.projectModel.assertSourceDeployOwnership(
                                 args.projectUuid,
@@ -5108,6 +5114,10 @@ export class ProjectService
             failsRefresh: skippedSourcesFailRefresh,
             cliVersion,
         });
+        const skippedJoins =
+            compiledSources?.strategy === 'individual_sources'
+                ? summary.getSkippedJoinWarnings()
+                : [];
         const project = await this.projectModel.get(projectUuid);
 
         Logger.info('compile.case_sensitive_resolution', {
@@ -5168,6 +5178,7 @@ export class ProjectService
             errorCount: summary.report.errorExploresCount,
             total: summary.report.totalExploresCount,
             ...(connectionWarnings.length > 0 ? { connectionWarnings } : {}),
+            ...(skippedJoins.length > 0 ? { skippedJoins } : {}),
             ...(skippedSourcesFailRefresh !== undefined
                 ? { skippedSources, skippedSourcesFailRefresh }
                 : {}),
@@ -9521,7 +9532,9 @@ export class ProjectService
                         new ParameterError(
                             'The stored dbt credentials could not be decrypted.',
                         ),
-                        'prepare',
+                        compileSourcesIndividually
+                            ? 'connection_settings'
+                            : 'prepare',
                     ),
                 ),
         );
@@ -9672,6 +9685,7 @@ export class ProjectService
                         }
                         manifestFetchAdapters.push(adapter);
                     } catch (error) {
+                        markSourcePreparationFailure(error);
                         throw isolation.sourceError(
                             `Failed to connect dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
                             error,
@@ -9732,9 +9746,14 @@ export class ProjectService
         const { compiledSources, cliDeployedSources } = splitCliDeployedSources(
             dbtSources ?? [],
         );
-        const unlistedProjectSources = listUnlistedProjectSources(
+        const unlistedProjectSources = await listUnlistedProjectSources(
             dbtSources,
             identity,
+            (sourceUuid) =>
+                this.projectModel.countCachedExploresForDbtSource(
+                    projectUuid,
+                    sourceUuid,
+                ),
         );
         const unreadSources = [
             ...unlistedProjectSources,
@@ -10321,6 +10340,9 @@ export class ProjectService
                 sourceAdapterBuilds.add(build);
                 try {
                     sourceAdapter = await build;
+                } catch (error) {
+                    markSourcePreparationFailure(error);
+                    throw error;
                 } finally {
                     sourceAdapterBuilds.delete(build);
                 }

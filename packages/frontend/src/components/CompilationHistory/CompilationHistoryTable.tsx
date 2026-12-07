@@ -7,6 +7,7 @@ import {
     IconUser,
 } from '@tabler/icons-react';
 import { useCallback, useMemo, useRef, useState, type FC } from 'react';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll';
 import { useProject } from '../../hooks/useProject';
 import {
@@ -47,6 +48,8 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
         );
 
     const { data: project } = useProject(projectUuid);
+    const showSourceCompileWarningDetails =
+        useIndividualDbtSourceCompileEnabled();
 
     const [sorting, setSorting] = useState<ContentTableSortingState>([
         { id: 'createdAt', desc: true },
@@ -211,11 +214,16 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                     </Group>
                 ),
                 Cell: ({ row }) => (
-                    <CompilationStatusCell report={row.original.report} />
+                    <CompilationStatusCell
+                        report={row.original.report}
+                        showWarningExploreNames={
+                            showSourceCompileWarningDetails
+                        }
+                    />
                 ),
             },
         ],
-        [],
+        [showSourceCompileWarningDetails],
     );
 
     const rowsContext = useMemo(
@@ -241,6 +249,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 <CompilationSourcesPanel
                     id={getSourcesPanelId(row.original)}
                     report={row.original.report}
+                    showTimedKeptWarnings={showSourceCompileWarningDetails}
                 />
             ) : null,
         renderTopToolbar: () => (

@@ -701,9 +701,14 @@ export class MultiConnectionCompiler {
         );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const unlistedProjectSources = listUnlistedProjectSources(
+        const unlistedProjectSources = await listUnlistedProjectSources(
             listedDbtSources,
             identity,
+            (sourceUuid) =>
+                this.projectModel.countCachedExploresForDbtSource(
+                    projectUuid,
+                    sourceUuid,
+                ),
         );
         const unreadSources = [
             ...unlistedProjectSources,

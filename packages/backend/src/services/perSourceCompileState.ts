@@ -1,8 +1,4 @@
-import {
-    DbtProjectType,
-    FeatureFlags,
-    ParameterError,
-} from '@lightdash/common';
+import { DbtProjectType, ParameterError } from '@lightdash/common';
 import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 import { isCliDeployedSource } from './cliDeployedSource';
 
@@ -65,19 +61,20 @@ const stateReasons: Record<
     (sources: PerSourceCompileStateSource[]) => string
 > = {
     firstSourceOnAnotherConnection: () =>
-        'its first source runs on another warehouse connection',
-    cliDeployedSource: () => 'it has a source that the Lightdash CLI deploys',
+        'The first source in this project runs on another warehouse connection',
+    cliDeployedSource: () => 'This project has a source that the CLI deploys',
     sourceInAnotherPlace: (sources) =>
-        `it has a source in ${findSourceInAnotherPlace(sources)}`,
+        `This project has a source in ${findSourceInAnotherPlace(sources)}`,
 };
 
 const assertNoPerSourceCompileState = (
     state: PerSourceCompileState | null,
     sources: PerSourceCompileStateSource[],
+    action: string,
 ): void => {
     if (state === null) return;
     throw new ParameterError(
-        `This project uses per-source compile because ${stateReasons[state](sources)}. Turn on the feature flag "${FeatureFlags.IndividualDbtSourceCompile}" to refresh it.`,
+        `${stateReasons[state](sources)}. This workspace cannot ${action}. Contact Lightdash support.`,
     );
 };
 
@@ -87,6 +84,7 @@ export const assertFlagOffCompileSupported = (
     assertNoPerSourceCompileState(
         getPerSourceCompileState(project),
         project.sources,
+        'refresh this project',
     );
 
 export const assertFlagOffPreviewCopySupported = (
@@ -98,5 +96,9 @@ export const assertFlagOffPreviewCopySupported = (
         )
     )
         return;
-    assertNoPerSourceCompileState(getStoredSourcesState(sources), sources);
+    assertNoPerSourceCompileState(
+        getStoredSourcesState(sources),
+        sources,
+        'copy those sources to a preview',
+    );
 };

@@ -25,9 +25,24 @@ import {
     throwIfCompileAborted,
 } from '../scheduler/compileShutdown';
 import type { DbtTargetResult } from '../services/WarehouseClientFactory/CredentialResolver';
+import { GithubAppNotInstalledError } from './githubAuthorization';
 import { stripTokensFromUrls } from './gitRepository';
+import { isSourcePreparationFailure } from './sourcePreparationFailure';
 
-export type SourceFailurePhase = 'prepare' | 'manifest' | 'dependency';
+export type SourceFailurePhase =
+    | 'prepare'
+    | 'manifest'
+    | 'dependency'
+    | 'connection_settings'
+    | 'github_app';
+
+const manifestFailurePhase = (error: unknown): SourceFailurePhase => {
+    if (error instanceof DbtSourceError)
+        return manifestFailurePhase(error.cause);
+    if (error instanceof GithubAppNotInstalledError) return 'github_app';
+    if (isSourcePreparationFailure(error)) return 'prepare';
+    return 'manifest';
+};
 
 export const isFatalSourceFailure = (error: unknown): boolean => {
     if (error instanceof DbtSourceError)
@@ -310,7 +325,7 @@ export class SourceFailureIsolation {
         sourceUuid: string,
         sourceName: string,
         error: unknown,
-        phase: SourceFailurePhase,
+        phaseAtCatch: SourceFailurePhase,
     ): Promise<boolean> {
         throwIfCompileAborted();
         if (
@@ -324,7 +339,14 @@ export class SourceFailureIsolation {
                 this.projectUuid,
                 sourceUuid,
             );
+        const phase =
+            this.keepsProjectConfig && phaseAtCatch === 'manifest'
+                ? manifestFailurePhase(error)
+                : phaseAtCatch;
         const reasons: Record<SourceFailurePhase, string> = {
+            connection_settings:
+                'the connection settings of this source could not be read',
+            github_app: 'the GitHub App is not installed',
             prepare: 'could not load the repository or install dbt packages',
             manifest: 'could not parse, list models, or validate the manifest',
             dependency: 'a referenced dbt source failed',
@@ -335,7 +357,7 @@ export class SourceFailureIsolation {
                 ? `kept its ${carriedExploreCount} explores from the last successful refresh${this.keepsProjectConfig ? ', and its project config from that refresh is still in use' : ''}`
                 : 'no explores from a previous successful refresh are available; nothing was carried';
         const projectContext = this.keepsProjectConfig
-            ? ' The refresh excludes project context entries from this source.'
+            ? ' The refresh excludes project context entries from this source. The project keeps previous parameters, table groups, categories, and defaults that are missing from this refresh until every source compiles.'
             : '';
         const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carried}.${projectContext}${reason === '' ? '' : `\n${reason}`}`;
         await this.onWarning(warning);

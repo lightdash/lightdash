@@ -84,19 +84,24 @@ const ActiveJobProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
                             key: TOAST_KEY_FOR_REFRESH_JOB,
                             title: completionToast.title,
                             subtitle: completionToast.message,
-                            action:
-                                job.projectUuid &&
-                                job.jobType === JobType.COMPILE_PROJECT &&
-                                (job.jobResults?.errorCount ?? 0) > 0
-                                    ? {
-                                          children: 'View errors',
-                                          icon: IconArrowRight,
-                                          onClick: () =>
-                                              navigate(
-                                                  `/generalSettings/projectManagement/${job.projectUuid}/validator`,
-                                              ),
-                                      }
-                                    : undefined,
+                            action: completionToast.showCompileLog
+                                ? {
+                                      children: 'View log',
+                                      icon: IconArrowRight,
+                                      onClick: () => setIsJobsDrawerOpen(true),
+                                  }
+                                : job.projectUuid &&
+                                    job.jobType === JobType.COMPILE_PROJECT &&
+                                    (job.jobResults?.errorCount ?? 0) > 0
+                                  ? {
+                                        children: 'View errors',
+                                        icon: IconArrowRight,
+                                        onClick: () =>
+                                            navigate(
+                                                `/generalSettings/projectManagement/${job.projectUuid}/validator`,
+                                            ),
+                                    }
+                                  : undefined,
                         });
                     } else {
                         showToastSuccess({

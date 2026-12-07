@@ -15,6 +15,7 @@ import classes from './CompilationStatusCell.module.css';
 
 type CompilationStatusCellProps = {
     report: CompilationHistoryReport;
+    showWarningExploreNames?: boolean;
 };
 
 const countLabel = (count: number, singular: string, plural: string) =>
@@ -80,7 +81,14 @@ const StatusDetails: FC<{
     skippedSources: CompileJobSkippedSource[];
     otherWarnings: string[];
     warningExploreCount: number;
-}> = ({ errorLines, skippedSources, otherWarnings, warningExploreCount }) => (
+    warningExploreNames: string[];
+}> = ({
+    errorLines,
+    skippedSources,
+    otherWarnings,
+    warningExploreCount,
+    warningExploreNames,
+}) => (
     <ScrollArea.Autosize mah={320} type="auto" offsetScrollbars="y">
         <Stack
             gap="xs"
@@ -104,12 +112,16 @@ const StatusDetails: FC<{
                     {getWarningCountLabel(warningExploreCount)}
                 </Text>
             )}
+            {warningExploreNames.length > 0 && (
+                <Lines lines={warningExploreNames} />
+            )}
         </Stack>
     </ScrollArea.Autosize>
 );
 
 export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
     report,
+    showWarningExploreNames = false,
 }) => {
     const skippedSources = report.skippedSources ?? [];
     const otherWarnings = getOtherWarnings(report, skippedSources);
@@ -156,6 +168,14 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
                     skippedSources={skippedSources}
                     otherWarnings={otherWarnings}
                     warningExploreCount={warningExploreCount}
+                    warningExploreNames={
+                        showWarningExploreNames &&
+                        report.strategy === 'individual_sources'
+                            ? (report.exploresWithWarnings ?? []).map(
+                                  ({ name }) => name,
+                              )
+                            : []
+                    }
                 />
             }
             multiline

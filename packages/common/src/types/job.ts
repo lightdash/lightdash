@@ -68,6 +68,7 @@ type CompileJob = BaseJob & {
         errorCount?: number;
         total?: number;
         connectionWarnings?: string[];
+        skippedJoins?: { exploreName: string; message: string }[];
         skippedSources?: CompileJobSkippedSource[];
         skippedSourcesFailRefresh?: boolean;
     };
