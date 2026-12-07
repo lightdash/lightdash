@@ -428,10 +428,12 @@ const requestAuthorize = async ({
     body,
     oauthService,
     user = authenticatedUser,
+    origin = new URL(oauthService.getSiteUrl()).origin,
 }: {
     body: Record<string, string>;
     oauthService: ReturnType<typeof createOAuthService>;
     user?: Express.User | null;
+    origin?: string | null;
 }): Promise<{
     body: string;
     headers: IncomingHttpHeaders;
@@ -455,7 +457,10 @@ const requestAuthorize = async ({
         return await new Promise((resolve, reject) => {
             const request = httpRequest(
                 {
-                    headers: { 'content-type': 'application/json' },
+                    headers: {
+                        'content-type': 'application/json',
+                        ...(origin === null ? {} : { origin }),
+                    },
                     hostname: '127.0.0.1',
                     method: 'POST',
                     path: '/api/v1/oauth/authorize',
@@ -1265,6 +1270,85 @@ describe('OAuth authorize redirects', () => {
 
         expect(response.status).toBe(403);
         expect(oauthService.validateRedirectUri).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['another site', 'https://other.example'],
+        ['a lookalike subdomain', 'https://eu1.lightdash.cloud.other.example'],
+        ['no origin', null],
+    ])('refuses an approval posted from %s', async (_label, origin) => {
+        const oauthService = createOAuthService();
+        oauthService.validateRedirectUri.mockResolvedValue(true);
+
+        const response = await requestAuthorize({
+            body: {
+                approve: 'true',
+                client_id: 'client-id',
+                redirect_uri: 'https://registered.example/callback',
+            },
+            oauthService,
+            origin,
+        });
+
+        expect(response.status).toBe(403);
+        expect(JSON.parse(response.body)).toMatchObject({
+            error: 'access_denied',
+        });
+        expect(oauthService.authorize).not.toHaveBeenCalled();
+        expect(oauthService.validateRedirectUri).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['empty', ''],
+        ['not true', 'yes'],
+    ])('treats a %s approve field as a denial', async (_label, approve) => {
+        const oauthService = createOAuthService();
+        oauthService.validateRedirectUri.mockResolvedValue(true);
+
+        const response = await requestAuthorize({
+            body: {
+                ...(approve === undefined ? {} : { approve }),
+                client_id: 'client-id',
+                redirect_uri: 'https://registered.example/callback',
+                state: 'request-state',
+            },
+            oauthService,
+        });
+
+        expect(response.status).toBe(200);
+        expect(getRedirectUrl(response.body)).toBe(
+            'https://registered.example/callback?error=access_denied&state=request-state',
+        );
+        expect(oauthService.authorize).not.toHaveBeenCalled();
+    });
+
+    it('forbids framing the approve page and its result', async () => {
+        const oauthService = createOAuthService();
+        oauthService.validateRedirectUri.mockResolvedValue(true);
+
+        const page = await requestAuthorizePage({
+            query: {
+                client_id: 'client-id',
+                redirect_uri: 'https://registered.example/callback',
+            },
+            oauthService,
+        });
+        const decision = await requestAuthorize({
+            body: {
+                approve: 'false',
+                client_id: 'client-id',
+                redirect_uri: 'https://registered.example/callback',
+            },
+            oauthService,
+        });
+
+        for (const response of [page, decision]) {
+            expect(response.headers['x-frame-options']).toBe('DENY');
+            expect(response.headers['content-security-policy']).toContain(
+                "frame-ancestors 'none'",
+            );
+        }
     });
 
     it('checks authentication before handling a denial', async () => {
