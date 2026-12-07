@@ -124,6 +124,51 @@ describe('ProjectModel', () => {
         tracker.reset();
         vi.restoreAllMocks();
     });
+    describe('BigQuery application default credentials', () => {
+        const adcCredentials: CreateBigqueryCredentials = {
+            type: WarehouseTypes.BIGQUERY,
+            authenticationType: BigqueryAuthenticationType.ADC,
+            keyfileContents: {},
+            project: 'any-project',
+            dataset: 'any_dataset',
+            location: undefined,
+            timeoutSeconds: undefined,
+            priority: undefined,
+            retries: undefined,
+            maximumBytesBilled: undefined,
+        };
+
+        test('refuses to build a client when ADC is not enabled', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(adcCredentials),
+            ).toThrow(
+                new ParameterError(
+                    'Bigquery ADC authentication is not enabled in the configuration',
+                ),
+            );
+        });
+
+        test('builds a client when ADC is enabled', () => {
+            const adcModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        google: {
+                            ...lightdashConfigMock.auth.google,
+                            enableGCloudADC: true,
+                        },
+                    },
+                },
+            });
+            expect(
+                adcModel.getWarehouseClientFromCredentials(adcCredentials),
+            ).toBeDefined();
+        });
+    });
+
     test('uses Console organization flags for BigQuery federation and rechecks changes', async () => {
         let enabled = false;
         tracker.on.select('feature_flags').response([

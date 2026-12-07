@@ -1296,6 +1296,95 @@ describe('BigqueryWarehouseClient key file credentials', () => {
     });
 });
 
+describe('BigqueryWarehouseClient custom API endpoint', () => {
+    const serviceAccountKey = {
+        type: 'service_account',
+        client_email: 'robot@example.iam.gserviceaccount.com',
+        private_key: 'private-key',
+    };
+    const userKey = {
+        type: 'authorized_user',
+        client_id: 'client-id',
+        client_secret: 'client-secret',
+        refresh_token: 'refresh-token',
+    };
+
+    it.each([
+        'https://bigquery.googleapis.com',
+        'bigquery.googleapis.com',
+        'https://bigquery-endpoint.p.googleapis.com/',
+        'https://bigquery.europe-west1.rep.googleapis.com',
+    ])(
+        'accepts the Google API host %s for instance credentials',
+        (accessUrl) => {
+            expect(
+                () =>
+                    new BigqueryWarehouseClient({
+                        ...credentials,
+                        authenticationType: BigqueryAuthenticationType.ADC,
+                        keyfileContents: {},
+                        accessUrl,
+                    }),
+            ).not.toThrow();
+        },
+    );
+
+    it.each([
+        'https://bigquery.example.com',
+        'http://bigquery.googleapis.com',
+        'https://googleapis.com.example.com',
+        'https://bigquery.googleapis.com@example.com',
+        'https://example.com/bigquery.googleapis.com',
+        'not a url',
+    ])('rejects %s for instance credentials', (accessUrl) => {
+        expect(
+            () =>
+                new BigqueryWarehouseClient({
+                    ...credentials,
+                    authenticationType: BigqueryAuthenticationType.ADC,
+                    keyfileContents: {},
+                    accessUrl,
+                }),
+        ).toThrow(WarehouseConnectionError);
+    });
+
+    it('rejects a non-Google host for user sign-in credentials', () => {
+        expect(
+            () =>
+                new BigqueryWarehouseClient({
+                    ...credentials,
+                    authenticationType: BigqueryAuthenticationType.SSO,
+                    keyfileContents: userKey,
+                    accessUrl: 'https://bigquery.example.com',
+                }),
+        ).toThrow(WarehouseConnectionError);
+    });
+
+    it('rejects a non-Google host for a user key file on a private key connection', () => {
+        expect(
+            () =>
+                new BigqueryWarehouseClient({
+                    ...credentials,
+                    authenticationType: BigqueryAuthenticationType.PRIVATE_KEY,
+                    keyfileContents: userKey,
+                    accessUrl: 'https://bigquery.example.com',
+                }),
+        ).toThrow(WarehouseConnectionError);
+    });
+
+    it('keeps any host for a service account key', () => {
+        const warehouse = new BigqueryWarehouseClient({
+            ...credentials,
+            authenticationType: BigqueryAuthenticationType.PRIVATE_KEY,
+            keyfileContents: serviceAccountKey,
+            accessUrl: 'https://bigquery.example.com',
+        });
+        expect(warehouse.client.apiEndpoint).toBe(
+            'https://bigquery.example.com',
+        );
+    });
+});
+
 describe('BigqueryWarehouseClient Google Drive access', () => {
     const DRIVE_READONLY_SCOPE =
         'https://www.googleapis.com/auth/drive.readonly';

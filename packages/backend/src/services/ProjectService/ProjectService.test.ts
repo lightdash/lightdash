@@ -5922,6 +5922,111 @@ describe('ProjectService', () => {
         });
     });
 
+    describe('BigQuery application default credentials', () => {
+        const warehouseConnection = {
+            type: WarehouseTypes.BIGQUERY as const,
+            authenticationType: BigqueryAuthenticationType.ADC,
+            keyfileContents: {},
+            project: 'any-project',
+            dataset: 'any_dataset',
+            location: undefined,
+            timeoutSeconds: undefined,
+            priority: undefined,
+            retries: undefined,
+            maximumBytesBilled: undefined,
+            accessUrl: 'https://bigquery.example.test',
+        };
+        const creationUser: SessionUser = {
+            ...user,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'Project', action: ['view', 'create'] },
+            ]),
+            organizationUuid: projectWithSensitiveFields.organizationUuid,
+            organizationName: 'Organization',
+            organizationCreatedAt: new Date(),
+        };
+        const createProjectData = {
+            name: 'ADC project',
+            type: ProjectType.DEFAULT,
+            dbtConnection: { type: DbtProjectType.NONE as const },
+            dbtVersion: projectWithSensitiveFields.dbtVersion,
+            warehouseConnection,
+        };
+        const adcDisabledError =
+            'Bigquery ADC authentication is not enabled in the configuration';
+
+        beforeEach(() => {
+            vi.clearAllMocks();
+        });
+
+        test('rejects unsaved connection tests before building a client', async () => {
+            await expect(
+                service.testWarehouseConnection(
+                    developerAccount as RegisteredAccount,
+                    projectUuid,
+                    warehouseConnection,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(
+                projectModel.getWarehouseClientFromCredentials,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects scheduled creation before creating a job', async () => {
+            await expect(
+                service.scheduleCreate(
+                    creationUser,
+                    createProjectData,
+                    RequestMethod.WEB_APP,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(jobModel.create).not.toHaveBeenCalled();
+            expect(
+                schedulerClient.createProjectWithCompile,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects creation without compile before persistence', async () => {
+            await expect(
+                service.createWithoutCompile(
+                    creationUser,
+                    createProjectData,
+                    RequestMethod.WEB_APP,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(
+                projectModel.createWithOptionalCredentials,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects extra connection writes', () => {
+            expect(() =>
+                service.assertCanWriteWarehouseConnection(
+                    developerAccount,
+                    {
+                        organizationUuid:
+                            projectWithSensitiveFields.organizationUuid,
+                        provisioningSource: null,
+                    },
+                    { warehouseConnection },
+                ),
+            ).toThrow(adcDisabledError);
+        });
+
+        test('rejects tests of extra connections before building a client', async () => {
+            await expect(
+                service.testWarehouseConnectionCredentialsForSave(
+                    developerAccount as RegisteredAccount,
+                    projectWithSensitiveFields.organizationUuid,
+                    warehouseConnection,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(
+                projectModel.getWarehouseClientFromCredentials,
+            ).not.toHaveBeenCalled();
+        });
+    });
+
     describe('warehouse tables cache warm-up', () => {
         const creationUser: SessionUser = {
             ...user,

@@ -527,6 +527,7 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
         );
         this.agentJobControls = options?.agentJobControls ?? false;
         try {
+            BigqueryWarehouseClient.assertAllowedApiEndpoint(credentials);
             this.client = new BigQuery({
                 projectId: credentials.executionProject || credentials.project,
                 // empty string is not a valid value for location
@@ -544,6 +545,64 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
                 `Failed connection to ${credentials.project} in ${
                     credentials.location
                 }. ${getErrorMessage(e)}`,
+            );
+        }
+    }
+
+    private static usesOwnServiceAccountKey(
+        credentials: CreateBigqueryCredentials,
+    ): boolean {
+        switch (credentials.authenticationType) {
+            case BigqueryAuthenticationType.PRIVATE_KEY:
+            case undefined:
+                return (
+                    getBigqueryKeyfileCredentials(credentials.keyfileContents)
+                        .type === 'service_account'
+                );
+            case BigqueryAuthenticationType.SSO:
+            case BigqueryAuthenticationType.ADC:
+            case BigqueryAuthenticationType.WORKLOAD_IDENTITY_FEDERATION:
+                return false;
+            default:
+                return assertUnreachable(
+                    credentials.authenticationType,
+                    'Unknown BigQuery authentication type',
+                );
+        }
+    }
+
+    static assertAllowedApiEndpoint(
+        credentials: CreateBigqueryCredentials,
+    ): void {
+        const accessUrl = credentials.accessUrl?.trim();
+        if (
+            !accessUrl ||
+            BigqueryWarehouseClient.usesOwnServiceAccountKey(credentials)
+        ) {
+            return;
+        }
+        let url: URL;
+        try {
+            url = new URL(
+                /^\w+:\/\//.test(accessUrl)
+                    ? accessUrl
+                    : `https://${accessUrl}`,
+            );
+        } catch {
+            throw new WarehouseConnectionError(
+                'BigQuery API endpoint is not a valid URL.',
+            );
+        }
+        const hostname = url.hostname.toLowerCase();
+        if (
+            url.protocol !== 'https:' ||
+            url.username ||
+            url.password ||
+            (hostname !== 'googleapis.com' &&
+                !hostname.endsWith('.googleapis.com'))
+        ) {
+            throw new WarehouseConnectionError(
+                'A custom BigQuery API endpoint must be an https googleapis.com host unless the connection uses a service account key.',
             );
         }
     }
