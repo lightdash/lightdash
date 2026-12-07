@@ -1,3 +1,11 @@
+## [3.549.3](https://github.com/lightdash/lightdash/compare/3.549.2...3.549.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **backend:** disable headless browser rendering for image and PDF exports ([#34388](https://github.com/lightdash/lightdash/issues/34388)) ([34f6896](https://github.com/lightdash/lightdash/commit/34f689686676a14e384fc9d2e7b75d66174ce4f6))
+* **frontend:** cancel leftover timers before test env teardown ([#34386](https://github.com/lightdash/lightdash/issues/34386)) ([abb8d5d](https://github.com/lightdash/lightdash/commit/abb8d5d0b338cc04e0c30fd37adb395b2ed79ac0))
+
 ## [3.549.2](https://github.com/lightdash/lightdash/compare/3.549.1...3.549.2) (2026-12-07)
 
 
