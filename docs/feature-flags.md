@@ -716,8 +716,8 @@ runs `isPublicEmailProviderDomain` in `UserService.registerUser`, the only path
 that creates a self-serve account. It does not affect existing users or invite
 acceptance.
 
-No user or organization exists at sign-up, so the resolver evaluates the flag
-with no actor. Only the generic ENV lists and the Console instance default in
+The check runs before a user exists, so the resolver evaluates the flag with
+no user or organization scope. Only the generic ENV lists and the Console instance default in
 `default_enabled` apply. The resolver ignores user and organization overrides.
 A Console change applies to the next sign-up attempt without a restart. With
 the flag on, a new self-hosted instance's first admin also needs a work email.
