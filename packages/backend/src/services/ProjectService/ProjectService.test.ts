@@ -378,6 +378,9 @@ vi.mock('worker_threads', async () => {
 });
 
 vi.mock('@lightdash/warehouses', async (importOriginal) => ({
+    assertDucklakeEnabled: (
+        await importOriginal<typeof import('@lightdash/warehouses')>()
+    ).assertDucklakeEnabled,
     canConnectToPostgresDatabaseName: (
         await importOriginal<typeof import('@lightdash/warehouses')>()
     ).canConnectToPostgresDatabaseName,
@@ -25119,6 +25122,10 @@ describe('compile adapter connection credentials', () => {
         const realWarehouses = await vi.importActual<
             typeof import('@lightdash/warehouses')
         >('@lightdash/warehouses');
+        vi.spyOn(
+            realWarehouses.ducklakeKillSwitch,
+            'assertEnabled',
+        ).mockImplementation(() => undefined);
         vi.spyOn(
             projectModel as unknown as ProjectModel,
             'getWarehouseClientFromCredentials',

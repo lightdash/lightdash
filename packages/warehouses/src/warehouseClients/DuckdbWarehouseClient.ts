@@ -54,6 +54,7 @@ import {
     STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
     USER_TABLE_FUNCTION_PATTERN,
 } from './duckdbFunctions';
+import { assertDucklakeEnabled } from './ducklakeKillSwitch';
 import { classifyMotherduckError } from './MotherduckErrorClassifier';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 import WarehouseBaseClient from './WarehouseBaseClient';
@@ -600,6 +601,7 @@ const assertValidDucklakeConnection = (
     ducklake: CreateDuckdbDucklakeCredentials,
     options: DuckdbWarehouseClientOptions | undefined,
 ): void => {
+    assertDucklakeEnabled();
     const alias = ducklake.catalogAlias ?? 'ducklake';
     if (
         !DUCKLAKE_CATALOG_ALIAS_PATTERN.test(alias) ||

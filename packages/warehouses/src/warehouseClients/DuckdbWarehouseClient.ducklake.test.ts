@@ -15,9 +15,20 @@ import {
     DuckdbWarehouseClient,
     type DuckdbWarehouseClientOptions,
 } from './DuckdbWarehouseClient';
+import { ducklakeKillSwitch } from './ducklakeKillSwitch';
 
 // Real DuckDB instances and DuckLake catalogs
 describe('DuckLake sessions', () => {
+    beforeEach(() => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     let directory: string;
     const clients: DuckdbWarehouseClient[] = [];
 

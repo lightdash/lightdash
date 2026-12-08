@@ -36,7 +36,10 @@ import {
     WarehouseConnectionError,
     WarehouseTypes,
 } from '@lightdash/common';
-import { MotherduckInstanceCache } from '@lightdash/warehouses';
+import {
+    ducklakeKillSwitch,
+    MotherduckInstanceCache,
+} from '@lightdash/warehouses';
 import { isEqual } from 'es-toolkit/compat';
 import knex from 'knex';
 import { getTracker, MockClient, RawQuery, Tracker } from 'knex-mock-client';
@@ -170,6 +173,16 @@ describe('ProjectModel', () => {
     });
 
     describe('DuckLake server access', () => {
+        beforeEach(() => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
         const ducklakeCredentials: CreateDuckdbDucklakeCredentials = {
             type: WarehouseTypes.DUCKDB,
             connectionType: DuckdbConnectionType.DUCKLAKE,
