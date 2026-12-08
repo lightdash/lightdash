@@ -7,7 +7,11 @@ import {
 import { randomUUID } from 'crypto';
 import { ApiClient, Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
-import { TestResourceTracker, uniqueName } from '../helpers/test-isolation';
+import {
+    testContentName,
+    TestResourceTracker,
+    uniqueName,
+} from '../helpers/test-isolation';
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const EMBED_API_PREFIX = `/api/v1/embed/${projectUuid}`;
@@ -65,7 +69,9 @@ describe('Embed token actor limits', () => {
     const tracker = new TestResourceTracker();
     let writeSpaceUuid: string;
     let otherSpaceUuid: string;
+    let childSpaceUuid: string;
     let writeSpaceChartUuid: string;
+    let otherSpaceChartUuid: string;
     let dashboardUuid: string;
     let token: string;
     let serviceAccountUuid: string | undefined;
@@ -76,10 +82,10 @@ describe('Embed token actor limits', () => {
     });
     const client = () => new ApiClient();
 
-    const createSpace = async (name: string) => {
+    const createSpace = async (name: string, parentSpaceUuid?: string) => {
         const resp = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/spaces`,
-            { name: uniqueName(name), isPrivate: false },
+            { name: testContentName(name), isPrivate: false, parentSpaceUuid },
         );
         tracker.trackSpace(resp.body.results.uuid);
         return resp.body.results.uuid;
@@ -95,11 +101,21 @@ describe('Embed token actor limits', () => {
         return resp;
     };
 
-    const listCharts = (query: string) =>
+    const list = (contentType: 'chart' | 'space', query: string) =>
         client().get<Body<{ data: { uuid: string }[] }>>(
-            `/api/v2/content?contentTypes=chart&pageSize=100&${query}`,
+            `/api/v2/content?contentTypes=${contentType}&pageSize=100&${query}`,
             embed(),
         );
+    const listCharts = (query: string) => list('chart', query);
+
+    const createChart = async (spaceUuid: string) => {
+        const resp = await admin.post<Body<{ uuid: string }>>(
+            `/api/v1/projects/${projectUuid}/saved`,
+            ordersChart(uniqueName('embed limits chart'), spaceUuid),
+        );
+        tracker.trackChart(resp.body.results.uuid);
+        return resp.body.results.uuid;
+    };
 
     beforeAll(async () => {
         admin = await login();
@@ -113,16 +129,16 @@ describe('Embed token actor limits', () => {
 
         writeSpaceUuid = await createSpace('embed limits write space');
         otherSpaceUuid = await createSpace('embed limits other space');
-        const chart = await admin.post<Body<{ uuid: string }>>(
-            `/api/v1/projects/${projectUuid}/saved`,
-            ordersChart(uniqueName('embed limits chart'), writeSpaceUuid),
+        childSpaceUuid = await createSpace(
+            'embed limits child space',
+            writeSpaceUuid,
         );
-        writeSpaceChartUuid = chart.body.results.uuid;
-        tracker.trackChart(writeSpaceChartUuid);
+        writeSpaceChartUuid = await createChart(writeSpaceUuid);
+        otherSpaceChartUuid = await createChart(otherSpaceUuid);
         const dashboard = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/dashboards`,
             {
-                name: uniqueName('embed limits dashboard'),
+                name: testContentName('embed limits dashboard'),
                 spaceUuid: writeSpaceUuid,
                 tiles: [],
                 tabs: [],
@@ -166,7 +182,6 @@ describe('Embed token actor limits', () => {
         if (serviceAccountUuid) {
             await admin.delete(
                 `/api/v1/service-accounts/${serviceAccountUuid}`,
-                { failOnStatusCode: false },
             );
         }
     });
@@ -211,7 +226,7 @@ describe('Embed token actor limits', () => {
             const resp = await client().post<Body<{ uuid: string }>>(
                 `/api/v1/projects/${projectUuid}/dashboards`,
                 {
-                    name: uniqueName('embed limits new dashboard'),
+                    name: testContentName('embed limits new dashboard'),
                     spaceUuid: writeSpaceUuid,
                     tiles: [],
                     tabs: [],
@@ -231,12 +246,12 @@ describe('Embed token actor limits', () => {
             expect(resp.status).toBe(200);
         });
 
-        it('lists the charts of its own spaces', async () => {
+        it('lists the charts of its own spaces only', async () => {
             const resp = await listCharts(`projectUuids=${projectUuid}`);
             expect(resp.status).toBe(200);
-            expect(resp.body.results.data.map(({ uuid }) => uuid)).toContain(
-                writeSpaceChartUuid,
-            );
+            const uuids = resp.body.results.data.map(({ uuid }) => uuid);
+            expect(uuids).toContain(writeSpaceChartUuid);
+            expect(uuids).not.toContain(otherSpaceChartUuid);
         });
     });
 
@@ -249,6 +264,31 @@ describe('Embed token actor limits', () => {
             expect(resp.body.results.data.map(({ uuid }) => uuid)).toContain(
                 writeSpaceChartUuid,
             );
+        });
+
+        it('leaves out a child space the token does not name', async () => {
+            const query = `projectUuids=${projectUuid}&spaceUuids=${writeSpaceUuid}`;
+            const asAdmin = await admin.get<Body<{ data: { uuid: string }[] }>>(
+                `/api/v2/content?contentTypes=space&pageSize=100&${query}`,
+            );
+            expect(asAdmin.body.results.data.map(({ uuid }) => uuid)).toContain(
+                childSpaceUuid,
+            );
+            const resp = await list('space', query);
+            expect(resp.status).toBe(200);
+            expect(
+                resp.body.results.data.map(({ uuid }) => uuid),
+            ).not.toContain(childSpaceUuid);
+        });
+
+        it('does not create a space', async () => {
+            const resp = await client().post<Body<{ uuid: string }>>(
+                `/api/v1/projects/${projectUuid}/spaces`,
+                { name: testContentName('embed limits refused space') },
+                embed(),
+            );
+            if (resp.status === 200) tracker.trackSpace(resp.body.results.uuid);
+            expect([401, 403]).toContain(resp.status);
         });
 
         it.each<[string, () => Promise<{ status: number }>]>([
@@ -288,15 +328,6 @@ describe('Embed token actor limits', () => {
                 () =>
                     client().get(
                         `/api/v1/service-accounts?${withProject}`,
-                        embed(),
-                    ),
-            ],
-            [
-                'creating a space',
-                () =>
-                    client().post(
-                        `/api/v1/projects/${projectUuid}/spaces`,
-                        { name: uniqueName('embed limits refused space') },
                         embed(),
                     ),
             ],

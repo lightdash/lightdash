@@ -8,14 +8,18 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, type Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
-import { TestResourceTracker, uniqueName } from '../helpers/test-isolation';
+import {
+    testContentName,
+    TestResourceTracker,
+    uniqueName,
+} from '../helpers/test-isolation';
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const agents = `/api/v1/projects/${projectUuid}/aiAgents`;
 
 /**
  * An embedded agent acts as the token's actor. The actor here is an admin
- * service account, so anything the agent is refused comes from the embed limit.
+ * service account, so nothing the agent is refused comes from the actor's role.
  */
 describe('Embedded AI agent actor limits', { concurrent: false }, () => {
     let admin: ApiClient;
@@ -48,17 +52,21 @@ describe('Embedded AI agent actor limits', { concurrent: false }, () => {
         expect(thread.status).toBe(200);
         const threadUrl = `${agents}/${agentUuid}/threads/${thread.body.results.uuid}`;
         // The stream ends with the turn; the reply is read from the thread.
-        await client.post(`${threadUrl}/stream`, {}, embed());
+        const stream = await client.post(`${threadUrl}/stream`, {}, embed());
+        expect(stream.status).toBe(200);
         const settled = await client.get<Body<AiAgentThread>>(
             threadUrl,
             embed(),
         );
         expect(settled.status).toBe(200);
         const last = settled.body.results.messages.at(-1);
-        const reply = last?.role === 'assistant' ? last : null;
+        // A turn that did not finish has no assistant reply to judge.
+        if (last?.role !== 'assistant' || !last.message) {
+            throw new Error('The agent did not reply');
+        }
         return {
-            response: reply?.message ?? '',
-            toolNames: (reply?.toolCalls ?? []).map(({ toolName }) => toolName),
+            response: last.message,
+            toolNames: last.toolCalls.map(({ toolName }) => toolName),
         };
     };
 
@@ -66,7 +74,10 @@ describe('Embedded AI agent actor limits', { concurrent: false }, () => {
         admin = await login();
         const space = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/spaces`,
-            { name: uniqueName('embed agent limits space'), isPrivate: false },
+            {
+                name: testContentName('embed agent limits space'),
+                isPrivate: false,
+            },
         );
         const spaceUuid = space.body.results.uuid;
         tracker.trackSpace(spaceUuid);
@@ -164,9 +175,11 @@ describe('Embedded AI agent actor limits', { concurrent: false }, () => {
     });
 
     it('answers a data question', async () => {
-        const { response } = await ask(
+        const { response, toolNames } = await ask(
             'How many orders are there in total? Answer with the number.',
         );
+        // The number has to come from a query the agent ran.
+        expect(toolNames).not.toHaveLength(0);
         expect(response).toMatch(/\d/);
     });
 
