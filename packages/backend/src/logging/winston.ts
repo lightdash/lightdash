@@ -1,5 +1,7 @@
 import {
     getRequestMethod,
+    JWT_HEADER_NAME,
+    LightdashAppPreviewTokenHeader,
     LightdashAppUuidHeader,
     LightdashBuildHashHeader,
     LightdashCliVersionHeader,
@@ -406,6 +408,47 @@ const filterRequestHeaders = (
         ),
     );
 
+const hasHeader = (req: express.Request, name: string): boolean =>
+    Boolean(req.headers[name.toLowerCase()]);
+
+const presentedCredentialChecks: ReadonlyArray<
+    [name: string, isPresented: (req: express.Request) => boolean]
+> = [
+    [
+        'session-cookie',
+        // Dev servers can suffix the cookie name with their port.
+        (req) => /(?:^|;\s*)connect\.sid[^=;]*=/.test(req.headers.cookie ?? ''),
+    ],
+    ['api-key', (req) => /^ApiKey\s/i.test(req.headers.authorization ?? '')],
+    ['bearer', (req) => /^Bearer\s/i.test(req.headers.authorization ?? '')],
+    [
+        'other-authorization',
+        (req) =>
+            Boolean(req.headers.authorization) &&
+            !/^(ApiKey|Bearer)\s/i.test(req.headers.authorization ?? ''),
+    ],
+    ['embed-token', (req) => hasHeader(req, JWT_HEADER_NAME)],
+    [
+        'app-preview-token',
+        (req) => hasHeader(req, LightdashAppPreviewTokenHeader),
+    ],
+];
+
+// Names of the credentials a request carried, never their values. A presented
+// credential is not a valid one: browsers send the session cookie to public
+// endpoints too, and it may be expired.
+export const getPresentedCredentials = (req: express.Request): string =>
+    presentedCredentialChecks
+        .filter(([, isPresented]) => isPresented(req))
+        .map(([name]) => name)
+        .join(',') || 'none';
+
+// req.account covers every auth type; embed requests never set req.user.
+export const getResolvedAuthentication = (req: express.Request): string => {
+    if (req.account?.isAuthenticated()) return req.account.authentication.type;
+    return req.user?.userUuid ? 'unknown' : 'none';
+};
+
 export const expressWinstonMiddleware: express.RequestHandler =
     expressWinston.logger({
         winstonInstance: winstonLogger,
@@ -426,6 +469,8 @@ export const expressWinstonMiddleware: express.RequestHandler =
             requestMethod: req.header(LightdashRequestMethodHeader),
             sdkVersion: req.header(LightdashSdkVersionHeader),
             clientVersion: req.header(LightdashVersionHeader),
+            authPresented: getPresentedCredentials(req),
+            authResolved: getResolvedAuthentication(req),
             includesResponse: true,
         }),
         requestWhitelist: ['url', 'headers', 'method'],
