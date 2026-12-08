@@ -1,3 +1,10 @@
+# [3.552.0](https://github.com/lightdash/lightdash/compare/3.551.2...3.552.0) (2026-12-08)
+
+
+### Features
+
+* **backend:** log how each request authenticated ([#34427](https://github.com/lightdash/lightdash/issues/34427)) ([666d920](https://github.com/lightdash/lightdash/commit/666d92040c673691f93081fb06dd8cedb0e9868a))
+
 ## [3.551.2](https://github.com/lightdash/lightdash/compare/3.551.1...3.551.2) (2026-12-08)
 
 
