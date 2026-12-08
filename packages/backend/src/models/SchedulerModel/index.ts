@@ -1305,7 +1305,7 @@ export class SchedulerModel {
             `SELECT (graphile_worker.remove_job(pending.key)).id::text AS id
              FROM (
                  SELECT key FROM graphile_worker.jobs
-                 WHERE key LIKE ANY (ARRAY[?]::text[])
+                 WHERE key LIKE ANY (?::text[])
                    AND payload->>'executionUserUuid' IS NULL
                    AND attempts = 0 AND locked_at IS NULL
                  FOR UPDATE SKIP LOCKED
