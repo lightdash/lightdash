@@ -369,6 +369,51 @@ describe('useAppSdkBridge', () => {
         });
     });
 
+    it('reports the cache time of a query served from cache', async () => {
+        const events: QueryEvent[] = [];
+        renderBridge((event) => events.push(event));
+        mockFetchOk({
+            status: 'ok',
+            results: {
+                queryUuid: QUERY_UUID,
+                metricQuery: METRIC_QUERY,
+                cacheMetadata: {
+                    cacheHit: true,
+                    cacheUpdatedTime: '2026-12-08T09:00:00.000Z',
+                },
+            },
+        });
+        postMetricQuery();
+
+        await vi.waitFor(() =>
+            expect(events.map((event) => event.status)).toContain('running'),
+        );
+        expect(
+            events.find((event) => event.status === 'running'),
+        ).toMatchObject({ cacheUpdatedTime: '2026-12-08T09:00:00.000Z' });
+    });
+
+    it('reports no cache time for a query that ran fresh', async () => {
+        const events: QueryEvent[] = [];
+        renderBridge((event) => events.push(event));
+        mockFetchOk({
+            status: 'ok',
+            results: {
+                queryUuid: QUERY_UUID,
+                metricQuery: METRIC_QUERY,
+                cacheMetadata: { cacheHit: false },
+            },
+        });
+        postMetricQuery();
+
+        await vi.waitFor(() =>
+            expect(events.map((event) => event.status)).toContain('running'),
+        );
+        expect(
+            events.find((event) => event.status === 'running'),
+        ).toMatchObject({ cacheUpdatedTime: null });
+    });
+
     it('keeps dashboard filters, refresh, and embed authentication on custom chart queries', async () => {
         mockUseEmbed.mockReturnValueOnce({
             embedToken: 'embed-jwt',

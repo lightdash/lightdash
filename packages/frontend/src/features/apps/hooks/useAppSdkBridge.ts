@@ -365,6 +365,11 @@ export type QueryEvent = {
     error: string | null;
     /** The raw metric query body sent to the API */
     rawMetricQuery: Record<string, unknown> | null;
+    /**
+     * Set on the 'running' event: when the cached results this query is
+     * served from were stored (ISO string), or null when it ran fresh.
+     */
+    cacheUpdatedTime?: string | null;
 };
 
 /**
@@ -1866,6 +1871,13 @@ export function useAppSdkBridge({
                             durationMs: null,
                             error: null,
                             rawMetricQuery: null,
+                            cacheUpdatedTime:
+                                json.results.cacheMetadata?.cacheHit &&
+                                typeof json.results.cacheMetadata
+                                    .cacheUpdatedTime === 'string'
+                                    ? json.results.cacheMetadata
+                                          .cacheUpdatedTime
+                                    : null,
                         });
                     }
 

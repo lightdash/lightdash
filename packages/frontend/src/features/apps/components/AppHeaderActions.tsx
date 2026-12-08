@@ -1,5 +1,6 @@
-import { ActionIcon, Divider, Tooltip } from '@mantine/core';
+import { ActionIcon, Divider, Text, Tooltip } from '@mantine/core';
 import { IconExternalLink, IconPencil, IconRefresh } from '@tabler/icons-react';
+import dayjs from 'dayjs';
 import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useSchedulerDeepLink } from '../../scheduler/hooks/useSchedulerDeepLink';
@@ -28,6 +29,9 @@ type Props = Pick<
     onRefresh: () => void;
     /** False until there is a preview to re-run; the button is hidden. */
     refreshAvailable: boolean;
+    /** When the app's data is from, shown beside the refresh button like the
+     *  dashboard header's cache time. Omit on surfaces that don't track it. */
+    dataFrom?: Date;
     /** Queries/requests inspector, toggled from the overflow menu (the panel also closes itself). */
     network: { open: boolean; onToggle: () => void };
     /** Prominent edit affordance matching the dashboard header's pencil
@@ -63,6 +67,7 @@ type Props = Pick<
 const AppHeaderActions: FC<Props> = ({
     onRefresh,
     refreshAvailable,
+    dataFrom,
     network,
     onEdit,
     shareUrl,
@@ -114,6 +119,11 @@ const AppHeaderActions: FC<Props> = ({
                     </Tooltip>
                     <Divider orientation="vertical" />
                 </>
+            )}
+            {refreshAvailable && dataFrom && (
+                <Text fz="xs" c="dimmed" my="auto" flex="none">
+                    Data from {dayjs(dataFrom).format('MMM D, h:mm A')}
+                </Text>
             )}
             {refreshAvailable && (
                 <Tooltip

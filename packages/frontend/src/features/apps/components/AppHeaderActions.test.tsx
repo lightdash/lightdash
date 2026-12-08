@@ -222,6 +222,40 @@ describe('AppHeaderActions — Google Sheets Sync entry point', () => {
     });
 });
 
+describe('AppHeaderActions: data time', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockedCanEdit.mockReturnValue(true);
+        defaultAbility.update([]);
+    });
+
+    it('shows when the app data is from beside the refresh button', () => {
+        renderWithProviders(
+            <AppHeaderActions
+                {...baseProps}
+                dataFrom={new Date(2026, 11, 8, 14, 14)}
+            />,
+            {
+                health: withGoogleDriveNotConfigured(),
+                user: withScheduledDeliveryPermission(),
+            },
+        );
+
+        expect(
+            screen.getByText('Data from Dec 8, 2:14 PM'),
+        ).toBeInTheDocument();
+    });
+
+    it('shows no data time until a query has run', () => {
+        renderWithProviders(<AppHeaderActions {...baseProps} />, {
+            health: withGoogleDriveNotConfigured(),
+            user: withScheduledDeliveryPermission(),
+        });
+
+        expect(screen.queryByText(/Data from/)).not.toBeInTheDocument();
+    });
+});
+
 describe('AppHeaderActions: Share', () => {
     beforeEach(() => {
         vi.clearAllMocks();

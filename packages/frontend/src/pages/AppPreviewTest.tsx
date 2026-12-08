@@ -50,8 +50,10 @@ import DataAppAiAgentContextBridge from '../features/apps/components/DataAppAiAg
 import DesignModeButton from '../features/apps/components/DesignModeButton';
 import { getVisiblePreviewTokenError } from '../features/apps/hooks/previewTokenQueryOptions';
 import { useAppBuildPoller } from '../features/apps/hooks/useAppBuildPoller';
+import { useAppDataTime } from '../features/apps/hooks/useAppDataTime';
 import { useAppInspector } from '../features/apps/hooks/useAppInspector';
 import { useAppPreviewToken } from '../features/apps/hooks/useAppPreviewToken';
+import { type QueryEvent } from '../features/apps/hooks/useAppSdkBridge';
 import { useCanEditVerifiedDataApp } from '../features/apps/hooks/useCanEditDataApp';
 import { useDesignModeSupport } from '../features/apps/hooks/useDesignModeSupport';
 import { useGetApp } from '../features/apps/hooks/useGetApp';
@@ -175,6 +177,20 @@ export default function AppPreviewTest() {
         setInvalidateCache(true);
         rolloverLogs();
     }, [rolloverLogs]);
+
+    // "Data from …" beside the refresh button; starts over on each refresh
+    // and each new version.
+    const { dataFrom, onQueryEvent: trackDataTime } = useAppDataTime(
+        `${identityKey}:${refreshKey}`,
+    );
+    const inspectorOnQueryEvent = inspector.iframeProps.onQueryEvent;
+    const handleQueryEvent = useCallback(
+        (event: QueryEvent) => {
+            inspectorOnQueryEvent(event);
+            trackDataTime(event);
+        },
+        [inspectorOnQueryEvent, trackDataTime],
+    );
 
     // The analysis panel lives in the AI launcher; the store is reached
     // directly because this page can render without the launcher providers.
@@ -433,6 +449,7 @@ export default function AppPreviewTest() {
                         analysisController.setMountedQueryUuids
                     }
                     {...inspector.iframeProps}
+                    onQueryEvent={handleQueryEvent}
                     onCaptureHotkey={toggleDesignMode}
                     onCaptureHold={handleCaptureHold}
                 />
@@ -555,6 +572,7 @@ export default function AppPreviewTest() {
                             }
                             onRefresh={handleRefresh}
                             refreshAvailable={version !== undefined}
+                            dataFrom={dataFrom}
                             captureThumbnail={null}
                             capturePreviewScreenshot={
                                 screenshotAvailable
