@@ -92,15 +92,16 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
                 return;
             }
 
-            if (!serviceAccountUser) {
-                sendLoginResponse();
-                return;
+            const expiresAt =
+                Date.now() + lightdashConfig.headlessBrowser.sessionMaxAgeMs;
+            req.session.headlessExpiresAt = expiresAt;
+            req.session.cookie.expires = new Date(expiresAt);
+            if (serviceAccountUser) {
+                req.session.headlessServiceAccount = {
+                    userUuid: serviceAccountUser.userUuid,
+                    serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
+                };
             }
-
-            req.session.headlessServiceAccount = {
-                userUuid: serviceAccountUser.userUuid,
-                serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
-            };
             req.session.save((saveErr) => {
                 if (saveErr) {
                     Logger.error(

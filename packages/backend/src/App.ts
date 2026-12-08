@@ -90,6 +90,7 @@ import {
 } from './logging/winston';
 import { sessionAccountMiddleware } from './middlewares/accountMiddleware';
 import { createDemoModeWriteGuard } from './middlewares/demoModeWriteGuard/demoModeWriteGuard';
+import { headlessSessionExpiryMiddleware } from './middlewares/headlessSessionExpiry';
 import { jwtAuthMiddleware } from './middlewares/jwtAuthMiddleware';
 import {
     createSpaIndexHandler,
@@ -846,6 +847,7 @@ export default class App {
                 ),
             ),
         );
+        expressApp.use(headlessSessionExpiryMiddleware);
         expressApp.use(flash());
         expressApp.use(passport.initialize());
         expressApp.use(passport.session());

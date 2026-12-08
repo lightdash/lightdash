@@ -18,6 +18,7 @@ import { lightdashConfig } from '../config/lightdashConfig';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
+import { headlessSessionExpiryMiddleware } from '../middlewares/headlessSessionExpiry';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
@@ -190,8 +191,11 @@ const startApp = async (
             secret: 'headless-browser-test',
             resave: false,
             saveUninitialized: false,
+            rolling: true,
+            cookie: { maxAge: 24 * 60 * 60 * 1000 },
         }),
     );
+    app.use(headlessSessionExpiryMiddleware);
     app.use(passport.initialize());
     app.use(passport.session());
     app.use((req, _res, next) => {
@@ -242,6 +246,7 @@ type Response = {
     status: number;
     body: Record<string, unknown>;
     cookie: string | undefined;
+    cookieExpires: number | undefined;
 };
 
 const send = (
@@ -269,10 +274,14 @@ const send = (
                 });
                 res.on('end', () => {
                     const setCookie = res.headers['set-cookie']?.[0];
+                    const expires = setCookie?.match(/Expires=([^;]+)/)?.[1];
                     resolve({
                         status: res.statusCode ?? 0,
                         body: data ? JSON.parse(data) : {},
                         cookie: setCookie?.split(';')[0] ?? cookie,
+                        cookieExpires: expires
+                            ? new Date(expires).getTime()
+                            : undefined,
                     });
                 });
             },
@@ -307,7 +316,7 @@ describe('POST /api/v1/headless-browser/login', () => {
     let origin: string;
     let server: Server;
 
-    const login = async (userUuid: string) => {
+    const loginResponse = async (userUuid: string) => {
         const response = await send(
             origin,
             'POST',
@@ -319,13 +328,20 @@ describe('POST /api/v1/headless-browser/login', () => {
             status: 'ok',
             results: { userUuid },
         });
-        return response.cookie;
+        return response;
     };
+    const login = async (userUuid: string) =>
+        (await loginResponse(userUuid)).cookie;
 
     let originalConnectHeaders: Record<string, string>;
+    let originalSessionMaxAgeMs: number;
+    const SESSION_MAX_AGE_MS = 10 * 60 * 1000;
 
     beforeEach(async () => {
         originalConnectHeaders = lightdashConfig.headlessBrowser.connectHeaders;
+        originalSessionMaxAgeMs =
+            lightdashConfig.headlessBrowser.sessionMaxAgeMs;
+        lightdashConfig.headlessBrowser.sessionMaxAgeMs = SESSION_MAX_AGE_MS;
         lightdashConfig.headlessBrowser.connectHeaders = {
             Authorization: 'Bearer browser-token',
         };
@@ -334,8 +350,35 @@ describe('POST /api/v1/headless-browser/login', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         server.close();
         lightdashConfig.headlessBrowser.connectHeaders = originalConnectHeaders;
+        lightdashConfig.headlessBrowser.sessionMaxAgeMs =
+            originalSessionMaxAgeMs;
+    });
+
+    it('gives the session a short lifetime that requests do not extend', async () => {
+        const loggedInAt = Date.now();
+        const { cookie, cookieExpires } = await loginResponse(OTHER_UUID);
+        expect(cookieExpires).toBeGreaterThan(loggedInAt);
+        expect(cookieExpires).toBeLessThanOrEqual(
+            loggedInAt + SESSION_MAX_AGE_MS + 1000,
+        );
+
+        vi.spyOn(Date, 'now').mockReturnValue(
+            loggedInAt + SESSION_MAX_AGE_MS / 2,
+        );
+        const midway = await send(origin, 'GET', '/api/v1/probe', { cookie });
+        expect(midway.status).toBe(200);
+        expect(midway.cookieExpires).toBe(cookieExpires);
+
+        vi.spyOn(Date, 'now').mockReturnValue(
+            loggedInAt + SESSION_MAX_AGE_MS + 1000,
+        );
+        const expired = await send(origin, 'GET', '/api/v1/probe', {
+            cookie,
+        });
+        expect(expired.status).toBe(401);
     });
 
     it('refuses to sign the browser in without a browser token', async () => {

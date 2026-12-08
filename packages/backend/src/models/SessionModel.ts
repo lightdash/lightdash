@@ -15,4 +15,8 @@ export class SessionModel {
             ])
             .delete();
     }
+
+    async deleteBySid(sid: string): Promise<void> {
+        await this.database(SessionTableName).where('sid', sid).delete();
+    }
 }
