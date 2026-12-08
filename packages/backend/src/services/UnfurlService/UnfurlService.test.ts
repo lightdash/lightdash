@@ -343,6 +343,24 @@ describe('UnfurlService', () => {
             );
         });
 
+        it('explains a refused browser connection without the browser address', async () => {
+            const { service } = setup();
+            playwrightMocks.connectOverCDP.mockRejectedValueOnce(
+                new Error(
+                    'browserType.connectOverCDP: WebSocket error: ws://headless-browser:3000/ 401 Unauthorized',
+                ),
+            );
+
+            const failure = await service
+                .exportEmbedDashboardPdf(exportArgs)
+                .catch((e: Error) => e.message);
+
+            expect(failure).toContain(
+                'The headless browser refused the connection',
+            );
+            expect(failure).not.toContain('headless-browser:3000');
+        });
+
         it.each(['pdf', 'image'] as const)(
             'initializes tile parameters for an embed %s',
             async (format) => {

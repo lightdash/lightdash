@@ -364,6 +364,13 @@ const isBrowserQueueFullError = (error: unknown): boolean => {
     );
 };
 
+// The browser answers 401 or 403 when it requires a token the backend did not send.
+const isBrowserRejectedConnectionError = (error: unknown): boolean =>
+    /\b(401 Unauthorized|403 Forbidden)\b/.test(getErrorMessage(error));
+
+const BROWSER_REJECTED_CONNECTION_MESSAGE =
+    'The headless browser refused the connection. Check that HEADLESS_BROWSER_TOKEN matches the token set on the browser.';
+
 type EmbedDashboardExportArgs = {
     projectUuid: UUID;
     dashboardUuid: UUID;
@@ -3283,11 +3290,16 @@ export class UnfurlService extends BaseService {
                         errorMessage.includes('ENOTFOUND') ||
                         errorMessage.includes('ECONNRESET');
 
+                    const rejectedOrOriginalMessage =
+                        isBrowserRejectedConnectionError(e)
+                            ? BROWSER_REJECTED_CONNECTION_MESSAGE
+                            : errorMessage;
+
                     throw new ScreenshotError(
                         `Screenshot ${errorType}: ${
                             isConnectionError
                                 ? 'There was a connection error while capturing the screenshot. This often indicates a heavy load on the screenshot service and the delivery cannot be completed at this time.'
-                                : errorMessage
+                                : rejectedOrOriginalMessage
                         }`,
                         {
                             url,
