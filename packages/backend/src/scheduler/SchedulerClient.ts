@@ -2012,12 +2012,14 @@ export class SchedulerClient {
 
     async scheduleAnalyticsContentSync(
         payload: SyncAnalyticsContentPayload,
+        runAt: Date,
     ): Promise<void> {
         const graphileClient = await this.graphileUtils;
         await graphileClient.addJob(
             SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT,
             payload,
             {
+                runAt,
                 queueName: 'analytics-content-sync',
                 jobKey: `analytics-content-sync:${payload.organizationUuid}`,
                 // Allow the next processing run to revive exhausted retries.
