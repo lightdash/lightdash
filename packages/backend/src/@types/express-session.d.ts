@@ -1,4 +1,5 @@
 import 'express-session';
+import { type OpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
 import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import {
     type GoogleOAuthSession,
@@ -21,6 +22,7 @@ declare module 'express-session' {
         agentConnectAttempts?: Record<string, AgentConnectAttempt>;
         /** Kept apart from `oauth`, which other sign-ins reset. */
         pendingGoogleLiveSource?: PendingGoogleLiveSource;
+        openIdLinkIntent?: OpenIdLinkIntent;
         oauth: {
             inviteCode?: string | undefined;
             returnTo?: string | undefined;

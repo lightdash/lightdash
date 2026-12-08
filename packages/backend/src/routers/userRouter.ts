@@ -4,6 +4,7 @@ import {
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
 } from '../controllers/authentication';
+import { createOpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
 
 export const userRouter: Router = express.Router();
 
@@ -87,6 +88,14 @@ userRouter.get('/identities', isAuthenticated, async (req, res, next) => {
         results: identities,
     });
 });
+
+userRouter.post(
+    '/identities/link-intent',
+    isAuthenticated,
+    unauthorisedInDemo,
+    unauthorisedWhileImpersonating,
+    createOpenIdLinkIntent,
+);
 
 userRouter.delete(
     '/identity',
