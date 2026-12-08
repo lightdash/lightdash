@@ -1,3 +1,10 @@
+## [3.550.3](https://github.com/lightdash/lightdash/compare/3.550.2...3.550.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **backend:** explain a refused headless browser connection ([#34398](https://github.com/lightdash/lightdash/issues/34398)) ([94a02d7](https://github.com/lightdash/lightdash/commit/94a02d7970ab6ddcd6e001f3c32ccf19f2ee70d0))
+
 ## [3.550.2](https://github.com/lightdash/lightdash/compare/3.550.1...3.550.2) (2026-12-08)
 
 
