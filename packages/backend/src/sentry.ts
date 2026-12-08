@@ -7,6 +7,10 @@ import {
     shouldSelfRegisterHttpInstrumentation,
 } from './prometheus/otelHttpMetrics';
 import { dropIgnoredErrors } from './sentry/ignoredErrors';
+import {
+    scrubConnectionRequest,
+    scrubOutboundQuery,
+} from './sentry/scrubConnectionCredentials';
 import { scrubProvisioningRequest } from './sentry/scrubProvisioningRequest';
 import { sensitiveUploadHttpOptions } from './sentry/sensitiveUploadHttpOptions';
 import { otelTracingEnabled } from './tracing/tracing';
@@ -181,7 +185,10 @@ Sentry.init({
               ...anrIntegrations,
           ]
         : selfHostedIntegrations(),
-    beforeSend: (event) => dropIgnoredErrors(scrubProvisioningRequest(event)),
+    beforeSend: (event) =>
+        dropIgnoredErrors(
+            scrubConnectionRequest(scrubProvisioningRequest(event)),
+        ),
     ...(otelTracingEnabled()
         ? {}
         : {
@@ -189,7 +196,8 @@ Sentry.init({
               // x% of samples will be profiled
               profilesSampleRate: lightdashConfig.sentry.profilesSampleRate,
           }),
-    beforeBreadcrumb(breadcrumb) {
+    beforeBreadcrumb(rawBreadcrumb) {
+        const breadcrumb = scrubOutboundQuery(rawBreadcrumb);
         if (breadcrumb.category === 'http' && breadcrumb.data?.url) {
             const url = new URL(breadcrumb.data.url);
             if (url.hostname === 'basemaps.cartocdn.com') {
