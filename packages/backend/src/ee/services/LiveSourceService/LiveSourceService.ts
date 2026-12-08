@@ -78,6 +78,7 @@ import {
     type SalesforceEnvironment,
     type SalesforceObject,
     type UpdateExternalConnection,
+    type UserAttributeValueMap,
 } from '@lightdash/common';
 import { parseLightdashModel } from '@lightdash/common/lightdash/loader';
 import { groupBy, isEqual, sortBy, uniqBy } from 'es-toolkit/compat';
@@ -1561,16 +1562,21 @@ export class LiveSourceService extends BaseService {
     private async passesLiveSourceAccessRule(
         account: RegisteredAccount,
         connection: ExternalConnection,
+        // The attributes a query already runs with; the member's own otherwise
+        userAttributes?: UserAttributeValueMap,
     ): Promise<boolean> {
         return (
             !connection.accessRule ||
             checkUserAttributesAccess(
                 connection.accessRule.required,
                 connection.accessRule.any,
-                await this.userAttributesModel.getAttributeValuesForOrgMember({
-                    organizationUuid: connection.organizationUuid,
-                    userUuid: account.user.id,
-                }),
+                userAttributes ??
+                    (await this.userAttributesModel.getAttributeValuesForOrgMember(
+                        {
+                            organizationUuid: connection.organizationUuid,
+                            userUuid: account.user.id,
+                        },
+                    )),
             )
         );
     }
@@ -1607,18 +1613,34 @@ export class LiveSourceService extends BaseService {
     /**
      * A source for one metric query on a live source's explores.
      * Explore access grants them, as it does for warehouse explores, so
-     * callers MUST authorize the account for the explore first.
+     * callers MUST authorize the account for the explore first. The
+     * source's access rule is checked here as stored now: its explores carry
+     * the rule they were built with, which is the old one until a rebuild
+     * after a change finishes. It is checked against `userAttributes`, the
+     * ones the query's explore was filtered with.
      */
     async getLiveSourceForExplore(
         account: RegisteredAccount,
         projectUuid: string,
         connectionUuid: string,
         rateLimitDeadlineMs: number,
+        userAttributes?: UserAttributeValueMap,
     ): Promise<MeteredLiveSource> {
         const connection = await this.loadConnection(
             projectUuid,
             connectionUuid,
         );
+        if (
+            !(await this.passesLiveSourceAccessRule(
+                account,
+                connection,
+                userAttributes,
+            ))
+        ) {
+            throw new ForbiddenError(
+                'You do not have permission to query this live source',
+            );
+        }
         if (connection.apiSource) {
             await this.assertLiveIntegrationEnabled(
                 connection.organizationUuid,

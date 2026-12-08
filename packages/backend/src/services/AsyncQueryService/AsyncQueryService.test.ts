@@ -2585,6 +2585,10 @@ describe('AsyncQueryService', () => {
                     metricQuery: apiMetricQuery,
                     fields: getItemMap(apiExplore),
                     timezone: 'UTC',
+                    userAccessControls: {
+                        userAttributes: { team: ['sales'] },
+                        intrinsicUserAttributes: {},
+                    },
                 }),
                 ...composer,
             } as QueryComposer;
@@ -2629,6 +2633,9 @@ describe('AsyncQueryService', () => {
                 projectUuid,
                 CONNECTION_UUID,
                 QueryExecutionContext.EXPLORE,
+                // The attributes the explore was filtered with, for the
+                // source's stored access rule
+                { team: ['sales'] },
             );
             const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
             expect(submitted.source).toBe(source);

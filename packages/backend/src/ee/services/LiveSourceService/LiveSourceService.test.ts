@@ -5124,6 +5124,61 @@ describe('LiveSourceService live source access rule', () => {
         },
     );
 
+    it.each([
+        ['matches the rule', { team: ['sales'], region: ['emea'] }, true],
+        ['misses a required attribute', { region: ['emea'] }, false],
+        ['matches none of the any attributes', { team: ['sales'] }, false],
+    ])(
+        'checks the stored rule on a query of its explores, whatever rule they were built with: a user who %s',
+        async (_case, userAttributes, allowed) => {
+            const { service } = buildService({
+                connections: [posthogConnection({ accessRule: rule })],
+                userAttributes,
+            });
+            const query = service.getLiveSourceForExplore(
+                account,
+                'proj-1',
+                'conn-1',
+                60_000,
+            );
+            if (allowed) {
+                await expect(query).resolves.toBeDefined();
+            } else {
+                await expect(query).rejects.toThrow(ForbiddenError);
+            }
+        },
+    );
+
+    it('checks the rule against the attributes a query runs with, over the member’s own', async () => {
+        const { service } = buildService({
+            connections: [posthogConnection({ accessRule: rule })],
+            userAttributes: {},
+        });
+        await expect(
+            service.getLiveSourceForExplore(
+                account,
+                'proj-1',
+                'conn-1',
+                60_000,
+                {
+                    team: ['sales'],
+                    region: ['emea'],
+                },
+            ),
+        ).resolves.toBeDefined();
+        await expect(
+            service.getLiveSourceForExplore(
+                account,
+                'proj-1',
+                'conn-1',
+                60_000,
+                {
+                    region: ['emea'],
+                },
+            ),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
     it('hides a source the user fails the rule for from their list', async () => {
         const { service } = buildService({
             connections: [posthogConnection({ accessRule: rule })],

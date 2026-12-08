@@ -1748,6 +1748,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         projectUuid,
                         connectionUuid,
                         queryContext,
+                        userAttributes,
                     ) =>
                         repository
                             .getLiveSourceService<LiveSourceService>()
@@ -1756,6 +1757,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                                 projectUuid,
                                 connectionUuid,
                                 getLiveRateLimitDeadlineMs(queryContext),
+                                userAttributes,
                             ),
                     externalSourceTableResolver: (
                         projectUuid,
