@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "3.550.3",
+    "version": "3.550.4",
     "private": true,
     "license": "MIT",
     "main": "dist/index",

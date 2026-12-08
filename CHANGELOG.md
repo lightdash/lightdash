@@ -1,3 +1,10 @@
+## [3.550.4](https://github.com/lightdash/lightdash/compare/3.550.3...3.550.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **backend:** use one project for dashboard available filters ([#34400](https://github.com/lightdash/lightdash/issues/34400)) ([a010d62](https://github.com/lightdash/lightdash/commit/a010d62498886de636e2bb5e75eeccf9f89aaba2))
+
 ## [3.550.3](https://github.com/lightdash/lightdash/compare/3.550.2...3.550.3) (2026-12-08)
 
 
