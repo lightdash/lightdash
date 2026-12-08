@@ -288,7 +288,7 @@ describe('Embed token actor limits', () => {
                 embed(),
             );
             if (resp.status === 200) tracker.trackSpace(resp.body.results.uuid);
-            expect([401, 403]).toContain(resp.status);
+            expect(resp.status).toBe(403);
         });
 
         it.each<[string, () => Promise<{ status: number }>]>([
@@ -320,6 +320,14 @@ describe('Embed token actor limits', () => {
                     ),
             ],
             [
+                'deleting a chart in the write space',
+                () =>
+                    client().delete(
+                        `/api/v1/saved/${writeSpaceChartUuid}?${withProject}`,
+                        embed(),
+                    ),
+            ],
+            [
                 'listing organization members',
                 () => client().get(`/api/v1/org/users?${withProject}`, embed()),
             ],
@@ -342,7 +350,7 @@ describe('Embed token actor limits', () => {
             ],
         ])('refuses %s', async (_name, request) => {
             const { status } = await request();
-            expect([401, 403]).toContain(status);
+            expect(status).toBe(403);
         });
     });
 });
