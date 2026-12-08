@@ -91,6 +91,9 @@ scheduled deliveries, data apps, SQL access, spaces, and project or
 organization administration. A permission added to a role stays out of reach
 of embed tokens until it is added to that list.
 
+A service account can only be the actor while it is valid: it must belong to
+the embed's organization and must not have expired.
+
 An `apiAccess` token never writes, so its actor gets the shorter read-only list:
 it can read content and metadata, and cannot save content, run ad hoc Explore
 queries, or use an AI agent.

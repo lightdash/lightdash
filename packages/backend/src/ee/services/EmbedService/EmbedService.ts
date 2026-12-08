@@ -3753,6 +3753,12 @@ export class EmbedService extends BaseService {
                 'Embed token service account is not valid for this organization',
             );
         }
+        if (
+            serviceAccount.expiresAt !== null &&
+            serviceAccount.expiresAt <= new Date()
+        ) {
+            throw new ForbiddenError('Embed token service account has expired');
+        }
 
         return EmbedService.limitEmbedActor(
             {

@@ -1958,6 +1958,47 @@ describe('EmbedService', () => {
                 );
             },
         );
+
+        describe('service account expiry', () => {
+            const resolveActor = (expiresAt: Date | null) =>
+                serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi
+                        .fn()
+                        .mockResolvedValue(defaultSessionUser),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                        expiresAt,
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'dashboard-uuid',
+                        },
+                        writeActions: {
+                            serviceAccountUserUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                );
+
+            test('refuses an expired service account as the actor', async () => {
+                await expect(
+                    resolveActor(new Date(Date.now() - 1000)),
+                ).rejects.toThrow('Embed token service account has expired');
+            });
+
+            test.each([
+                ['has no expiry', null],
+                ['expires later', new Date(Date.now() + 60_000)],
+            ])('resolves a service account that %s', async (_name, expiry) => {
+                await expect(resolveActor(expiry)).resolves.toMatchObject({
+                    serviceAccount: { uuid: 'service-account-uuid' },
+                });
+            });
+        });
     });
 
     describe('getEmbedWriteUser without write spaces', () => {
