@@ -316,22 +316,18 @@ export const getEmbedActorChartSpaceUuids = (account: Account): string[] => {
     return [...new Set([...writeSpaceUuids, ...sourceSpaceUuids])];
 };
 
-/**
- * An embed token may only list content from its own spaces, whatever else its actor can see.
- * An apiAccess token that names no space has none of its own, so it lists as its read-only actor.
- */
+/** Tokens that opt in with sourceSpaceUuids may only list content from the actor chart spaces. */
 export const getEmbedContentListingSpaceUuids = (
     account: Account,
 ): string[] | undefined => {
-    if (!isJwtUser(account)) return undefined;
-    const spaceUuids = getEmbedActorChartSpaceUuids(account);
     if (
-        account.authentication.data.content?.type === 'apiAccess' &&
-        spaceUuids.length === 0
+        !isJwtUser(account) ||
+        account.authentication.data.content?.type !== 'dashboard' ||
+        account.authentication.data.writeActions?.sourceSpaceUuids === undefined
     ) {
         return undefined;
     }
-    return spaceUuids;
+    return getEmbedActorChartSpaceUuids(account);
 };
 
 export const getAccountApiAccessContext = (

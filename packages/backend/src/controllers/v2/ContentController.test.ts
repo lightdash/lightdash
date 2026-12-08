@@ -72,19 +72,6 @@ const buildController = () => {
 
 describe('ContentController', () => {
     describe('listContent', () => {
-        const buildDashboardRequest = (
-            writeActions: CreateEmbedJwt['writeActions'],
-        ) =>
-            ({
-                account: buildJwtAccount({
-                    content: {
-                        type: 'dashboard',
-                        dashboardUuid: 'dashboard-uuid',
-                    },
-                    writeActions,
-                }),
-            }) as express.Request;
-
         it('uses the apiAccess service account actor and keeps requested spaces for JWT accounts', async () => {
             const { controller, find } = buildController();
             const req = {
@@ -136,67 +123,21 @@ describe('ContentController', () => {
             );
         });
 
-        describe('with an actor and no source spaces on the token', () => {
-            const writeActions = {
-                spaceUuid: 'write-space-uuid',
-                serviceAccountUserUuid: 'embed-write-user-uuid',
-            };
-
-            it('defaults the listing to the write space', async () => {
-                const { controller, find } = buildController();
-
-                await controller.listContent(
-                    buildDashboardRequest(writeActions),
-                    ['project-uuid'],
-                );
-
-                expect(find).toHaveBeenCalledWith(
-                    expect.any(Object),
-                    expect.objectContaining({
-                        spaceUuids: ['write-space-uuid'],
-                        visibleChildSpaceUuids: ['write-space-uuid'],
-                    }),
-                    expect.any(Object),
-                    expect.any(Object),
-                );
-            });
-
-            it('rejects spaces outside the write space', async () => {
-                const { controller, find } = buildController();
-
-                await expect(
-                    controller.listContent(
-                        buildDashboardRequest(writeActions),
-                        ['project-uuid'],
-                        ['other-space-uuid'],
-                    ),
-                ).rejects.toThrowError(ForbiddenError);
-                expect(find).not.toHaveBeenCalled();
-            });
-
-            it('rejects a token that names no spaces', async () => {
-                const { controller, find } = buildController();
-
-                await expect(
-                    controller.listContent(
-                        buildDashboardRequest({
-                            serviceAccountUserUuid: 'embed-write-user-uuid',
-                            permissionsMode: 'roles',
-                        }),
-                        ['project-uuid'],
-                    ),
-                ).rejects.toThrowError(ForbiddenError);
-                expect(find).not.toHaveBeenCalled();
-            });
-        });
-
         describe('with source spaces on the token', () => {
             const buildScopedRequest = () =>
-                buildDashboardRequest({
-                    spaceUuid: 'write-space-uuid',
-                    serviceAccountUserUuid: 'embed-write-user-uuid',
-                    sourceSpaceUuids: ['source-space-uuid'],
-                });
+                ({
+                    account: buildJwtAccount({
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'dashboard-uuid',
+                        },
+                        writeActions: {
+                            spaceUuid: 'write-space-uuid',
+                            serviceAccountUserUuid: 'embed-write-user-uuid',
+                            sourceSpaceUuids: ['source-space-uuid'],
+                        },
+                    }),
+                }) as express.Request;
 
             it('defaults the listing to the write and source spaces', async () => {
                 const { controller, find } = buildController();

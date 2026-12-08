@@ -35,8 +35,6 @@ export type ContentFilters = {
     };
     projectUuids?: string[];
     spaceUuids?: string[];
-    /** Child spaces outside this list stay hidden; absent shows every accessible child. */
-    visibleChildSpaceUuids?: string[];
     /** Restrict to specific content uuids (e.g. resolving curated collections) */
     uuids?: string[];
     contentTypes?: ContentType[];

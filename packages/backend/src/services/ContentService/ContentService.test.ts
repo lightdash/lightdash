@@ -852,50 +852,6 @@ describe('ContentService.find', () => {
         );
     });
 
-    it('hides child spaces outside the visible list', async () => {
-        const findSummaryContents = vi.fn().mockResolvedValue({
-            pagination: {
-                page: 1,
-                pageSize: 10,
-                totalPageCount: 0,
-                totalResults: 0,
-            },
-            data: [],
-        });
-        const getAccessibleSpaceUuids = vi.fn(
-            async (_action: string, _user: unknown, uuids: string[]) => uuids,
-        );
-        const deps = createService({
-            contentModel: { findSummaryContents } as unknown as ContentModel,
-            spaceModel: {
-                find: vi.fn().mockResolvedValue([{ uuid: 'parent' }]),
-                getChildSpaceUuidsForParents: vi
-                    .fn()
-                    .mockResolvedValue(['listed-child', 'other-child']),
-            } as unknown as SpaceModel,
-            spacePermissionService: {
-                getAccessibleSpaceUuids,
-                resolveAccessBatch: vi.fn().mockResolvedValue([]),
-            } as unknown as SpacePermissionService,
-        });
-
-        await deps.service.find(
-            createUser(),
-            {
-                projectUuids: [projectUuid],
-                spaceUuids: ['parent'],
-                visibleChildSpaceUuids: ['parent', 'listed-child'],
-            },
-            {},
-            { page: 1, pageSize: 10 },
-        );
-
-        expect(findSummaryContents.mock.calls[0][0].space).toEqual({
-            rootSpaces: false,
-            accessibleChildSpaceUuids: ['listed-child'],
-        });
-    });
-
     // The vizs-only listing skips space scoping, so it must be gated on
     // manage:Explore like the viz library endpoint.
     describe('dataAppVizsFilter=only authorization', () => {
