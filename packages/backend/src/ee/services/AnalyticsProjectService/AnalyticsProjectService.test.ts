@@ -26,7 +26,10 @@ import {
 import { type AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import { getAnalyticsContentHash } from './analyticsContentHash';
 import { analyticsHomepage } from './analyticsHomepage';
-import { AnalyticsProjectService } from './AnalyticsProjectService';
+import {
+    AnalyticsProjectService,
+    nightlySyncSpreadMs,
+} from './AnalyticsProjectService';
 import { managedAdoptionAppSlug } from './managedAdoptionApp';
 
 const { mockedBindings, removeRetired, actualRemoveRetired } = vi.hoisted(
@@ -448,12 +451,50 @@ describe('AnalyticsProjectService', () => {
                     yield { organization_uuid: 'two' };
                 },
             );
+            const before = Date.now();
             await service.reconcileContent({ organizationUuid: null });
+            const after = Date.now();
             expect(scheduleAnalyticsContentSync.mock.calls).toEqual([
-                [{ organizationUuid: 'one' }],
-                [{ organizationUuid: 'two' }],
+                [{ organizationUuid: 'one' }, expect.any(Date)],
+                [{ organizationUuid: 'two' }, expect.any(Date)],
             ]);
+            scheduleAnalyticsContentSync.mock.calls.forEach(([, runAt]) => {
+                expect(runAt.getTime()).toBeGreaterThanOrEqual(before);
+                expect(runAt.getTime()).toBeLessThan(
+                    after + nightlySyncSpreadMs,
+                );
+            });
             expect(upsertDashboard).not.toHaveBeenCalled();
+        });
+
+        it('spreads nightly syncs so instances sharing a database do not start together', async () => {
+            getOrganizations.mockImplementation(
+                async function* organizations() {
+                    for (let i = 0; i < 50; i += 1) {
+                        yield { organization_uuid: `org-${i}` };
+                    }
+                },
+            );
+            await service.reconcileContent({ organizationUuid: null });
+            const runAts = new Set(
+                scheduleAnalyticsContentSync.mock.calls.map(([, runAt]) =>
+                    runAt.getTime(),
+                ),
+            );
+            expect(runAts.size).toBeGreaterThan(40);
+        });
+
+        it('runs an organization-scoped sync without delay', async () => {
+            getOrganizations.mockImplementation(
+                async function* organizations() {
+                    yield { organization_uuid: 'one' };
+                },
+            );
+            const before = Date.now();
+            await service.reconcileContent({ organizationUuid: 'one' });
+            const [[, runAt]] = scheduleAnalyticsContentSync.mock.calls;
+            expect(runAt.getTime()).toBeLessThanOrEqual(Date.now());
+            expect(runAt.getTime()).toBeGreaterThanOrEqual(before);
         });
 
         it('skips queued reconciliation and sync when managed analytics is unavailable', async () => {
@@ -541,9 +582,135 @@ describe('AnalyticsProjectService', () => {
             });
             await configured().syncContent({ organizationUuid: 'org' });
             expect(upsertDashboard).toHaveBeenCalled();
-            expect(saveSnapshot).not.toHaveBeenCalled();
+            expect(saveSnapshot).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ snapshotHash: 'incomplete' }),
+            );
             await configured().syncContent({ organizationUuid: 'org' });
-            expect(saveSnapshot).toHaveBeenCalledOnce();
+            expect(saveSnapshot).toHaveBeenLastCalledWith(
+                expect.objectContaining({ snapshotHash: hash }),
+            );
+        });
+
+        describe('unchanged managed content', () => {
+            const dashboardOfChart = new Map(
+                analyticsContentAsCode.flatMap(({ dashboard, charts }) =>
+                    charts.map(({ slug }) => [slug, dashboard.slug] as const),
+                ),
+            );
+            const chartCount = dashboardOfChart.size;
+            const installOnce = async () => {
+                await configured().installSampleContent(user);
+                const [[saved]] = saveSnapshot.mock.calls;
+                saveSnapshot.mockClear();
+                upsertChart.mockClear();
+                upsertDashboard.mockClear();
+                getSnapshot.mockResolvedValue({
+                    snapshot: saved.snapshot,
+                    snapshotHash: 'older-release',
+                });
+                return saved.snapshot;
+            };
+
+            beforeEach(() => {
+                getChart.mockImplementation(async (slug: string) => ({
+                    slug,
+                    dashboardSlug: dashboardOfChart.get(slug),
+                }));
+                findDashboard.mockImplementation(
+                    async ({ slug }: { slug: string }) => [
+                        {
+                            uuid: `${slug}-uuid`,
+                            spaceUuid: 'existing-space',
+                        },
+                    ],
+                );
+            });
+
+            it('records what each upload installed', async () => {
+                const snapshot = await installOnce();
+                expect(Object.keys(snapshot.charts)).toHaveLength(chartCount);
+                expect(Object.keys(snapshot.dashboards)).toHaveLength(
+                    analyticsContentAsCode.length,
+                );
+            });
+
+            it('skips charts and dashboards that are unchanged since the last install', async () => {
+                await installOnce();
+                await configured().installSampleContent(user);
+                expect(upsertChart).not.toHaveBeenCalled();
+                expect(upsertDashboard).not.toHaveBeenCalled();
+                expect(saveSnapshot).toHaveBeenCalledWith(
+                    expect.objectContaining({ snapshotHash: hash }),
+                );
+            });
+
+            it('uploads only a changed chart and its dashboard', async () => {
+                const snapshot = await installOnce();
+                const [{ dashboard, charts }] = analyticsContentAsCode;
+                getSnapshot.mockResolvedValue({
+                    snapshot: {
+                        ...snapshot,
+                        charts: {
+                            ...snapshot.charts,
+                            [charts[0].slug]: 'shipped-before',
+                        },
+                    },
+                    snapshotHash: 'older-release',
+                });
+                await configured().installSampleContent(user);
+                expect(
+                    upsertChart.mock.calls.map(([, , slug]) => slug),
+                ).toEqual([charts[0].slug]);
+                expect(
+                    upsertDashboard.mock.calls.map(([, , slug]) => slug),
+                ).toEqual([dashboard.slug]);
+            });
+
+            it('restores deleted charts and re-verifies dashboards', async () => {
+                await installOnce();
+                const [{ charts }, { dashboard: unverified }] =
+                    analyticsContentAsCode;
+                getChart.mockImplementation(async (slug: string) => ({
+                    slug,
+                    dashboardSlug: dashboardOfChart.get(slug),
+                    ...(slug === charts[0].slug && {
+                        deletedAt: new Date(),
+                    }),
+                }));
+                getVerifications.mockImplementation(
+                    async (_type, uuids: string[]) =>
+                        new Map(
+                            uuids
+                                .filter(
+                                    (uuid) =>
+                                        uuid !== `${unverified.slug}-uuid`,
+                                )
+                                .map((uuid) => [uuid, {}]),
+                        ),
+                );
+                await configured().installSampleContent(user);
+                expect(
+                    upsertChart.mock.calls.map(([, , slug]) => slug),
+                ).toEqual([charts[0].slug]);
+                expect(
+                    upsertDashboard.mock.calls.map(([, , slug]) => slug),
+                ).toEqual([
+                    analyticsContentAsCode[0].dashboard.slug,
+                    unverified.slug,
+                ]);
+            });
+
+            it('uploads everything when no install was recorded', async () => {
+                getSnapshot.mockResolvedValue({
+                    snapshot: {},
+                    snapshotHash: 'older-release',
+                });
+                await configured().installSampleContent(user);
+                expect(upsertChart).toHaveBeenCalledTimes(chartCount);
+                expect(upsertDashboard).toHaveBeenCalledTimes(
+                    analyticsContentAsCode.length,
+                );
+            });
         });
 
         it('provisions an Analytics agent when AI becomes available after the content was synced', async () => {

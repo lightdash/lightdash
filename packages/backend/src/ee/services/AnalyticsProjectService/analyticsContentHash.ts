@@ -4,6 +4,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { createHash } from 'crypto';
+import { z } from 'zod';
 import { analyticsColorPalette } from '../../../analytics/systemExplores/analyticsColorPalette';
 import type { LibraryChartBinding } from '../../../analytics/systemExplores/libraryCharts';
 import {
@@ -45,3 +46,24 @@ export const getAnalyticsContentHash = (
             }),
         )
         .digest('hex');
+
+// Hashes of each chart and dashboard as last uploaded, keyed by slug.
+const installedAnalyticsContentSchema = z.object({
+    charts: z.record(z.string(), z.string()),
+    dashboards: z.record(z.string(), z.string()),
+});
+
+export type InstalledAnalyticsContent = z.infer<
+    typeof installedAnalyticsContentSchema
+>;
+
+export const parseInstalledAnalyticsContent = (
+    snapshot: object | undefined,
+): InstalledAnalyticsContent => {
+    const parsed = installedAnalyticsContentSchema.safeParse(snapshot);
+    return parsed.success ? parsed.data : { charts: {}, dashboards: {} };
+};
+
+export const getAnalyticsItemHash = (
+    content: ChartAsCode | DashboardAsCode,
+): string => buildContentAsCodeSnapshot(content).snapshotHash;
