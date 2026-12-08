@@ -1294,6 +1294,34 @@ export class SchedulerModel {
             .delete();
     }
 
+    private static async removeQueuedOwnerRuns(
+        trx: Knex.Transaction,
+        schedulerUuids: string[],
+    ): Promise<void> {
+        if (schedulerUuids.length === 0) return;
+        const { rows: removedJobs } = await trx.raw<{
+            rows: Array<{ id: string }>;
+        }>(
+            `SELECT (graphile_worker.remove_job(pending.key)).id::text AS id
+             FROM (
+                 SELECT key FROM graphile_worker.jobs
+                 WHERE key LIKE ANY (ARRAY[?]::text[])
+                   AND payload->>'executionUserUuid' IS NULL
+                   AND attempts = 0 AND locked_at IS NULL
+                 FOR UPDATE SKIP LOCKED
+             ) AS pending`,
+            [schedulerUuids.map((uuid) => `scheduler:${uuid}:%`)],
+        );
+        await trx(SchedulerLogTableName)
+            .whereIn('scheduler_uuid', schedulerUuids)
+            .where('status', SchedulerJobStatus.SCHEDULED)
+            .whereIn(
+                'job_id',
+                removedJobs.map(({ id }) => id),
+            )
+            .delete();
+    }
+
     private static async consecutiveFailurePauseDecision(
         trx: Knex.Transaction,
         {
@@ -1577,10 +1605,9 @@ export class SchedulerModel {
             .whereNot('created_by', newOwnerUserUuid)
             .where('enabled', true)
             .returning('scheduler_uuid');
-        await Promise.all(
-            paused.map(({ scheduler_uuid: schedulerUuid }) =>
-                SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid),
-            ),
+        await SchedulerModel.removeQueuedOwnerRuns(
+            trx,
+            paused.map(({ scheduler_uuid: schedulerUuid }) => schedulerUuid),
         );
         return trx(SchedulerTableName)
             .update({

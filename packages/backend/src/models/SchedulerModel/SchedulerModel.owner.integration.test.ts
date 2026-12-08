@@ -82,7 +82,11 @@ describe('SchedulerModel owner change', () => {
             targets: [],
         });
 
-    const queueCronJob = async (schedulerUuid: string) => {
+    const queueJob = async (
+        schedulerUuid: string,
+        name: string,
+        payload: Record<string, string>,
+    ) => {
         const runAt = new Date(Date.now() + 3_600_000);
         const {
             rows: [job],
@@ -90,13 +94,23 @@ describe('SchedulerModel owner change', () => {
             'SELECT id::text FROM graphile_worker.add_job(?, ?::json, run_at => ?, job_key => ?)',
             [
                 SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
-                JSON.stringify({ cronScheduledAt: runAt.toISOString() }),
+                JSON.stringify({ schedulerUuid, ...payload }),
                 runAt,
-                `scheduler:${schedulerUuid}:next`,
+                `scheduler:${schedulerUuid}:${name}`,
             ],
         );
         return job.id;
     };
+
+    const queueRuns = async (schedulerUuid: string) => ({
+        daily: await queueJob(schedulerUuid, 'daily', {}),
+        cron: await queueJob(schedulerUuid, 'cron', {
+            cronScheduledAt: new Date().toISOString(),
+        }),
+        sendNow: await queueJob(schedulerUuid, 'send-now', {
+            executionUserUuid: SEED_ORG_1_ADMIN.user_uuid,
+        }),
+    });
 
     const getRow = (schedulerUuid: string) =>
         transaction(SchedulerTableName)
@@ -124,13 +138,13 @@ describe('SchedulerModel owner change', () => {
                 ),
         ],
     ])(
-        '%s pauses a delivery for its new owner and removes its queued run',
+        '%s pauses a delivery for its new owner and removes its queued recurring runs',
         async (_label, changeOwner) => {
             const { schedulerUuid } = await createScheduler(
                 'active',
                 SEED_ORG_1_ADMIN.user_uuid,
             );
-            const jobId = await queueCronJob(schedulerUuid);
+            const runs = await queueRuns(schedulerUuid);
 
             await changeOwner(schedulerUuid);
 
@@ -140,16 +154,39 @@ describe('SchedulerModel owner change', () => {
                 automatically_disabled_reason:
                     SchedulerModel.OWNER_CHANGED_PAUSE_REASON,
             });
-            expect(await jobExists(jobId)).toBe(false);
+            expect(await jobExists(runs.daily)).toBe(false);
+            expect(await jobExists(runs.cron)).toBe(false);
+            expect(await jobExists(runs.sendNow)).toBe(true);
         },
     );
+
+    it('removes the queued recurring runs of each delivery in one change', async () => {
+        const first = await createScheduler(
+            'first',
+            SEED_ORG_1_ADMIN.user_uuid,
+        );
+        const second = await createScheduler(
+            'second',
+            SEED_ORG_1_ADMIN.user_uuid,
+        );
+        const firstRuns = await queueRuns(first.schedulerUuid);
+        const secondRuns = await queueRuns(second.schedulerUuid);
+
+        await model.updateOwner(
+            [first.schedulerUuid, second.schedulerUuid],
+            SEED_ORG_1_EDITOR.user_uuid,
+        );
+
+        expect(await jobExists(firstRuns.daily)).toBe(false);
+        expect(await jobExists(secondRuns.daily)).toBe(false);
+    });
 
     it('keeps a delivery running when its owner does not change', async () => {
         const { schedulerUuid } = await createScheduler(
             'same owner',
             SEED_ORG_1_EDITOR.user_uuid,
         );
-        const jobId = await queueCronJob(schedulerUuid);
+        const runs = await queueRuns(schedulerUuid);
 
         await model.updateOwner([schedulerUuid], SEED_ORG_1_EDITOR.user_uuid);
 
@@ -158,7 +195,8 @@ describe('SchedulerModel owner change', () => {
             enabled: true,
             automatically_disabled_reason: null,
         });
-        expect(await jobExists(jobId)).toBe(true);
+        expect(await jobExists(runs.daily)).toBe(true);
+        expect(await jobExists(runs.cron)).toBe(true);
     });
 
     it('keeps the reason empty on a delivery that was already off', async () => {
