@@ -37,7 +37,7 @@ describe('Lightdash headless browser', () => {
             { token: 'invalid-token' },
             { failOnStatusCode: false },
         );
-        // 503 while the HEADLESS_BROWSER_DISABLED kill switch is on
+        // 503 on Cloud when HEADLESS_BROWSER_TOKEN is unset
         expect([403, 503]).toContain(resp.status);
         expect(resp.body).toHaveProperty('status', 'error');
     });

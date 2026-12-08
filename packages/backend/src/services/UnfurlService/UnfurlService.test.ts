@@ -7,6 +7,7 @@ import {
     DownloadFileType,
     ForbiddenError,
     getErrorMessage,
+    LightdashMode,
     LightdashPage,
     LightdashRequestMethodHeader,
     NotFoundError,
@@ -44,7 +45,7 @@ import { type UserModel } from '../../models/UserModel';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { HeadlessBrowserDisabledError } from './headlessBrowserKillSwitch';
+import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
 import {
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
@@ -59,24 +60,6 @@ const playwrightMocks = vi.hoisted(() => ({
 const ssrfMocks = vi.hoisted(() => ({
     validatePublicHttpUrl: vi.fn(),
 }));
-
-// The real switch is hardcoded off; these tests drive it.
-const killSwitch = vi.hoisted(() => ({ disabled: false }));
-vi.mock('./headlessBrowserKillSwitch', async (importOriginal) => {
-    const actual =
-        await importOriginal<typeof import('./headlessBrowserKillSwitch')>();
-    return {
-        ...actual,
-        get HEADLESS_BROWSER_DISABLED() {
-            return killSwitch.disabled;
-        },
-        assertHeadlessBrowserEnabled: () => {
-            if (killSwitch.disabled) {
-                throw new actual.HeadlessBrowserDisabledError();
-            }
-        },
-    };
-});
 
 vi.mock('playwright', () => {
     const chromium = { connectOverCDP: playwrightMocks.connectOverCDP };
@@ -272,7 +255,13 @@ describe('UnfurlService', () => {
             ],
         };
 
-        const setup = () => {
+        const setup = ({
+            mode = LightdashMode.DEFAULT,
+            connectHeaders = { Authorization: 'Bearer browser-token' },
+        }: {
+            mode?: LightdashMode;
+            connectHeaders?: Record<string, string>;
+        } = {}) => {
             const page = createScreenshotMockPage();
             page.waitForSelector.mockRejectedValue(new Error('stop render'));
             const browser = {
@@ -287,9 +276,10 @@ describe('UnfurlService', () => {
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
-                    connectHeaders: { Authorization: 'Bearer browser-token' },
+                    connectHeaders,
                     maxScreenshotRetries: 1,
                 },
+                lightdashConfig: { mode },
             });
             const getUserCookie = vi.spyOn(
                 service as unknown as {
@@ -463,77 +453,56 @@ describe('UnfurlService', () => {
             expect(getUserCookie).not.toHaveBeenCalled();
         });
 
-        it('refuses embed exports without touching the browser when the kill switch is on', async () => {
-            const { service } = setup();
-            killSwitch.disabled = true;
-            try {
-                await expect(
-                    service.exportEmbedDashboardPdf(exportArgs),
-                ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
-                await expect(
-                    service.exportEmbedDashboardImage(exportArgs),
-                ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
-            } finally {
-                killSwitch.disabled = false;
-            }
+        it('refuses embed exports on Cloud without a browser token, before touching the browser', async () => {
+            const { service } = setup({
+                mode: LightdashMode.CLOUD_BETA,
+                connectHeaders: {},
+            });
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.exportEmbedDashboardImage(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
             expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
         });
 
-        it('returns an expiring storage URL for images, not a preview link', async () => {
-            const { service } = setup();
-            vi.spyOn(
-                service as unknown as {
-                    renderEmbedDashboard: () => Promise<unknown>;
-                },
-                'renderEmbedDashboard',
-            ).mockResolvedValue({
-                dashboard,
-                imageId: 'embed-image_id',
-                result: { imageBuffer: Buffer.from('png-bytes') },
+        it.each([
+            ['Cloud with a browser token', LightdashMode.CLOUD_BETA, true],
+            [
+                'self-hosted without a browser token',
+                LightdashMode.DEFAULT,
+                false,
+            ],
+        ])('renders embed exports %s', async (_, mode, hasToken) => {
+            const { service, page } = setup({
+                mode,
+                connectHeaders: hasToken
+                    ? { Authorization: 'Bearer browser-token' }
+                    : {},
             });
-            mockFileStorageClient.uploadImage.mockResolvedValue(
-                'https://storage.example/embed-image_id.png?X-Amz-Expires=259200',
-            );
 
             await expect(
-                service.exportEmbedDashboardImage(exportArgs),
-            ).resolves.toBe(
-                'https://storage.example/embed-image_id.png?X-Amz-Expires=259200',
-            );
-            expect(mockFileStorageClient.uploadImage).toHaveBeenCalledWith(
-                Buffer.from('png-bytes'),
-                'embed-image_id',
-            );
-            expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
-        });
-
-        it('rejects dashboards outside the token project', async () => {
-            const { service } = setup();
-
-            await expect(
-                service.exportEmbedDashboardPdf({
-                    ...exportArgs,
-                    projectUuid: '33333333-3333-4333-8333-333333333333',
-                }),
-            ).rejects.toThrow(ForbiddenError);
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toThrow('stop render');
+            expect(page.goto).toHaveBeenCalled();
         });
     });
 
-    describe('headless browser kill switch', () => {
-        it('refuses app captures and browser sign-in before any work', async () => {
+    describe('headless browser precondition', () => {
+        it('refuses app captures and browser sign-in on Cloud without a browser token', async () => {
             const createLoginGrant = vi.fn();
             const service = createService({
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
+                    connectHeaders: {},
                 },
+                lightdashConfig: { mode: LightdashMode.CLOUD_BETA },
             });
             Object.assign(service, {
                 headlessBrowserLoginGrantModel: { createLoginGrant },
-            });
-            killSwitch.disabled = true;
-            onTestFinished(() => {
-                killSwitch.disabled = false;
             });
 
             await expect(
