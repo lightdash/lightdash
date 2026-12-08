@@ -160,6 +160,7 @@ const setup = (
     const context: AiAgentToolsRuntimeContext & { source: 'mcp' } = {
         user: { userUuid: 'user' } as SessionUser,
         account,
+        isEmbedActor: false,
         projectUuid,
         organizationUuid: document.organizationUuid,
         source: 'mcp',

@@ -2087,6 +2087,7 @@ export class ManagedAgentService extends BaseService {
         const runtime = this.aiAgentToolsService.createRuntime({
             user: actor,
             account: fromSession(actor),
+            isEmbedActor: false,
             organizationUuid,
             projectUuid,
             source: 'ai_agent',
