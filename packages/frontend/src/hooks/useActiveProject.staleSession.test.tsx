@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+
+import { ProjectType } from '@lightdash/common';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,8 +47,12 @@ vi.mock('./organization/useOrganization', () => ({
     }),
 }));
 
+const FALLBACK_PROJECT_UUID = 'c0a8b1f2-5d3e-4a67-9b21-7e4f0d6c8a13';
+
+const projects = vi.hoisted(() => ({ list: [] as object[] }));
+
 vi.mock('./useProjects', () => ({
-    useProjects: () => ({ data: [], isInitialLoading: false }),
+    useProjects: () => ({ data: projects.list, isInitialLoading: false }),
 }));
 
 vi.mock('react-router', () => ({
@@ -65,24 +71,31 @@ const apiError = (statusCode: number) => ({
     error: { name: 'Error', statusCode, message: '', data: {} },
 });
 
-const renderInTabWithCachedProject = () => {
-    localStorage.setItem(LAST_PROJECT_KEY, PROJECT_UUID);
-    const queryClient = new QueryClient({
+const createQueryClient = () =>
+    new QueryClient({
         defaultOptions: {
             queries: { retry: false },
             mutations: { retry: false },
         },
     });
-    // A tab opened while the session was valid still holds the project
-    queryClient.setQueryData(['project', PROJECT_UUID], {
-        projectUuid: PROJECT_UUID,
-    });
+
+const renderActiveProject = (queryClient: QueryClient) => {
     const wrapper = ({ children }: PropsWithChildren) => (
         <QueryClientProvider client={queryClient}>
             {children}
         </QueryClientProvider>
     );
     return renderHook(() => useActiveProjectUuid(), { wrapper });
+};
+
+const renderInTabWithCachedProject = () => {
+    localStorage.setItem(LAST_PROJECT_KEY, PROJECT_UUID);
+    const queryClient = createQueryClient();
+    // A tab opened while the session was valid still holds the project
+    queryClient.setQueryData(['project', PROJECT_UUID], {
+        projectUuid: PROJECT_UUID,
+    });
+    return renderActiveProject(queryClient);
 };
 
 const rejectProjectRequestsWith = (statusCode: number) =>
@@ -103,6 +116,7 @@ describe('useActiveProjectUuid when the project request fails', () => {
         localStorage.clear();
         resetPersistingProjectUuidForTests();
         lightdashApi.mockReset();
+        projects.list = [];
         vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
@@ -131,4 +145,26 @@ describe('useActiveProjectUuid when the project request fails', () => {
             expect(localStorage.getItem(LAST_PROJECT_KEY)).toBeNull();
         },
     );
+
+    it('stores the fallback project when the organization default is refused', async () => {
+        const fallbackProject = {
+            projectUuid: FALLBACK_PROJECT_UUID,
+            type: ProjectType.DEFAULT,
+        };
+        projects.list = [fallbackProject];
+        lightdashApi.mockImplementation(({ url }: { url: string }) =>
+            url.includes(FALLBACK_PROJECT_UUID)
+                ? Promise.resolve(fallbackProject)
+                : Promise.reject(apiError(403)),
+        );
+
+        const { result } = renderActiveProject(createQueryClient());
+        await waitFor(() =>
+            expect(localStorage.getItem(LAST_PROJECT_KEY)).toBe(
+                FALLBACK_PROJECT_UUID,
+            ),
+        );
+
+        expect(result.current.activeProjectUuid).toBe(FALLBACK_PROJECT_UUID);
+    });
 });

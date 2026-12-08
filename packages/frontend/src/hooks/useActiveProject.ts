@@ -147,19 +147,16 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     // Only fetch if no param project and we have a lastProjectUuid
     const shouldFetchLastProject =
         isLoggedIn && !paramProjectUuid && !!lastProjectUuid;
-    const {
-        data: lastProject,
-        isInitialLoading: isLoadingLastProject,
-        isError: isLastProjectError,
-    } = useProject(shouldFetchLastProject ? lastProjectUuid : undefined, {
-        onError: (error) => {
-            if (!isMissingProjectError(error)) return;
-            console.warn(
-                `Couldn't find last project ${lastProjectUuid}. Clearing stale reference and falling back to organization default or fallback project.`,
-            );
-            deleteActiveProject();
-        },
-    });
+    const { data: lastProject, isInitialLoading: isLoadingLastProject } =
+        useProject(shouldFetchLastProject ? lastProjectUuid : undefined, {
+            onError: (error) => {
+                if (!isMissingProjectError(error)) return;
+                console.warn(
+                    `Couldn't find last project ${lastProjectUuid}. Clearing stale reference and falling back to organization default or fallback project.`,
+                );
+                deleteActiveProject();
+            },
+        });
 
     // Priority 3: Organization's default project
     // Only fetch if no param project, no last project, and org has a default
@@ -179,11 +176,6 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
             ? organization?.defaultProjectUuid
             : undefined,
     );
-
-    // A failed refetch keeps the project it had cached, so `data` alone
-    // would persist a project the API has just refused.
-    const hasProjectError =
-        isParamProjectError || isLastProjectError || isDefaultProjectError;
 
     // Priority 4: Fallback to any project (when org has no defaultProjectUuid)
     // Try to fetch fallback since the last project might have been a preview that was deleted
@@ -232,9 +224,11 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
 
     // Update localStorage when URL param takes precedence or no valid lastProject
     useEffect(() => {
+        // A failed refetch keeps the project it had cached, so `data` alone
+        // would persist a project the API has just refused.
         const newValue =
-            paramProject?.projectUuid ||
-            defaultProject?.projectUuid ||
+            (!isParamProjectError && paramProject?.projectUuid) ||
+            (!isDefaultProjectError && defaultProject?.projectUuid) ||
             fallbackProject?.projectUuid;
 
         const hasValidLastProject = !!lastProject?.projectUuid;
@@ -242,7 +236,6 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
 
         if (
             !isLoading &&
-            !hasProjectError &&
             shouldPersistProject &&
             newValue &&
             newValue !== lastProjectUuid &&
@@ -254,8 +247,9 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     }, [
         defaultProject?.projectUuid,
         fallbackProject?.projectUuid,
-        hasProjectError,
+        isDefaultProjectError,
         isLoading,
+        isParamProjectError,
         lastProject?.projectUuid,
         lastProjectUuid,
         mutate,
