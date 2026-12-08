@@ -94,6 +94,11 @@ of embed tokens until it is added to that list.
 A service account can only be the actor while it is valid: it must belong to
 the embed's organization and must not have expired.
 
+Content listing is limited to the token's own spaces: its write spaces, plus
+the source spaces of a dashboard or AI agent token. A token that names no space
+cannot list content. An `apiAccess` token that names no space has none of its
+own and lists what its read-only actor can view.
+
 An `apiAccess` token never writes, so its actor gets the shorter read-only list:
 it can read content and metadata, and cannot save content, run ad hoc Explore
 queries, or use an AI agent.

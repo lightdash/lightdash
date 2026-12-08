@@ -86,7 +86,8 @@ export class ContentController extends BaseController {
         );
         if (
             listingSpaceUuids !== undefined &&
-            (sharedWithMe ||
+            (listingSpaceUuids.length === 0 ||
+                sharedWithMe ||
                 dataAppVizsFilter === 'only' ||
                 spaceUuids?.some((uuid) => !listingSpaceUuids.includes(uuid)))
         ) {
