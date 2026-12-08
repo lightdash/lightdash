@@ -6,6 +6,7 @@ import {
     NotFoundError,
     ParameterError,
     ProjectType,
+    TooManyRequestsError,
     type ExternalConnection,
     type ExternalConnectionConfigProposal,
     type ExternalConnectionListItem,
@@ -20,6 +21,7 @@ import { generateExternalConnectionConfigProposal } from '../ai/agents/externalC
 import { getModel } from '../ai/models';
 import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
+import { MAX_PROPOSALS_PER_MINUTE } from './proposalLimiter';
 
 vi.mock('../ai/models', () => ({
     getModel: vi.fn().mockReturnValue({
@@ -1563,6 +1565,37 @@ describe('ExternalConnectionService proposeConfig', () => {
             service.proposeConfig(adminAccount, projectUuid, 'connect to X'),
         ).rejects.toThrow(MissingConfigError);
         expect(generateExternalConnectionConfigProposal).not.toHaveBeenCalled();
+    });
+
+    it('refuses a user who asks for proposals faster than the limit', async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+        const ask = () =>
+            service.proposeConfig(adminAccount, projectUuid, 'connect to X');
+        for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await ask();
+        }
+
+        await expect(ask()).rejects.toThrow(TooManyRequestsError);
+        expect(generateExternalConnectionConfigProposal).toHaveBeenCalledTimes(
+            MAX_PROPOSALS_PER_MINUTE,
+        );
+    });
+
+    it("doesn't count a request it refuses before calling the model", async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+        for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE + 1; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await expect(
+                service.proposeConfig(adminAccount, projectUuid, '   '),
+            ).rejects.toThrow(ParameterError);
+        }
+
+        await expect(
+            service.proposeConfig(adminAccount, projectUuid, 'connect to X'),
+        ).resolves.toEqual(proposal);
     });
 
     it('generates from the trimmed description', async () => {

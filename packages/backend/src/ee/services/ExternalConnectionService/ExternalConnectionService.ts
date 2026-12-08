@@ -81,6 +81,7 @@ import {
 } from '../connections/proxyValidation';
 import { type EmbedService } from '../EmbedService/EmbedService';
 import { type LiveSourceService } from '../LiveSourceService/LiveSourceService';
+import { ProposalLimiter } from './proposalLimiter';
 
 type ExternalConnectionServiceArguments = {
     allowedPrivateHostCidrs: AllowedPrivateHostCidrs;
@@ -118,6 +119,8 @@ export class ExternalConnectionService extends BaseService {
     private readonly orgAiCopilotConfigResolver: OrgAiCopilotConfigResolver;
 
     private static readonly MAX_PROPOSAL_DESCRIPTION_CHARS = 2_000;
+
+    private readonly proposalLimiter = new ProposalLimiter();
 
     constructor(args: ExternalConnectionServiceArguments) {
         super();
@@ -1327,7 +1330,9 @@ export class ExternalConnectionService extends BaseService {
             );
         }
 
-        return generateExternalConnectionConfigProposal(modelOptions, trimmed);
+        return this.proposalLimiter.run(account.user.id, () =>
+            generateExternalConnectionConfigProposal(modelOptions, trimmed),
+        );
     }
 
     /**
