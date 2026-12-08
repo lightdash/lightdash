@@ -1,3 +1,15 @@
+## [3.551.1](https://github.com/lightdash/lightdash/compare/3.551.0...3.551.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **connections:** check every decoded form of an upstream path against the allowlist ([#34417](https://github.com/lightdash/lightdash/issues/34417)) ([c46e074](https://github.com/lightdash/lightdash/commit/c46e0746fdd49db0263d8b97dee038b75aa26176))
+* **connections:** keep connection credentials out of error reports ([#34419](https://github.com/lightdash/lightdash/issues/34419)) ([560206b](https://github.com/lightdash/lightdash/commit/560206b694398b72b9c36709cbe2c2c752fb264d))
+* **connections:** rate limit AI connection config proposals per user ([#34420](https://github.com/lightdash/lightdash/issues/34420)) ([5c2e2a3](https://github.com/lightdash/lightdash/commit/5c2e2a37f2c69ef64f09b184fa2a982ef1a25156))
+* **connections:** redact stored and minted credentials echoed in upstream responses ([#34418](https://github.com/lightdash/lightdash/issues/34418)) ([ce721a3](https://github.com/lightdash/lightdash/commit/ce721a38355415038f873b0c7a7f7382373911b4))
+* **live-sources:** check a live source's stored access rule on every explore query ([#34421](https://github.com/lightdash/lightdash/issues/34421)) ([92def9f](https://github.com/lightdash/lightdash/commit/92def9f08d05847c4007a93bb46e00f275ce3457))
+* **live-sources:** follow renamed columns in the LQL non-additive SUM check ([#34422](https://github.com/lightdash/lightdash/issues/34422)) ([ae3086c](https://github.com/lightdash/lightdash/commit/ae3086c5d49a1d4d2d661f2e27d495d46a6a6867))
+
 # [3.551.0](https://github.com/lightdash/lightdash/compare/3.550.10...3.551.0) (2026-12-08)
 
 
