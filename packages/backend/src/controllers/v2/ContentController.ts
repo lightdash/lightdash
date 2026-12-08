@@ -13,6 +13,7 @@ import {
     ContentActionMove,
     ContentType,
     ForbiddenError,
+    isJwtUser,
     ParameterError,
 } from '@lightdash/common';
 import {
@@ -80,10 +81,9 @@ export class ContentController extends BaseController {
         @Query() ownerUserUuids?: string[],
         @Query() sharedWithMe?: boolean,
     ): Promise<ApiContentResponse> {
-        const { user } = getAccountApiAccessContext(req.account!);
-        const listingSpaceUuids = getEmbedContentListingSpaceUuids(
-            req.account!,
-        );
+        const account = req.account!;
+        const { user } = getAccountApiAccessContext(account);
+        const listingSpaceUuids = getEmbedContentListingSpaceUuids(account);
         if (
             listingSpaceUuids !== undefined &&
             (sharedWithMe ||
@@ -100,7 +100,10 @@ export class ContentController extends BaseController {
             results: await this.services.getContentService().find(
                 user,
                 {
-                    projectUuids,
+                    // An embed token lists its own project only.
+                    projectUuids: isJwtUser(account)
+                        ? [account.embed.projectUuid]
+                        : projectUuids,
                     spaceUuids:
                         listingSpaceUuids !== undefined && !spaceUuids?.length
                             ? listingSpaceUuids

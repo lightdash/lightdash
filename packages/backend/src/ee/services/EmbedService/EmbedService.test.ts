@@ -21,8 +21,10 @@ import {
     QueryExecutionContext,
     SchedulerFormat,
     WeekDay,
+    type AbilityAction,
     type AnonymousAccount,
     type AnyType,
+    type CaslSubjectNames,
     type CreateEmbedJwt,
     type CustomDimension,
     type CustomSqlDimension,
@@ -1827,12 +1829,19 @@ describe('EmbedService', () => {
     });
 
     describe('getEmbedWriteUser', () => {
+        const serviceWithUserModel = (userModel: Record<string, unknown>) =>
+            new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                userModel,
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
         test('uses apiAccess service account over writeActions user', async () => {
             const serviceAccountUserUuid = 'service-account-user-uuid';
             const userModel = {
                 findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                     userUuid: serviceAccountUserUuid,
                     isActive: false,
+                    ability: defaultSessionUser.ability,
                 }),
                 findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                     uuid: 'service-account-uuid',
@@ -1840,10 +1849,7 @@ describe('EmbedService', () => {
                     description: 'Embedded customer actions',
                 }),
             };
-            const scopedService = new EmbedService({
-                ...EmbedServiceArgumentsMock,
-                userModel,
-            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+            const scopedService = serviceWithUserModel(userModel);
             const getEmbedWriteUser = (
                 scopedService as unknown as {
                     getEmbedWriteUser: (
@@ -1884,6 +1890,147 @@ describe('EmbedService', () => {
                 }),
             );
         });
+
+        test.each([
+            {
+                name: 'apiAccess',
+                token: {
+                    content: {
+                        type: 'apiAccess',
+                        serviceAccountUserUuid: mockUserUuid,
+                    },
+                },
+                canSaveCharts: false,
+            },
+            {
+                name: 'writeActions',
+                token: {
+                    content: {
+                        type: 'dashboard',
+                        dashboardUuid: 'dashboard-uuid',
+                    },
+                    writeActions: {
+                        serviceAccountUserUuid: mockUserUuid,
+                        spaceUuid: 'space-uuid',
+                    },
+                },
+                canSaveCharts: true,
+            },
+        ] satisfies {
+            name: string;
+            token: CreateEmbedJwt;
+            canSaveCharts: boolean;
+        }[])(
+            'limits the same service account by token type: $name',
+            async ({ token, canSaveCharts }) => {
+                const scopedService = serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([
+                            { action: 'manage', subject: 'all' },
+                        ]),
+                    }),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                    }),
+                });
+
+                const actor = await scopedService['getEmbedWriteUser'](
+                    token,
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('view', 'Dashboard')).toBe(true);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('create', 'SavedChart')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('update', 'Dashboard')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'Explore')).toBe(
+                    canSaveCharts,
+                );
+            },
+        );
+
+        test.each([
+            ['manages', [{ action: 'manage', subject: 'all' }], 'agent-uuid'],
+            ['only views', [{ action: 'view', subject: 'AiAgent' }], undefined],
+        ] as const)(
+            'keeps agent access for an actor whose role %s the token agent',
+            async (_name, rules, expected) => {
+                const actor = await serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([...rules]),
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: { type: 'aiAgent', agentUuid: 'agent-uuid' },
+                        writeActions: {
+                            userUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+                expect(actor?.embedManagedAiAgentUuid).toBe(expected);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'AiAgent')).toBe(false);
+            },
+        );
+
+        describe('service account expiry', () => {
+            const resolveActor = (expiresAt: Date | null) =>
+                serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi
+                        .fn()
+                        .mockResolvedValue(defaultSessionUser),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                        expiresAt,
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'dashboard-uuid',
+                        },
+                        writeActions: {
+                            serviceAccountUserUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+            test('refuses an expired service account as the actor', async () => {
+                await expect(
+                    resolveActor(new Date(Date.now() - 1000)),
+                ).rejects.toThrow('Embed token service account has expired');
+            });
+
+            test.each([
+                ['has no expiry', null],
+                ['expires later', new Date(Date.now() + 60_000)],
+            ])('resolves a service account that %s', async (_name, expiry) => {
+                await expect(resolveActor(expiry)).resolves.toMatchObject({
+                    serviceAccount: { uuid: 'service-account-uuid' },
+                });
+            });
+        });
     });
 
     describe('getEmbedWriteUser without write spaces', () => {
@@ -1894,6 +2041,7 @@ describe('EmbedService', () => {
                     findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                         userUuid: mockUserUuid,
                         isActive: true,
+                        ability: defaultSessionUser.ability,
                     }),
                     findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                         uuid: 'service-account-uuid',
@@ -1942,6 +2090,20 @@ describe('EmbedService', () => {
     });
 
     describe('read-only actors without write spaces', () => {
+        const REFUSED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['create', 'ScheduledDeliveries'],
+            ['manage', 'DataApp'],
+            ['manage', 'OrganizationMemberProfile'],
+            ['manage', 'PersonalAccessToken'],
+            ['update', 'Project'],
+            ['manage', 'SqlRunner'],
+            ['delete', 'Dashboard'],
+        ];
+        const ALLOWED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['view', 'Dashboard'],
+            ['create', 'SavedChart'],
+            ['update', 'Dashboard'],
+        ];
         const contents: CreateEmbedJwt['content'][] = [
             { type: 'dashboard', dashboardUuid: 'dashboard-uuid' },
             { type: 'chart', contentId: 'chart-uuid' },
@@ -2020,6 +2182,20 @@ describe('EmbedService', () => {
                     mockOrganizationUuid,
                 );
                 expect(user.userUuid).toBe(actorUuid);
+                expect(
+                    REFUSED_ACTOR_OPERATIONS.filter(([action, resource]) =>
+                        // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                        user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(
+                    ALLOWED_ACTOR_OPERATIONS.filter(
+                        ([action, resource]) =>
+                            // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                            !user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(user.abilityRules).toEqual(user.ability.rules);
                 const writeContext =
                     await serviceInternals.getEmbedWriteContext(
                         token,

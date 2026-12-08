@@ -7841,6 +7841,7 @@ export class AiAgentToolsService extends BaseService {
         const documents = results.data.filter(
             (item) =>
                 item.contentType === ContentType.DOCUMENT &&
+                (!context.isEmbedActor || item.space !== null) &&
                 (!verifiedOnly || item.verification !== null),
         );
         if (documents.length === 0) {
@@ -7937,7 +7938,11 @@ export class AiAgentToolsService extends BaseService {
         action: 'read' | 'create' | 'update',
     ): Promise<string | null> {
         if (document.spaceUuid === null) {
-            if (document.createdByUserUuid !== context.user.userUuid) {
+            // An embed shares its actor between viewers, so it has no personal Documents.
+            if (
+                context.isEmbedActor ||
+                document.createdByUserUuid !== context.user.userUuid
+            ) {
                 await this.recordRefusal(
                     context,
                     'document',
@@ -8035,6 +8040,18 @@ export class AiAgentToolsService extends BaseService {
         });
         if (context.source === 'ai_agent') {
             assertAgentKeepsDocumentMerges(content.charts, {});
+        }
+        if (input.spaceSlug === null && context.isEmbedActor) {
+            await this.recordRefusal(
+                context,
+                'document',
+                'create',
+                'agent_scope',
+                'personal_document_outside_agent_scope',
+            );
+            throw new ForbiddenError(
+                'Documents here need a Space. Save it to one of the writable spaces.',
+            );
         }
         const space =
             input.spaceSlug === null

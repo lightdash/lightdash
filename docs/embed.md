@@ -78,6 +78,31 @@ Keep content checks in the backend service, including on shared project
 endpoints. Hiding a frontend control or granting an embed capability does not
 replace resource ownership, project, allowlist, or space checks.
 
+## Actor limits
+
+A resolved actor never carries its whole role. `getEmbedWriteUser` narrows the
+actor's ability to the operations listed in `embedActorAbility.ts`: reading
+project content, running Explore queries, creating and updating charts,
+dashboards and documents (including custom fields, SQL table calculations and
+merges), using an AI agent, and the embed capability scopes. Role conditions
+such as project and space access still apply, and nothing is added to a role.
+
+Anything else a role grants is refused for an embed token: deleting content,
+changing verified content or its verification, scheduled deliveries, building data apps, the SQL runner, spaces, and project or
+organization administration. A permission added to a role stays out of reach
+of embed tokens until it is added to that list.
+
+A service account can only be the actor while it is valid: it must belong to
+the embed's organization and must not have expired.
+
+Viewers of an embed share its actor, so an embedded AI agent cannot read,
+create or edit the actor's personal documents. Its documents live in the
+token's spaces.
+
+An `apiAccess` token never writes, so its actor gets the shorter read-only list:
+it can read content and metadata, and cannot save content, run ad hoc Explore
+queries, or use an AI agent.
+
 ## Feature access
 
 For dashboard embeds, `actor.permissionsMode` (or
@@ -227,5 +252,7 @@ capabilities should use scopes rather than adding JWT boolean flags.
   lookup used for registered users and service accounts.
 - [Embed scope projection](../packages/common/src/authorization/embedPermissions.ts):
   `applyEmbedScopeAbilities` copies the actor's allowed embed capabilities.
+- [Actor limits](../packages/common/src/authorization/embedActorAbility.ts):
+  `limitEmbedActorAbility` narrows the actor's role to what an embed needs.
 - [Content abilities](../packages/common/src/authorization/jwtAbility.ts):
   `applyEmbeddedAbility` builds the viewer's content-specific grants.

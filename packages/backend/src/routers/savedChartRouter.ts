@@ -1,5 +1,5 @@
-import { getObjectValue } from '@lightdash/common';
-import express, { type Router } from 'express';
+import { assertRegisteredAccount, getObjectValue } from '@lightdash/common';
+import express, { type RequestHandler, type Router } from 'express';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -7,6 +7,16 @@ import {
 } from '../controllers/authentication';
 
 export const savedChartRouter: Router = express.Router();
+
+// The routes below read req.user, which an embed token does not have.
+const registeredOnly: RequestHandler = (req, _res, next) => {
+    try {
+        assertRegisteredAccount(req.account);
+        next();
+    } catch (error) {
+        next(error);
+    }
+};
 
 savedChartRouter.get(
     '/:savedQueryUuidOrSlug',
@@ -39,6 +49,7 @@ savedChartRouter.get(
     '/:savedQueryUuid/views',
     allowApiKeyAuthentication,
     isAuthenticated,
+    registeredOnly,
     async (req, res, next) => {
         req.services
             .getSavedChartService()
@@ -80,6 +91,7 @@ savedChartRouter.delete(
     '/:savedQueryUuid',
     allowApiKeyAuthentication,
     isAuthenticated,
+    registeredOnly,
     unauthorisedInDemo,
     async (req, res, next) => {
         req.services
@@ -99,6 +111,7 @@ savedChartRouter.patch(
     '/:savedQueryUuid',
     allowApiKeyAuthentication,
     isAuthenticated,
+    registeredOnly,
     unauthorisedInDemo,
     async (req, res, next) => {
         req.services
@@ -122,6 +135,7 @@ savedChartRouter.patch(
     '/:savedQueryUuid/pinning',
     allowApiKeyAuthentication,
     isAuthenticated,
+    registeredOnly,
     unauthorisedInDemo,
     async (req, res, next) => {
         req.services

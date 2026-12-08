@@ -107,6 +107,7 @@ import {
     KnexPaginateArgs,
     KnexPaginatedData,
     LightdashError,
+    limitEmbedActor,
     LiveExploreSwitchedOffError,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
@@ -2143,6 +2144,9 @@ export class AsyncQueryService extends ProjectService {
         > | null = null;
         const getProject = () =>
             (projectPromise ??= this.projectModel.getSummary(projectUuid));
+        const { embedActorAccess } = account.user;
+        const keepEmbedLimit = (user: SessionUser): SessionUser =>
+            embedActorAccess ? limitEmbedActor(user, embedActorAccess) : user;
         let currentAccount: Promise<Account> | null = null;
         const getCurrentAccount = (): Promise<Account> =>
             (currentAccount ??= (async (): Promise<Account> => {
@@ -2189,16 +2193,18 @@ export class AsyncQueryService extends ProjectService {
                             project.organizationUuid,
                         );
                     const fresh = fromServiceAccount(
-                        { ...user, serviceAccount },
+                        { ...keepEmbedLimit(user), serviceAccount },
                         '',
                     );
                     return { ...fresh, authentication: account.authentication };
                 }
                 if (!account.isRegisteredUser()) return account;
                 assertRegisteredAccount(account);
-                const user = await this.userModel.findSessionUserAndOrgByUuid(
-                    account.user.id,
-                    project.organizationUuid,
+                const user = keepEmbedLimit(
+                    await this.userModel.findSessionUserAndOrgByUuid(
+                        account.user.id,
+                        project.organizationUuid,
+                    ),
                 );
                 return {
                     ...account,
