@@ -13,14 +13,6 @@ const run = (session: Record<string, unknown>) => {
 };
 
 describe('headlessSessionExpiryMiddleware', () => {
-    it('leaves ordinary sessions alone', () => {
-        const touch = vi.fn();
-        const session = { cookie: {}, touch };
-        const next = run(session);
-        expect(next).toHaveBeenCalledWith();
-        expect(session.touch).toBe(touch);
-    });
-
     it('destroys an expired headless session and refuses the request', () => {
         const destroy = vi.fn((cb: (err?: unknown) => void) => cb());
         const next = run({

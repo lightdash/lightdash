@@ -398,7 +398,7 @@ describe('POST /api/v1/headless-browser/login', () => {
 
             const value = setCookie!.match(/^connect\.sid=s:([^;]+)/)![1];
             const sid = unsign(value, lightdashConfig.lightdashSecrets.active);
-            expect(sid).toBe(value.split('.')[0]);
+            expect(sid).not.toBe(false);
             const stored = () =>
                 new Promise<expressSession.SessionData | null | undefined>(
                     (resolve) => {

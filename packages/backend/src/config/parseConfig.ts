@@ -3991,6 +3991,7 @@ export const parseConfig = (): LightdashConfig => {
             sessionMaxAgeMs: getPositiveIntegerFromEnvironmentVariable(
                 'HEADLESS_BROWSER_SESSION_MAX_AGE_MS',
                 getDefaultHeadlessSessionMaxAgeMs(headlessScreenshotTimeoutMs),
+                24 * 60 * 60 * 1000,
             ),
         },
         s3: parseBaseS3Config(),

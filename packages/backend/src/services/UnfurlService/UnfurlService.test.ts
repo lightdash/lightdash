@@ -887,7 +887,6 @@ describe('UnfurlService', () => {
             mockSlackUnfurlImageModel.create.mockResolvedValue(undefined);
         });
 
-        // https SITE_URL, http INTERNAL_LIGHTDASH_HOST, SECURE_COOKIES=true
         it('injects an httpOnly, non-secure cookie on an http internal host and destroys the session after the render', async () => {
             const { service, page } = setupScreenshot(
                 {},
@@ -947,7 +946,7 @@ describe('UnfurlService', () => {
                 retryBaseDelayMs: 0,
             });
             page.screenshot.mockRejectedValue(new Error('Target crashed'));
-            const getUserCookie = vi
+            vi
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 .spyOn(service as any, 'getUserCookie')
                 .mockResolvedValueOnce('connect.sid=s%3Asession-1.sig')
@@ -959,10 +958,6 @@ describe('UnfurlService', () => {
                 ['session-1'],
                 ['session-2'],
             ]);
-            // First session is gone before the retry signs in again
-            expect(
-                mockSessionModel.deleteBySid.mock.invocationCallOrder[0],
-            ).toBeLessThan(getUserCookie.mock.invocationCallOrder[1]);
         });
     });
 

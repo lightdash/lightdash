@@ -3969,6 +3969,7 @@ export class UnfurlService extends BaseService {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({ token }),
+            timeout: 30_000,
         });
         if (response.status !== 200) {
             throw new AuthorizationError(
