@@ -1829,6 +1829,12 @@ describe('EmbedService', () => {
     });
 
     describe('getEmbedWriteUser', () => {
+        const serviceWithUserModel = (userModel: Record<string, unknown>) =>
+            new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                userModel,
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
         test('uses apiAccess service account over writeActions user', async () => {
             const serviceAccountUserUuid = 'service-account-user-uuid';
             const userModel = {
@@ -1843,10 +1849,7 @@ describe('EmbedService', () => {
                     description: 'Embedded customer actions',
                 }),
             };
-            const scopedService = new EmbedService({
-                ...EmbedServiceArgumentsMock,
-                userModel,
-            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+            const scopedService = serviceWithUserModel(userModel);
             const getEmbedWriteUser = (
                 scopedService as unknown as {
                     getEmbedWriteUser: (
@@ -1887,6 +1890,74 @@ describe('EmbedService', () => {
                 }),
             );
         });
+
+        test.each([
+            {
+                name: 'apiAccess',
+                token: {
+                    content: {
+                        type: 'apiAccess',
+                        serviceAccountUserUuid: mockUserUuid,
+                    },
+                },
+                canSaveCharts: false,
+            },
+            {
+                name: 'writeActions',
+                token: {
+                    content: {
+                        type: 'dashboard',
+                        dashboardUuid: 'dashboard-uuid',
+                    },
+                    writeActions: {
+                        serviceAccountUserUuid: mockUserUuid,
+                        spaceUuid: 'space-uuid',
+                    },
+                },
+                canSaveCharts: true,
+            },
+        ] satisfies {
+            name: string;
+            token: CreateEmbedJwt;
+            canSaveCharts: boolean;
+        }[])(
+            'limits the same service account by token type: $name',
+            async ({ token, canSaveCharts }) => {
+                const scopedService = serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([
+                            { action: 'manage', subject: 'all' },
+                        ]),
+                    }),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                    }),
+                });
+
+                const actor = await scopedService['getEmbedWriteUser'](
+                    token,
+                    mockOrganizationUuid,
+                );
+
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('view', 'Dashboard')).toBe(true);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('create', 'SavedChart')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('update', 'Dashboard')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'Explore')).toBe(
+                    canSaveCharts,
+                );
+            },
+        );
     });
 
     describe('getEmbedWriteUser without write spaces', () => {

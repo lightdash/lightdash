@@ -23,6 +23,7 @@ import {
     DecodedEmbed,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     Embed,
+    EmbedActorAccess,
     EmbedContent,
     EmbedDashboard,
     EmbedJwtContentAiAgent,
@@ -3739,7 +3740,7 @@ export class EmbedService extends BaseService {
                     'Embed token actor is not active for this organization',
                 );
             }
-            return EmbedService.limitEmbedActor(actor);
+            return EmbedService.limitEmbedActor(actor, 'write');
         }
 
         const serviceAccount =
@@ -3753,18 +3754,24 @@ export class EmbedService extends BaseService {
             );
         }
 
-        return EmbedService.limitEmbedActor({
-            ...actor,
-            serviceAccount: {
-                uuid: serviceAccount.uuid,
-                description: serviceAccount.description,
+        return EmbedService.limitEmbedActor(
+            {
+                ...actor,
+                serviceAccount: {
+                    uuid: serviceAccount.uuid,
+                    description: serviceAccount.description,
+                },
             },
-        });
+            isApiAccess ? 'read' : 'write',
+        );
     }
 
     /** An embed token never carries the actor's whole role, only what an embed needs. */
-    private static limitEmbedActor(actor: SessionUser): SessionUser {
-        const ability = limitEmbedActorAbility(actor.ability);
+    private static limitEmbedActor(
+        actor: SessionUser,
+        access: EmbedActorAccess,
+    ): SessionUser {
+        const ability = limitEmbedActorAbility(actor.ability, access);
         return { ...actor, ability, abilityRules: ability.rules };
     }
 }

@@ -49,7 +49,7 @@ describe('limitEmbedActorAbility', () => {
         ['admin', admin],
         ['editor', editor],
     ])('lets an %s actor save charts and dashboards', (_role, actor) => {
-        const limited = limitEmbedActorAbility(actor);
+        const limited = limitEmbedActorAbility(actor, 'write');
 
         expect(
             limited.can('create', subject('SavedChart', { ...editableSpace })),
@@ -66,7 +66,7 @@ describe('limitEmbedActorAbility', () => {
     });
 
     it('lets an actor read content and run explore queries', () => {
-        const limited = limitEmbedActorAbility(editor);
+        const limited = limitEmbedActorAbility(editor, 'write');
 
         expect(limited.can('view', subject('Project', { ...project }))).toBe(
             true,
@@ -108,11 +108,13 @@ describe('limitEmbedActorAbility', () => {
     ])('refuses %s %s for an admin actor', (action, resource) => {
         // Guards the test itself: the role must grant what the ceiling removes.
         expect(admin.can(action, resource)).toBe(true);
-        expect(limitEmbedActorAbility(admin).can(action, resource)).toBe(false);
+        expect(
+            limitEmbedActorAbility(admin, 'write').can(action, resource),
+        ).toBe(false);
     });
 
     it('keeps the conditions of the actor role', () => {
-        const limited = limitEmbedActorAbility(editor);
+        const limited = limitEmbedActorAbility(editor, 'write');
 
         expect(
             limited.can(
@@ -136,38 +138,84 @@ describe('limitEmbedActorAbility', () => {
     });
 
     it.each([
-        ['admin', admin],
-        ['editor', editor],
-        ['viewer', viewer],
-    ])('never grants an %s actor more than its role', (_role, actor) => {
-        const limited = limitEmbedActorAbility(actor);
-        const widened = SUBJECTS.flatMap((resource) =>
-            ACTIONS.filter(
-                (action) =>
-                    limited.can(action, resource) &&
-                    !actor.can(action, resource),
-            ).map((action) => `${action}:${resource}`),
-        );
-
-        expect(limited.rules.length).toBeGreaterThan(0);
-        expect(widened).toEqual([]);
-    });
-
-    it('keeps every embed capability the actor role holds', () => {
-        const limited = limitEmbedActorAbility(admin);
-        const embedScopes = getScopes({ isEnterprise: true }).filter(
-            (scope) => scope.group === ScopeGroup.EMBED,
-        );
-
-        expect(embedScopes.length).toBeGreaterThan(0);
-        embedScopes.forEach((scope) => {
-            const [action, resource] = parseScope(scope.name);
-            expect(admin.can(action, subject(resource, { ...project }))).toBe(
-                true,
+        ['admin', admin, 'write'],
+        ['editor', editor, 'write'],
+        ['viewer', viewer, 'write'],
+        ['admin', admin, 'read'],
+        ['viewer', viewer, 'read'],
+    ] as const)(
+        'never grants an %s actor more than its role',
+        (_role, actor, access) => {
+            const limited = limitEmbedActorAbility(actor, access);
+            const widened = SUBJECTS.flatMap((resource) =>
+                ACTIONS.filter(
+                    (action) =>
+                        limited.can(action, resource) &&
+                        !actor.can(action, resource),
+                ).map((action) => `${action}:${resource}`),
             );
-            expect(limited.can(action, subject(resource, { ...project }))).toBe(
-                true,
+
+            expect(limited.rules.length).toBeGreaterThan(0);
+            expect(widened).toEqual([]);
+        },
+    );
+
+    it.each(['read', 'write'] as const)(
+        'keeps every embed capability the actor role holds with %s access',
+        (access) => {
+            const limited = limitEmbedActorAbility(admin, access);
+            const embedScopes = getScopes({ isEnterprise: true }).filter(
+                (scope) => scope.group === ScopeGroup.EMBED,
             );
+
+            expect(embedScopes.length).toBeGreaterThan(0);
+            embedScopes.forEach((scope) => {
+                const [action, resource] = parseScope(scope.name);
+                expect(
+                    admin.can(action, subject(resource, { ...project })),
+                ).toBe(true);
+                expect(
+                    limited.can(action, subject(resource, { ...project })),
+                ).toBe(true);
+            });
+        },
+    );
+
+    describe('read access', () => {
+        const limited = limitEmbedActorAbility(admin, 'read');
+
+        it('lets the actor read content', () => {
+            expect(
+                limited.can('view', subject('Project', { ...project })),
+            ).toBe(true);
+            expect(
+                limited.can('view', subject('Dashboard', { ...editableSpace })),
+            ).toBe(true);
+            expect(
+                limited.can(
+                    'view',
+                    subject('SavedChart', { ...editableSpace }),
+                ),
+            ).toBe(true);
+            expect(
+                limited.can('view', subject('Explore', { ...project })),
+            ).toBe(true);
+        });
+
+        it.each<[AbilityAction, CaslSubjectNames]>([
+            ['create', 'SavedChart'],
+            ['update', 'SavedChart'],
+            ['create', 'Dashboard'],
+            ['update', 'Dashboard'],
+            ['manage', 'Explore'],
+            ['manage', 'ExportCsv'],
+            ['create', 'AiAgentThread'],
+            ['view', 'AiAgent'],
+        ])('refuses %s %s that write access allows', (action, resource) => {
+            expect(
+                limitEmbedActorAbility(admin, 'write').can(action, resource),
+            ).toBe(true);
+            expect(limited.can(action, resource)).toBe(false);
         });
     });
 });

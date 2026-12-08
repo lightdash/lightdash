@@ -91,6 +91,10 @@ scheduled deliveries, data apps, SQL access, spaces, and project or
 organization administration. A permission added to a role stays out of reach
 of embed tokens until it is added to that list.
 
+An `apiAccess` token never writes, so its actor gets the shorter read-only list:
+it can read content and metadata, and cannot save content, run ad hoc Explore
+queries, or use an AI agent.
+
 ## Feature access
 
 For dashboard embeds, `actor.permissionsMode` (or
