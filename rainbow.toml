@@ -39,8 +39,9 @@ port = 4014
 # The image build installs it with its own Chromium (see [runtime]); this is
 # production's entrypoint without Xvfb, which only headful sessions need.
 # HOST and PORT are inline because the recipe's are the backend's
-# (0.0.0.0:8080), and the browser stays on loopback. No TOKEN: production's
-# endpoint sends none. TIMEOUT is per session and the dashboard and chart
+# (0.0.0.0:8080), and the browser stays on loopback. TOKEN is the backend's
+# HEADLESS_BROWSER_TOKEN ([env]): without it the backend refuses to render.
+# TIMEOUT is per session and the dashboard and chart
 # captures pass none, so it covers the backend's own limits: 150s to load
 # the page, 180s for the ready wait, and its 30s session buffer
 # (UnfurlService.ts). Browserless's 30s default kills those captures
@@ -51,7 +52,7 @@ port = 4014
 # than fail.
 [[app.service]]
 name = "headless-browser"
-command = "cd .local/browserless && HOST=127.0.0.1 PORT=3001 TIMEOUT=360000 CONCURRENT=3 QUEUED=10 PLAYWRIGHT_BROWSERS_PATH=ms-playwright exec node node_modules/@browserless.io/browserless/build/index.js"
+command = "cd .local/browserless && HOST=127.0.0.1 PORT=3001 TOKEN=\"$${HEADLESS_BROWSER_TOKEN}\" TIMEOUT=360000 CONCURRENT=3 QUEUED=10 PLAYWRIGHT_BROWSERS_PATH=ms-playwright exec node node_modules/@browserless.io/browserless/build/index.js"
 port = 3001
 
 # Anyone with the URL can open an environment of this repo.
@@ -219,6 +220,8 @@ SNOWFLAKE_AI_TEST_ACCOUNT_URL_ORIGIN = "http://localhost:3900"
 # context, so the pages keep their secure-context APIs.
 HEADLESS_BROWSER_HOST = "localhost"
 HEADLESS_BROWSER_PORT = "3001"
+# Fixed dev value, not a secret: the browser listens on loopback only.
+HEADLESS_BROWSER_TOKEN = "dev-headless-browser-token"
 INTERNAL_LIGHTDASH_HOST = "http://localhost:8080"
 
 # Two seeds, in the order CONTRIBUTING gives them. First the warehouse the

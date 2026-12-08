@@ -57,6 +57,7 @@ services:
             # browserless v2 default session budget is 30s — too short for
             # dev-Vite page loads and the app capture ready-wait (60s).
             - TIMEOUT=180000
+            - TOKEN=${HEADLESS_BROWSER_TOKEN:-dev-headless-browser-token}
         ports:
             - '3001:3000'
 

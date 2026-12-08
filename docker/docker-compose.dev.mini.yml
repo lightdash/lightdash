@@ -33,6 +33,8 @@ services:
         build:
             dockerfile: Dockerfile.headless-browser
         restart: always
+        environment:
+            - TOKEN=${HEADLESS_BROWSER_TOKEN:-dev-headless-browser-token}
         ports:
             - '3001:3000'
 
