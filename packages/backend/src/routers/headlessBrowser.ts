@@ -4,7 +4,7 @@ import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
 import Logger from '../logging/logger';
-import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserKillSwitch';
+import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserPrecondition';
 
 export const headlessBrowserRouter: Router = express.Router({
     mergeParams: true,
@@ -12,7 +12,7 @@ export const headlessBrowserRouter: Router = express.Router({
 
 headlessBrowserRouter.use((req, res, next) => {
     try {
-        assertHeadlessBrowserEnabled();
+        assertHeadlessBrowserEnabled(lightdashConfig);
         next();
     } catch (e) {
         next(e);

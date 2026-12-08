@@ -44,7 +44,7 @@ import { type UserModel } from '../../models/UserModel';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { HeadlessBrowserDisabledError } from './headlessBrowserKillSwitch';
+import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
 import {
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
@@ -59,24 +59,6 @@ const playwrightMocks = vi.hoisted(() => ({
 const ssrfMocks = vi.hoisted(() => ({
     validatePublicHttpUrl: vi.fn(),
 }));
-
-// The real switch is hardcoded off; these tests drive it.
-const killSwitch = vi.hoisted(() => ({ disabled: false }));
-vi.mock('./headlessBrowserKillSwitch', async (importOriginal) => {
-    const actual =
-        await importOriginal<typeof import('./headlessBrowserKillSwitch')>();
-    return {
-        ...actual,
-        get HEADLESS_BROWSER_DISABLED() {
-            return killSwitch.disabled;
-        },
-        assertHeadlessBrowserEnabled: () => {
-            if (killSwitch.disabled) {
-                throw new actual.HeadlessBrowserDisabledError();
-            }
-        },
-    };
-});
 
 vi.mock('playwright', () => {
     const chromium = { connectOverCDP: playwrightMocks.connectOverCDP };
@@ -140,6 +122,7 @@ function createService(
             headlessBrowser: {
                 internalLightdashHost: 'http://headless-browser:8080',
                 screenshotTimeoutMs: 45_000,
+                connectHeaders: { Authorization: 'Bearer browser-token' },
                 ...(overrides.headlessBrowser ?? {}),
             },
             ...(overrides.lightdashConfig ?? {}),
@@ -272,7 +255,9 @@ describe('UnfurlService', () => {
             ],
         };
 
-        const setup = () => {
+        const setup = ({
+            connectHeaders = { Authorization: 'Bearer browser-token' },
+        }: { connectHeaders?: Record<string, string> } = {}) => {
             const page = createScreenshotMockPage();
             page.waitForSelector.mockRejectedValue(new Error('stop render'));
             const browser = {
@@ -287,7 +272,7 @@ describe('UnfurlService', () => {
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
-                    connectHeaders: { Authorization: 'Bearer browser-token' },
+                    connectHeaders,
                     maxScreenshotRetries: 1,
                 },
             });
@@ -463,19 +448,15 @@ describe('UnfurlService', () => {
             expect(getUserCookie).not.toHaveBeenCalled();
         });
 
-        it('refuses embed exports without touching the browser when the kill switch is on', async () => {
-            const { service } = setup();
-            killSwitch.disabled = true;
-            try {
-                await expect(
-                    service.exportEmbedDashboardPdf(exportArgs),
-                ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
-                await expect(
-                    service.exportEmbedDashboardImage(exportArgs),
-                ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
-            } finally {
-                killSwitch.disabled = false;
-            }
+        it('refuses embed exports without a browser token, before touching the browser', async () => {
+            const { service } = setup({ connectHeaders: {} });
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.exportEmbedDashboardImage(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
             expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
         });
 
@@ -519,21 +500,18 @@ describe('UnfurlService', () => {
         });
     });
 
-    describe('headless browser kill switch', () => {
-        it('refuses app captures and browser sign-in before any work', async () => {
+    describe('headless browser precondition', () => {
+        it('refuses app captures and browser sign-in without a browser token', async () => {
             const createLoginGrant = vi.fn();
             const service = createService({
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
+                    connectHeaders: {},
                 },
             });
             Object.assign(service, {
                 headlessBrowserLoginGrantModel: { createLoginGrant },
-            });
-            killSwitch.disabled = true;
-            onTestFinished(() => {
-                killSwitch.disabled = false;
             });
 
             await expect(

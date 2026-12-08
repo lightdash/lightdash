@@ -14,35 +14,13 @@ import { once } from 'node:events';
 import { request, type Server } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { Passport } from 'passport';
+import { lightdashConfig } from '../config/lightdashConfig';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
-
-// The real switch is hardcoded off; these tests drive it.
-const killSwitch = vi.hoisted(() => ({ disabled: false }));
-vi.mock(
-    '../services/UnfurlService/headlessBrowserKillSwitch',
-    async (importOriginal) => {
-        const actual =
-            await importOriginal<
-                typeof import('../services/UnfurlService/headlessBrowserKillSwitch')
-            >();
-        return {
-            ...actual,
-            get HEADLESS_BROWSER_DISABLED() {
-                return killSwitch.disabled;
-            },
-            assertHeadlessBrowserEnabled: () => {
-                if (killSwitch.disabled) {
-                    throw new actual.HeadlessBrowserDisabledError();
-                }
-            },
-        };
-    },
-);
 
 const ORG_UUID = 'org-0000-test';
 const SA_USER_UUID = 'sa-user-0000-test';
@@ -344,31 +322,34 @@ describe('POST /api/v1/headless-browser/login', () => {
         return response.cookie;
     };
 
+    let originalConnectHeaders: Record<string, string>;
+
     beforeEach(async () => {
+        originalConnectHeaders = lightdashConfig.headlessBrowser.connectHeaders;
+        lightdashConfig.headlessBrowser.connectHeaders = {
+            Authorization: 'Bearer browser-token',
+        };
         fixture = buildFixture();
         ({ origin, server } = await startApp(fixture));
     });
 
     afterEach(() => {
         server.close();
+        lightdashConfig.headlessBrowser.connectHeaders = originalConnectHeaders;
     });
 
-    it('refuses to sign the browser in while the kill switch is on', async () => {
-        killSwitch.disabled = true;
-        try {
-            const response = await send(
-                origin,
-                'POST',
-                '/api/v1/headless-browser/login',
-                { body: { token: fixture.grantLogin(SA_USER_UUID) } },
-            );
-            expect(response.status).toBe(503);
-            expect(response.body).toEqual({
-                name: 'HeadlessBrowserDisabledError',
-            });
-        } finally {
-            killSwitch.disabled = false;
-        }
+    it('refuses to sign the browser in without a browser token', async () => {
+        lightdashConfig.headlessBrowser.connectHeaders = {};
+        const response = await send(
+            origin,
+            'POST',
+            '/api/v1/headless-browser/login',
+            { body: { token: fixture.grantLogin(SA_USER_UUID) } },
+        );
+        expect(response.status).toBe(503);
+        expect(response.body).toEqual({
+            name: 'HeadlessBrowserDisabledError',
+        });
     });
 
     it('lets an inactive service-account row in with only its scoped abilities, the same as the bearer path', async () => {

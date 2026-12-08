@@ -583,13 +583,16 @@ If you want to debug some of these features, you should run headless browser loc
 If you are running both Lightdash and Headless browser using our docker-compose yml set-up you should be ok, and
 everything should work as expected.
 
+Lightdash only renders when `HEADLESS_BROWSER_TOKEN` is set and matches the browser's `TOKEN`; without it, image and
+PDF exports return a 503. The dev setup uses the dev-only value `dev-headless-browser-token` on both sides.
+
 #### Running Lightdash without docker and headless browser on Linux
 
 If you are running lightdash without docker, you will have to run headless browser in a way that it is able to connect
 to your lightdash endpoint in localhost. You can achieve this on Linux by doing:
 
 ```shell
-docker run -e PORT=3001 --name=lightdash-headless --network 'host' -it --rm ghcr.io/browserless/chromium:v2.24.3
+docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token --name=lightdash-headless --network 'host' -it --rm ghcr.io/browserless/chromium:v2.24.3
 ```
 
 Then make sure to configure the following ENV variables:
@@ -597,6 +600,7 @@ Then make sure to configure the following ENV variables:
 ```shell
 export HEADLESS_BROWSER_HOST='localhost'
 export HEADLESS_BROWSER_PORT=3001
+export HEADLESS_BROWSER_TOKEN=dev-headless-browser-token
 export SITE_URL=http://localhost:3000
 ```
 
@@ -606,7 +610,7 @@ If you are running Lightdash without docker on Mac, you will have to run docker 
 lightdash because it can't use localhost.
 
 ```shell
-docker run -e PORT=3001 -p 3001:3001 --name=lightdash-headless --add-host=lightdash-dev:host-gateway -it --rm ghcr.io/browserless/chromium:v2.24.3
+docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token -p 3001:3001 --name=lightdash-headless --add-host=lightdash-dev:host-gateway -it --rm ghcr.io/browserless/chromium:v2.24.3
 ```
 
 Make sure to add the following line to your `/etc/hosts` file:
@@ -622,6 +626,7 @@ So make sure to configure the following ENV variables:
 ```shell
 export HEADLESS_BROWSER_HOST='localhost'
 export HEADLESS_BROWSER_PORT=3001
+export HEADLESS_BROWSER_TOKEN=dev-headless-browser-token
 export SITE_URL=http://lightdash-dev:3000
 ```
 
