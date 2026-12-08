@@ -68,8 +68,6 @@ const EMBED_ACTOR_OPERATIONS: Record<EmbedActorAccess, EmbedActorOperation[]> =
             ['manage', 'CustomSqlTableCalculations'],
             ['manage', 'MergeQuery'],
             ['manage', 'ComposerChart'],
-            ['manage', 'VerifiedContent'],
-            ['manage', 'ContentVerification'],
             ['create', 'Document'],
             ['update', 'Document'],
             ['view', 'DataApp'],
