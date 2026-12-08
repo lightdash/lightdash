@@ -1557,17 +1557,49 @@ export class SchedulerModel {
         return this.getSchedulerAndTargets(schedulerUuid);
     }
 
+    static readonly OWNER_CHANGED_PAUSE_REASON =
+        'The owner changed. The new owner must check the recipients, then turn the delivery on.';
+
+    private static async transferOwnership(
+        trx: Knex.Transaction,
+        schedulerUuids: string[],
+        newOwnerUserUuid: string,
+    ): Promise<number> {
+        const updatedAt = new Date();
+        const paused = await trx(SchedulerTableName)
+            .update({
+                enabled: false,
+                automatically_disabled_reason:
+                    SchedulerModel.OWNER_CHANGED_PAUSE_REASON,
+                updated_at: updatedAt,
+            })
+            .whereIn('scheduler_uuid', schedulerUuids)
+            .whereNot('created_by', newOwnerUserUuid)
+            .where('enabled', true)
+            .returning('scheduler_uuid');
+        await Promise.all(
+            paused.map(({ scheduler_uuid: schedulerUuid }) =>
+                SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid),
+            ),
+        );
+        return trx(SchedulerTableName)
+            .update({
+                created_by: newOwnerUserUuid,
+                updated_at: updatedAt,
+            })
+            .whereIn('scheduler_uuid', schedulerUuids);
+    }
+
     async updateOwner(
         schedulerUuids: string[],
         newOwnerUserUuid: string,
     ): Promise<void> {
         await this.database.transaction(async (trx) => {
-            await trx(SchedulerTableName)
-                .update({
-                    created_by: newOwnerUserUuid,
-                    updated_at: new Date(),
-                })
-                .whereIn('scheduler_uuid', schedulerUuids);
+            await SchedulerModel.transferOwnership(
+                trx,
+                schedulerUuids,
+                newOwnerUserUuid,
+            );
         });
     }
 
@@ -3279,14 +3311,13 @@ export class SchedulerModel {
             return 0;
         }
 
-        const updatedCount = await this.database(SchedulerTableName)
-            .update({
-                created_by: toUserUuid,
-                updated_at: new Date(),
-            })
-            .whereIn('scheduler_uuid', allSchedulerUuids);
-
-        return updatedCount;
+        return this.database.transaction((trx) =>
+            SchedulerModel.transferOwnership(
+                trx,
+                allSchedulerUuids,
+                toUserUuid,
+            ),
+        );
     }
 
     /**
