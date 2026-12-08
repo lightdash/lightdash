@@ -412,6 +412,7 @@ export const lightdashConfigMock: LightdashConfig = {
         internalLightdashHost: 'https://test.lightdash.cloud',
         internalLightdashHostIgnoreHttpsErrors: false,
         browserEndpoint: 'ws://headless-browser:3000',
+        connectHeaders: {},
         maxScreenshotRetries: 5,
         retryBaseDelayMs: 3000,
         screenshotTimeoutMs: 180000,

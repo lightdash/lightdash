@@ -2128,6 +2128,9 @@ export class UnfurlService extends BaseService {
                         browserConnectionEndpoint,
                         {
                             timeout: 1000 * 60 * 30, // 30 minutes
+                            headers:
+                                this.lightdashConfig.headlessBrowser
+                                    .connectHeaders,
                             logger: {
                                 isEnabled() {
                                     return true;
@@ -3360,7 +3363,11 @@ export class UnfurlService extends BaseService {
                     this.screenshotTimeoutMs + BROWSERLESS_SESSION_BUFFER_MS,
                     this.lightdashConfig.headlessBrowser.internalLightdashHost,
                 ),
-                { timeout: 1000 * 60 * 30 },
+                {
+                    timeout: 1000 * 60 * 30,
+                    headers:
+                        this.lightdashConfig.headlessBrowser.connectHeaders,
+                },
             );
             page = await browser.newPage({
                 viewport: appViewport,
@@ -3483,7 +3490,11 @@ export class UnfurlService extends BaseService {
                     this.screenshotTimeoutMs + BROWSERLESS_SESSION_BUFFER_MS,
                     this.lightdashConfig.headlessBrowser.internalLightdashHost,
                 ),
-                { timeout: 1000 * 60 * 30 },
+                {
+                    timeout: 1000 * 60 * 30,
+                    headers:
+                        this.lightdashConfig.headlessBrowser.connectHeaders,
+                },
             );
             page = await browser.newPage({
                 viewport: appViewport,

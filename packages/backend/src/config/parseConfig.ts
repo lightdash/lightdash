@@ -2152,6 +2152,8 @@ export type HeadlessBrowserConfig = {
     internalLightdashHost: string;
     internalLightdashHostIgnoreHttpsErrors: boolean;
     browserEndpoint: string;
+    // Sent when connecting to the browser; carries its access token when one is set
+    connectHeaders: Record<string, string>;
     maxScreenshotRetries: number;
     retryBaseDelayMs: number;
     // How long to wait for page content (tiles/charts) to be ready before
@@ -3945,6 +3947,11 @@ export const parseConfig = (): LightdashConfig => {
                 process.env.INTERNAL_LIGHTDASH_HOST_IGNORE_HTTPS_ERRORS ===
                 'true',
             browserEndpoint,
+            connectHeaders: process.env.HEADLESS_BROWSER_TOKEN
+                ? {
+                      Authorization: `Bearer ${process.env.HEADLESS_BROWSER_TOKEN}`,
+                  }
+                : {},
             maxScreenshotRetries: parseInt(
                 process.env.HEADLESS_BROWSER_MAX_SCREENSHOT_RETRIES || '5',
                 10,
