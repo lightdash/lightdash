@@ -881,6 +881,71 @@ describe('UserService', () => {
         });
     });
 
+    describe('OpenID sign-in while logged in', () => {
+        const newOidcIdentity: OpenIdUser = {
+            openId: {
+                ...openIdUser.openId,
+                issuer: 'https://idp.example.com',
+                issuerType: OpenIdIdentityIssuerType.GENERIC_OIDC,
+                subject: 'new-subject',
+            },
+        };
+
+        test('does not link a new identity without a link intent', async () => {
+            await expect(
+                userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(openIdIdentityModel.createIdentity).not.toHaveBeenCalled();
+        });
+
+        test('does not link a new identity from another organization SSO method', async () => {
+            await expect(
+                userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                    undefined,
+                    undefined,
+                    {
+                        linkIntentConfirmed: true,
+                        ssoOrganizationUuid: 'another-organization-uuid',
+                    },
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(openIdIdentityModel.createIdentity).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['an instance SSO method', undefined],
+            ['the user organization SSO method', sessionUser.organizationUuid],
+        ])(
+            'links a new identity with a link intent from %s',
+            async (_label, ssoOrganizationUuid) => {
+                const result = await userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { linkIntentConfirmed: true, ssoOrganizationUuid },
+                );
+
+                expect(result.userUuid).toBe(sessionUser.userUuid);
+                expect(openIdIdentityModel.createIdentity).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        userId: sessionUser.userId,
+                        issuer: newOidcIdentity.openId.issuer,
+                        subject: newOidcIdentity.openId.subject,
+                    }),
+                );
+            },
+        );
+    });
+
     describe('OAuth grants', () => {
         test('stores a provider grant for the session user', async () => {
             await userService.storeOAuthGrant(
@@ -4386,6 +4451,9 @@ describe('UserService', () => {
                 googleUser('Ana', 'Lee'),
                 { ...authenticatedUser, firstName: '', lastName: '' },
                 undefined,
+                undefined,
+                undefined,
+                { linkIntentConfirmed: true },
             );
 
             expect(userModel.updateUser).toHaveBeenCalledExactlyOnceWith(
@@ -4520,6 +4588,9 @@ describe('UserService', () => {
                 openIdUser,
                 authenticatedUser,
                 undefined,
+                undefined,
+                undefined,
+                { linkIntentConfirmed: true },
             );
             expect(
                 openIdIdentityModel.updateIdentityByOpenId as import('vitest').Mock,

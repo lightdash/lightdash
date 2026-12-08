@@ -241,6 +241,8 @@ export type AuthAuditContext = {
 
 type LoginWithOpenIdOptions = {
     isLinkFlow?: boolean;
+    linkIntentConfirmed?: boolean;
+    ssoOrganizationUuid?: string;
     emailVerified?: boolean;
     managedAzureIdentityLink?: {
         tenantId: string;
@@ -1466,6 +1468,20 @@ export class UserService extends BaseService {
 
         // Link openid identity to currently logged in user
         if (authenticatedUser) {
+            if (!options?.linkIntentConfirmed) {
+                throw new ForbiddenError(
+                    'To add a sign-in method, go to your account settings and select Add.',
+                );
+            }
+            if (
+                options.ssoOrganizationUuid !== undefined &&
+                options.ssoOrganizationUuid !==
+                    authenticatedUser.organizationUuid
+            ) {
+                throw new ForbiddenError(
+                    'This sign-in method belongs to a different organization.',
+                );
+            }
             this.logger.info(
                 `Linking OpenID identity to authenticated user ${authenticatedUser.userUuid}`,
             );
