@@ -443,6 +443,7 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                                             <Radio
                                                 value={SchedulerAction.REASSIGN}
                                                 label="Reassign to another user"
+                                                description="Deliveries pause until the new owner checks the recipients and turns them on."
                                             />
                                         </Stack>
                                     </Radio.Group>

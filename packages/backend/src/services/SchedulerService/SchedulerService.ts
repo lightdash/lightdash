@@ -383,7 +383,8 @@ export class SchedulerService extends BaseService {
             const assignedBy =
                 `${assigningUser.firstName} ${assigningUser.lastName}`.trim();
             const title = 'You now own scheduled deliveries';
-            const intro = `${assignedBy} made you the owner of ${schedulerCount} scheduled ${schedulerCount === 1 ? 'delivery' : 'deliveries'}. They now run with your access. If you did not expect this, review them in your scheduled deliveries or contact an organization admin.`;
+            const deliveries = `${schedulerCount} scheduled ${schedulerCount === 1 ? 'delivery' : 'deliveries'}`;
+            const intro = `${assignedBy} made you the owner of ${deliveries}. They are paused because they will run with your access. Check the recipients of each delivery in your scheduled deliveries, then turn it on. If you did not expect this, contact an organization admin.`;
             await this.emailClient.sendGenericNotificationEmail(
                 [newOwner.email],
                 title,
