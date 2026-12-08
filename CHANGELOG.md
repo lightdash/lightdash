@@ -1,3 +1,10 @@
+## [3.550.8](https://github.com/lightdash/lightdash/compare/3.550.7...3.550.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* **analytics:** spread nightly content sync and skip unchanged items ([#34404](https://github.com/lightdash/lightdash/issues/34404)) ([61c2739](https://github.com/lightdash/lightdash/commit/61c2739e2b6d4ba661c8c7e4a0d09cd5930fe993))
+
 ## [3.550.7](https://github.com/lightdash/lightdash/compare/3.550.6...3.550.7) (2026-12-08)
 
 
