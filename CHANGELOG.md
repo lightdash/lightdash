@@ -1,3 +1,10 @@
+## [3.550.9](https://github.com/lightdash/lightdash/compare/3.550.8...3.550.9) (2026-12-08)
+
+
+### Bug Fixes
+
+* **frontend:** stop project request loop after session expiry ([#34408](https://github.com/lightdash/lightdash/issues/34408)) ([714c41c](https://github.com/lightdash/lightdash/commit/714c41c1fd331eae30abb51a872d08f37d940a93))
+
 ## [3.550.8](https://github.com/lightdash/lightdash/compare/3.550.7...3.550.8) (2026-12-08)
 
 
