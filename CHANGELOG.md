@@ -1,3 +1,10 @@
+## [3.551.2](https://github.com/lightdash/lightdash/compare/3.551.1...3.551.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **auth:** reject password reset requests without an email ([#34426](https://github.com/lightdash/lightdash/issues/34426)) ([41f1f8c](https://github.com/lightdash/lightdash/commit/41f1f8c0a4beb03fa084487892b1746384aa81e4))
+
 ## [3.551.1](https://github.com/lightdash/lightdash/compare/3.551.0...3.551.1) (2026-12-08)
 
 
