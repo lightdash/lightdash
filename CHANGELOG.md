@@ -1,3 +1,10 @@
+## [3.550.10](https://github.com/lightdash/lightdash/compare/3.550.9...3.550.10) (2026-12-08)
+
+
+### Bug Fixes
+
+* **embed:** limit embed actor operations ([#34407](https://github.com/lightdash/lightdash/issues/34407)) ([ef42303](https://github.com/lightdash/lightdash/commit/ef4230344af8bc78759790723addfb83d7a95864))
+
 ## [3.550.9](https://github.com/lightdash/lightdash/compare/3.550.8...3.550.9) (2026-12-08)
 
 

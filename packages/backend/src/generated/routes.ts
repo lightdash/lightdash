@@ -67285,7 +67285,7 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    'Pick_Account-at-user.Exclude_keyofAccount-at-user.ability-or-abilityRules__':
+    'Pick_Account-at-user.Exclude_keyofAccount-at-user.ability-or-abilityRules-or-embedActorAccess__':
         {
             dataType: 'refAlias',
             type: {
@@ -67314,10 +67314,10 @@ const models: TsoaRoute.Models = {
             },
         },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    'Omit_Account-at-user.ability-or-abilityRules_': {
+    'Omit_Account-at-user.ability-or-abilityRules-or-embedActorAccess_': {
         dataType: 'refAlias',
         type: {
-            ref: 'Pick_Account-at-user.Exclude_keyofAccount-at-user.ability-or-abilityRules__',
+            ref: 'Pick_Account-at-user.Exclude_keyofAccount-at-user.ability-or-abilityRules-or-embedActorAccess__',
             validators: {},
         },
     },
@@ -67367,7 +67367,7 @@ const models: TsoaRoute.Models = {
                     },
                 },
                 user: {
-                    ref: 'Omit_Account-at-user.ability-or-abilityRules_',
+                    ref: 'Omit_Account-at-user.ability-or-abilityRules-or-embedActorAccess_',
                     required: true,
                 },
                 authentication: {
