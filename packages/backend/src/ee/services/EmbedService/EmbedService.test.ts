@@ -21,8 +21,10 @@ import {
     QueryExecutionContext,
     SchedulerFormat,
     WeekDay,
+    type AbilityAction,
     type AnonymousAccount,
     type AnyType,
+    type CaslSubjectNames,
     type CreateEmbedJwt,
     type CustomDimension,
     type CustomSqlDimension,
@@ -1833,6 +1835,7 @@ describe('EmbedService', () => {
                 findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                     userUuid: serviceAccountUserUuid,
                     isActive: false,
+                    ability: defaultSessionUser.ability,
                 }),
                 findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                     uuid: 'service-account-uuid',
@@ -1894,6 +1897,7 @@ describe('EmbedService', () => {
                     findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                         userUuid: mockUserUuid,
                         isActive: true,
+                        ability: defaultSessionUser.ability,
                     }),
                     findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                         uuid: 'service-account-uuid',
@@ -1942,6 +1946,20 @@ describe('EmbedService', () => {
     });
 
     describe('read-only actors without write spaces', () => {
+        const REFUSED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['create', 'ScheduledDeliveries'],
+            ['manage', 'DataApp'],
+            ['manage', 'OrganizationMemberProfile'],
+            ['manage', 'PersonalAccessToken'],
+            ['update', 'Project'],
+            ['manage', 'SqlRunner'],
+            ['delete', 'Dashboard'],
+        ];
+        const ALLOWED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['view', 'Dashboard'],
+            ['create', 'SavedChart'],
+            ['update', 'Dashboard'],
+        ];
         const contents: CreateEmbedJwt['content'][] = [
             { type: 'dashboard', dashboardUuid: 'dashboard-uuid' },
             { type: 'chart', contentId: 'chart-uuid' },
@@ -2020,6 +2038,20 @@ describe('EmbedService', () => {
                     mockOrganizationUuid,
                 );
                 expect(user.userUuid).toBe(actorUuid);
+                expect(
+                    REFUSED_ACTOR_OPERATIONS.filter(([action, resource]) =>
+                        // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                        user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(
+                    ALLOWED_ACTOR_OPERATIONS.filter(
+                        ([action, resource]) =>
+                            // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                            !user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(user.abilityRules).toEqual(user.ability.rules);
                 const writeContext =
                     await serviceInternals.getEmbedWriteContext(
                         token,

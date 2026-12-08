@@ -66,6 +66,7 @@ import {
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
     isTimestampConversionEnabled,
+    limitEmbedActorAbility,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -3738,7 +3739,7 @@ export class EmbedService extends BaseService {
                     'Embed token actor is not active for this organization',
                 );
             }
-            return actor;
+            return EmbedService.limitEmbedActor(actor);
         }
 
         const serviceAccount =
@@ -3752,12 +3753,18 @@ export class EmbedService extends BaseService {
             );
         }
 
-        return {
+        return EmbedService.limitEmbedActor({
             ...actor,
             serviceAccount: {
                 uuid: serviceAccount.uuid,
                 description: serviceAccount.description,
             },
-        };
+        });
+    }
+
+    /** An embed token never carries the actor's whole role, only what an embed needs. */
+    private static limitEmbedActor(actor: SessionUser): SessionUser {
+        const ability = limitEmbedActorAbility(actor.ability);
+        return { ...actor, ability, abilityRules: ability.rules };
     }
 }

@@ -92,6 +92,7 @@ New embedded capabilities are controlled by `ScopeGroup.EMBED` scopes on the emb
 - Add a `view:Embed*` scope in `scopes.ts`, give it to the right built-in roles (`*_EMBED_SUBJECTS` in `types.ts`, `roleToScopeMapping.ts`), and check its CASL subject in the backend and frontend.
 - `applyEmbedScopeAbilities` (`embedPermissions.ts`) imports the actor's embed scopes into the JWT ability. Dashboard tokens only import them in `permissionsMode: 'roles'`.
 - Existing flags (`canExportCsv`, `canExplore`, `canViewDebugInfo`, …) are a public contract: keep them working, but do not add new ones.
+- The actor never acts with its whole role: `limitEmbedActorAbility` (`embedActorAbility.ts`) narrows it to an allow-list when the token is resolved. A regular-app permission an embed must use through its actor has to be added to that list; a new `view:Embed*` scope is kept automatically.
 
 ## Practical Rules For Changes
 
