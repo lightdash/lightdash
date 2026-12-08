@@ -283,10 +283,16 @@ export class ContentService extends BaseService {
         // are excluded before pagination.
         let accessibleChildSpaceUuids: string[] | undefined;
         if (isInsideSpace) {
-            const childSpaceUuids =
+            const { visibleChildSpaceUuids } = filters;
+            const childSpaceUuids = (
                 await this.spaceModel.getChildSpaceUuidsForParents(
                     allowedSpaceUuids,
-                );
+                )
+            ).filter(
+                (uuid) =>
+                    visibleChildSpaceUuids === undefined ||
+                    visibleChildSpaceUuids.includes(uuid),
+            );
             accessibleChildSpaceUuids =
                 childSpaceUuids.length > 0
                     ? await this.spacePermissionService.getAccessibleSpaceUuids(

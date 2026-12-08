@@ -814,15 +814,54 @@ describe('account', () => {
                 expect(getEmbedActorChartSpaceUuids(account)).toEqual([]);
             });
 
-            it('leaves content listing unscoped without the claim', () => {
+            it('limits content listing to the write spaces without source spaces', () => {
                 const account = buildJwtAccount({
                     writeActions,
                     embedWriteUser: mockSessionUser,
                 });
 
-                expect(
-                    getEmbedContentListingSpaceUuids(account),
-                ).toBeUndefined();
+                expect(getEmbedContentListingSpaceUuids(account)).toEqual([
+                    'write-space-uuid',
+                ]);
+            });
+
+            it('limits content listing for every content type with an actor', () => {
+                const account = buildJwtAccount({
+                    content: { type: 'chart', contentId: 'chart-uuid' },
+                    writeActions,
+                    embedWriteUser: mockSessionUser,
+                });
+
+                expect(getEmbedContentListingSpaceUuids(account)).toEqual([
+                    'write-space-uuid',
+                ]);
+            });
+
+            it('leaves no space to list for a token that names none', () => {
+                const account = buildJwtAccount({
+                    writeActions: {
+                        serviceAccountUserUuid: mockSessionUser.userUuid,
+                        permissionsMode: 'roles',
+                    },
+                    embedWriteUser: mockSessionUser,
+                });
+
+                expect(getEmbedContentListingSpaceUuids(account)).toEqual([]);
+            });
+
+            it('limits content listing for apiAccess tokens that name a write space', () => {
+                const account = buildJwtAccount({
+                    content: {
+                        type: 'apiAccess',
+                        serviceAccountUserUuid: mockSessionUser.userUuid,
+                    },
+                    writeActions,
+                    embedWriteUser: mockSessionUser,
+                });
+
+                expect(getEmbedContentListingSpaceUuids(account)).toEqual([
+                    'write-space-uuid',
+                ]);
             });
 
             it('ignores source spaces for apiAccess tokens without a write space', () => {

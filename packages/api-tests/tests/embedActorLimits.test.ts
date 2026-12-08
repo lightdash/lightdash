@@ -68,7 +68,10 @@ describe('Embed token actor limits', () => {
     let embedEnabled = true;
     const tracker = new TestResourceTracker();
     let writeSpaceUuid: string;
+    let otherSpaceUuid: string;
+    let childSpaceUuid: string;
     let writeSpaceChartUuid: string;
+    let otherSpaceChartUuid: string;
     let dashboardUuid: string;
     let token: string;
     let serviceAccountUuid: string | undefined;
@@ -79,10 +82,10 @@ describe('Embed token actor limits', () => {
     });
     const client = () => new ApiClient();
 
-    const createSpace = async (name: string) => {
+    const createSpace = async (name: string, parentSpaceUuid?: string) => {
         const resp = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/spaces`,
-            { name: testContentName(name), isPrivate: false },
+            { name: testContentName(name), isPrivate: false, parentSpaceUuid },
         );
         tracker.trackSpace(resp.body.results.uuid);
         return resp.body.results.uuid;
@@ -98,11 +101,12 @@ describe('Embed token actor limits', () => {
         return resp;
     };
 
-    const listCharts = (query: string) =>
+    const list = (contentType: 'chart' | 'space', query: string) =>
         client().get<Body<{ data: { uuid: string }[] }>>(
-            `/api/v2/content?contentTypes=chart&pageSize=100&${query}`,
+            `/api/v2/content?contentTypes=${contentType}&pageSize=100&${query}`,
             embed(),
         );
+    const listCharts = (query: string) => list('chart', query);
 
     const createChart = async (spaceUuid: string) => {
         const resp = await admin.post<Body<{ uuid: string }>>(
@@ -124,7 +128,13 @@ describe('Embed token actor limits', () => {
         }
 
         writeSpaceUuid = await createSpace('embed limits write space');
+        otherSpaceUuid = await createSpace('embed limits other space');
+        childSpaceUuid = await createSpace(
+            'embed limits child space',
+            writeSpaceUuid,
+        );
         writeSpaceChartUuid = await createChart(writeSpaceUuid);
+        otherSpaceChartUuid = await createChart(otherSpaceUuid);
         const dashboard = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/dashboards`,
             {
@@ -236,12 +246,12 @@ describe('Embed token actor limits', () => {
             expect(resp.status).toBe(200);
         });
 
-        it('lists the charts of its write space', async () => {
+        it('lists the charts of its own spaces only', async () => {
             const resp = await listCharts(`projectUuids=${projectUuid}`);
             expect(resp.status).toBe(200);
-            expect(resp.body.results.data.map(({ uuid }) => uuid)).toContain(
-                writeSpaceChartUuid,
-            );
+            const uuids = resp.body.results.data.map(({ uuid }) => uuid);
+            expect(uuids).toContain(writeSpaceChartUuid);
+            expect(uuids).not.toContain(otherSpaceChartUuid);
         });
     });
 
@@ -256,6 +266,21 @@ describe('Embed token actor limits', () => {
             );
         });
 
+        it('leaves out a child space the token does not name', async () => {
+            const query = `projectUuids=${projectUuid}&spaceUuids=${writeSpaceUuid}`;
+            const asAdmin = await admin.get<Body<{ data: { uuid: string }[] }>>(
+                `/api/v2/content?contentTypes=space&pageSize=100&${query}`,
+            );
+            expect(asAdmin.body.results.data.map(({ uuid }) => uuid)).toContain(
+                childSpaceUuid,
+            );
+            const resp = await list('space', query);
+            expect(resp.status).toBe(200);
+            expect(
+                resp.body.results.data.map(({ uuid }) => uuid),
+            ).not.toContain(childSpaceUuid);
+        });
+
         it('does not create a space', async () => {
             const resp = await client().post<Body<{ uuid: string }>>(
                 `/api/v1/projects/${projectUuid}/spaces`,
@@ -267,6 +292,18 @@ describe('Embed token actor limits', () => {
         });
 
         it.each<[string, () => Promise<{ status: number }>]>([
+            [
+                'listing a space the token does not name',
+                () =>
+                    listCharts(
+                        `projectUuids=${projectUuid}&spaceUuids=${otherSpaceUuid}`,
+                    ),
+            ],
+            [
+                'listing content shared with the actor',
+                () =>
+                    listCharts(`projectUuids=${projectUuid}&sharedWithMe=true`),
+            ],
             [
                 'creating a scheduled delivery',
                 () =>

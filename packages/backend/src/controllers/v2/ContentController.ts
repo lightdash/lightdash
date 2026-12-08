@@ -86,7 +86,8 @@ export class ContentController extends BaseController {
         const listingSpaceUuids = getEmbedContentListingSpaceUuids(account);
         if (
             listingSpaceUuids !== undefined &&
-            (sharedWithMe ||
+            (listingSpaceUuids.length === 0 ||
+                sharedWithMe ||
                 dataAppVizsFilter === 'only' ||
                 spaceUuids?.some((uuid) => !listingSpaceUuids.includes(uuid)))
         ) {
@@ -108,6 +109,7 @@ export class ContentController extends BaseController {
                         listingSpaceUuids !== undefined && !spaceUuids?.length
                             ? listingSpaceUuids
                             : spaceUuids,
+                    visibleChildSpaceUuids: listingSpaceUuids,
                     uuids,
                     contentTypes,
                     search,
