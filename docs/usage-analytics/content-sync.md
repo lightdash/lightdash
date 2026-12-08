@@ -13,8 +13,9 @@ with `SCHEDULER_EXCLUDE_TASKS`, or assigned to a separate worker using the exist
 include/exclude configuration.
 
 Sync jobs use low priority, per-organization deduplication and a shared queue that
-serializes installations. Nightly sync jobs start at a random time within two hours
-of reconciliation, so instances that share a database do not install content at the
+serializes installations. Each nightly sync job starts at an offset of up to two hours
+after reconciliation. The offset is derived from the organization UUID, so it is the
+same every night, and instances that share a database do not install content at the
 same moment. Syncs queued for a single organization start immediately. Compaction only enqueues reconciliation and releases its
 own queue; it does not wait for content installation. These jobs share scheduler
 capacity and occupy a worker slot while running.

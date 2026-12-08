@@ -28,6 +28,7 @@ import { getAnalyticsContentHash } from './analyticsContentHash';
 import { analyticsHomepage } from './analyticsHomepage';
 import {
     AnalyticsProjectService,
+    getNightlySyncOffsetMs,
     nightlySyncSpreadMs,
 } from './AnalyticsProjectService';
 import { managedAdoptionAppSlug } from './managedAdoptionApp';
@@ -467,7 +468,7 @@ describe('AnalyticsProjectService', () => {
             expect(upsertDashboard).not.toHaveBeenCalled();
         });
 
-        it('spreads nightly syncs so instances sharing a database do not start together', async () => {
+        it('spreads nightly syncs across the window by organization', async () => {
             getOrganizations.mockImplementation(
                 async function* organizations() {
                     for (let i = 0; i < 50; i += 1) {
@@ -482,6 +483,20 @@ describe('AnalyticsProjectService', () => {
                 ),
             );
             expect(runAts.size).toBeGreaterThan(40);
+        });
+
+        it('gives each organization the same offset every night', () => {
+            const offset = getNightlySyncOffsetMs(
+                '3675b69e-8324-4110-bdca-059031aa8da3',
+            );
+            expect(offset).toBe(
+                getNightlySyncOffsetMs('3675b69e-8324-4110-bdca-059031aa8da3'),
+            );
+            expect(offset).toBeGreaterThanOrEqual(0);
+            expect(offset).toBeLessThan(nightlySyncSpreadMs);
+            expect(offset).not.toBe(
+                getNightlySyncOffsetMs('172a2270-000f-42be-9c68-c4752c23ae51'),
+            );
         });
 
         it('runs an organization-scoped sync without delay', async () => {

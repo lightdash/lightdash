@@ -21,7 +21,7 @@ import {
     type ChartAsCode,
     type DataAppCode,
 } from '@lightdash/common';
-import { createHash, randomInt } from 'crypto';
+import { createHash } from 'crypto';
 import { isEqual, memoize } from 'es-toolkit/compat';
 import { z } from 'zod';
 import { UsageHistoryBackfill } from '../../../analytics/eventStream/UsageHistoryBackfill';
@@ -187,6 +187,10 @@ const expectedModelCounts = memoize(() =>
 const bundleSnapshotSlug = 'managed-content';
 const incompleteSnapshotHash = 'incomplete';
 export const nightlySyncSpreadMs = 2 * 60 * 60 * 1000;
+// Stable per organization, so each instance syncs at the same predictable time every night.
+export const getNightlySyncOffsetMs = (organizationUuid: string): number =>
+    createHash('sha256').update(organizationUuid).digest().readUIntBE(0, 6) %
+    nightlySyncSpreadMs;
 const contentHash = memoize(() =>
     getAnalyticsContentHash(
         createAnalyticsExplores(),
@@ -1027,7 +1031,9 @@ export class AnalyticsProjectService extends BaseService {
         )) {
             // Nightly runs start at the same time on every instance, which may share a database.
             const delayMs =
-                organizationUuid === null ? randomInt(nightlySyncSpreadMs) : 0;
+                organizationUuid === null
+                    ? getNightlySyncOffsetMs(organization.organization_uuid)
+                    : 0;
             await this.dependencies.schedulerClient.scheduleAnalyticsContentSync(
                 { organizationUuid: organization.organization_uuid },
                 new Date(Date.now() + delayMs),
