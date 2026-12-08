@@ -31,7 +31,7 @@ export const headlessSessionExpiryMiddleware = (
     }
     if (Date.now() >= expiresAt) {
         req.session.destroy((err) =>
-            next(err ?? new AuthorizationError('Session expired')),
+            next(err ?? new AuthorizationError('This session has expired')),
         );
         return;
     }

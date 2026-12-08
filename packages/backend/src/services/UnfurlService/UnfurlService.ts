@@ -401,7 +401,9 @@ export const parseHeadlessSessionCookie = (
         ? decodeURIComponent(cookieValue).match(/^s:(.+)\.[^.]+$/)?.[1]
         : undefined;
     if (!cookieValue || !sid) {
-        throw new UnexpectedServerError('Invalid session cookie provided');
+        throw new UnexpectedServerError(
+            'Could not read the session from the login response',
+        );
     }
     return { cookieValue, sid };
 };
