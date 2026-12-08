@@ -3976,11 +3976,12 @@ export class UnfurlService extends BaseService {
             );
         }
         const header = response.headers.get('set-cookie');
+        // Headers arrive before the login's last session write; the body follows it
+        const loginBody = (await response.json()) as Partial<{
+            status: string;
+            results: SessionUser;
+        }>;
         if (header === null) {
-            const loginBody = (await response.json()) as Partial<{
-                status: string;
-                results: SessionUser;
-            }>;
             throw new AuthorizationError(
                 `Cannot sign in user before taking screenshot:\n${
                     loginBody.results?.userUuid ?? ''

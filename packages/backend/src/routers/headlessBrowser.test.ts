@@ -429,17 +429,24 @@ describe('POST /api/v1/headless-browser/login', () => {
     });
 
     it('persists the deadline with the first authenticated write', async () => {
-        const set = vi.spyOn(store, 'set');
+        const writes: expressSession.SessionData[] = [];
+        const set = store.set.bind(store);
+        vi.spyOn(store, 'set').mockImplementation((sid, session, cb) => {
+            writes.push(JSON.parse(JSON.stringify(session)));
+            set(sid, session, cb);
+        });
         const loggedInAt = Date.now();
         await login(SA_USER_UUID);
 
-        expect(set).toHaveBeenCalled();
-        const [, session] = set.mock.calls[0];
-        expect(session.headlessExpiresAt).toBeGreaterThanOrEqual(
+        const [first] = writes;
+        expect(first.passport).toBeDefined();
+        expect(first.headlessExpiresAt).toBeGreaterThanOrEqual(
             loggedInAt + SESSION_MAX_AGE_MS,
         );
-        expect(session.headlessServiceAccount?.userUuid).toBe(SA_USER_UUID);
-        expect(session.passport).toBeDefined();
+        expect(new Date(first.cookie.expires!).getTime()).toBe(
+            first.headlessExpiresAt,
+        );
+        expect(first.headlessServiceAccount?.userUuid).toBe(SA_USER_UUID);
     });
 
     it('gives the session a short lifetime that requests do not extend', async () => {

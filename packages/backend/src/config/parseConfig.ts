@@ -142,9 +142,9 @@ export const getPositiveIntegerFromEnvironmentVariable = (
     return value;
 };
 
-// One render attempt: page load (150s) + ready wait and capture (up to the
-// screenshot timeout each), floored at 15 minutes.
-export const getDefaultHeadlessSessionMaxAgeMs = (
+// One render attempt: page load (150s) + grid, ready and capture waits (up to
+// the screenshot timeout each), floored at 15 minutes.
+const getDefaultHeadlessSessionMaxAgeMs = (
     screenshotTimeoutMs: number,
 ): number => Math.max(15 * 60_000, 150_000 + 3 * (screenshotTimeoutMs || 0));
 
