@@ -1912,6 +1912,42 @@ export class UnfurlService extends BaseService {
             }
         };
 
+        // Redirect hops are only observable here.
+        browserContext.on('request', (request) => {
+            let firstRequest = request.redirectedFrom();
+            if (firstRequest === null) {
+                return;
+            }
+            for (
+                let previous = firstRequest.redirectedFrom();
+                previous !== null;
+                previous = firstRequest.redirectedFrom()
+            ) {
+                firstRequest = previous;
+            }
+            if (
+                !URL.canParse(request.url()) ||
+                !URL.canParse(firstRequest.url())
+            ) {
+                return;
+            }
+            const requestUrl = new URL(request.url());
+            const firstUrl = new URL(firstRequest.url());
+            if (
+                isInternalLightdashUrl(requestUrl) ||
+                isInternalLightdashUrl(firstUrl)
+            ) {
+                return;
+            }
+            validatePublicHttpUrl(requestUrl.toString(), {
+                allowedProtocols: ['http:', 'https:'],
+            }).catch(() => {
+                this.logger.warn(
+                    `Headless browser request redirected to non-public origin: ${requestUrl.origin}, first requested origin: ${firstUrl.origin}`,
+                );
+            });
+        });
+
         await Promise.all([
             browserContext.route('**', async (route) => {
                 const requestUrl = new URL(route.request().url());
