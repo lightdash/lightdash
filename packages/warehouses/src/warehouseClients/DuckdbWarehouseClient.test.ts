@@ -20,6 +20,7 @@ import {
     type DuckdbParquetSource,
     type DuckdbS3Credentials,
 } from './DuckdbWarehouseClient';
+import { ducklakeKillSwitch } from './ducklakeKillSwitch';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 
 const CANARY_FILE_READ_SQL =
@@ -1427,6 +1428,9 @@ describe('DuckdbWarehouseClient', () => {
         });
 
         it('keeps DuckLake on its existing shared session strategy', async () => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
             createInstanceMock.mockResolvedValue(createSuccessfulInstance());
             const client = new DuckdbWarehouseClient({
                 type: WarehouseTypes.DUCKDB,
@@ -3983,6 +3987,12 @@ describe('DuckdbWarehouseClient', () => {
 
         const collectStatements = (runMock: Mock): string[] =>
             runMock.mock.calls.map((c) => c[0] as string);
+
+        beforeEach(() => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
+        });
 
         it('attaches a postgres-catalog + S3 DuckLake in the correct order', async () => {
             const runMock = captureRunMock();
