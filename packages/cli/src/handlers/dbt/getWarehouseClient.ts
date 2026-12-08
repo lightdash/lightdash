@@ -452,12 +452,19 @@ export default async function getWarehouseClient(
                 `> Creating new warehouse client to cache (${credentials.type})`,
             );
 
-            warehouseClient = warehouseClientFromCredentials({
-                ...credentials,
-                startOfWeek: isWeekDay(options.startOfWeek)
-                    ? options.startOfWeek
-                    : undefined,
-            });
+            // Runs on the user's own machine, with their own files and identity
+            warehouseClient = warehouseClientFromCredentials(
+                {
+                    ...credentials,
+                    startOfWeek: isWeekDay(options.startOfWeek)
+                        ? options.startOfWeek
+                        : undefined,
+                },
+                {
+                    allowDucklakeServerFiles: true,
+                    allowDucklakeAmbientCredentials: true,
+                },
+            );
 
             warehouseClientCache.set(cacheKey, {
                 warehouseClient,

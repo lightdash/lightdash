@@ -18,6 +18,7 @@ export const lightdashConfigMock: LightdashConfig = {
         },
         enableGroupSync: false,
         disablePasswordAuthentication: false,
+        firstAdminEmail: undefined,
         enableOidcLinking: false,
         enableOidcToEmailLinking: false,
         google: {
@@ -411,6 +412,7 @@ export const lightdashConfigMock: LightdashConfig = {
         internalLightdashHost: 'https://test.lightdash.cloud',
         internalLightdashHostIgnoreHttpsErrors: false,
         browserEndpoint: 'ws://headless-browser:3000',
+        connectHeaders: {},
         maxScreenshotRetries: 5,
         retryBaseDelayMs: 3000,
         screenshotTimeoutMs: 180000,
@@ -503,6 +505,8 @@ export const lightdashConfigMock: LightdashConfig = {
         },
     },
     warehouseClient: {
+        allowDucklakeServerFiles: false,
+        allowDucklakeAmbientCredentials: false,
         releaseSshTunnelOnScopeExit: true,
         resolveCompileCredentials: true,
         resolveDbtCloudPreviewCredentials: true,

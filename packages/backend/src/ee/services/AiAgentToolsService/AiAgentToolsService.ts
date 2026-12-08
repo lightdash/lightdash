@@ -350,6 +350,7 @@ type BoundResource = {
 export type AiAgentToolsRuntimeContext = {
     user: SessionUser;
     account: Account;
+    isEmbedActor: boolean;
     organizationUuid: string;
     projectUuid: string;
     source: AiAgentToolsSource;
@@ -1292,6 +1293,26 @@ export class AiAgentToolsService extends BaseService {
                 runtime.findFields,
             ),
         };
+    }
+
+    /** Tools reserved for a registered account acting directly. */
+    private async assertRegisteredToolActor(
+        context: AiAgentToolsRuntimeContext,
+        objectType: string,
+        action: string,
+        message: string,
+    ): Promise<void> {
+        if (context.isEmbedActor) {
+            await this.recordRefusal(
+                context,
+                objectType,
+                action,
+                'agent_scope',
+                'embed_actor_forbidden',
+            );
+            throw new ForbiddenError(message);
+        }
+        assertRegisteredAccount(context.account);
     }
 
     private recordRefusal(
@@ -2841,6 +2862,12 @@ export class AiAgentToolsService extends BaseService {
                 withTheme: themeSlug !== null,
             },
             async () => {
+                await this.assertRegisteredToolActor(
+                    context,
+                    'app',
+                    'create',
+                    'Data apps cannot be generated from an embedded AI agent thread.',
+                );
                 await this.assertThreadNotBound(
                     context,
                     'data_app',
@@ -3158,6 +3185,12 @@ export class AiAgentToolsService extends BaseService {
                 withTheme: themeSlug !== null,
             },
             async () => {
+                await this.assertRegisteredToolActor(
+                    context,
+                    'app',
+                    'update',
+                    'Data apps cannot be changed from an embedded AI agent thread.',
+                );
                 await this.assertThreadNotBound(
                     context,
                     'data_app',
@@ -5210,6 +5243,12 @@ export class AiAgentToolsService extends BaseService {
                 resourceUuidOrSlug: args.resourceUuidOrSlug,
             },
             async () => {
+                await this.assertRegisteredToolActor(
+                    context,
+                    'scheduler',
+                    'create',
+                    'Scheduled deliveries cannot be created from an embedded AI agent thread.',
+                );
                 const notFoundMessage = `${
                     args.resourceType === 'chart' ? 'Chart' : 'Dashboard'
                 } "${args.resourceUuidOrSlug}" was not found`;
@@ -7802,6 +7841,7 @@ export class AiAgentToolsService extends BaseService {
         const documents = results.data.filter(
             (item) =>
                 item.contentType === ContentType.DOCUMENT &&
+                (!context.isEmbedActor || item.space !== null) &&
                 (!verifiedOnly || item.verification !== null),
         );
         if (documents.length === 0) {
@@ -7898,7 +7938,11 @@ export class AiAgentToolsService extends BaseService {
         action: 'read' | 'create' | 'update',
     ): Promise<string | null> {
         if (document.spaceUuid === null) {
-            if (document.createdByUserUuid !== context.user.userUuid) {
+            // An embed shares its actor between viewers, so it has no personal Documents.
+            if (
+                context.isEmbedActor ||
+                document.createdByUserUuid !== context.user.userUuid
+            ) {
                 await this.recordRefusal(
                     context,
                     'document',
@@ -7996,6 +8040,18 @@ export class AiAgentToolsService extends BaseService {
         });
         if (context.source === 'ai_agent') {
             assertAgentKeepsDocumentMerges(content.charts, {});
+        }
+        if (input.spaceSlug === null && context.isEmbedActor) {
+            await this.recordRefusal(
+                context,
+                'document',
+                'create',
+                'agent_scope',
+                'personal_document_outside_agent_scope',
+            );
+            throw new ForbiddenError(
+                'Documents here need a Space. Save it to one of the writable spaces.',
+            );
         }
         const space =
             input.spaceSlug === null

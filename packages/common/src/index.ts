@@ -58,6 +58,7 @@ export {
     type ProjectAbilityProfile,
 } from './authorization/index';
 export * from './authorization/jwtAbility';
+export * from './authorization/embedActorAbility';
 export * from './authorization/embedPermissions';
 export * from './authorization/deployRefusal';
 export { getOrganizationMemberRolePermissions } from './authorization/organizationMemberAbility';

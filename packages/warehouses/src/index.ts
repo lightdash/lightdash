@@ -11,6 +11,7 @@ export {
     AnalyticsQueryError,
 } from './warehouseClients/AnalyticsQueryError';
 export * from './warehouseClients/duckdbEmbeddedBundle';
+export * from './warehouseClients/ducklakeKillSwitch';
 export { MotherduckInstanceCache } from './warehouseClients/MotherduckInstanceCache';
 export type { MotherduckCacheEvent } from './warehouseClients/MotherduckInstanceCache';
 export * from './warehouseClients/ListedDatabasesPostgresWarehouseClient';

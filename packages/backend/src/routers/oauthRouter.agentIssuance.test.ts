@@ -96,6 +96,10 @@ it('registered authorize and token handlers cannot issue an agent connection wit
                 'content-type': 'application/x-www-form-urlencoded',
                 'transfer-encoding': 'chunked',
             },
+            get: (name: string) =>
+                name.toLowerCase() === 'origin'
+                    ? new URL(service.getSiteUrl()).origin
+                    : undefined,
             query: attemptedBinding,
             body,
             user: { userId: 42, userUuid: 'user', organizationUuid: 'org' },

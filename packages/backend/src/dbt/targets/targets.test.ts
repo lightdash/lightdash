@@ -8,9 +8,14 @@ import {
     WarehouseTypes,
     type CreateWarehouseCredentials,
 } from '@lightdash/common';
+import {
+    DucklakeDisabledError,
+    ducklakeKillSwitch,
+} from '@lightdash/warehouses';
 import * as yaml from 'js-yaml';
 import { profileFromCredentials } from '../profiles';
 import { bigqueryTarget } from './bigquery';
+import { duckdbTarget } from './duckdb';
 import {
     bigqueryAdc,
     bigqueryOauthTarget,
@@ -50,7 +55,37 @@ describe('BigQuery workload identity dbt target', () => {
     );
 });
 
+describe('DuckLake dbt target kill switch', () => {
+    it('refuses DuckLake profiles with 503 when disabled', () => {
+        const ducklakeCase = targetCases.find(
+            ({ credentials }) =>
+                credentials.type === WarehouseTypes.DUCKDB &&
+                credentials.connectionType === DuckdbConnectionType.DUCKLAKE,
+        );
+        expect(ducklakeCase).toBeDefined();
+        const credentials = ducklakeCase?.credentials;
+        if (credentials?.type !== WarehouseTypes.DUCKDB) {
+            throw new Error('Expected a DuckLake target case');
+        }
+        expect(() =>
+            duckdbTarget(credentials, {
+                explicitCredentials: false,
+            }),
+        ).toThrow(DucklakeDisabledError);
+    });
+});
+
 describe('legacy dbt target characterisation', () => {
+    beforeEach(() => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it.each(targetCases)(
         '$name preserves the complete profile and environment',
         ({ credentials, target, environment }) => {

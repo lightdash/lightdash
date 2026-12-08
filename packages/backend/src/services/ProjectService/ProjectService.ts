@@ -17212,12 +17212,20 @@ export class ProjectService
                           )
                         : [];
 
-                const projectUuid =
-                    savedCharts[0]?.projectUuid ??
-                    composerSources[0]?.projectUuid;
-                if (projectUuid === undefined) {
+                const projectUuids = new Set(
+                    [...savedCharts, ...composerSources].map(
+                        (source) => source.projectUuid,
+                    ),
+                );
+                if (projectUuids.size === 0) {
                     return [];
                 }
+                if (projectUuids.size > 1) {
+                    throw new ParameterError(
+                        'Dashboard filter tiles must belong to one project',
+                    );
+                }
+                const [projectUuid] = projectUuids;
 
                 const savedChartsByUuid = new Map(
                     savedCharts.map((chart) => [chart.uuid, chart]),
@@ -17235,13 +17243,12 @@ export class ProjectService
                     ),
                     this.findExplores({
                         account,
-                        projectUuid, // TODO: route should be updated to be project/dashboard specific. For now we pick it from first chart as they all should be from the same project
+                        projectUuid,
                         exploreNames: uniq(
                             [...savedCharts, ...composerSources].flatMap(
                                 (chart) => chart.exploreNames,
                             ),
                         ),
-                        organizationUuid: account.organization.organizationUuid,
                         // A tile the viewer can't access offers no filters; the others still do.
                         omitDeniedExplores: true,
                     }),

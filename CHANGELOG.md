@@ -1,3 +1,130 @@
+# [3.551.0](https://github.com/lightdash/lightdash/compare/3.550.10...3.551.0) (2026-12-08)
+
+
+### Features
+
+* **backend:** require a headless browser token to render ([#34406](https://github.com/lightdash/lightdash/issues/34406)) ([14d4e30](https://github.com/lightdash/lightdash/commit/14d4e30af4f697b0ccd5772a15dd38fcb661119a))
+
+## [3.550.10](https://github.com/lightdash/lightdash/compare/3.550.9...3.550.10) (2026-12-08)
+
+
+### Bug Fixes
+
+* **embed:** limit embed actor operations ([#34407](https://github.com/lightdash/lightdash/issues/34407)) ([ef42303](https://github.com/lightdash/lightdash/commit/ef4230344af8bc78759790723addfb83d7a95864))
+
+## [3.550.9](https://github.com/lightdash/lightdash/compare/3.550.8...3.550.9) (2026-12-08)
+
+
+### Bug Fixes
+
+* **frontend:** stop project request loop after session expiry ([#34408](https://github.com/lightdash/lightdash/issues/34408)) ([714c41c](https://github.com/lightdash/lightdash/commit/714c41c1fd331eae30abb51a872d08f37d940a93))
+
+## [3.550.8](https://github.com/lightdash/lightdash/compare/3.550.7...3.550.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* **analytics:** spread nightly content sync and skip unchanged items ([#34404](https://github.com/lightdash/lightdash/issues/34404)) ([61c2739](https://github.com/lightdash/lightdash/commit/61c2739e2b6d4ba661c8c7e4a0d09cd5930fe993))
+
+## [3.550.7](https://github.com/lightdash/lightdash/compare/3.550.6...3.550.7) (2026-12-08)
+
+
+### Bug Fixes
+
+* **warehouses:** temporarily disable DuckLake connections ([#34405](https://github.com/lightdash/lightdash/issues/34405)) ([0764db3](https://github.com/lightdash/lightdash/commit/0764db384fab5523dae31f3d53c6bdf5fe6a48a0))
+
+## [3.550.6](https://github.com/lightdash/lightdash/compare/3.550.5...3.550.6) (2026-12-08)
+
+
+### Bug Fixes
+
+* **scheduler:** pause deliveries when their owner changes ([#34403](https://github.com/lightdash/lightdash/issues/34403)) ([0ef62db](https://github.com/lightdash/lightdash/commit/0ef62db08fb749eba0592888a3b238601111e0b2))
+
+## [3.550.5](https://github.com/lightdash/lightdash/compare/3.550.4...3.550.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* add sign-in methods only from account settings ([#34401](https://github.com/lightdash/lightdash/issues/34401)) ([e1c2334](https://github.com/lightdash/lightdash/commit/e1c2334e56738f0185d33d1175578caa22460dce))
+
+## [3.550.4](https://github.com/lightdash/lightdash/compare/3.550.3...3.550.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **backend:** use one project for dashboard available filters ([#34400](https://github.com/lightdash/lightdash/issues/34400)) ([a010d62](https://github.com/lightdash/lightdash/commit/a010d62498886de636e2bb5e75eeccf9f89aaba2))
+
+## [3.550.3](https://github.com/lightdash/lightdash/compare/3.550.2...3.550.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **backend:** explain a refused headless browser connection ([#34398](https://github.com/lightdash/lightdash/issues/34398)) ([94a02d7](https://github.com/lightdash/lightdash/commit/94a02d7970ab6ddcd6e001f3c32ccf19f2ee70d0))
+
+## [3.550.2](https://github.com/lightdash/lightdash/compare/3.550.1...3.550.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* update markdown tile handling ([#34392](https://github.com/lightdash/lightdash/issues/34392)) ([5154364](https://github.com/lightdash/lightdash/commit/5154364578f7c70fc5b68978ab370b488027c163))
+
+## [3.550.1](https://github.com/lightdash/lightdash/compare/3.550.0...3.550.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **oauth:** accept consent only from the authorization page ([#34391](https://github.com/lightdash/lightdash/issues/34391)) ([2685c26](https://github.com/lightdash/lightdash/commit/2685c265b5c2d765900e263ec0e244b8f461e946))
+
+# [3.550.0](https://github.com/lightdash/lightdash/compare/3.549.3...3.550.0) (2026-12-07)
+
+
+### Features
+
+* **auth:** limit the first organization to a configured admin email ([#34390](https://github.com/lightdash/lightdash/issues/34390)) ([a4dbf1a](https://github.com/lightdash/lightdash/commit/a4dbf1a4c0408f268c835fae5527db8b59ed4d5f))
+
+## [3.549.3](https://github.com/lightdash/lightdash/compare/3.549.2...3.549.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **backend:** disable headless browser rendering for image and PDF exports ([#34388](https://github.com/lightdash/lightdash/issues/34388)) ([34f6896](https://github.com/lightdash/lightdash/commit/34f689686676a14e384fc9d2e7b75d66174ce4f6))
+* **frontend:** cancel leftover timers before test env teardown ([#34386](https://github.com/lightdash/lightdash/issues/34386)) ([abb8d5d](https://github.com/lightdash/lightdash/commit/abb8d5d0b338cc04e0c30fd37adb395b2ed79ac0))
+
+## [3.549.2](https://github.com/lightdash/lightdash/compare/3.549.1...3.549.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **warehouses:** tighten DuckLake connection settings ([#34384](https://github.com/lightdash/lightdash/issues/34384)) ([7c661ac](https://github.com/lightdash/lightdash/commit/7c661aca8c67a3fb133517367b01c9b1e46fa28e))
+
+## [3.549.1](https://github.com/lightdash/lightdash/compare/3.549.0...3.549.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **duckdb:** restrict user SQL to listed functions ([#34383](https://github.com/lightdash/lightdash/issues/34383)) ([8c6c1a7](https://github.com/lightdash/lightdash/commit/8c6c1a7902170318dd82b40fe863c600334eb046))
+
+# [3.549.0](https://github.com/lightdash/lightdash/compare/3.548.1...3.549.0) (2026-12-07)
+
+
+### Features
+
+* block personal email sign-up by default in Cloud ([#34382](https://github.com/lightdash/lightdash/issues/34382)) ([ee023ce](https://github.com/lightdash/lightdash/commit/ee023ce762ce58edcb350eae4d0cd5d7b5320d52))
+
+## [3.548.1](https://github.com/lightdash/lightdash/compare/3.548.0...3.548.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **clickhouse:** build the connection URL from a validated host and port ([#34363](https://github.com/lightdash/lightdash/issues/34363)) ([1e451d3](https://github.com/lightdash/lightdash/commit/1e451d30c0991fab34952721181542540eaed5cd))
+
+# [3.548.0](https://github.com/lightdash/lightdash/compare/3.547.5...3.548.0) (2026-12-07)
+
+
+### Features
+
+* add flag to block personal email self-serve sign-up ([#34380](https://github.com/lightdash/lightdash/issues/34380)) ([80310f8](https://github.com/lightdash/lightdash/commit/80310f833bb26ff056b60162bd7f006419271596))
+
 ## [3.547.5](https://github.com/lightdash/lightdash/compare/3.547.4...3.547.5) (2026-12-07)
 
 

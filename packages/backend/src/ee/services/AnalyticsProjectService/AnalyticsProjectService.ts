@@ -70,7 +70,12 @@ import type { ProjectHomepageModel } from '../../models/ProjectHomepageModel';
 import type { AiAgentService } from '../AiAgentService/AiAgentService';
 import { type AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import { analyticsAgent } from './analyticsAgent';
-import { getAnalyticsContentHash } from './analyticsContentHash';
+import {
+    getAnalyticsContentHash,
+    getAnalyticsItemHash,
+    parseInstalledAnalyticsContent,
+    type InstalledAnalyticsContent,
+} from './analyticsContentHash';
 import { analyticsHomepage } from './analyticsHomepage';
 import {
     getManagedAdoptionAppCode,
@@ -180,6 +185,12 @@ const expectedModelCounts = memoize(() =>
 );
 
 const bundleSnapshotSlug = 'managed-content';
+const incompleteSnapshotHash = 'incomplete';
+export const syncSpreadMs = 2 * 60 * 60 * 1000;
+// Stable per organization, so each instance syncs at the same predictable time.
+export const getSyncOffsetMs = (organizationUuid: string): number =>
+    createHash('sha256').update(organizationUuid).digest().readUIntBE(0, 6) %
+    syncSpreadMs;
 const contentHash = memoize(() =>
     getAnalyticsContentHash(
         createAnalyticsExplores(),
@@ -663,6 +674,20 @@ export class AnalyticsProjectService extends BaseService {
                     await this.findAnalyticsProject(organizationUuid);
                 if (!project)
                     throw new NotFoundError('Analytics project not found');
+                const previous = parseInstalledAnalyticsContent(
+                    (
+                        await this.dependencies.contentAsCodeSnapshotModel.get(
+                            project.projectUuid,
+                            ANALYTICS_BUNDLE_SNAPSHOT_TYPE,
+                            bundleSnapshotSlug,
+                        )
+                    )?.snapshot,
+                );
+                const installed: InstalledAnalyticsContent = {
+                    charts: {},
+                    dashboards: {},
+                };
+                const liveChartSlugs = new Set<string>();
                 // The org lock serializes syncs; interrupted uploads are retryable.
                 /* eslint-disable no-await-in-loop */
                 for (const { dashboard, charts } of analyticsContentAsCode) {
@@ -684,6 +709,9 @@ export class AnalyticsProjectService extends BaseService {
                             throw new ConflictError(
                                 `Chart slug ${chart.slug} belongs to content outside its managed dashboard`,
                             );
+                        }
+                        if (existing && !existing.deletedAt) {
+                            liveChartSlugs.add(chart.slug);
                         }
                     }
                 }
@@ -803,22 +831,38 @@ export class AnalyticsProjectService extends BaseService {
                                 );
                         }
                     });
+                    let uploadedCharts = 0;
                     for (const [
                         index,
                         chart,
                     ] of libraryCharts.charts.entries()) {
-                        const upload = (content: ChartAsCode) =>
-                            this.dependencies.coderService.upsertChart(
+                        const upload = async (content: ChartAsCode) => {
+                            const chartContent = { ...content, spaceSlug };
+                            await this.dependencies.coderService.upsertChart(
                                 user,
                                 project.projectUuid,
                                 content.slug,
-                                { ...content, spaceSlug },
+                                chartContent,
                                 options,
                             );
+                            installed.charts[content.slug] =
+                                getAnalyticsItemHash(chartContent);
+                        };
                         const fallback = charts[index];
-                        if (chart === fallback) {
+                        const chartHash = getAnalyticsItemHash({
+                            ...chart,
+                            spaceSlug,
+                        });
+                        if (
+                            liveChartSlugs.has(chart.slug) &&
+                            previous.charts[chart.slug] === chartHash
+                        ) {
+                            installed.charts[chart.slug] = chartHash;
+                        } else if (chart === fallback) {
+                            uploadedCharts += 1;
                             await upload(chart);
                         } else {
+                            uploadedCharts += 1;
                             try {
                                 await upload(chart);
                             } catch (error) {
@@ -838,13 +882,28 @@ export class AnalyticsProjectService extends BaseService {
                             }
                         }
                     }
-                    await this.dependencies.coderService.upsertDashboard(
-                        user,
-                        project.projectUuid,
-                        dashboard.slug,
-                        dashboardContent,
-                        options,
-                    );
+                    const dashboardHash =
+                        getAnalyticsItemHash(dashboardContent);
+                    const dashboardIsCurrent =
+                        !!existingDashboard &&
+                        uploadedCharts === 0 &&
+                        previous.dashboards[dashboard.slug] === dashboardHash &&
+                        (
+                            await this.dependencies.contentVerificationModel.getByContentUuids(
+                                ContentType.DASHBOARD,
+                                [existingDashboard.uuid],
+                            )
+                        ).has(existingDashboard.uuid);
+                    if (!dashboardIsCurrent) {
+                        await this.dependencies.coderService.upsertDashboard(
+                            user,
+                            project.projectUuid,
+                            dashboard.slug,
+                            dashboardContent,
+                            options,
+                        );
+                    }
+                    installed.dashboards[dashboard.slug] = dashboardHash;
                 }
                 /* eslint-enable no-await-in-loop */
                 if (
@@ -898,18 +957,19 @@ export class AnalyticsProjectService extends BaseService {
                     return null;
                 });
                 // The content is marked current only when nothing retired is left behind. Otherwise the
-                // next sync sees it as out of date and tries the removal again.
-                if (retired && retired.failed.length === 0) {
-                    await this.dependencies.contentAsCodeSnapshotModel.upsert({
-                        projectUuid: project.projectUuid,
-                        contentType: ANALYTICS_BUNDLE_SNAPSHOT_TYPE,
-                        slug: bundleSnapshotSlug,
-                        snapshot: {},
-                        snapshotHash: contentHash(),
-                        appliedByUserUuid: user.userUuid,
-                        filePath: null,
-                    });
-                }
+                // next sync sees it as out of date and tries the removal again, skipping uploaded items.
+                await this.dependencies.contentAsCodeSnapshotModel.upsert({
+                    projectUuid: project.projectUuid,
+                    contentType: ANALYTICS_BUNDLE_SNAPSHOT_TYPE,
+                    slug: bundleSnapshotSlug,
+                    snapshot: installed,
+                    snapshotHash:
+                        retired && retired.failed.length === 0
+                            ? contentHash()
+                            : incompleteSnapshotHash,
+                    appliedByUserUuid: user.userUuid,
+                    filePath: null,
+                });
                 await this.syncAdoptionApp(user, project.projectUuid).catch(
                     (error: unknown) => {
                         this.logger.warn(
@@ -969,8 +1029,13 @@ export class AnalyticsProjectService extends BaseService {
         for await (const organization of this.dependencies.usageDimensionsModel.getOrganizations(
             organizationUuid ?? undefined,
         )) {
+            // Compaction finishes at about the same time on every instance, which may share a database.
             await this.dependencies.schedulerClient.scheduleAnalyticsContentSync(
                 { organizationUuid: organization.organization_uuid },
+                new Date(
+                    Date.now() +
+                        getSyncOffsetMs(organization.organization_uuid),
+                ),
             );
         }
     }

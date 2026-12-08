@@ -208,13 +208,16 @@ describe('analytics content scheduling', () => {
     );
 
     it('queues one retryable content update per organization', async () => {
-        await makeClient(true).scheduleAnalyticsContentSync({
-            organizationUuid: ORG_UUID,
-        });
+        const runAt = new Date('2026-12-08T01:12:00Z');
+        await makeClient(true).scheduleAnalyticsContentSync(
+            { organizationUuid: ORG_UUID },
+            runAt,
+        );
         expect(graphileAddJob).toHaveBeenCalledExactlyOnceWith(
             SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT,
             { organizationUuid: ORG_UUID },
             {
+                runAt,
                 queueName: 'analytics-content-sync',
                 jobKey: `analytics-content-sync:${ORG_UUID}`,
                 jobKeyMode: 'preserve_run_at',

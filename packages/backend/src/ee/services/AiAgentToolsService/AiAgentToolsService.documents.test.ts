@@ -95,6 +95,7 @@ const account = {
 const setup = (
     spaceAccess: string[] | null = null,
     readOnlySpaceUuids: string[] = [],
+    isEmbedActor = false,
 ) => {
     const documentService = {
         get: vi.fn().mockResolvedValue(document),
@@ -160,6 +161,7 @@ const setup = (
     const context: AiAgentToolsRuntimeContext & { source: 'mcp' } = {
         user: { userUuid: 'user' } as SessionUser,
         account,
+        isEmbedActor,
         projectUuid,
         organizationUuid: document.organizationUuid,
         source: 'mcp',
@@ -1310,6 +1312,35 @@ describe('MCP Document runtime', () => {
                 { name: 'Renamed' },
                 { allowedSpaceUuids: [spaceUuid], change: { source: 'mcp' } },
             );
+        });
+
+        test('are out of reach for an embed actor, even its own', async () => {
+            const { runtime, documentService } = setup([spaceUuid], [], true);
+            documentService.getBySlug.mockResolvedValue(personal);
+
+            await expect(
+                runtime.createDocumentContent({ ...content, spaceSlug: null }),
+            ).rejects.toThrow(ForbiddenError);
+            expect(documentService.create).not.toHaveBeenCalled();
+            await expect(
+                runtime.readDocumentContent(personal.slug, null),
+            ).rejects.toThrow(NotFoundError);
+            await expect(
+                runtime.editDocumentContent(personal.slug, {
+                    type: 'content',
+                    baseVersionUuid: versionUuid,
+                    markdown: '# Revised',
+                    charts: {},
+                }),
+            ).rejects.toThrow(NotFoundError);
+            expect(documentService.updateContent).not.toHaveBeenCalled();
+        });
+
+        test('an embed actor still creates Documents in a Space', async () => {
+            const { runtime, documentService } = setup([spaceUuid], [], true);
+
+            await runtime.createDocumentContent(content);
+            expect(documentService.create).toHaveBeenCalled();
         });
 
         test('only personal Documents can be saved to a Space', async () => {

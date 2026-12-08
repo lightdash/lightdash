@@ -5,7 +5,6 @@ import {
     SEED_ORG_1_VIEWER,
     SEED_ORG_2_ADMIN,
     SEED_PROJECT,
-    type ApiReassignSchedulerOwnerResponse,
     type ApiReassignUserSchedulersResponse,
     type ApiSchedulersResponse,
     type ApiUserSchedulersSummaryResponse,
@@ -19,7 +18,7 @@ import {
     type UpdateSchedulerAndTargetsWithoutId,
 } from '@lightdash/common';
 import type { ApiClient } from '../helpers/api-client';
-import { login, loginAsEditor, loginAsViewer } from '../helpers/auth';
+import { login, loginAsViewer } from '../helpers/auth';
 
 const apiUrl = '/api/v1';
 
@@ -307,234 +306,27 @@ describe('Lightdash scheduler endpoints', () => {
         const projectUuid = SEED_PROJECT.project_uuid;
 
         describe('Reassign specific schedulers - /reassign-owner', () => {
-            describe('Success cases by scheduler type', () => {
-                let schedulerUuid: string;
+            let schedulerUuid: string;
 
-                afterEach(async () => {
-                    const adminClient = await login();
-                    if (schedulerUuid) {
-                        await deleteScheduler(adminClient, schedulerUuid);
-                    }
-                });
-
-                it('Should reassign standalone chart scheduler', async () => {
-                    schedulerUuid = await createChartScheduler(admin);
-
-                    const response =
-                        await admin.patch<ApiReassignSchedulerOwnerResponse>(
-                            `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                            {
-                                schedulerUuids: [schedulerUuid],
-                                newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                            },
-                        );
-                    expect(response.status).toBe(200);
-                    expect(response.body.results).toHaveLength(1);
-                    expect(response.body.results[0].schedulerUuid).toBe(
-                        schedulerUuid,
-                    );
-                    expect(response.body.results[0].createdBy).toBe(
-                        SEED_ORG_1_EDITOR.user_uuid,
-                    );
-                    expect(response.body.results[0].savedChartUuid).not.toBe(
-                        null,
-                    );
-                    expect(response.body.results[0].dashboardUuid).toBe(null);
-                });
-
-                it('Should reassign dashboard scheduler', async () => {
-                    schedulerUuid = await createDashboardScheduler(admin);
-
-                    const response =
-                        await admin.patch<ApiReassignSchedulerOwnerResponse>(
-                            `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                            {
-                                schedulerUuids: [schedulerUuid],
-                                newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                            },
-                        );
-                    expect(response.status).toBe(200);
-                    expect(response.body.results).toHaveLength(1);
-                    expect(response.body.results[0].schedulerUuid).toBe(
-                        schedulerUuid,
-                    );
-                    expect(response.body.results[0].createdBy).toBe(
-                        SEED_ORG_1_EDITOR.user_uuid,
-                    );
-                    expect(response.body.results[0].dashboardUuid).not.toBe(
-                        null,
-                    );
-                    expect(response.body.results[0].savedChartUuid).toBe(null);
-                });
-
-                it('Should reassign chart-in-dashboard scheduler', async () => {
-                    schedulerUuid =
-                        await createChartInDashboardScheduler(admin);
-
-                    const response =
-                        await admin.patch<ApiReassignSchedulerOwnerResponse>(
-                            `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                            {
-                                schedulerUuids: [schedulerUuid],
-                                newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                            },
-                        );
-                    expect(response.status).toBe(200);
-                    expect(response.body.results).toHaveLength(1);
-                    expect(response.body.results[0].schedulerUuid).toBe(
-                        schedulerUuid,
-                    );
-                    expect(response.body.results[0].createdBy).toBe(
-                        SEED_ORG_1_EDITOR.user_uuid,
-                    );
-                    expect(response.body.results[0].savedChartUuid).not.toBe(
-                        null,
-                    );
-                    expect(response.body.results[0].dashboardUuid).toBe(null);
-                });
+            afterEach(async () => {
+                const adminClient = await login();
+                if (schedulerUuid) {
+                    await deleteScheduler(adminClient, schedulerUuid);
+                }
             });
 
-            describe('Permission tests', () => {
-                let schedulerUuid: string;
+            it('Should reject as admin', async () => {
+                schedulerUuid = await createChartScheduler(admin);
 
-                afterEach(async () => {
-                    const adminClient = await login();
-                    if (schedulerUuid) {
-                        await deleteScheduler(adminClient, schedulerUuid);
-                    }
-                });
-
-                it('Should succeed as admin', async () => {
-                    schedulerUuid = await createChartScheduler(admin);
-
-                    const response =
-                        await admin.patch<ApiReassignSchedulerOwnerResponse>(
-                            `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                            {
-                                schedulerUuids: [schedulerUuid],
-                                newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                            },
-                        );
-                    expect(response.status).toBe(200);
-                    expect(response.body.results).toHaveLength(1);
-                    expect(response.body.results[0].createdBy).toBe(
-                        SEED_ORG_1_EDITOR.user_uuid,
-                    );
-                });
-
-                it('Should succeed as editor when they own the scheduler', async () => {
-                    const editor = await loginAsEditor();
-                    schedulerUuid = await createChartScheduler(editor);
-
-                    const response =
-                        await editor.patch<ApiReassignSchedulerOwnerResponse>(
-                            `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                            {
-                                schedulerUuids: [schedulerUuid],
-                                newOwnerUserUuid: SEED_ORG_1_ADMIN.user_uuid,
-                            },
-                        );
-                    expect(response.status).toBe(200);
-                    expect(response.body.results).toHaveLength(1);
-                    expect(response.body.results[0].createdBy).toBe(
-                        SEED_ORG_1_ADMIN.user_uuid,
-                    );
-                });
-
-                it('Should fail as editor when they do not own the scheduler', async () => {
-                    schedulerUuid = await createChartScheduler(admin);
-
-                    const editor = await loginAsEditor();
-                    const response = await editor.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [schedulerUuid],
-                            newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(403);
-                });
-
-                it('Should fail as viewer', async () => {
-                    schedulerUuid = await createChartScheduler(admin);
-
-                    const viewer = await loginAsViewer();
-                    const response = await viewer.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [schedulerUuid],
-                            newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(403);
-                });
-            });
-
-            describe('Validation errors', () => {
-                let schedulerUuid: string;
-
-                beforeEach(async () => {
-                    schedulerUuid = await createChartScheduler(admin);
-                });
-
-                afterEach(async () => {
-                    const adminClient = await login();
-                    if (schedulerUuid) {
-                        await deleteScheduler(adminClient, schedulerUuid);
-                    }
-                });
-
-                it('Should fail when scheduler not found', async () => {
-                    const response = await admin.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [
-                                '00000000-0000-0000-0000-000000000000',
-                            ],
-                            newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(404);
-                });
-
-                it('Should fail when new owner not in org', async () => {
-                    const response = await admin.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [schedulerUuid],
-                            newOwnerUserUuid: SEED_ORG_2_ADMIN.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(404);
-                });
-
-                it('Should fail when new owner is viewer', async () => {
-                    const response = await admin.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [schedulerUuid],
-                            newOwnerUserUuid: SEED_ORG_1_VIEWER.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(403);
-                });
-
-                it('Should fail when schedulerUuids empty', async () => {
-                    const response = await admin.patch(
-                        `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
-                        {
-                            schedulerUuids: [],
-                            newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
-                        },
-                        { failOnStatusCode: false },
-                    );
-                    expect(response.status).toBe(400);
-                });
+                const response = await admin.patch(
+                    `${apiUrl}/schedulers/${projectUuid}/reassign-owner`,
+                    {
+                        schedulerUuids: [schedulerUuid],
+                        newOwnerUserUuid: SEED_ORG_1_EDITOR.user_uuid,
+                    },
+                    { failOnStatusCode: false },
+                );
+                expect(response.status).toBe(403);
             });
         });
 

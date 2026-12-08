@@ -105,6 +105,8 @@ export class FeatureFlagModel {
                 this.getMobileAppAccessEnabled.bind(this),
             [FeatureFlags.AiThreadImages]:
                 this.getAiThreadImagesEnabled.bind(this),
+            [FeatureFlags.BlockPersonalEmailSignup]:
+                this.getBlockPersonalEmailSignupEnabled.bind(this),
             // A live source integration is on until a flag says otherwise.
             ...Object.fromEntries(
                 [...LIVE_SOURCE_FEATURE_FLAGS].map((flagId) => [
@@ -247,6 +249,18 @@ export class FeatureFlagModel {
             return { id: args.featureFlagId, enabled: false };
         }
         return this.getWithEnvFallback(args, false, options);
+    }
+
+    // On by default in Lightdash Cloud, off when self-hosted; a stored flag wins.
+    private async getBlockPersonalEmailSignupEnabled(
+        args: FeatureFlagLogicArgs,
+        options: FeatureFlagQueryOptions = {},
+    ): Promise<FeatureFlag> {
+        return this.getWithEnvFallback(
+            args,
+            this.lightdashConfig.lightdashCloudInstance !== undefined,
+            options,
+        );
     }
 
     // DB value (user override → org override → flag default) wins. Falls

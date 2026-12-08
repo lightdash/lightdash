@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     ForbiddenError,
     LightdashInstallType,
+    LightdashMode,
     OrganizationMemberRole,
     ProjectMemberRole,
     type PossibleAbilities,
@@ -11,6 +12,7 @@ import * as Sentry from '@sentry/node';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
 import { buildAccount } from '../../auth/account/account.mock';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import { type LightdashConfig } from '../../config/parseConfig';
 import Logger from '../../logging/logger';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from '../../models/GroupsModel';
@@ -87,9 +89,10 @@ const rolesModel = {
 describe('organization service', () => {
     const buildOrganizationService = (
         onOrganizationCreated?: OrganizationServiceArguments['onOrganizationCreated'],
+        lightdashConfig: LightdashConfig = lightdashConfigMock,
     ) =>
         new OrganizationService({
-            lightdashConfig: lightdashConfigMock,
+            lightdashConfig,
             analytics: analyticsMock,
             organizationModel:
                 organizationModel as unknown as OrganizationModel,
@@ -579,6 +582,110 @@ describe('organization service', () => {
                     ability: memberAbility,
                 }),
             ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+    });
+
+    describe('createAndJoinOrg on an instance with no organization', () => {
+        const configWith = (
+            mode: LightdashMode,
+            firstAdminEmail?: string,
+            smtp?: LightdashConfig['smtp'],
+        ): LightdashConfig => ({
+            ...lightdashConfigMock,
+            mode,
+            auth: { ...lightdashConfigMock.auth, firstAdminEmail },
+            smtp,
+        });
+        const smtp = {} as LightdashConfig['smtp'];
+        const newUser = (email: string, isEmailVerified: boolean) => ({
+            ...user,
+            organizationUuid: undefined,
+            email,
+            isEmailVerified,
+        });
+
+        afterEach(() => {
+            vi.clearAllMocks();
+        });
+
+        it('refuses on Cloud when no first admin is set', async () => {
+            await expect(
+                buildOrganizationService(
+                    undefined,
+                    configWith(LightdashMode.CLOUD_BETA),
+                ).createAndJoinOrg(newUser('admin@acme.com', true), {
+                    name: 'Acme',
+                }),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(organizationModel.create).not.toHaveBeenCalled();
+        });
+
+        it('refuses an email that is not the first admin', async () => {
+            await expect(
+                buildOrganizationService(
+                    undefined,
+                    configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com'),
+                ).createAndJoinOrg(newUser('someone@acme.com', true), {
+                    name: 'Acme',
+                }),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(organizationModel.create).not.toHaveBeenCalled();
+        });
+
+        it('creates the organization for the first admin', async () => {
+            await buildOrganizationService(
+                undefined,
+                configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com'),
+            ).createAndJoinOrg(newUser('Admin@Acme.com', false), {
+                name: 'Acme',
+            });
+            expect(organizationModel.create).toHaveBeenCalledWith({
+                name: 'Acme',
+            });
+        });
+
+        it('requires a verified email for the first admin when email is configured', async () => {
+            const service = buildOrganizationService(
+                undefined,
+                configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com', smtp),
+            );
+
+            await expect(
+                service.createAndJoinOrg(newUser('admin@acme.com', false), {
+                    name: 'Acme',
+                }),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(organizationModel.create).not.toHaveBeenCalled();
+
+            await service.createAndJoinOrg(newUser('admin@acme.com', true), {
+                name: 'Acme',
+            });
+            expect(organizationModel.create).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps first-visitor setup on self-hosted without a first admin', async () => {
+            await buildOrganizationService(
+                undefined,
+                configWith(LightdashMode.DEFAULT),
+            ).createAndJoinOrg(newUser('someone@example.com', false), {
+                name: 'Acme',
+            });
+            expect(organizationModel.create).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps refusing a second organization on a single-org instance', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            userModel.hasUsers.mockResolvedValueOnce(true);
+
+            await expect(
+                buildOrganizationService(
+                    undefined,
+                    configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com'),
+                ).createAndJoinOrg(newUser('admin@acme.com', true), {
+                    name: 'Acme',
+                }),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(organizationModel.create).not.toHaveBeenCalled();
         });
     });
 });

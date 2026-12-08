@@ -16,6 +16,7 @@ import {
 import { URL } from 'url';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 
 // The typings declare the claim as 'true' | 'false' but Google's userinfo sends a boolean
 const parseEmailVerifiedClaim = (claim: unknown): boolean | undefined => {
@@ -116,6 +117,12 @@ export const googleStrategyVerify = async (
             {
                 ip: (req as express.Request).ip,
                 userAgent: (req as express.Request).get('user-agent'),
+            },
+            {
+                linkIntentConfirmed: consumeOpenIdLinkIntent(
+                    req,
+                    OpenIdIdentityIssuerType.GOOGLE,
+                ),
             },
         );
 

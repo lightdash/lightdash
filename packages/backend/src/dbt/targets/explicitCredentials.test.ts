@@ -1,4 +1,5 @@
 import { type CreateWarehouseCredentials } from '@lightdash/common';
+import { ducklakeKillSwitch } from '@lightdash/warehouses';
 import * as yaml from 'js-yaml';
 import path from 'path';
 import { toDbtTarget } from './index';
@@ -10,6 +11,16 @@ const caBundleDir = path.dirname(
 );
 
 describe('explicit dbt credential policy', () => {
+    beforeEach(() => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it.each([false, true])(
         'preserves the unsupported warehouse error with explicit credentials %s',
         (explicitCredentials) => {

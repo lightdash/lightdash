@@ -331,6 +331,74 @@ export class SchedulerService extends BaseService {
         }
     }
 
+    // Deliveries run as their owner, so only an org admin may hand one to another user
+    private assertCanAssignSchedulerOwner(
+        user: SessionUser,
+        auditedAbility: ReturnType<BaseService['createAuditedAbility']>,
+        organizationUuid: string,
+        newOwnerUserUuid: string,
+    ): void {
+        if (newOwnerUserUuid === user.userUuid) {
+            return;
+        }
+        if (user.serviceAccount) {
+            throw new ForbiddenError(
+                'Service accounts cannot reassign scheduled deliveries to another user',
+            );
+        }
+        if (
+            auditedAbility.cannot(
+                'manage',
+                subject('Organization', {
+                    organizationUuid,
+                    metadata: { newOwnerUserUuid },
+                }),
+            )
+        ) {
+            throw new ForbiddenError(
+                'Only organization admins can reassign scheduled deliveries to another user',
+            );
+        }
+    }
+
+    private async notifyNewSchedulerOwner(
+        assigningUser: SessionUser,
+        newOwner: SessionUser,
+        schedulerCount: number,
+    ): Promise<void> {
+        if (
+            assigningUser.userUuid === newOwner.userUuid ||
+            schedulerCount === 0
+        ) {
+            return;
+        }
+        try {
+            if (!this.emailClient.canSendEmail() || !newOwner.email) {
+                this.logger.info(
+                    'Skipping new scheduler owner notification: no email transporter or recipient email',
+                    { newOwnerUserUuid: newOwner.userUuid },
+                );
+                return;
+            }
+            const assignedBy =
+                `${assigningUser.firstName} ${assigningUser.lastName}`.trim();
+            const title = 'You now own scheduled deliveries';
+            const deliveries = `${schedulerCount} scheduled ${schedulerCount === 1 ? 'delivery' : 'deliveries'}`;
+            const intro = `${assignedBy} made you the owner of ${deliveries}. They are paused because they will run with your access. Check the recipients of each delivery in your scheduled deliveries, then turn it on. If you did not expect this, contact an organization admin.`;
+            await this.emailClient.sendGenericNotificationEmail(
+                [newOwner.email],
+                title,
+                title,
+                intro,
+            );
+        } catch (error) {
+            this.logger.error(
+                `Failed to notify new scheduler owner ${newOwner.userUuid}`,
+                { error },
+            );
+        }
+    }
+
     private async checkUserCanUpdateSchedulerResource(
         user: SessionUser,
         schedulerUuid: string,
@@ -1313,6 +1381,7 @@ export class SchedulerService extends BaseService {
         return scheduler;
     }
 
+    // Not reachable over the API while the controller rejects reassignment
     async reassignSchedulerOwner(
         user: SessionUser,
         projectUuid: string,
@@ -1352,6 +1421,12 @@ export class SchedulerService extends BaseService {
         // Check user has manage:ScheduledDeliveries permission for each scheduler
         // Admins can manage all schedulers, editors can only manage their own
         const auditedAbility = this.createAuditedAbility(user);
+        this.assertCanAssignSchedulerOwner(
+            user,
+            auditedAbility,
+            organizationUuid,
+            newOwnerUserUuid,
+        );
         for (const scheduler of schedulers) {
             if (
                 auditedAbility.cannot(
@@ -1411,6 +1486,10 @@ export class SchedulerService extends BaseService {
             throw new NotFoundError(
                 'New owner not found or not a member of the organization',
             );
+        }
+
+        if (!newOwner.isActive) {
+            throw new ForbiddenError('New owner must be an active user');
         }
 
         if (
@@ -1481,6 +1560,17 @@ export class SchedulerService extends BaseService {
                 newOwnerUserUuid,
             },
         });
+        this.logger.info('Scheduled deliveries reassigned', {
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuid,
+            schedulerUuids,
+            previousOwnerUserUuids: [
+                ...new Set(schedulers.map((s) => s.createdBy)),
+            ],
+            newOwnerUserUuid,
+        });
+        await this.notifyNewSchedulerOwner(user, newOwner, schedulers.length);
 
         return updatedSchedulers;
     }
@@ -2384,6 +2474,13 @@ export class SchedulerService extends BaseService {
         }
 
         const { organizationUuid } = user;
+        const auditedAbility = this.createAuditedAbility(user);
+        this.assertCanAssignSchedulerOwner(
+            user,
+            auditedAbility,
+            organizationUuid,
+            newOwnerUserUuid,
+        );
 
         // Validate fromUser exists and is in the same organization
         try {
@@ -2409,7 +2506,6 @@ export class SchedulerService extends BaseService {
         }
 
         // Check calling user has manage:ScheduledDeliveries permission on ALL projects
-        const auditedAbility = this.createAuditedAbility(user);
         const projectsUserCannotManage: string[] = [];
         for (const project of summary.byProject) {
             if (
@@ -2459,6 +2555,10 @@ export class SchedulerService extends BaseService {
             throw new NotFoundError(
                 'New owner not found or not a member of the organization',
             );
+        }
+
+        if (!newOwner.isActive) {
+            throw new ForbiddenError('New owner must be an active user');
         }
 
         // Validate new owner has create:ScheduledDeliveries permission in ALL projects
@@ -2524,6 +2624,15 @@ export class SchedulerService extends BaseService {
                 projectCount: summary.byProject.length,
             },
         });
+        this.logger.info('Scheduled deliveries reassigned', {
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuids: validatedProjectUuids,
+            previousOwnerUserUuids: [fromUserUuid],
+            newOwnerUserUuid,
+            reassignedCount,
+        });
+        await this.notifyNewSchedulerOwner(user, newOwner, reassignedCount);
 
         return { reassignedCount };
     }

@@ -19,6 +19,7 @@ import {
     CustomDimensionType,
     CustomFormatType,
     CustomSqlQueryForbiddenError,
+    DashboardTileTypes,
     DatabricksAuthenticationType,
     DatabricksTokenError,
     DateGranularity,
@@ -377,6 +378,9 @@ vi.mock('worker_threads', async () => {
 });
 
 vi.mock('@lightdash/warehouses', async (importOriginal) => ({
+    assertDucklakeEnabled: (
+        await importOriginal<typeof import('@lightdash/warehouses')>()
+    ).assertDucklakeEnabled,
     canConnectToPostgresDatabaseName: (
         await importOriginal<typeof import('@lightdash/warehouses')>()
     ).canConnectToPostgresDatabaseName,
@@ -21813,6 +21817,120 @@ describe('dashboard available filters', () => {
             'tile-plain': [0],
         });
     });
+
+    describe('tiles from another project', () => {
+        const orgViewerAccount = {
+            ...account,
+            user: {
+                ...account.user,
+                ability: new Ability<PossibleAbilities>([
+                    {
+                        subject: 'Project',
+                        action: 'view',
+                        conditions: {
+                            organizationUuid:
+                                account.organization.organizationUuid,
+                        },
+                    },
+                    {
+                        subject: 'SavedChart',
+                        action: 'view',
+                        conditions: {
+                            organizationUuid:
+                                account.organization.organizationUuid,
+                        },
+                    },
+                ]),
+            },
+        } as typeof account;
+        const foreignChart = {
+            uuid: 'foreign-chart',
+            name: 'Foreign chart',
+            tableName: validExplore.name,
+            exploreNames: [validExplore.name],
+            projectUuid: 'foreign-project',
+            spaceUuid: 'foreign-space',
+            dashboardUuid: null,
+            mergeSources: null,
+            customSqlDimensions: [],
+        };
+        beforeEach(() => {
+            vi.mocked(projectModel.findExploresFromCache).mockClear();
+        });
+        const getService = () =>
+            getMockedProjectService(lightdashConfigWithGoogleOAuthMock, {
+                spacePermissionService: {
+                    resolveAccessBatch: vi.fn().mockResolvedValue([
+                        {
+                            target: {
+                                type: 'chart',
+                                chartUuid: foreignChart.uuid,
+                            },
+                            context: {
+                                organizationUuid: 'foreign-organization',
+                                projectUuid: foreignChart.projectUuid,
+                                inheritsFromOrgOrProject: true,
+                                access: [],
+                            },
+                        },
+                    ]),
+                } as unknown as SpacePermissionService,
+            });
+
+        test('rejects a foreign saved chart sent with an authorized composer tile', async () => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce([
+                foreignChart,
+            ]);
+            const service = getService();
+
+            await expect(
+                service.getAvailableFiltersForSavedQueries(
+                    orgViewerAccount,
+                    [
+                        {
+                            savedChartUuid: foreignChart.uuid,
+                            tileUuid: 'foreign-tile',
+                        },
+                        {
+                            tileType: DashboardTileTypes.COMPOSER_CHART,
+                            composerChartUuid: 'composer-chart',
+                            tileUuid: 'composer-tile',
+                        },
+                    ],
+                    [
+                        {
+                            uuid: 'composer-chart',
+                            projectUuid: projectSummary.projectUuid,
+                            exploreNames: [validExplore.name],
+                        },
+                    ],
+                ),
+            ).rejects.toThrow(ParameterError);
+            expect(projectModel.findExploresFromCache).not.toHaveBeenCalled();
+        });
+
+        test("checks explore access against the chart project's own organization", async () => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce([
+                foreignChart,
+            ]);
+            projectModel.getSummary.mockResolvedValueOnce({
+                ...projectSummary,
+                projectUuid: foreignChart.projectUuid,
+                organizationUuid: 'foreign-organization',
+            });
+            const service = getService();
+
+            await expect(
+                service.getAvailableFiltersForSavedQueries(orgViewerAccount, [
+                    {
+                        savedChartUuid: foreignChart.uuid,
+                        tileUuid: 'foreign-tile',
+                    },
+                ]),
+            ).rejects.toThrow(ForbiddenError);
+            expect(projectModel.findExploresFromCache).not.toHaveBeenCalled();
+        });
+    });
 });
 
 describe('dashboard available filters hidden fields', () => {
@@ -25004,6 +25122,10 @@ describe('compile adapter connection credentials', () => {
         const realWarehouses = await vi.importActual<
             typeof import('@lightdash/warehouses')
         >('@lightdash/warehouses');
+        vi.spyOn(
+            realWarehouses.ducklakeKillSwitch,
+            'assertEnabled',
+        ).mockImplementation(() => undefined);
         vi.spyOn(
             projectModel as unknown as ProjectModel,
             'getWarehouseClientFromCredentials',

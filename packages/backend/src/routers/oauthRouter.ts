@@ -220,6 +220,24 @@ const refuseDisabledMobileOrg = async (
 oauthRouter.use('/authorize', unauthorisedWhileImpersonating);
 // Demo mode shares one logged-in user, so it must not mint OAuth grants.
 oauthRouter.use('/authorize', unauthorisedInDemo);
+// The consent page must not be framed, whatever the instance's CSP mode.
+oauthRouter.use('/authorize', (_req, res, next) => {
+    res.set('X-Frame-Options', 'DENY');
+    res.append('Content-Security-Policy', "frame-ancestors 'none'");
+    next();
+});
+
+// Only the consent page on this site may post a consent decision.
+const isSiteOrigin = (req: express.Request): boolean => {
+    try {
+        return (
+            req.get('origin') ===
+            new URL(getOAuthService(req).getSiteUrl()).origin
+        );
+    } catch {
+        return false;
+    }
+};
 
 // Get authorization - use OAuth2Server
 oauthRouter.get('/authorize', async (req, res, next) => {
@@ -444,6 +462,16 @@ oauthRouter.post('/authorize', async (req, res, next) => {
         if (!req.user) {
             return res.status(401).send('Unauthorized');
         }
+        if (!isSiteOrigin(req)) {
+            Logger.warn(
+                'OAuth consent refused: the request did not come from this site',
+            );
+            return res.status(403).json({
+                error: 'access_denied',
+                error_description:
+                    "Consent must be given on this site's authorization page",
+            });
+        }
         const identity = resolveOAuthIdentity(req.user);
         if ('missingField' in identity) {
             return await sendMissingOrganizationResponse(req, res, {
@@ -472,7 +500,8 @@ oauthRouter.post('/authorize', async (req, res, next) => {
             return sendInvalidRedirectResponse(res);
         }
 
-        if (req.body.approve === 'false') {
+        // Only the Authorize button grants access; anything else is a denial.
+        if (req.body.approve !== 'true') {
             redirectUrl.searchParams.set('error', 'access_denied');
             if (req.body.state) {
                 redirectUrl.searchParams.set('state', req.body.state);

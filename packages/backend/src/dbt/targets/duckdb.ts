@@ -8,6 +8,7 @@ import {
     ParameterError,
     WarehouseTypes,
 } from '@lightdash/common';
+import { assertDucklakeEnabled } from '@lightdash/warehouses';
 import type {
     DbtTargetPolicy,
     DbtTargetResult,
@@ -26,6 +27,9 @@ export const duckdbTarget = (
     >,
     policy: DbtTargetPolicy,
 ): DbtTargetResult => {
+    if (credentials.connectionType === DuckdbConnectionType.DUCKLAKE) {
+        assertDucklakeEnabled();
+    }
     if (
         policy.explicitCredentials &&
         credentials.connectionType === DuckdbConnectionType.DUCKLAKE

@@ -42,6 +42,7 @@ import {
     isMobileLoginSsoProvider,
     isOpenIdIdentityIssuerType,
     isOpenIdUser,
+    isPublicEmailProviderDomain,
     isUserAvatarColorValue,
     isUserWithOrg,
     isValidTimezone,
@@ -158,6 +159,7 @@ import {
 } from '../models/UserWarehouseCredentials/UserWarehouseCredentialsModel';
 import { WarehouseAvailableTablesModel } from '../models/WarehouseAvailableTablesModel/WarehouseAvailableTablesModel';
 import { wrapSentryTransaction } from '../utils';
+import { canCreateFirstOrganization } from '../utils/firstOrganizationAdmin';
 import { getMissingUserNames } from '../utils/missingUserNames';
 import {
     getOrganizationSystemRoleScopes,
@@ -239,6 +241,8 @@ export type AuthAuditContext = {
 
 type LoginWithOpenIdOptions = {
     isLinkFlow?: boolean;
+    linkIntentConfirmed?: boolean;
+    ssoOrganizationUuid?: string;
     emailVerified?: boolean;
     managedAzureIdentityLink?: {
         tenantId: string;
@@ -1037,9 +1041,11 @@ export class UserService extends BaseService {
 
     /**
      * In this method we check if the user is allowed to register in this instance before registerUser happens.
-     * If the instance is a single org, and there are already users and orgs,
-     * and the user's email domain is allowed in the org whitelisted,
-     * we throw a ForbiddenError.
+     * Without an invite code:
+     * - If the instance has no organization yet, only the first admin may register
+     *   (AUTH_FIRST_ADMIN_EMAIL; on Cloud, nobody when it is not set).
+     * - If the instance is a single org with users and orgs, the user's email domain
+     *   must be allowed by an organization.
      * @param inviteCode invite code
      * @param email email for the user registering
      */
@@ -1047,11 +1053,18 @@ export class UserService extends BaseService {
         inviteCode: string | undefined,
         email: string,
     ) {
+        if (inviteCode !== undefined) return;
+        if (!(await this.organizationModel.hasOrgs())) {
+            if (!canCreateFirstOrganization(this.lightdashConfig, email)) {
+                throw new ForbiddenError(
+                    `You can't register a new user with email ${email} on this instance. Please contact your organization administrator and ask for an invite`,
+                );
+            }
+            return;
+        }
         if (
-            inviteCode === undefined &&
             !this.lightdashConfig.allowMultiOrgs &&
             (await this.userModel.hasUsers()) &&
-            (await this.organizationModel.hasOrgs()) &&
             (
                 await this.organizationModel.getAllowedOrgsForDomain(
                     getEmailDomain(email),
@@ -1455,6 +1468,20 @@ export class UserService extends BaseService {
 
         // Link openid identity to currently logged in user
         if (authenticatedUser) {
+            if (!options?.linkIntentConfirmed) {
+                throw new ForbiddenError(
+                    'To add a sign-in method, go to your account settings and select Add.',
+                );
+            }
+            if (
+                options.ssoOrganizationUuid !== undefined &&
+                options.ssoOrganizationUuid !==
+                    authenticatedUser.organizationUuid
+            ) {
+                throw new ForbiddenError(
+                    'This sign-in method belongs to a different organization.',
+                );
+            }
             this.logger.info(
                 `Linking OpenID identity to authenticated user ${authenticatedUser.userUuid}`,
             );
@@ -2197,9 +2224,33 @@ export class UserService extends BaseService {
         return this.userModel.findSessionUserByUUID(lightdashUser.userUuid);
     }
 
+    private async assertSelfSignupEmailAllowed(email: string) {
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.BlockPersonalEmailSignup,
+        });
+        if (!enabled) return;
+        let domain: string;
+        try {
+            domain = getEmailDomain(email);
+        } catch {
+            throw new ParameterError('Invalid email address');
+        }
+        if (isPublicEmailProviderDomain(domain)) {
+            throw new ForbiddenError(
+                "You can't sign up with a personal email. Use your work email.",
+            );
+        }
+    }
+
+    // Only creates accounts without an invite; every self-serve sign-up ends here.
     private async registerUser(
         createUser: CreateUserArgs | CreatePasswordlessUserArgs | OpenIdUser,
     ) {
+        await this.assertSelfSignupEmailAllowed(
+            isOpenIdUser(createUser)
+                ? createUser.openId.email
+                : createUser.email,
+        );
         if (isOpenIdUser(createUser)) {
             if (
                 (await this.isLoginMethodAllowed(

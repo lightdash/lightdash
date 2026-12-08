@@ -23,6 +23,7 @@ import {
     DecodedEmbed,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     Embed,
+    EmbedActorAccess,
     EmbedContent,
     EmbedDashboard,
     EmbedJwtContentAiAgent,
@@ -66,6 +67,7 @@ import {
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
     isTimestampConversionEnabled,
+    limitEmbedActor,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -3171,6 +3173,7 @@ export class EmbedService extends BaseService {
                 const embedWriteUserPromise = this.getEmbedWriteUser(
                     decodedToken,
                     embed.organization.organizationUuid,
+                    projectUuid,
                 );
                 const [content, userAttributes, embedWriteUser] =
                     await Promise.all([
@@ -3291,7 +3294,7 @@ export class EmbedService extends BaseService {
         const { organizationUuid } = embed.organization;
         const [userAttributes, embedWriteUser] = await Promise.all([
             this.getEmbedUserAttributes(organizationUuid, decodedToken),
-            this.getEmbedWriteUser(decodedToken, organizationUuid),
+            this.getEmbedWriteUser(decodedToken, organizationUuid, projectUuid),
         ]);
         const { writeActions } = decodedToken;
         const embedWriteContext = await this.getEmbedWriteContext(
@@ -3699,6 +3702,7 @@ export class EmbedService extends BaseService {
     private async getEmbedWriteUser(
         decodedToken: CreateEmbedJwt,
         organizationUuid: string,
+        projectUuid: string,
     ): Promise<SessionUser | undefined> {
         const { writeActions } = decodedToken;
         const isApiAccess = decodedToken.content.type === 'apiAccess';
@@ -3732,13 +3736,27 @@ export class EmbedService extends BaseService {
             organizationUuid,
         );
 
+        // The limit drops agent management, so the access it gave to the token's agent is kept here.
+        const managesTokenAgent =
+            decodedToken.content.type === 'aiAgent' &&
+            this.createAuditedAbility(actor).can(
+                'manage',
+                subject('AiAgent', { organizationUuid, projectUuid }),
+            );
+        const limit = (user: SessionUser, access: EmbedActorAccess) => ({
+            ...limitEmbedActor(user, access),
+            ...(managesTokenAgent && decodedToken.content.type === 'aiAgent'
+                ? { embedManagedAiAgentUuid: decodedToken.content.agentUuid }
+                : {}),
+        });
+
         if (!isApiAccess && writeActions?.userUuid !== undefined) {
             if (!actor.isActive) {
                 throw new ForbiddenError(
                     'Embed token actor is not active for this organization',
                 );
             }
-            return actor;
+            return limit(actor, 'write');
         }
 
         const serviceAccount =
@@ -3751,13 +3769,22 @@ export class EmbedService extends BaseService {
                 'Embed token service account is not valid for this organization',
             );
         }
+        if (
+            serviceAccount.expiresAt !== null &&
+            serviceAccount.expiresAt <= new Date()
+        ) {
+            throw new ForbiddenError('Embed token service account has expired');
+        }
 
-        return {
-            ...actor,
-            serviceAccount: {
-                uuid: serviceAccount.uuid,
-                description: serviceAccount.description,
+        return limit(
+            {
+                ...actor,
+                serviceAccount: {
+                    uuid: serviceAccount.uuid,
+                    description: serviceAccount.description,
+                },
             },
-        };
+            isApiAccess ? 'read' : 'write',
+        );
     }
 }

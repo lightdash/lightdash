@@ -6,6 +6,7 @@ import {
     DELIVERY_CAPTURE_GLOBAL,
     DownloadFileType,
     ForbiddenError,
+    getErrorMessage,
     LightdashPage,
     LightdashRequestMethodHeader,
     NotFoundError,
@@ -13,6 +14,7 @@ import {
     RequestMethod,
     SCREENSHOT_FAILED_STATUS,
     SCREENSHOT_SELECTORS,
+    ScreenshotError,
     SessionStorageKeys,
     UnexpectedServerError,
     type DeliveryCaptureManifest,
@@ -42,6 +44,7 @@ import { type UserModel } from '../../models/UserModel';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
 import {
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
@@ -119,6 +122,7 @@ function createService(
             headlessBrowser: {
                 internalLightdashHost: 'http://headless-browser:8080',
                 screenshotTimeoutMs: 45_000,
+                connectHeaders: { Authorization: 'Bearer browser-token' },
                 ...(overrides.headlessBrowser ?? {}),
             },
             ...(overrides.lightdashConfig ?? {}),
@@ -251,7 +255,9 @@ describe('UnfurlService', () => {
             ],
         };
 
-        const setup = () => {
+        const setup = ({
+            connectHeaders = { Authorization: 'Bearer browser-token' },
+        }: { connectHeaders?: Record<string, string> } = {}) => {
             const page = createScreenshotMockPage();
             page.waitForSelector.mockRejectedValue(new Error('stop render'));
             const browser = {
@@ -266,6 +272,7 @@ describe('UnfurlService', () => {
                 headlessBrowser: {
                     host: 'headless-browser',
                     browserEndpoint: 'ws://headless-browser:3000',
+                    connectHeaders,
                     maxScreenshotRetries: 1,
                 },
             });
@@ -306,6 +313,48 @@ describe('UnfurlService', () => {
             expect(navigatedUrl.hash).toBe('#embed.jwt.token');
             expect(getUserCookie).not.toHaveBeenCalled();
             expect(page.pageContext.addCookies).not.toHaveBeenCalled();
+        });
+
+        it('sends the configured headers when connecting to the browser', async () => {
+            const { service } = setup();
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toThrow();
+
+            expect(playwrightMocks.connectOverCDP).toHaveBeenCalledWith(
+                'ws://headless-browser:3000',
+                expect.objectContaining({
+                    headers: { Authorization: 'Bearer browser-token' },
+                }),
+            );
+        });
+
+        it('explains a refused browser connection without the browser address', async () => {
+            const { service } = setup();
+            playwrightMocks.connectOverCDP.mockRejectedValueOnce(
+                new Error(
+                    'browserType.connectOverCDP: WebSocket error: ws://headless-browser:3000/ 401 Unauthorized',
+                ),
+            );
+
+            const failure = await service
+                .exportEmbedDashboardPdf(exportArgs)
+                .catch((e: unknown) => e);
+
+            expect(failure).toBeInstanceOf(ScreenshotError);
+            expect(getErrorMessage(failure)).toContain(
+                'The headless browser refused the connection',
+            );
+            expect(
+                getErrorMessage(failure) + JSON.stringify(failure),
+            ).not.toContain('headless-browser:3000');
+            expect(
+                failure instanceof ScreenshotError ? failure.data : null,
+            ).toEqual({
+                lightdashPage: expect.anything(),
+                context: expect.anything(),
+            });
         });
 
         it.each(['pdf', 'image'] as const)(
@@ -399,6 +448,18 @@ describe('UnfurlService', () => {
             expect(getUserCookie).not.toHaveBeenCalled();
         });
 
+        it('refuses embed exports without a browser token, before touching the browser', async () => {
+            const { service } = setup({ connectHeaders: {} });
+
+            await expect(
+                service.exportEmbedDashboardPdf(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.exportEmbedDashboardImage(exportArgs),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
+        });
+
         it('returns an expiring storage URL for images, not a preview link', async () => {
             const { service } = setup();
             vi.spyOn(
@@ -436,6 +497,46 @@ describe('UnfurlService', () => {
                     projectUuid: '33333333-3333-4333-8333-333333333333',
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+    });
+
+    describe('headless browser precondition', () => {
+        it('refuses app captures and browser sign-in without a browser token', async () => {
+            const createLoginGrant = vi.fn();
+            const service = createService({
+                headlessBrowser: {
+                    host: 'headless-browser',
+                    browserEndpoint: 'ws://headless-browser:3000',
+                    connectHeaders: {},
+                },
+            });
+            Object.assign(service, {
+                headlessBrowserLoginGrantModel: { createLoginGrant },
+            });
+
+            await expect(
+                service.captureAppDeliveryManifest({
+                    url: 'https://app.lightdash.cloud/minimal',
+                    authUserUuid: 'user-uuid',
+                }),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                service.unfurlAppPdf({
+                    minimalUrl: 'https://app.lightdash.cloud/minimal',
+                    appName: 'App',
+                    authUserUuid: 'user-uuid',
+                    imageId: 'image-id',
+                }),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            await expect(
+                (
+                    service as unknown as {
+                        getUserCookie: (userUuid: string) => Promise<string>;
+                    }
+                ).getUserCookie('user-uuid'),
+            ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
+            expect(createLoginGrant).not.toHaveBeenCalled();
+            expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
         });
     });
 

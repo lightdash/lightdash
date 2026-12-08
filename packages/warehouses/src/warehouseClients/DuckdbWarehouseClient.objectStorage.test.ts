@@ -34,11 +34,11 @@ describe('object-storage serve sessions', () => {
     it('has no local filesystem access', async () => {
         await expect(
             client.runQuery(
-                "SELECT length(content) AS n FROM read_text('/etc/hostname')",
+                "SELECT count(*) AS n FROM read_csv('/etc/hostname')",
             ),
         ).rejects.toThrow(/disabled by configuration/);
         await expect(
-            client.runQuery("SELECT count(*) AS n FROM glob('/tmp/*')"),
+            client.runQuery("SELECT count(*) AS n FROM read_parquet('/tmp/*')"),
         ).rejects.toThrow(/disabled by configuration/);
     });
 

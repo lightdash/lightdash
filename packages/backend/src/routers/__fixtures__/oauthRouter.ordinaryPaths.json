@@ -6,9 +6,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9852",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"267c-Mvq7pAtI98JAnoP26GRyoT8SHnY\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -18,9 +20,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "19711",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4cff-BCIbG1/u6tb+JIfWMnNbX9GZUGI\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -30,9 +34,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-FmKByByZN7Eenn6Rdpee4fLgHpM\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -42,9 +48,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -54,9 +62,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9875",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2693-57JoSrI7rEBpTDYUb7yrpqzLKgM\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -66,10 +76,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "393",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Dlightdash-cli%26redirect_uri%3Dhttp%253A%252F%252Flocalhost%253A32123%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%26scope%3Dread%2Bwrite%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302
@@ -105,9 +117,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9852",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"267c-Mvq7pAtI98JAnoP26GRyoT8SHnY\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -117,9 +131,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "19766",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4d36-R1RCc6Nog3ePtYbsE1z9TJWv7UQ\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -129,9 +145,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-FmKByByZN7Eenn6Rdpee4fLgHpM\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -141,9 +159,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -153,9 +173,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9875",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2693-57JoSrI7rEBpTDYUb7yrpqzLKgM\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -165,10 +187,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "448",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Dlightdash-cli%26redirect_uri%3Dhttp%253A%252F%252Flocalhost%253A32123%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%26agent_request%3D00000000-0000-4000-8000-000000000099%26scope%3Dread%2Bwrite%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302
@@ -206,9 +230,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9846",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2676-a33pVnqhGLEi8KB2hpRwItrY9Og\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -218,9 +244,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "19708",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4cfc-8wG+rOT8GYOvT/su6+6HE6K5FKc\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -230,9 +258,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9863",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2687-T336WS8oFWbUeMLmTFNnBdV8ONw\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -242,9 +272,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -254,9 +286,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-ZdAEQVBn17QlKiPGNylJzdIM9ZY\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -266,10 +300,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "422",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Dmcp-client%26redirect_uri%3Dhttps%253A%252F%252Fmcp.example%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%252Fapi%252Fv1%252Fmcp%26scope%3Dmcp%253Aread%2Bmcp%253Awrite%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302
@@ -305,9 +341,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9846",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2676-a33pVnqhGLEi8KB2hpRwItrY9Og\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -317,9 +355,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "19763",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4d33-SGLOHmkHYvDTnyxgvBZBboOElo0\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -329,9 +369,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9863",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2687-T336WS8oFWbUeMLmTFNnBdV8ONw\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -341,9 +383,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -353,9 +397,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-ZdAEQVBn17QlKiPGNylJzdIM9ZY\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -365,10 +411,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "477",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Dmcp-client%26redirect_uri%3Dhttps%253A%252F%252Fmcp.example%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%252Fapi%252Fv1%252Fmcp%26agent_request%3D00000000-0000-4000-8000-000000000099%26scope%3Dmcp%253Aread%2Bmcp%253Awrite%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302
@@ -406,9 +454,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9852",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"267c-gVhg0FLBdAtOzzF7Lsq3QzAeMEQ\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -418,9 +468,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "18992",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4a30-o8BEHLMQIkq95xDYqvUpXoZiga8\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -430,9 +482,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-rkTbZf6vr88ACpslLRlZwgtwzyE\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -442,9 +496,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -454,9 +510,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9875",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2693-UDu6Nso9O/XbpGiDaKoDsLFXzEU\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -466,10 +524,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "382",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Danother-client%26redirect_uri%3Dhttps%253A%252F%252Fclient.example%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%26scope%3Dread%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302
@@ -505,9 +565,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9852",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"267c-gVhg0FLBdAtOzzF7Lsq3QzAeMEQ\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -517,9 +579,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "19047",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"4a67-OYODdPocp3hibG1xueK7TUvD7Iw\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -529,9 +593,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9869",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"268d-rkTbZf6vr88ACpslLRlZwgtwzyE\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -541,9 +607,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "83",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "application/json; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"53-pFkU70lZQbxWh+cXTUMX02x2aPo\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 400
@@ -553,9 +621,11 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "9875",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/html; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "etag": "W/\"2693-UDu6Nso9O/XbpGiDaKoDsLFXzEU\"",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 200
@@ -565,10 +635,12 @@
                 "headers": {
                     "connection": "close",
                     "content-length": "437",
+                    "content-security-policy": "frame-ancestors 'none'",
                     "content-type": "text/plain; charset=utf-8",
                     "date": "Mon, 12 Oct 2026 12:00:00 GMT",
                     "location": "/login?redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize%3Fclient_id%3Danother-client%26redirect_uri%3Dhttps%253A%252F%252Fclient.example%252Fcallback%26response_type%3Dcode%26resource%3Dhttps%253A%252F%252Finstance.example%252Fsubpath%26agent_request%3D00000000-0000-4000-8000-000000000099%26scope%3Dread%26state%3Dordinary-state%26code_challenge%3Dccccccccccccccccccccccccccccccccccccccccccc%26code_challenge_method%3DS256",
                     "vary": "Accept",
+                    "x-frame-options": "DENY",
                     "x-powered-by": "Express"
                 },
                 "status": 302

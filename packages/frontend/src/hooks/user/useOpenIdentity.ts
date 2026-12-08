@@ -41,6 +41,33 @@ export const useDeleteOpenIdentityMutation = () => {
     );
 };
 
+const createOpenIdLinkIntent = async (
+    lightdashApi: LightdashApi,
+    issuerType: OpenIdIdentitySummary['issuerType'],
+) =>
+    lightdashApi<undefined>({
+        url: `/user/identities/link-intent`,
+        method: 'POST',
+        body: JSON.stringify({ issuerType }),
+    });
+
+export const useCreateOpenIdLinkIntentMutation = () => {
+    const lightdashApi = useLightdashApi();
+    const { showToastApiError } = useToaster();
+    return useMutation<
+        undefined,
+        ApiError,
+        OpenIdIdentitySummary['issuerType']
+    >((issuerType) => createOpenIdLinkIntent(lightdashApi, issuerType), {
+        onError: ({ error }) => {
+            showToastApiError({
+                title: `Failed to add sign-in method`,
+                apiError: error,
+            });
+        },
+    });
+};
+
 const getIdentitiesQuery = async (lightdashApi: LightdashApi) =>
     lightdashApi<
         Record<OpenIdIdentitySummary['issuerType'], OpenIdIdentitySummary[]>

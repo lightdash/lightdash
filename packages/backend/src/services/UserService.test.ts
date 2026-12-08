@@ -15,6 +15,7 @@ import {
     getUserAbilityBuilder,
     InvalidUser,
     InviteLinkPurpose,
+    LightdashMode,
     LightdashUser,
     LocalIssuerTypes,
     NotFoundError,
@@ -35,11 +36,13 @@ import {
     type LearnProgress,
     type RegisteredAccount,
 } from '@lightdash/common';
+import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
 import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { LightdashConfig } from '../config/parseConfig';
+import { FeatureFlagsTableName } from '../database/entities/featureFlags';
 import * as winston from '../logging/winston';
 import { AgentCapabilityPolicyModel } from '../models/AgentCapabilityPolicyModel';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
@@ -196,6 +199,7 @@ const emailClient = {
 const organizationModel = {
     get: vi.fn(async () => organisation),
     getAllowedOrgsForDomain: vi.fn(async () => []),
+    hasOrgs: vi.fn<OrganizationModel['hasOrgs']>(async () => false),
 };
 
 const projectModel = {
@@ -347,7 +351,9 @@ const createUserService = (
                         id: featureFlagId,
                         enabled:
                             featureFlagId !==
-                            CommercialFeatureFlags.PatScopeAuthoritative,
+                                CommercialFeatureFlags.PatScopeAuthoritative &&
+                            featureFlagId !==
+                                FeatureFlags.BlockPersonalEmailSignup,
                     }),
                 ),
             } as unknown as FeatureFlagModel),
@@ -596,6 +602,121 @@ describe('UserService', () => {
         );
     });
 
+    describe('checkNewUserRegistrationAllowed', () => {
+        const configWith = (
+            mode: LightdashMode,
+            firstAdminEmail?: string,
+        ): LightdashConfig => ({
+            ...lightdashConfigMock,
+            mode,
+            auth: { ...lightdashConfigMock.auth, firstAdminEmail },
+        });
+
+        afterEach(() => {
+            vi.clearAllMocks();
+        });
+
+        test('refuses sign-up on a Cloud instance with no organization and no first admin', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('allows only the first admin email on an instance with no organization', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA, 'admin@acme.com'),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    ' Admin@Acme.com ',
+                ),
+            ).resolves.toBeUndefined();
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'admin@acme-analytics.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('refuses other emails on a self-hosted instance when a first admin is set', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.DEFAULT, 'admin@acme.com'),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
+        test('keeps first-visitor sign-up on a self-hosted instance without a first admin', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.DEFAULT),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('allows sign-up with an invite code', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    'invite-code',
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+            expect(organizationModel.hasOrgs).not.toHaveBeenCalled();
+        });
+
+        test('keeps the email domain rule once an organization exists', async () => {
+            const service = createUserService(
+                configWith(LightdashMode.CLOUD_BETA),
+            );
+            organizationModel.hasOrgs.mockResolvedValue(true);
+            userModel.hasUsers.mockResolvedValue(true);
+
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            organizationModel.getAllowedOrgsForDomain.mockResolvedValueOnce([
+                organisation,
+            ] as never);
+            await expect(
+                service.checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+
+            organizationModel.hasOrgs.mockResolvedValue(false);
+            userModel.hasUsers.mockResolvedValue(false);
+        });
+    });
+
     describe('joinOrg by allowed email domain', () => {
         const userWithoutOrganization: SessionUser = { ...sessionUser };
         delete userWithoutOrganization.organizationUuid;
@@ -758,6 +879,71 @@ describe('UserService', () => {
                 ...selectedOrganization,
             });
         });
+    });
+
+    describe('OpenID sign-in while logged in', () => {
+        const newOidcIdentity: OpenIdUser = {
+            openId: {
+                ...openIdUser.openId,
+                issuer: 'https://idp.example.com',
+                issuerType: OpenIdIdentityIssuerType.GENERIC_OIDC,
+                subject: 'new-subject',
+            },
+        };
+
+        test('does not link a new identity without a link intent', async () => {
+            await expect(
+                userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(openIdIdentityModel.createIdentity).not.toHaveBeenCalled();
+        });
+
+        test('does not link a new identity from another organization SSO method', async () => {
+            await expect(
+                userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                    undefined,
+                    undefined,
+                    {
+                        linkIntentConfirmed: true,
+                        ssoOrganizationUuid: 'another-organization-uuid',
+                    },
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(openIdIdentityModel.createIdentity).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['an instance SSO method', undefined],
+            ['the user organization SSO method', sessionUser.organizationUuid],
+        ])(
+            'links a new identity with a link intent from %s',
+            async (_label, ssoOrganizationUuid) => {
+                const result = await userService.loginWithOpenId(
+                    newOidcIdentity,
+                    sessionUser,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { linkIntentConfirmed: true, ssoOrganizationUuid },
+                );
+
+                expect(result.userUuid).toBe(sessionUser.userUuid);
+                expect(openIdIdentityModel.createIdentity).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        userId: sessionUser.userId,
+                        issuer: newOidcIdentity.openId.issuer,
+                        subject: newOidcIdentity.openId.subject,
+                    }),
+                );
+            },
+        );
     });
 
     describe('OAuth grants', () => {
@@ -1344,6 +1530,130 @@ describe('UserService', () => {
                 sessionUser,
                 'signup_verification',
             );
+        });
+    });
+
+    describe('personal email sign-up block', () => {
+        const blockedMessage =
+            "You can't sign up with a personal email. Use your work email.";
+        // Real resolver over a Console instance default; no ENV lists, preview off.
+        const createService = (blockEnabled: boolean) => {
+            const database = ((table: string) => {
+                let flagId: unknown;
+                const query = {
+                    where: (column: string, value: unknown) => {
+                        if (column === 'flag_id') flagId = value;
+                        return query;
+                    },
+                    first: async () =>
+                        table === FeatureFlagsTableName &&
+                        flagId === FeatureFlags.BlockPersonalEmailSignup
+                            ? { flag_id: flagId, default_enabled: blockEnabled }
+                            : undefined,
+                };
+                return query;
+            }) as unknown as Knex;
+            const service = createUserService(lightdashConfigMock, {
+                featureFlagModel: new FeatureFlagModel({
+                    database,
+                    lightdashConfig: {
+                        ...lightdashConfigMock,
+                        enabledFeatureFlags: new Set<string>(),
+                        disabledFeatureFlags: new Set<string>(),
+                        previewFeatureFlags: { enabled: false },
+                    },
+                }),
+            });
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            vi.spyOn(
+                service,
+                'sendOneTimePasscodeToPrimaryEmail',
+            ).mockResolvedValue({ email: 'user@gmail.com', isVerified: false });
+            return service;
+        };
+        const passwordSignup = (email: string) => ({
+            firstName: 'New',
+            lastName: 'User',
+            email,
+            password: 'password1!',
+        });
+        const gmailOpenIdUser = {
+            openId: { ...openIdUser.openId, email: 'user@gmail.com' },
+        };
+
+        test('blocks password sign-up with a personal email', async () => {
+            await expect(
+                createService(true).registerOrActivateUser(
+                    passwordSignup('User@Gmail.com'),
+                ),
+            ).rejects.toThrow(new ForbiddenError(blockedMessage));
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('blocks first-time SSO sign-up with a personal email', async () => {
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                createService(true).loginWithOpenId(
+                    gmailOpenIdUser,
+                    undefined,
+                    undefined,
+                ),
+            ).rejects.toThrow(new ForbiddenError(blockedMessage));
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('allows personal email sign-up when the flag is off', async () => {
+            await createService(false).registerOrActivateUser(
+                passwordSignup('user@gmail.com'),
+            );
+            expect(userModel.createUser).toHaveBeenCalledTimes(1);
+        });
+
+        test('allows sign-up with a company email', async () => {
+            await createService(true).registerOrActivateUser(
+                passwordSignup('user@acme.com'),
+            );
+            expect(userModel.createUser).toHaveBeenCalledTimes(1);
+        });
+
+        test('lets an existing SSO user with a personal email log in', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce({
+                ...sessionUser,
+                email: 'user@gmail.com',
+            });
+
+            await createService(true).loginWithOpenId(
+                gmailOpenIdUser,
+                undefined,
+                undefined,
+            );
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('lets an invited user with a personal email accept the invite', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: {
+                    ...inviteLink,
+                    email: 'user@gmail.com',
+                    expiresAt: new Date('2099-01-01'),
+                },
+                invitedByUserUuid: null,
+            });
+
+            await createService(true).registerOrActivateUser({
+                inviteCode: inviteLink.inviteCode,
+                firstName: 'Invited',
+                lastName: 'User',
+                password: 'password1!',
+            });
+
+            expect(userModel.activateUser).toHaveBeenCalledTimes(1);
+            expect(userModel.createUser).not.toHaveBeenCalled();
         });
     });
 
@@ -4141,6 +4451,9 @@ describe('UserService', () => {
                 googleUser('Ana', 'Lee'),
                 { ...authenticatedUser, firstName: '', lastName: '' },
                 undefined,
+                undefined,
+                undefined,
+                { linkIntentConfirmed: true },
             );
 
             expect(userModel.updateUser).toHaveBeenCalledExactlyOnceWith(
@@ -4275,6 +4588,9 @@ describe('UserService', () => {
                 openIdUser,
                 authenticatedUser,
                 undefined,
+                undefined,
+                undefined,
+                { linkIntentConfirmed: true },
             );
             expect(
                 openIdIdentityModel.updateIdentityByOpenId as import('vitest').Mock,

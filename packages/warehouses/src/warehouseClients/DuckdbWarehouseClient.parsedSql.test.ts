@@ -89,12 +89,33 @@ describe('parsed SQL checks on every DuckDB session', () => {
     });
 
     it.each([
+        'SELECT * FROM load_aws_credentials(redact_secret := false)',
+        'SELECT * FROM enable_profiling()',
+        'SELECT * FROM checkpoint()',
+        'SELECT * FROM duckdb_logs()',
+        'SELECT * FROM duckdb_variables()',
+        "SELECT * FROM glob('/tmp/*')",
+        'SELECT * FROM get_md_token()',
+        "SELECT * FROM postgres_query('db', 'SELECT 1')",
+        "SELECT getvariable('x') AS v",
+        'SELECT "current_setting"(\'threads\') AS v',
+        'SELECT md_version() AS v',
+        "SELECT get_block_size('memory') AS v",
+    ])('refuses functions that are not allowed: %s', async (sql) => {
+        await expect(client.runQuery(sql)).rejects.toThrow(
+            /function '\w+' is not allowed/,
+        );
+    });
+
+    it.each([
         'SELECT 1 AS n',
         'SELECT n FROM range(3) t(n)',
         'SELECT unnest([1, 2]) AS n',
         'WITH "rows.json-cte" AS (SELECT 1 AS n) SELECT n FROM "rows.json-cte"',
         'WITH t AS (SELECT 1 AS n) SELECT * FROM histogram(t, n)',
         'SELECT 1 /* query( */ AS n',
+        'SELECT list_sum([1, 2]) AS n',
+        'SELECT unnest([1, 2]) + 1 AS n',
     ])('keeps running ordinary queries: %s', async (sql) => {
         const { rows } = await client.runQuery(sql);
         expect(rows.length).toBeGreaterThan(0);
@@ -122,10 +143,27 @@ describe('parsed SQL checks on user SQL', () => {
         },
     );
 
+    it.each([
+        "SELECT * FROM read_parquet('/tmp/x.parquet')",
+        'SELECT * FROM get_md_token()',
+        'SELECT * FROM duckdb_memory()',
+    ])('refuses table functions that are not allowed: %s', async (sql) => {
+        await expect(client.runQuery(sql)).rejects.toThrow(
+            /function '\w+' is not allowed/,
+        );
+    });
+
     it('keeps running ordinary queries', async () => {
         const { rows } = await client.runQuery(
             'SELECT n /* read_text( */ FROM range(2) t(n)',
         );
         expect(rows).toHaveLength(2);
+    });
+
+    it('keeps running catalog lookups', async () => {
+        const { rows } = await client.runQuery(
+            'SELECT count(*) AS n FROM duckdb_tables()',
+        );
+        expect(rows).toHaveLength(1);
     });
 });
