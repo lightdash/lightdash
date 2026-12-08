@@ -109,6 +109,7 @@ export class ContentController extends BaseController {
                         listingSpaceUuids !== undefined && !spaceUuids?.length
                             ? listingSpaceUuids
                             : spaceUuids,
+                    visibleChildSpaceUuids: listingSpaceUuids,
                     uuids,
                     contentTypes,
                     search,

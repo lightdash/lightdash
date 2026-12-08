@@ -97,8 +97,13 @@ the embed's organization and must not have expired.
 
 Content listing is limited to the token's own spaces: its write spaces, plus
 the source spaces of a dashboard or AI agent token. A token that names no space
-cannot list content. An `apiAccess` token that names no space has none of its
+cannot list content. A child space shows in a listing only when the token
+names it too. An `apiAccess` token that names no space has none of its
 own and lists what its read-only actor can view.
+
+Viewers of an embed share its actor, so an embedded AI agent cannot read,
+create or edit the actor's personal documents. Its documents live in the
+token's spaces.
 
 An `apiAccess` token never writes, so its actor gets the shorter read-only list:
 it can read content and metadata, and cannot save content, run ad hoc Explore

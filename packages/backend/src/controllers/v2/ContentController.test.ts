@@ -154,6 +154,7 @@ describe('ContentController', () => {
                     expect.any(Object),
                     expect.objectContaining({
                         spaceUuids: ['write-space-uuid'],
+                        visibleChildSpaceUuids: ['write-space-uuid'],
                     }),
                     expect.any(Object),
                     expect.any(Object),
