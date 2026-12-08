@@ -1,3 +1,10 @@
+## [3.550.5](https://github.com/lightdash/lightdash/compare/3.550.4...3.550.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* add sign-in methods only from account settings ([#34401](https://github.com/lightdash/lightdash/issues/34401)) ([e1c2334](https://github.com/lightdash/lightdash/commit/e1c2334e56738f0185d33d1175578caa22460dce))
+
 ## [3.550.4](https://github.com/lightdash/lightdash/compare/3.550.3...3.550.4) (2026-12-08)
 
 
