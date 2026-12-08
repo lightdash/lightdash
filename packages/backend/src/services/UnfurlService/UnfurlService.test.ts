@@ -469,24 +469,58 @@ describe('UnfurlService', () => {
         });
 
         it.each([
-            ['Cloud with a browser token', LightdashMode.CLOUD_BETA, true],
             [
-                'self-hosted without a browser token',
-                LightdashMode.DEFAULT,
-                false,
+                'Cloud with a browser token',
+                LightdashMode.CLOUD_BETA,
+                { Authorization: 'Bearer browser-token' },
             ],
-        ])('renders embed exports %s', async (_, mode, hasToken) => {
-            const { service, page } = setup({
-                mode,
-                connectHeaders: hasToken
-                    ? { Authorization: 'Bearer browser-token' }
-                    : {},
-            });
+            ['self-hosted without a browser token', LightdashMode.DEFAULT, {}],
+        ])('renders embed exports %s', async (_, mode, connectHeaders) => {
+            const { service, page } = setup({ mode, connectHeaders });
 
             await expect(
                 service.exportEmbedDashboardPdf(exportArgs),
             ).rejects.toThrow('stop render');
             expect(page.goto).toHaveBeenCalled();
+        });
+
+        it('returns an expiring storage URL for images, not a preview link', async () => {
+            const { service } = setup();
+            vi.spyOn(
+                service as unknown as {
+                    renderEmbedDashboard: () => Promise<unknown>;
+                },
+                'renderEmbedDashboard',
+            ).mockResolvedValue({
+                dashboard,
+                imageId: 'embed-image_id',
+                result: { imageBuffer: Buffer.from('png-bytes') },
+            });
+            mockFileStorageClient.uploadImage.mockResolvedValue(
+                'https://storage.example/embed-image_id.png?X-Amz-Expires=259200',
+            );
+
+            await expect(
+                service.exportEmbedDashboardImage(exportArgs),
+            ).resolves.toBe(
+                'https://storage.example/embed-image_id.png?X-Amz-Expires=259200',
+            );
+            expect(mockFileStorageClient.uploadImage).toHaveBeenCalledWith(
+                Buffer.from('png-bytes'),
+                'embed-image_id',
+            );
+            expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
+        });
+
+        it('rejects dashboards outside the token project', async () => {
+            const { service } = setup();
+
+            await expect(
+                service.exportEmbedDashboardPdf({
+                    ...exportArgs,
+                    projectUuid: '33333333-3333-4333-8333-333333333333',
+                }),
+            ).rejects.toThrow(ForbiddenError);
         });
     });
 
