@@ -65,7 +65,7 @@ describe('SchedulerModel owner change', () => {
         await database?.destroy();
     });
 
-    const createScheduler = (name: string, createdBy: string, enabled = true) =>
+    const createScheduler = (name: string, createdBy: string) =>
         model.createScheduler({
             name: `Owner change fixture ${name}`,
             dashboardUuid,
@@ -77,7 +77,7 @@ describe('SchedulerModel owner change', () => {
             format: SchedulerFormat.IMAGE,
             cron: '0 9 * * *',
             options: {},
-            enabled,
+            enabled: true,
             includeLinks: true,
             targets: [],
         });
@@ -203,8 +203,8 @@ describe('SchedulerModel owner change', () => {
         const { schedulerUuid } = await createScheduler(
             'already off',
             SEED_ORG_1_ADMIN.user_uuid,
-            false,
         );
+        await model.setSchedulerEnabled(schedulerUuid, false);
 
         await model.updateOwner([schedulerUuid], SEED_ORG_1_EDITOR.user_uuid);
 
