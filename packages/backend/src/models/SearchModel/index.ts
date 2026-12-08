@@ -648,6 +648,7 @@ export class SearchModel {
             )
             .where(`${DashboardsTableName}.dashboard_uuid`, dashboardUuid)
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${DashboardsTableName}.project_uuid`, projectUuid)
             .whereNull(`${DashboardsTableName}.deleted_at`)
             .first();
 
@@ -870,6 +871,7 @@ export class SearchModel {
                 { spaceUuid: `${SpaceTableName}.space_uuid` },
             )
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${DashboardsTableName}.project_uuid`, projectUuid)
             .whereNull(`${DashboardsTableName}.deleted_at`)
             .whereNull(`${SpaceTableName}.deleted_at`)
             .distinctOn(`${reducedDashboardTabs}.uuid`);
@@ -981,6 +983,7 @@ export class SearchModel {
                 );
             })
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${tableName}.project_uuid`, projectUuid)
             .whereRaw(searchFilterSql)
             .orderBy('search_rank', 'desc');
 
@@ -1149,6 +1152,7 @@ export class SearchModel {
                 { lastUpdatedByUserUuid: 'updated_by_user.user_uuid' },
             )
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${SavedChartsTableName}.project_uuid`, projectUuid)
             .whereNull(`${SavedChartsTableName}.deleted_at`)
             .whereRaw(searchFilterSql)
             .orderBy('search_rank', 'desc');
@@ -1650,6 +1654,7 @@ export class SearchModel {
                 this.database.raw('? as chart_source', ['saved']),
             )
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${SavedChartsTableName}.project_uuid`, projectUuid)
             .whereNull(`${SavedChartsTableName}.deleted_at`)
             .whereRaw(savedChartsSearchFilterSql);
 
@@ -1745,6 +1750,7 @@ export class SearchModel {
             )
             .whereNull(`${SavedSqlTableName}.deleted_at`)
             .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${SavedSqlTableName}.project_uuid`, projectUuid)
             .whereRaw(savedSqlSearchFilterSql);
 
         if (verifiedOnly) {
