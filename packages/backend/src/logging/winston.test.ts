@@ -130,6 +130,9 @@ describe('request logging', () => {
                     requestMethod: 'CLI',
                     sdkVersion: '4.5.6',
                     clientVersion: '7.8.9',
+                    authPresented:
+                        'session-cookie,api-key,embed-token,app-preview-token',
+                    authResolved: 'none',
                     includesResponse: true,
                     level: 'http',
                     message: `GET ${expectedUrl} 200 - 0 ms`,
@@ -198,6 +201,87 @@ describe('request logging', () => {
         secretValues.forEach((secret) => {
             expect(serializedLog).not.toContain(secret);
         });
+    });
+
+    const logCompletedRequest = (request: Request) => {
+        const logSpy = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        const response = createResponse();
+        expressWinstonMiddleware(request, response, vi.fn() as NextFunction);
+        response.end();
+        return logSpy.mock.calls[0][0];
+    };
+
+    it.each([
+        [{}, 'none'],
+        [{ cookie: 'theme=dark' }, 'none'],
+        [{ cookie: 'theme=dark; connect.sid.8080=abc' }, 'session-cookie'],
+        [{ authorization: 'ApiKey ldpat_x' }, 'api-key'],
+        [{ authorization: 'Bearer token' }, 'bearer'],
+        [{ authorization: 'Basic abc' }, 'other-authorization'],
+        [{ [JWT_HEADER_NAME]: 'jwt' }, 'embed-token'],
+        [
+            { cookie: 'connect.sid=abc', authorization: 'Bearer token' },
+            'session-cookie,bearer',
+        ],
+    ])('logs presented credentials for %j as %s', (headers, expected) => {
+        const request = createRequest();
+        request.headers = headers;
+
+        expect(logCompletedRequest(request)).toEqual(
+            expect.objectContaining({ authPresented: expected }),
+        );
+    });
+
+    it.each([
+        [{}, 'none'],
+        [{ user: { userUuid: 'user-uuid' } }, 'unknown'],
+        [
+            {
+                account: {
+                    isAuthenticated: () => true,
+                    authentication: { type: 'jwt' },
+                },
+            },
+            'jwt',
+        ],
+        [
+            {
+                account: {
+                    isAuthenticated: () => false,
+                    authentication: { type: 'session' },
+                },
+            },
+            'none',
+        ],
+    ])('logs resolved authentication for %j as %s', (identity, expected) => {
+        const request = Object.assign(createRequest(), identity);
+
+        expect(logCompletedRequest(request)).toEqual(
+            expect.objectContaining({ authResolved: expected }),
+        );
+    });
+
+    it('reads authentication when the response ends, not when the request starts', () => {
+        const logSpy = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        const request = createRequest();
+        const response = createResponse();
+
+        expressWinstonMiddleware(request, response, vi.fn() as NextFunction);
+        Object.assign(request, {
+            account: {
+                isAuthenticated: () => true,
+                authentication: { type: 'pat' },
+            },
+        });
+        response.end();
+
+        expect(logSpy.mock.calls[0][0]).toEqual(
+            expect.objectContaining({ authResolved: 'pat' }),
+        );
     });
 
     it('percent-encodes braces in completed request log messages', () => {
