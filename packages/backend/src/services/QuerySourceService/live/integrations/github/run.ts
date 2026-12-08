@@ -52,6 +52,10 @@ const SEARCH_COLUMNS = [
     'updated_at',
     'closed_at',
     'merged_at',
+    'created_time',
+    'updated_time',
+    'closed_time',
+    'merged_time',
     'state_reason',
     'search',
 ] as const;
@@ -194,6 +198,15 @@ const readSearchColumn = (item: SearchItem, column: SearchColumn): unknown => {
             return toDay(item.closed_at);
         case 'merged_at':
             return toDay(item.pull_request?.merged_at);
+        // GitHub sends UTC timestamps such as 2026-03-04T17:42:10Z
+        case 'created_time':
+            return item.created_at;
+        case 'updated_time':
+            return item.updated_at;
+        case 'closed_time':
+            return item.closed_at ?? null;
+        case 'merged_time':
+            return item.pull_request?.merged_at ?? null;
         case 'state_reason':
             return item.state_reason ?? null;
         case 'search':
@@ -212,6 +225,10 @@ const SEARCH_COLUMN_TYPES: Partial<Record<SearchColumn, DimensionType>> = {
     updated_at: DimensionType.DATE,
     closed_at: DimensionType.DATE,
     merged_at: DimensionType.DATE,
+    created_time: DimensionType.TIMESTAMP,
+    updated_time: DimensionType.TIMESTAMP,
+    closed_time: DimensionType.TIMESTAMP,
+    merged_time: DimensionType.TIMESTAMP,
 };
 
 /** The full search: the source's repository and type, then the request's qualifiers. */

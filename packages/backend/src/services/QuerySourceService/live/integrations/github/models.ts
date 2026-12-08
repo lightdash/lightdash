@@ -14,7 +14,7 @@ const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
     table: 'pull_requests',
     label: 'Pull requests',
     description: 'Pull requests in one GitHub repository.',
-    aiHint: "Read live from GitHub search. Count alone is GitHub's total for the filters; split by dimensions, it counts the pull requests read. A query reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days.",
+    aiHint: "Read live from GitHub search. Count alone is GitHub's total for the filters; split by dimensions, it counts the pull requests read. A query reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days. For time to merge, list merged pull requests with Created time and Merged time, then compute the duration and any grouping in composer.",
     dimensions: [
         {
             column: 'number',
@@ -72,6 +72,21 @@ const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
             description: 'Day the pull request was closed, in UTC.',
         },
         {
+            column: 'created_time',
+            label: 'Created time',
+            description: 'When the pull request was opened, in UTC.',
+        },
+        {
+            column: 'updated_time',
+            label: 'Updated time',
+            description: 'When the pull request last changed, in UTC.',
+        },
+        {
+            column: 'closed_time',
+            label: 'Closed time',
+            description: 'When the pull request was closed, in UTC.',
+        },
+        {
             column: 'search',
             label: 'Search text',
             description: 'Words to look for in the title or description.',
@@ -93,6 +108,11 @@ const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
             column: 'merged_at',
             label: 'Merged',
             description: 'Day the pull request was merged, in UTC.',
+        },
+        {
+            column: 'merged_time',
+            label: 'Merged time',
+            description: 'When the pull request was merged, in UTC.',
         },
     ],
     metrics: [
@@ -168,6 +188,21 @@ const GITHUB_ISSUES_MODEL: LiveDefaultModel = {
             column: 'closed_at',
             label: 'Closed',
             description: 'Day the issue was closed, in UTC.',
+        },
+        {
+            column: 'created_time',
+            label: 'Created time',
+            description: 'When the issue was opened, in UTC.',
+        },
+        {
+            column: 'updated_time',
+            label: 'Updated time',
+            description: 'When the issue last changed, in UTC.',
+        },
+        {
+            column: 'closed_time',
+            label: 'Closed time',
+            description: 'When the issue was closed, in UTC.',
         },
         {
             column: 'search',

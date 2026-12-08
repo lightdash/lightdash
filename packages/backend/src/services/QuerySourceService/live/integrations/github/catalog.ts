@@ -97,6 +97,22 @@ const SEARCH_COLUMNS: LiveCatalogColumn[] = [
         type: DimensionType.DATE,
         filterOperators: GITHUB_DATE_FILTERS,
     }),
+    // The full UTC timestamps behind the dates above, for durations in composer
+    column({
+        vendorKey: 'created_time',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: [],
+    }),
+    column({
+        vendorKey: 'updated_time',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: [],
+    }),
+    column({
+        vendorKey: 'closed_time',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: [],
+    }),
     column({
         vendorKey: 'search',
         type: DimensionType.STRING,
@@ -146,6 +162,11 @@ export const GITHUB_TABLES: LiveCatalogTable[] = [
             vendorKey: 'merged_at',
             type: DimensionType.DATE,
             filterOperators: GITHUB_DATE_FILTERS,
+        }),
+        column({
+            vendorKey: 'merged_time',
+            type: DimensionType.TIMESTAMP,
+            filterOperators: [],
         }),
     ]),
     toSearchTable('issues', [

@@ -184,6 +184,31 @@ describe('compileGithubQuery on pull requests', () => {
         expect(() => compile(PULL_REQUESTS, metricQuery)).not.toThrow();
     });
 
+    it.each([
+        ['created_time', 'created'],
+        ['updated_time', 'updated'],
+    ])('sorts by %s through GitHub, like the matching day', (name, sort) => {
+        const { request, localSorts } = compile(
+            PULL_REQUESTS,
+            query('github_pull_requests', {
+                dimensions: [pr('number'), pr(name)],
+                sorts: [{ fieldId: pr(name), descending: false }],
+            }),
+        );
+        expect(request).toMatchObject({ sort, order: 'asc' });
+        expect(localSorts).toEqual([]);
+    });
+
+    it('sorts by Merged time locally, as search cannot', () => {
+        const metricQuery = query('github_pull_requests', {
+            dimensions: [pr('number'), pr('merged_time')],
+            sorts: [{ fieldId: pr('merged_time'), descending: true }],
+        });
+        const { request, localSorts } = compile(PULL_REQUESTS, metricQuery);
+        expect(request).not.toHaveProperty('sort');
+        expect(localSorts).toEqual(metricQuery.sorts);
+    });
+
     it('sorts locally what search cannot, reading every row it may', () => {
         const metricQuery = query('github_pull_requests', {
             dimensions: [pr('title')],

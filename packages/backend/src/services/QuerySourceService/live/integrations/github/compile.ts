@@ -31,6 +31,8 @@ const SEARCH_DATE_QUALIFIERS: Record<string, string> = {
 const SEARCH_SORTS: Record<string, 'created' | 'updated' | 'comments'> = {
     created_at: 'created',
     updated_at: 'updated',
+    created_time: 'created',
+    updated_time: 'updated',
     comments: 'comments',
 };
 

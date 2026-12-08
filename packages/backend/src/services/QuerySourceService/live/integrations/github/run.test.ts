@@ -118,6 +118,63 @@ describe('githubIntegration search', () => {
         ]);
     });
 
+    it('reads full UTC timestamps next to the unchanged days', async () => {
+        const { source } = connect(
+            search(2, [
+                item(7, {
+                    created_at: '2026-03-04T08:05:00Z',
+                    updated_at: '2026-03-04T17:50:30Z',
+                    closed_at: '2026-03-04T17:42:10Z',
+                    pull_request: { merged_at: '2026-03-04T17:42:10Z' },
+                }),
+                item(8, {
+                    state: 'open',
+                    closed_at: null,
+                    pull_request: { merged_at: null },
+                }),
+            ]),
+        );
+
+        const result = await run(source, {
+            kind: 'search',
+            type: 'pr',
+            q: '',
+            columns: [
+                'created_at',
+                'created_time',
+                'updated_at',
+                'updated_time',
+                'closed_at',
+                'closed_time',
+                'merged_at',
+                'merged_time',
+            ],
+        });
+
+        expect(result.rows).toEqual([
+            {
+                created_at: '2026-03-04',
+                created_time: '2026-03-04T08:05:00Z',
+                updated_at: '2026-03-04',
+                updated_time: '2026-03-04T17:50:30Z',
+                closed_at: '2026-03-04',
+                closed_time: '2026-03-04T17:42:10Z',
+                merged_at: '2026-03-04',
+                merged_time: '2026-03-04T17:42:10Z',
+            },
+            {
+                created_at: '2026-10-01',
+                created_time: '2026-10-01T09:00:00Z',
+                updated_at: '2026-10-02',
+                updated_time: '2026-10-02T09:00:00Z',
+                closed_at: null,
+                closed_time: null,
+                merged_at: null,
+                merged_time: null,
+            },
+        ]);
+    });
+
     it('reads numbered pages until it has one row past the limit', async () => {
         const firstPage = Array.from({ length: 100 }, (_, i) => item(i + 1));
         const secondPage = Array.from({ length: 100 }, (_, i) => item(i + 101));
