@@ -3,6 +3,7 @@ import {
     AgentCapability,
     AiAccessRefusalReason,
     AiAccessRefusedError,
+    AuthorizationError,
     DELIVERY_CAPTURE_GLOBAL,
     DownloadFileType,
     ForbiddenError,
@@ -225,7 +226,10 @@ describe('UnfurlService', () => {
         };
     };
 
-    const setupScreenshot = (headlessBrowser: Record<string, unknown> = {}) => {
+    const setupScreenshot = (
+        headlessBrowser: Record<string, unknown> = {},
+        lightdashConfig: Record<string, unknown> = {},
+    ) => {
         const page = createScreenshotMockPage();
         const browser = {
             newPage: vi.fn().mockResolvedValue(page),
@@ -240,6 +244,7 @@ describe('UnfurlService', () => {
                 maxScreenshotRetries: 1,
                 ...headlessBrowser,
             },
+            lightdashConfig,
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
@@ -882,15 +887,26 @@ describe('UnfurlService', () => {
             mockSlackUnfurlImageModel.create.mockResolvedValue(undefined);
         });
 
-        it('injects an httpOnly cookie and destroys the session after the render', async () => {
-            const { service, page } = setupScreenshot();
+        // https SITE_URL, http INTERNAL_LIGHTDASH_HOST, SECURE_COOKIES=true
+        it('injects an httpOnly, non-secure cookie on an http internal host and destroys the session after the render', async () => {
+            const { service, page } = setupScreenshot(
+                {},
+                {
+                    siteUrl: 'https://app.lightdash.cloud',
+                    secureCookies: true,
+                },
+            );
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
+                'connect.sid=s:session-id.signature; Path=/; HttpOnly; SameSite=Lax; Domain=headless-browser:8080; Secure',
+            );
 
             await service.exportDataApp(EXPORT_ARGS);
 
             expect(page.pageContext.addCookies).toHaveBeenCalledWith([
                 expect.objectContaining({
                     name: 'connect.sid',
-                    value: 's%3Asession-id.signature',
+                    value: 's:session-id.signature',
                     domain: 'headless-browser',
                     httpOnly: true,
                     secure: false,
@@ -912,17 +928,41 @@ describe('UnfurlService', () => {
             ).toHaveBeenCalledExactlyOnceWith('session-id');
         });
 
+        it('surfaces a refused headless login as an authorization error', async () => {
+            const { service } = setupScreenshot();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            vi.spyOn(service as any, 'getUserCookie').mockRejectedValue(
+                new AuthorizationError('Unable to get cookie'),
+            );
+
+            await expect(service.exportDataApp(EXPORT_ARGS)).rejects.toThrow(
+                AuthorizationError,
+            );
+            expect(mockSessionModel.deleteBySid).not.toHaveBeenCalled();
+        });
+
         it('mints and destroys a session per attempt, including the last retry', async () => {
             const { service, page } = setupScreenshot({
                 maxScreenshotRetries: 2,
                 retryBaseDelayMs: 0,
             });
             page.screenshot.mockRejectedValue(new Error('Target crashed'));
+            const getUserCookie = vi
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .spyOn(service as any, 'getUserCookie')
+                .mockResolvedValueOnce('connect.sid=s%3Asession-1.sig')
+                .mockResolvedValueOnce('connect.sid=s%3Asession-2.sig');
 
             await expect(service.exportDataApp(EXPORT_ARGS)).rejects.toThrow();
 
-            expect(page.pageContext.addCookies).toHaveBeenCalledTimes(2);
-            expect(mockSessionModel.deleteBySid).toHaveBeenCalledTimes(2);
+            expect(mockSessionModel.deleteBySid.mock.calls).toEqual([
+                ['session-1'],
+                ['session-2'],
+            ]);
+            // First session is gone before the retry signs in again
+            expect(
+                mockSessionModel.deleteBySid.mock.invocationCallOrder[0],
+            ).toBeLessThan(getUserCookie.mock.invocationCallOrder[1]);
         });
     });
 

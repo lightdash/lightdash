@@ -1,8 +1,22 @@
+import { AuthorizationError } from '@lightdash/common';
 import type { NextFunction, Request, Response } from 'express';
 
+// `rolling` touches every response to now + maxAge; hold a headless session at its deadline
+export const pinHeadlessSessionExpiry = (session: Request['session']) => {
+    const expiresAt = session.headlessExpiresAt;
+    if (expiresAt === undefined) return;
+    Object.defineProperty(session, 'touch', {
+        configurable: true,
+        value: () => {
+            // eslint-disable-next-line no-param-reassign
+            session.cookie.expires = new Date(expiresAt);
+            return session;
+        },
+    });
+};
+
 /**
- * Headless browser sessions have a fixed lifetime. `rolling` would slide it on
- * every request, so pin the expiry back and drop the session once it passes.
+ * Headless browser sessions have a fixed lifetime that requests never extend.
  * Must run after express-session and before passport.session().
  */
 export const headlessSessionExpiryMiddleware = (
@@ -16,10 +30,11 @@ export const headlessSessionExpiryMiddleware = (
         return;
     }
     if (Date.now() >= expiresAt) {
-        // Destroys the stored session; the request continues signed out
-        req.session.regenerate((err) => next(err));
+        req.session.destroy((err) =>
+            next(err ?? new AuthorizationError('Session expired')),
+        );
         return;
     }
-    req.session.cookie.expires = new Date(expiresAt);
+    pinHeadlessSessionExpiry(req.session);
     next();
 };

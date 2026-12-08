@@ -8,6 +8,7 @@ import {
     type PossibleAbilities,
     type SessionUser,
 } from '@lightdash/common';
+import { unsign } from 'cookie-signature';
 import express, { type ErrorRequestHandler } from 'express';
 import expressSession from 'express-session';
 import { once } from 'node:events';
@@ -166,7 +167,10 @@ type Fixture = ReturnType<typeof buildFixture>;
 
 const startApp = async (
     fixture: Fixture,
-    { hasEmailClient = false }: { hasEmailClient?: boolean } = {},
+    {
+        hasEmailClient = false,
+        secureCookies = false,
+    }: { hasEmailClient?: boolean; secureCookies?: boolean } = {},
 ) => {
     const passport = new Passport();
     passport.serializeUser((user, done) => {
@@ -184,15 +188,17 @@ const startApp = async (
         },
     );
 
+    const store = new expressSession.MemoryStore();
     const app = express();
     app.use(express.json());
     app.use(
         expressSession({
-            secret: 'headless-browser-test',
+            store,
+            secret: [...lightdashConfig.lightdashSecrets.all],
             resave: false,
             saveUninitialized: false,
             rolling: true,
-            cookie: { maxAge: 24 * 60 * 60 * 1000 },
+            cookie: { maxAge: 24 * 60 * 60 * 1000, secure: secureCookies },
         }),
     );
     app.use(headlessSessionExpiryMiddleware);
@@ -239,7 +245,7 @@ const startApp = async (
     const server: Server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const { port } = server.address() as AddressInfo;
-    return { origin: `http://127.0.0.1:${port}`, server };
+    return { origin: `http://127.0.0.1:${port}`, server, store };
 };
 
 type Response = {
@@ -247,6 +253,7 @@ type Response = {
     body: Record<string, unknown>;
     cookie: string | undefined;
     cookieExpires: number | undefined;
+    setCookie: string | undefined;
 };
 
 const send = (
@@ -282,6 +289,7 @@ const send = (
                         cookieExpires: expires
                             ? new Date(expires).getTime()
                             : undefined,
+                        setCookie,
                     });
                 });
             },
@@ -315,6 +323,7 @@ describe('POST /api/v1/headless-browser/login', () => {
     let fixture: Fixture;
     let origin: string;
     let server: Server;
+    let store: expressSession.MemoryStore;
 
     const loginResponse = async (userUuid: string) => {
         const response = await send(
@@ -346,7 +355,7 @@ describe('POST /api/v1/headless-browser/login', () => {
             Authorization: 'Bearer browser-token',
         };
         fixture = buildFixture();
-        ({ origin, server } = await startApp(fixture));
+        ({ origin, server, store } = await startApp(fixture));
     });
 
     afterEach(() => {
@@ -355,6 +364,82 @@ describe('POST /api/v1/headless-browser/login', () => {
         lightdashConfig.headlessBrowser.connectHeaders = originalConnectHeaders;
         lightdashConfig.headlessBrowser.sessionMaxAgeMs =
             originalSessionMaxAgeMs;
+    });
+
+    describe('https site with an http internal host and secure cookies', () => {
+        const original = {
+            secureCookies: lightdashConfig.secureCookies,
+            siteUrl: lightdashConfig.siteUrl,
+            internalLightdashHost:
+                lightdashConfig.headlessBrowser.internalLightdashHost,
+        };
+
+        beforeEach(async () => {
+            server.close();
+            ({ origin, server, store } = await startApp(fixture, {
+                secureCookies: true,
+            }));
+            lightdashConfig.secureCookies = true;
+            lightdashConfig.siteUrl = 'https://app.example.com';
+            lightdashConfig.headlessBrowser.internalLightdashHost = origin;
+        });
+
+        afterEach(() => {
+            lightdashConfig.secureCookies = original.secureCookies;
+            lightdashConfig.siteUrl = original.siteUrl;
+            lightdashConfig.headlessBrowser.internalLightdashHost =
+                original.internalLightdashHost;
+        });
+
+        it('issues a session with the same fixed lifetime over plain http', async () => {
+            const loggedInAt = Date.now();
+            const { setCookie } = await loginResponse(OTHER_UUID);
+            expect(setCookie).toMatch(/^connect\.sid=s:[^;]+;.*HttpOnly/);
+
+            const value = setCookie!.match(/^connect\.sid=s:([^;]+)/)![1];
+            const sid = unsign(value, lightdashConfig.lightdashSecrets.active);
+            expect(sid).toBe(value.split('.')[0]);
+            const stored = () =>
+                new Promise<expressSession.SessionData | null | undefined>(
+                    (resolve) => {
+                        store.get(sid as string, (_err, session) =>
+                            resolve(session),
+                        );
+                    },
+                );
+            const deadline = (await stored())!.headlessExpiresAt!;
+            expect(deadline).toBeGreaterThanOrEqual(
+                loggedInAt + SESSION_MAX_AGE_MS,
+            );
+            expect(deadline).toBeLessThan(
+                loggedInAt + SESSION_MAX_AGE_MS + 1000,
+            );
+
+            vi.spyOn(Date, 'now').mockReturnValue(
+                loggedInAt + SESSION_MAX_AGE_MS / 2,
+            );
+            const probe = await send(origin, 'GET', '/api/v1/probe', {
+                cookie: `connect.sid=s:${value}`,
+            });
+            expect(probe.status).toBe(200);
+            expect(new Date((await stored())!.cookie.expires!).getTime()).toBe(
+                deadline,
+            );
+        });
+    });
+
+    it('persists the deadline with the first authenticated write', async () => {
+        const set = vi.spyOn(store, 'set');
+        const loggedInAt = Date.now();
+        await login(SA_USER_UUID);
+
+        expect(set).toHaveBeenCalled();
+        const [, session] = set.mock.calls[0];
+        expect(session.headlessExpiresAt).toBeGreaterThanOrEqual(
+            loggedInAt + SESSION_MAX_AGE_MS,
+        );
+        expect(session.headlessServiceAccount?.userUuid).toBe(SA_USER_UUID);
+        expect(session.passport).toBeDefined();
     });
 
     it('gives the session a short lifetime that requests do not extend', async () => {

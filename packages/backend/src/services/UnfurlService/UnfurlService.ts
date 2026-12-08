@@ -3373,6 +3373,8 @@ export class UnfurlService extends BaseService {
                     }
 
                     hasError = true;
+                    // Headless login refused: keep the caller-facing error type
+                    if (e instanceof AuthorizationError) throw e;
 
                     this.logger.error(
                         `Unable to fetch screenshots for scheduler with url ${url}, of type: ${lightdashPage}, unfurlId: ${imageId}. Message: ${getErrorMessage(

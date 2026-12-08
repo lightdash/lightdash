@@ -4,6 +4,7 @@ import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
 import Logger from '../logging/logger';
+import { pinHeadlessSessionExpiry } from '../middlewares/headlessSessionExpiry';
 import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserPrecondition';
 
 export const headlessBrowserRouter: Router = express.Router({
@@ -83,36 +84,33 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
             });
         };
 
-        req.login(sessionUser, (err) => {
-            if (err) {
-                Logger.error(
-                    `Headless browser login failed: Error during req.login for user ${userUuid}`,
-                );
-                next(err);
-                return;
-            }
+        const expiresAt =
+            Date.now() + lightdashConfig.headlessBrowser.sessionMaxAgeMs;
+        // Set before req.login so passport's first write carries the deadline
+        req.session.headlessExpiresAt = expiresAt;
+        req.session.cookie.expires = new Date(expiresAt);
+        if (serviceAccountUser) {
+            req.session.headlessServiceAccount = {
+                userUuid: serviceAccountUser.userUuid,
+                serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
+            };
+        }
 
-            const expiresAt =
-                Date.now() + lightdashConfig.headlessBrowser.sessionMaxAgeMs;
-            req.session.headlessExpiresAt = expiresAt;
-            req.session.cookie.expires = new Date(expiresAt);
-            if (serviceAccountUser) {
-                req.session.headlessServiceAccount = {
-                    userUuid: serviceAccountUser.userUuid,
-                    serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
-                };
-            }
-            req.session.save((saveErr) => {
-                if (saveErr) {
+        req.login(
+            sessionUser,
+            { session: true, keepSessionInfo: true },
+            (err) => {
+                if (err) {
                     Logger.error(
-                        `Headless browser login failed: Error saving session for user ${userUuid}`,
+                        `Headless browser login failed: Error during req.login for user ${userUuid}`,
                     );
-                    next(saveErr);
+                    next(err);
                     return;
                 }
+                pinHeadlessSessionExpiry(req.session);
                 sendLoginResponse();
-            });
-        });
+            },
+        );
     } catch (e) {
         Logger.error(`Headless browser login failed: ${getErrorMessage(e)}`);
         next(e);

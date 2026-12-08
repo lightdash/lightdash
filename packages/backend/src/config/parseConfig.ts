@@ -146,7 +146,7 @@ export const getPositiveIntegerFromEnvironmentVariable = (
 // screenshot timeout each), floored at 15 minutes.
 export const getDefaultHeadlessSessionMaxAgeMs = (
     screenshotTimeoutMs: number,
-): number => Math.max(15 * 60_000, 150_000 + 3 * screenshotTimeoutMs);
+): number => Math.max(15 * 60_000, 150_000 + 3 * (screenshotTimeoutMs || 0));
 
 const getNonNegativeIntegerFromEnvironmentVariable = (
     name: string,
@@ -3325,6 +3325,10 @@ export const parseConfig = (): LightdashConfig => {
     const browserEndpoint = useSecureBrowser
         ? `${browserProtocol}://${process.env.HEADLESS_BROWSER_HOST}`
         : `${browserProtocol}://${process.env.HEADLESS_BROWSER_HOST}:${process.env.HEADLESS_BROWSER_PORT}`;
+    const headlessScreenshotTimeoutMs = parseInt(
+        process.env.HEADLESS_BROWSER_SCREENSHOT_TIMEOUT_MS || '180000',
+        10,
+    );
 
     if (iframeEmbeddingEnabled && !secureCookies) {
         throw new ParameterError(
@@ -3979,23 +3983,14 @@ export const parseConfig = (): LightdashConfig => {
                 process.env.HEADLESS_BROWSER_MAX_SCREENSHOT_RETRIES || '5',
                 10,
             ),
-            screenshotTimeoutMs: parseInt(
-                process.env.HEADLESS_BROWSER_SCREENSHOT_TIMEOUT_MS || '180000',
-                10,
-            ),
+            screenshotTimeoutMs: headlessScreenshotTimeoutMs,
             retryBaseDelayMs: parseInt(
                 process.env.HEADLESS_BROWSER_RETRY_BASE_DELAY_MS || '3000',
                 10,
             ),
             sessionMaxAgeMs: getPositiveIntegerFromEnvironmentVariable(
                 'HEADLESS_BROWSER_SESSION_MAX_AGE_MS',
-                getDefaultHeadlessSessionMaxAgeMs(
-                    parseInt(
-                        process.env.HEADLESS_BROWSER_SCREENSHOT_TIMEOUT_MS ||
-                            '180000',
-                        10,
-                    ),
-                ),
+                getDefaultHeadlessSessionMaxAgeMs(headlessScreenshotTimeoutMs),
             ),
         },
         s3: parseBaseS3Config(),
