@@ -364,6 +364,13 @@ const isBrowserQueueFullError = (error: unknown): boolean => {
     );
 };
 
+// The browser answers 401 or 403 when it requires a token the backend did not send.
+const isBrowserRejectedConnectionError = (error: unknown): boolean =>
+    /\b(401 Unauthorized|403 Forbidden)\b/.test(getErrorMessage(error));
+
+const BROWSER_REJECTED_CONNECTION_MESSAGE =
+    'The headless browser refused the connection. Check that HEADLESS_BROWSER_TOKEN matches the token set on the browser.';
+
 type EmbedDashboardExportArgs = {
     projectUuid: UUID;
     dashboardUuid: UUID;
@@ -2529,7 +2536,6 @@ export class UnfurlService extends BaseService {
                                         message: `Frontend error boundary detected: ${
                                             errorMessage || 'Unknown error'
                                         }`,
-                                        originalError: `ErrorBoundary rendered - ${details}`,
                                     };
                                 },
                             },
@@ -2539,8 +2545,6 @@ export class UnfurlService extends BaseService {
                                     logMessage: `Login page detected - authentication failed for screenshot request, url: ${url}`,
                                     message:
                                         'Authentication failed: redirected to login page instead of requested content',
-                                    originalError:
-                                        'PrivateRoute redirected to login page - session may be invalid or expired',
                                 }),
                             },
                         ];
@@ -2565,10 +2569,8 @@ export class UnfurlService extends BaseService {
                             );
                             this.logger.error(errorInfo.logMessage);
                             throw new ScreenshotError(errorInfo.message, {
-                                url,
                                 lightdashPage,
                                 context,
-                                originalError: errorInfo.originalError,
                             });
                         }
 
@@ -3283,18 +3285,19 @@ export class UnfurlService extends BaseService {
                         errorMessage.includes('ENOTFOUND') ||
                         errorMessage.includes('ECONNRESET');
 
+                    const rejectedOrOriginalMessage =
+                        isBrowserRejectedConnectionError(e)
+                            ? BROWSER_REJECTED_CONNECTION_MESSAGE
+                            : errorMessage;
+
                     throw new ScreenshotError(
                         `Screenshot ${errorType}: ${
                             isConnectionError
                                 ? 'There was a connection error while capturing the screenshot. This often indicates a heavy load on the screenshot service and the delivery cannot be completed at this time.'
-                                : errorMessage
+                                : rejectedOrOriginalMessage
                         }`,
-                        {
-                            url,
-                            lightdashPage,
-                            context,
-                            originalError: errorMessage,
-                        },
+                        // The raw error and URL stay in the logs: this data is returned to the caller.
+                        { lightdashPage, context },
                     );
                 } finally {
                     signal?.removeEventListener('abort', abortCapture);
