@@ -109,6 +109,7 @@ function buildService(
                 ...data,
             };
         }),
+        hasDetect: vi.fn().mockResolvedValue(true),
         findLatestDetectByHash: vi.fn().mockResolvedValue(null),
         findInvestigations: vi.fn().mockResolvedValue([]),
         rebindSources: vi.fn().mockResolvedValue(undefined),
@@ -1208,6 +1209,48 @@ describe('DataAppAnalysisService reuse', () => {
             ),
         ).toBeNull();
         expect(aiService.detectDataAppAnomalies).not.toHaveBeenCalled();
+    });
+
+    it('answers without reading rows when the target has no stored detection', async () => {
+        const { service, dataAppAnalysisModel, asyncQueryService } =
+            buildService();
+        dataAppAnalysisModel.hasDetect.mockResolvedValue(false);
+        expect(
+            await service.lookup(
+                account(),
+                'proj-1',
+                { kind: 'app', appUuid: 'app-1' },
+                request,
+            ),
+        ).toBeNull();
+        expect(dataAppAnalysisModel.hasDetect).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'app', appUuid: 'app-1' }),
+        );
+        expect(
+            asyncQueryService.getRawAsyncQueryResults,
+        ).not.toHaveBeenCalled();
+        expect(
+            dataAppAnalysisModel.findLatestDetectByHash,
+        ).not.toHaveBeenCalled();
+        // Ownership and context are still checked, from the history row.
+        expect(asyncQueryService.getAsyncQueryHistory).toHaveBeenCalledTimes(
+            request.sources.length,
+        );
+    });
+
+    it('still refuses a scheduled-delivery source when nothing is stored', async () => {
+        const { service, dataAppAnalysisModel } = buildService({
+            queryContext: QueryExecutionContext.SCHEDULED_DELIVERY,
+        });
+        dataAppAnalysisModel.hasDetect.mockResolvedValue(false);
+        await expect(
+            service.lookup(
+                account(),
+                'proj-1',
+                { kind: 'app', appUuid: 'app-1' },
+                request,
+            ),
+        ).rejects.toMatchObject({ data: { code: 'unsupported_context' } });
     });
 
     it('force runs the model even when a stored analysis matches', async () => {

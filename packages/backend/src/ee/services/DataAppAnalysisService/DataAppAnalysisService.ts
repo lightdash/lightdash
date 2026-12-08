@@ -573,6 +573,25 @@ export class DataAppAnalysisService extends BaseService {
         return { user, appVersion: target.appVersion };
     }
 
+    /** Ownership and context of one source, from its history row alone. */
+    private async assertSourceAnalysable(
+        account: Account,
+        projectUuid: string,
+        source: DataAppAnalysisSource,
+    ): Promise<void> {
+        const history = await this.asyncQueryService.getAsyncQueryHistory({
+            account,
+            projectUuid,
+            queryUuid: source.queryUuid,
+        });
+        if (history.context === QueryExecutionContext.SCHEDULED_DELIVERY) {
+            throw new DataAppAnalysisUnavailableError(
+                'AI analysis is not available in scheduled deliveries',
+                'unsupported_context',
+            );
+        }
+    }
+
     /**
      * Reads every source under the viewer's own account (ownership and
      * project/explore access are enforced by the query history read) and
@@ -601,20 +620,7 @@ export class DataAppAnalysisService extends BaseService {
                 const title = source.label ?? `Query ${index + 1}`;
                 if (acc.remainingChars <= 0) return omitSection(acc, title);
 
-                const history =
-                    await this.asyncQueryService.getAsyncQueryHistory({
-                        account,
-                        projectUuid,
-                        queryUuid: source.queryUuid,
-                    });
-                if (
-                    history.context === QueryExecutionContext.SCHEDULED_DELIVERY
-                ) {
-                    throw new DataAppAnalysisUnavailableError(
-                        'AI analysis is not available in scheduled deliveries',
-                        'unsupported_context',
-                    );
-                }
+                await this.assertSourceAnalysable(account, projectUuid, source);
                 const { rows, fields, truncated, displayTimezone } =
                     await this.asyncQueryService
                         .getRawAsyncQueryResults({
@@ -949,6 +955,15 @@ export class DataAppAnalysisService extends BaseService {
             user.organizationUuid!,
             appInstructions,
         );
+        // Most views have nothing stored: answer without reading any rows.
+        if (!(await this.dataAppAnalysisModel.hasDetect(target))) {
+            await Promise.all(
+                body.sources.map((source) =>
+                    this.assertSourceAnalysable(account, projectUuid, source),
+                ),
+            );
+            return null;
+        }
         const { sectionHashes } = await this.buildContent(
             account,
             projectUuid,

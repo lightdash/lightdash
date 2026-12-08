@@ -173,6 +173,14 @@ export class DataAppAnalysisModel {
         );
     }
 
+    /** Whether any detection is stored for the target, whoever ran it. */
+    async hasDetect(target: AnalysisTargetRef): Promise<boolean> {
+        const row = await this.database(DataAppAnalysesTableName)
+            .where({ ...targetWhere(target), operation: 'detect' })
+            .first('data_app_analysis_uuid');
+        return row !== undefined;
+    }
+
     /**
      * Points a detection at the queries the viewer has now. The rows are
      * identical (same content hash), only the query uuids moved.
