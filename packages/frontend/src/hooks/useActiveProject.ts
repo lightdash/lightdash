@@ -1,4 +1,4 @@
-import { ProjectType } from '@lightdash/common';
+import { ProjectType, type ApiError } from '@lightdash/common';
 import {
     useMutation,
     useQuery,
@@ -65,6 +65,14 @@ const clearProjectCache = (queryClient: QueryClient) =>
         ),
     );
 
+// Only these say the stored project is gone or out of reach. A 401 or a
+// failed request says nothing about the project, and clearing the pointer on
+// one invalidates the project queries, which refetch and fail again.
+const MISSING_PROJECT_STATUS_CODES = [403, 404];
+
+const isMissingProjectError = ({ error }: ApiError) =>
+    MISSING_PROJECT_STATUS_CODES.includes(error?.statusCode);
+
 // Shared by every useActiveProjectUuid instance: the project a persist is
 // already in flight for. localStorage is global, so this guard has to be too.
 let persistingProjectUuid: string | undefined;
@@ -129,22 +137,29 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     const isLoggedIn = !!organization;
 
     // Priority 1: Project UUID from URL params
-    const { data: paramProject, isInitialLoading: isLoadingParamProject } =
-        useProject(paramProjectUuid);
+    const {
+        data: paramProject,
+        isInitialLoading: isLoadingParamProject,
+        isError: isParamProjectError,
+    } = useProject(paramProjectUuid);
 
     // Priority 2: Last used project from localStorage
     // Only fetch if no param project and we have a lastProjectUuid
     const shouldFetchLastProject =
         isLoggedIn && !paramProjectUuid && !!lastProjectUuid;
-    const { data: lastProject, isInitialLoading: isLoadingLastProject } =
-        useProject(shouldFetchLastProject ? lastProjectUuid : undefined, {
-            onError: () => {
-                console.warn(
-                    `Couldn't find last project ${lastProjectUuid}. Clearing stale reference and falling back to organization default or fallback project.`,
-                );
-                deleteActiveProject();
-            },
-        });
+    const {
+        data: lastProject,
+        isInitialLoading: isLoadingLastProject,
+        isError: isLastProjectError,
+    } = useProject(shouldFetchLastProject ? lastProjectUuid : undefined, {
+        onError: (error) => {
+            if (!isMissingProjectError(error)) return;
+            console.warn(
+                `Couldn't find last project ${lastProjectUuid}. Clearing stale reference and falling back to organization default or fallback project.`,
+            );
+            deleteActiveProject();
+        },
+    });
 
     // Priority 3: Organization's default project
     // Only fetch if no param project, no last project, and org has a default
@@ -155,12 +170,20 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
         !lastProject &&
         !!organization?.defaultProjectUuid;
 
-    const { data: defaultProject, isInitialLoading: isLoadingDefaultProject } =
-        useProject(
-            shouldFetchDefaultProject
-                ? organization?.defaultProjectUuid
-                : undefined,
-        );
+    const {
+        data: defaultProject,
+        isInitialLoading: isLoadingDefaultProject,
+        isError: isDefaultProjectError,
+    } = useProject(
+        shouldFetchDefaultProject
+            ? organization?.defaultProjectUuid
+            : undefined,
+    );
+
+    // A failed refetch keeps the project it had cached, so `data` alone
+    // would persist a project the API has just refused.
+    const hasProjectError =
+        isParamProjectError || isLastProjectError || isDefaultProjectError;
 
     // Priority 4: Fallback to any project (when org has no defaultProjectUuid)
     // Try to fetch fallback since the last project might have been a preview that was deleted
@@ -219,6 +242,7 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
 
         if (
             !isLoading &&
+            !hasProjectError &&
             shouldPersistProject &&
             newValue &&
             newValue !== lastProjectUuid &&
@@ -230,6 +254,7 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     }, [
         defaultProject?.projectUuid,
         fallbackProject?.projectUuid,
+        hasProjectError,
         isLoading,
         lastProject?.projectUuid,
         lastProjectUuid,
