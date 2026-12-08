@@ -1,4 +1,4 @@
-import { ProjectType } from '@lightdash/common';
+import { ProjectType, type ApiError } from '@lightdash/common';
 import {
     useMutation,
     useQuery,
@@ -65,6 +65,14 @@ const clearProjectCache = (queryClient: QueryClient) =>
         ),
     );
 
+// Only these say the stored project is gone or out of reach. A 401 or a
+// failed request says nothing about the project, and clearing the pointer on
+// one invalidates the project queries, which refetch and fail again.
+const MISSING_PROJECT_STATUS_CODES = [403, 404];
+
+const isMissingProjectError = ({ error }: ApiError) =>
+    MISSING_PROJECT_STATUS_CODES.includes(error?.statusCode);
+
 // Shared by every useActiveProjectUuid instance: the project a persist is
 // already in flight for. localStorage is global, so this guard has to be too.
 let persistingProjectUuid: string | undefined;
@@ -129,8 +137,11 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     const isLoggedIn = !!organization;
 
     // Priority 1: Project UUID from URL params
-    const { data: paramProject, isInitialLoading: isLoadingParamProject } =
-        useProject(paramProjectUuid);
+    const {
+        data: paramProject,
+        isInitialLoading: isLoadingParamProject,
+        isError: isParamProjectError,
+    } = useProject(paramProjectUuid);
 
     // Priority 2: Last used project from localStorage
     // Only fetch if no param project and we have a lastProjectUuid
@@ -138,7 +149,8 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
         isLoggedIn && !paramProjectUuid && !!lastProjectUuid;
     const { data: lastProject, isInitialLoading: isLoadingLastProject } =
         useProject(shouldFetchLastProject ? lastProjectUuid : undefined, {
-            onError: () => {
+            onError: (error) => {
+                if (!isMissingProjectError(error)) return;
                 console.warn(
                     `Couldn't find last project ${lastProjectUuid}. Clearing stale reference and falling back to organization default or fallback project.`,
                 );
@@ -155,12 +167,15 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
         !lastProject &&
         !!organization?.defaultProjectUuid;
 
-    const { data: defaultProject, isInitialLoading: isLoadingDefaultProject } =
-        useProject(
-            shouldFetchDefaultProject
-                ? organization?.defaultProjectUuid
-                : undefined,
-        );
+    const {
+        data: defaultProject,
+        isInitialLoading: isLoadingDefaultProject,
+        isError: isDefaultProjectError,
+    } = useProject(
+        shouldFetchDefaultProject
+            ? organization?.defaultProjectUuid
+            : undefined,
+    );
 
     // Priority 4: Fallback to any project (when org has no defaultProjectUuid)
     // Try to fetch fallback since the last project might have been a preview that was deleted
@@ -209,9 +224,11 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
 
     // Update localStorage when URL param takes precedence or no valid lastProject
     useEffect(() => {
+        // A failed refetch keeps the project it had cached, so `data` alone
+        // would persist a project the API has just refused.
         const newValue =
-            paramProject?.projectUuid ||
-            defaultProject?.projectUuid ||
+            (!isParamProjectError && paramProject?.projectUuid) ||
+            (!isDefaultProjectError && defaultProject?.projectUuid) ||
             fallbackProject?.projectUuid;
 
         const hasValidLastProject = !!lastProject?.projectUuid;
@@ -230,7 +247,9 @@ export const useActiveProjectUuid = (useQueryFetchOptions?: {
     }, [
         defaultProject?.projectUuid,
         fallbackProject?.projectUuid,
+        isDefaultProjectError,
         isLoading,
+        isParamProjectError,
         lastProject?.projectUuid,
         lastProjectUuid,
         mutate,
