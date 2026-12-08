@@ -1,3 +1,10 @@
+## [3.550.2](https://github.com/lightdash/lightdash/compare/3.550.1...3.550.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* update markdown tile handling ([#34392](https://github.com/lightdash/lightdash/issues/34392)) ([5154364](https://github.com/lightdash/lightdash/commit/5154364578f7c70fc5b68978ab370b488027c163))
+
 ## [3.550.1](https://github.com/lightdash/lightdash/compare/3.550.0...3.550.1) (2026-12-07)
 
 
