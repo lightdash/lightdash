@@ -2,7 +2,6 @@ import { Ability, AbilityBuilder, subject } from '@casl/ability';
 import {
     applyServiceAccountAbilities,
     LightdashError,
-    LightdashMode,
     OrganizationMemberRole,
     ServiceAccountScope,
     type MemberAbility,
@@ -323,49 +322,33 @@ describe('POST /api/v1/headless-browser/login', () => {
         return response.cookie;
     };
 
+    let originalConnectHeaders: Record<string, string>;
+
     beforeEach(async () => {
+        originalConnectHeaders = lightdashConfig.headlessBrowser.connectHeaders;
+        lightdashConfig.headlessBrowser.connectHeaders = {
+            Authorization: 'Bearer browser-token',
+        };
         fixture = buildFixture();
         ({ origin, server } = await startApp(fixture));
     });
 
     afterEach(() => {
         server.close();
+        lightdashConfig.headlessBrowser.connectHeaders = originalConnectHeaders;
     });
 
-    describe('on Cloud', () => {
-        let originalMode: LightdashMode;
-        let originalConnectHeaders: Record<string, string>;
-        beforeEach(() => {
-            originalMode = lightdashConfig.mode;
-            originalConnectHeaders =
-                lightdashConfig.headlessBrowser.connectHeaders;
-            lightdashConfig.mode = LightdashMode.CLOUD_BETA;
-        });
-        afterEach(() => {
-            lightdashConfig.mode = originalMode;
-            lightdashConfig.headlessBrowser.connectHeaders =
-                originalConnectHeaders;
-        });
-
-        it('refuses to sign the browser in without a browser token', async () => {
-            lightdashConfig.headlessBrowser.connectHeaders = {};
-            const response = await send(
-                origin,
-                'POST',
-                '/api/v1/headless-browser/login',
-                { body: { token: fixture.grantLogin(SA_USER_UUID) } },
-            );
-            expect(response.status).toBe(503);
-            expect(response.body).toEqual({
-                name: 'HeadlessBrowserDisabledError',
-            });
-        });
-
-        it('signs the browser in with a browser token', async () => {
-            lightdashConfig.headlessBrowser.connectHeaders = {
-                Authorization: 'Bearer browser-token',
-            };
-            await login(SA_USER_UUID);
+    it('refuses to sign the browser in without a browser token', async () => {
+        lightdashConfig.headlessBrowser.connectHeaders = {};
+        const response = await send(
+            origin,
+            'POST',
+            '/api/v1/headless-browser/login',
+            { body: { token: fixture.grantLogin(SA_USER_UUID) } },
+        );
+        expect(response.status).toBe(503);
+        expect(response.body).toEqual({
+            name: 'HeadlessBrowserDisabledError',
         });
     });
 

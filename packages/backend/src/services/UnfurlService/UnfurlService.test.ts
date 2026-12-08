@@ -7,7 +7,6 @@ import {
     DownloadFileType,
     ForbiddenError,
     getErrorMessage,
-    LightdashMode,
     LightdashPage,
     LightdashRequestMethodHeader,
     NotFoundError,
@@ -123,6 +122,7 @@ function createService(
             headlessBrowser: {
                 internalLightdashHost: 'http://headless-browser:8080',
                 screenshotTimeoutMs: 45_000,
+                connectHeaders: { Authorization: 'Bearer browser-token' },
                 ...(overrides.headlessBrowser ?? {}),
             },
             ...(overrides.lightdashConfig ?? {}),
@@ -256,12 +256,8 @@ describe('UnfurlService', () => {
         };
 
         const setup = ({
-            mode = LightdashMode.DEFAULT,
             connectHeaders = { Authorization: 'Bearer browser-token' },
-        }: {
-            mode?: LightdashMode;
-            connectHeaders?: Record<string, string>;
-        } = {}) => {
+        }: { connectHeaders?: Record<string, string> } = {}) => {
             const page = createScreenshotMockPage();
             page.waitForSelector.mockRejectedValue(new Error('stop render'));
             const browser = {
@@ -279,7 +275,6 @@ describe('UnfurlService', () => {
                     connectHeaders,
                     maxScreenshotRetries: 1,
                 },
-                lightdashConfig: { mode },
             });
             const getUserCookie = vi.spyOn(
                 service as unknown as {
@@ -453,11 +448,8 @@ describe('UnfurlService', () => {
             expect(getUserCookie).not.toHaveBeenCalled();
         });
 
-        it('refuses embed exports on Cloud without a browser token, before touching the browser', async () => {
-            const { service } = setup({
-                mode: LightdashMode.CLOUD_BETA,
-                connectHeaders: {},
-            });
+        it('refuses embed exports without a browser token, before touching the browser', async () => {
+            const { service } = setup({ connectHeaders: {} });
 
             await expect(
                 service.exportEmbedDashboardPdf(exportArgs),
@@ -466,22 +458,6 @@ describe('UnfurlService', () => {
                 service.exportEmbedDashboardImage(exportArgs),
             ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
             expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
-        });
-
-        it.each([
-            [
-                'Cloud with a browser token',
-                LightdashMode.CLOUD_BETA,
-                { Authorization: 'Bearer browser-token' },
-            ],
-            ['self-hosted without a browser token', LightdashMode.DEFAULT, {}],
-        ])('renders embed exports %s', async (_, mode, connectHeaders) => {
-            const { service, page } = setup({ mode, connectHeaders });
-
-            await expect(
-                service.exportEmbedDashboardPdf(exportArgs),
-            ).rejects.toThrow('stop render');
-            expect(page.goto).toHaveBeenCalled();
         });
 
         it('returns an expiring storage URL for images, not a preview link', async () => {
@@ -525,7 +501,7 @@ describe('UnfurlService', () => {
     });
 
     describe('headless browser precondition', () => {
-        it('refuses app captures and browser sign-in on Cloud without a browser token', async () => {
+        it('refuses app captures and browser sign-in without a browser token', async () => {
             const createLoginGrant = vi.fn();
             const service = createService({
                 headlessBrowser: {
@@ -533,7 +509,6 @@ describe('UnfurlService', () => {
                     browserEndpoint: 'ws://headless-browser:3000',
                     connectHeaders: {},
                 },
-                lightdashConfig: { mode: LightdashMode.CLOUD_BETA },
             });
             Object.assign(service, {
                 headlessBrowserLoginGrantModel: { createLoginGrant },
