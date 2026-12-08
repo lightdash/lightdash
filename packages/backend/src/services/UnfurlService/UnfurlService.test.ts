@@ -6,6 +6,7 @@ import {
     DELIVERY_CAPTURE_GLOBAL,
     DownloadFileType,
     ForbiddenError,
+    getErrorMessage,
     LightdashPage,
     LightdashRequestMethodHeader,
     NotFoundError,
@@ -13,6 +14,7 @@ import {
     RequestMethod,
     SCREENSHOT_FAILED_STATUS,
     SCREENSHOT_SELECTORS,
+    ScreenshotError,
     SessionStorageKeys,
     UnexpectedServerError,
     type DeliveryCaptureManifest,
@@ -353,12 +355,21 @@ describe('UnfurlService', () => {
 
             const failure = await service
                 .exportEmbedDashboardPdf(exportArgs)
-                .catch((e: Error) => e.message);
+                .catch((e: unknown) => e);
 
-            expect(failure).toContain(
+            expect(failure).toBeInstanceOf(ScreenshotError);
+            expect(getErrorMessage(failure)).toContain(
                 'The headless browser refused the connection',
             );
-            expect(failure).not.toContain('headless-browser:3000');
+            expect(
+                getErrorMessage(failure) + JSON.stringify(failure),
+            ).not.toContain('headless-browser:3000');
+            expect(
+                failure instanceof ScreenshotError ? failure.data : null,
+            ).toEqual({
+                lightdashPage: expect.anything(),
+                context: expect.anything(),
+            });
         });
 
         it.each(['pdf', 'image'] as const)(
