@@ -43,6 +43,7 @@ import {
 import { errorsOnlyIntegrations } from './sentry';
 import { dropIgnoredErrors } from './sentry/ignoredErrors';
 import { createOrganizationNameResolver } from './sentry/organizationNameResolver';
+import { scrubOutboundQuery } from './sentry/scrubConnectionCredentials';
 import {
     OperationContext,
     ServiceProviderMap,
@@ -327,6 +328,8 @@ export default class SchedulerApp {
             // integrations (postgres etc.) so the worker is errors-only.
             integrations: otelTracingEnabled() ? errorsOnlyIntegrations : [],
             beforeSend: dropIgnoredErrors,
+            // Workers run live queries, whose requests can carry an API key
+            beforeBreadcrumb: scrubOutboundQuery,
         });
         initOtelTracing();
     }
