@@ -41,6 +41,7 @@ import {
     serializeRequestBody,
     validateCustomHeaders,
 } from './proxyValidation';
+import { redactCredentials } from './redactCredentials';
 
 /** Stands in for the uuid of a connection tested before it is saved. */
 export const UNSAVED_CONNECTION_UUID = 'unsaved';
@@ -230,6 +231,8 @@ export class ConnectionFetcher {
         const query: Record<string, string> = { ...(req.query ?? {}) };
         const headers: Record<string, string> = {};
         let oauthAccessToken: string | null = null;
+        // Every credential this request carries, to keep out of the response
+        const sentCredentials = new Set<string>();
 
         // Admin-configured static headers (e.g. anthropic-version), applied
         // BEFORE auth and Content-Type so proxy-set headers always win.
@@ -253,12 +256,14 @@ export class ConnectionFetcher {
                 );
             }
             headers.Authorization = `Bearer ${secret}`;
+            sentCredentials.add(secret);
         } else if (connection.type === 'api_key') {
             if (!secret || !connection.apiKeyName) {
                 throw new ParameterError(
                     'Connection is missing its api key configuration',
                 );
             }
+            sentCredentials.add(secret);
             if (connection.apiKeyLocation === 'header') {
                 // Stored config controls this header name, and the proxy is
                 // where it becomes an outbound request — reject sensitive and
@@ -299,6 +304,7 @@ export class ConnectionFetcher {
                 );
             }
             headers.Authorization = `Bearer ${accessToken}`;
+            sentCredentials.add(accessToken);
         } else if (connection.type === 'oauth_client_credentials') {
             if (
                 !secret ||
@@ -322,6 +328,7 @@ export class ConnectionFetcher {
                         secret,
                     );
                 headers.Authorization = `Bearer ${oauthAccessToken}`;
+                sentCredentials.add(oauthAccessToken);
             } catch {
                 throw new ParameterError('Failed to obtain OAuth access token');
             }
@@ -332,6 +339,7 @@ export class ConnectionFetcher {
                 null,
             );
             headers.Authorization = `Bearer ${oauthAccessToken}`;
+            sentCredentials.add(oauthAccessToken);
         }
         // type === 'none' → no auth injected.
 
@@ -446,6 +454,7 @@ export class ConnectionFetcher {
                         secret,
                     );
                 headers.Authorization = `Bearer ${oauthAccessToken}`;
+                sentCredentials.add(oauthAccessToken);
                 fetched = await fetchResource();
             } else if (
                 fetched.status === 401 &&
@@ -458,6 +467,7 @@ export class ConnectionFetcher {
                     oauthAccessToken,
                 );
                 headers.Authorization = `Bearer ${oauthAccessToken}`;
+                sentCredentials.add(oauthAccessToken);
                 fetched = await fetchResource();
             }
         } catch (error) {
@@ -477,11 +487,13 @@ export class ConnectionFetcher {
             .toLowerCase();
         const isJson =
             mediaType === 'application/json' || mediaType.endsWith('+json');
-        // An upstream can echo request headers. Remove the exact minted token
-        // before any response reaches an app, browser, or saved test sample.
-        const safeBodyText = oauthAccessToken
-            ? fetched.bodyText.split(oauthAccessToken).join('[REDACTED]')
-            : fetched.bodyText;
+        // An upstream can echo a request's headers or URL. Remove every
+        // credential it was sent, stored or minted, before any response
+        // reaches an app, browser, or saved test sample.
+        const safeBodyText = redactCredentials(
+            fetched.bodyText,
+            sentCredentials,
+        );
         let parsedBody: unknown = safeBodyText;
         if (isJson) {
             try {
@@ -495,15 +507,22 @@ export class ConnectionFetcher {
             response: {
                 status: fetched.status,
                 contentType: fetched.contentType,
-                headers: filterExternalResponseHeaders({
-                    headers: fetched.headers,
-                    requestUrl: url,
-                    queryApiKeyName:
-                        connection.type === 'api_key' &&
-                        connection.apiKeyLocation === 'query'
-                            ? connection.apiKeyName
-                            : null,
-                }),
+                headers: Object.fromEntries(
+                    Object.entries(
+                        filterExternalResponseHeaders({
+                            headers: fetched.headers,
+                            requestUrl: url,
+                            queryApiKeyName:
+                                connection.type === 'api_key' &&
+                                connection.apiKeyLocation === 'query'
+                                    ? connection.apiKeyName
+                                    : null,
+                        }),
+                    ).map(([name, value]) => [
+                        name,
+                        redactCredentials(value, sentCredentials),
+                    ]),
+                ),
                 body: parsedBody,
             },
             requestBytes,
