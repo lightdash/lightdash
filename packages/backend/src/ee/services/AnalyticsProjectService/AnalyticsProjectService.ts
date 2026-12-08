@@ -186,11 +186,11 @@ const expectedModelCounts = memoize(() =>
 
 const bundleSnapshotSlug = 'managed-content';
 const incompleteSnapshotHash = 'incomplete';
-export const nightlySyncSpreadMs = 2 * 60 * 60 * 1000;
-// Stable per organization, so each instance syncs at the same predictable time every night.
-export const getNightlySyncOffsetMs = (organizationUuid: string): number =>
+export const syncSpreadMs = 2 * 60 * 60 * 1000;
+// Stable per organization, so each instance syncs at the same predictable time.
+export const getSyncOffsetMs = (organizationUuid: string): number =>
     createHash('sha256').update(organizationUuid).digest().readUIntBE(0, 6) %
-    nightlySyncSpreadMs;
+    syncSpreadMs;
 const contentHash = memoize(() =>
     getAnalyticsContentHash(
         createAnalyticsExplores(),
@@ -1029,14 +1029,13 @@ export class AnalyticsProjectService extends BaseService {
         for await (const organization of this.dependencies.usageDimensionsModel.getOrganizations(
             organizationUuid ?? undefined,
         )) {
-            // Nightly runs start at the same time on every instance, which may share a database.
-            const delayMs =
-                organizationUuid === null
-                    ? getNightlySyncOffsetMs(organization.organization_uuid)
-                    : 0;
+            // Compaction finishes at about the same time on every instance, which may share a database.
             await this.dependencies.schedulerClient.scheduleAnalyticsContentSync(
                 { organizationUuid: organization.organization_uuid },
-                new Date(Date.now() + delayMs),
+                new Date(
+                    Date.now() +
+                        getSyncOffsetMs(organization.organization_uuid),
+                ),
             );
         }
     }

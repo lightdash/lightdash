@@ -28,8 +28,8 @@ import { getAnalyticsContentHash } from './analyticsContentHash';
 import { analyticsHomepage } from './analyticsHomepage';
 import {
     AnalyticsProjectService,
-    getNightlySyncOffsetMs,
-    nightlySyncSpreadMs,
+    getSyncOffsetMs,
+    syncSpreadMs,
 } from './AnalyticsProjectService';
 import { managedAdoptionAppSlug } from './managedAdoptionApp';
 
@@ -461,9 +461,7 @@ describe('AnalyticsProjectService', () => {
             ]);
             scheduleAnalyticsContentSync.mock.calls.forEach(([, runAt]) => {
                 expect(runAt.getTime()).toBeGreaterThanOrEqual(before);
-                expect(runAt.getTime()).toBeLessThan(
-                    after + nightlySyncSpreadMs,
-                );
+                expect(runAt.getTime()).toBeLessThan(after + syncSpreadMs);
             });
             expect(upsertDashboard).not.toHaveBeenCalled();
         });
@@ -485,21 +483,21 @@ describe('AnalyticsProjectService', () => {
             expect(runAts.size).toBeGreaterThan(40);
         });
 
-        it('gives each organization the same offset every night', () => {
-            const offset = getNightlySyncOffsetMs(
+        it('gives each organization a stable offset', () => {
+            const offset = getSyncOffsetMs(
                 '3675b69e-8324-4110-bdca-059031aa8da3',
             );
             expect(offset).toBe(
-                getNightlySyncOffsetMs('3675b69e-8324-4110-bdca-059031aa8da3'),
+                getSyncOffsetMs('3675b69e-8324-4110-bdca-059031aa8da3'),
             );
             expect(offset).toBeGreaterThanOrEqual(0);
-            expect(offset).toBeLessThan(nightlySyncSpreadMs);
+            expect(offset).toBeLessThan(syncSpreadMs);
             expect(offset).not.toBe(
-                getNightlySyncOffsetMs('172a2270-000f-42be-9c68-c4752c23ae51'),
+                getSyncOffsetMs('172a2270-000f-42be-9c68-c4752c23ae51'),
             );
         });
 
-        it('runs an organization-scoped sync without delay', async () => {
+        it('delays an organization-scoped sync by the same offset', async () => {
             getOrganizations.mockImplementation(
                 async function* organizations() {
                     yield { organization_uuid: 'one' };
@@ -507,9 +505,14 @@ describe('AnalyticsProjectService', () => {
             );
             const before = Date.now();
             await service.reconcileContent({ organizationUuid: 'one' });
+            const after = Date.now();
             const [[, runAt]] = scheduleAnalyticsContentSync.mock.calls;
-            expect(runAt.getTime()).toBeLessThanOrEqual(Date.now());
-            expect(runAt.getTime()).toBeGreaterThanOrEqual(before);
+            expect(runAt.getTime()).toBeGreaterThanOrEqual(
+                before + getSyncOffsetMs('one'),
+            );
+            expect(runAt.getTime()).toBeLessThanOrEqual(
+                after + getSyncOffsetMs('one'),
+            );
         });
 
         it('skips queued reconciliation and sync when managed analytics is unavailable', async () => {
