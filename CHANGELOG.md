@@ -1,3 +1,10 @@
+## [3.550.6](https://github.com/lightdash/lightdash/compare/3.550.5...3.550.6) (2026-12-08)
+
+
+### Bug Fixes
+
+* **scheduler:** pause deliveries when their owner changes ([#34403](https://github.com/lightdash/lightdash/issues/34403)) ([0ef62db](https://github.com/lightdash/lightdash/commit/0ef62db08fb749eba0592888a3b238601111e0b2))
+
 ## [3.550.5](https://github.com/lightdash/lightdash/compare/3.550.4...3.550.5) (2026-12-08)
 
 
