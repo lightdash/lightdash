@@ -156,6 +156,12 @@ describe('account', () => {
                 expect(serializeAccount(result)).not.toHaveProperty(
                     'embedPermissions',
                 );
+                expect(
+                    serializeAccount({
+                        ...result,
+                        user: { ...result.user, embedActorAccess: 'read' },
+                    }).user,
+                ).not.toHaveProperty('embedActorAccess');
                 expect(result.authentication.data).toEqual(original);
                 expect(decodedToken).toEqual(original);
             },

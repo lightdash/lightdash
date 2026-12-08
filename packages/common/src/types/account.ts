@@ -16,7 +16,10 @@ import {
 export type SerializedAccount = {
     organization: AccountOrganization;
     authentication: { type: AuthType };
-    user: Omit<Account['user'], 'ability' | 'abilityRules'>;
+    user: Omit<
+        Account['user'],
+        'ability' | 'abilityRules' | 'embedActorAccess'
+    >;
     embedWriteContext?: AnonymousAccount['embedWriteContext'];
 };
 
