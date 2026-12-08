@@ -1940,6 +1940,7 @@ describe('EmbedService', () => {
                 const actor = await scopedService['getEmbedWriteUser'](
                     token,
                     mockOrganizationUuid,
+                    'project-uuid',
                 );
 
                 // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
@@ -1956,6 +1957,36 @@ describe('EmbedService', () => {
                 expect(actor?.ability.can('manage', 'Explore')).toBe(
                     canSaveCharts,
                 );
+            },
+        );
+
+        test.each([
+            ['manages', [{ action: 'manage', subject: 'all' }], 'agent-uuid'],
+            ['only views', [{ action: 'view', subject: 'AiAgent' }], undefined],
+        ] as const)(
+            'keeps agent access for an actor whose role %s the token agent',
+            async (_name, rules, expected) => {
+                const actor = await serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([...rules]),
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: { type: 'aiAgent', agentUuid: 'agent-uuid' },
+                        writeActions: {
+                            userUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+                expect(actor?.embedManagedAiAgentUuid).toBe(expected);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'AiAgent')).toBe(false);
             },
         );
 
@@ -1982,6 +2013,7 @@ describe('EmbedService', () => {
                         },
                     },
                     mockOrganizationUuid,
+                    'project-uuid',
                 );
 
             test('refuses an expired service account as the actor', async () => {

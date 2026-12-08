@@ -67,7 +67,7 @@ import {
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
     isTimestampConversionEnabled,
-    limitEmbedActorAbility,
+    limitEmbedActor,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -3173,6 +3173,7 @@ export class EmbedService extends BaseService {
                 const embedWriteUserPromise = this.getEmbedWriteUser(
                     decodedToken,
                     embed.organization.organizationUuid,
+                    projectUuid,
                 );
                 const [content, userAttributes, embedWriteUser] =
                     await Promise.all([
@@ -3293,7 +3294,7 @@ export class EmbedService extends BaseService {
         const { organizationUuid } = embed.organization;
         const [userAttributes, embedWriteUser] = await Promise.all([
             this.getEmbedUserAttributes(organizationUuid, decodedToken),
-            this.getEmbedWriteUser(decodedToken, organizationUuid),
+            this.getEmbedWriteUser(decodedToken, organizationUuid, projectUuid),
         ]);
         const { writeActions } = decodedToken;
         const embedWriteContext = await this.getEmbedWriteContext(
@@ -3701,6 +3702,7 @@ export class EmbedService extends BaseService {
     private async getEmbedWriteUser(
         decodedToken: CreateEmbedJwt,
         organizationUuid: string,
+        projectUuid: string,
     ): Promise<SessionUser | undefined> {
         const { writeActions } = decodedToken;
         const isApiAccess = decodedToken.content.type === 'apiAccess';
@@ -3734,13 +3736,27 @@ export class EmbedService extends BaseService {
             organizationUuid,
         );
 
+        // The limit drops agent management, so the access it gave to the token's agent is kept here.
+        const managesTokenAgent =
+            decodedToken.content.type === 'aiAgent' &&
+            this.createAuditedAbility(actor).can(
+                'manage',
+                subject('AiAgent', { organizationUuid, projectUuid }),
+            );
+        const limit = (user: SessionUser, access: EmbedActorAccess) => ({
+            ...limitEmbedActor(user, access),
+            ...(managesTokenAgent && decodedToken.content.type === 'aiAgent'
+                ? { embedManagedAiAgentUuid: decodedToken.content.agentUuid }
+                : {}),
+        });
+
         if (!isApiAccess && writeActions?.userUuid !== undefined) {
             if (!actor.isActive) {
                 throw new ForbiddenError(
                     'Embed token actor is not active for this organization',
                 );
             }
-            return EmbedService.limitEmbedActor(actor, 'write');
+            return limit(actor, 'write');
         }
 
         const serviceAccount =
@@ -3760,7 +3776,7 @@ export class EmbedService extends BaseService {
             throw new ForbiddenError('Embed token service account has expired');
         }
 
-        return EmbedService.limitEmbedActor(
+        return limit(
             {
                 ...actor,
                 serviceAccount: {
@@ -3770,14 +3786,5 @@ export class EmbedService extends BaseService {
             },
             isApiAccess ? 'read' : 'write',
         );
-    }
-
-    /** An embed token never carries the actor's whole role, only what an embed needs. */
-    private static limitEmbedActor(
-        actor: SessionUser,
-        access: EmbedActorAccess,
-    ): SessionUser {
-        const ability = limitEmbedActorAbility(actor.ability, access);
-        return { ...actor, ability, abilityRules: ability.rules };
     }
 }

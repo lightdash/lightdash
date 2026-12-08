@@ -8,26 +8,31 @@ type AccessDependencies = {
     groupsModel: Pick<GroupsModel, 'findUserInGroups'>;
 };
 
+/** An embed actor keeps the access its role gave to the agent its token names. */
+const canManageAiAgent = (
+    user: SessionUser,
+    agent: AiAgent,
+    auditedAbility: CaslAuditWrapper<Ability>,
+): boolean =>
+    user.embedManagedAiAgentUuid === agent.uuid ||
+    auditedAbility.can(
+        'manage',
+        subject('AiAgent', {
+            organizationUuid: agent.organizationUuid,
+            projectUuid: agent.projectUuid,
+            metadata: {
+                agentUuid: agent.uuid,
+                agentName: agent.name,
+            },
+        }),
+    );
+
 export const canAccessAiAgent = async (
     user: SessionUser,
     agent: AiAgent,
     { auditedAbility, groupsModel }: AccessDependencies,
 ): Promise<boolean> => {
-    if (
-        auditedAbility.can(
-            'manage',
-            subject('AiAgent', {
-                organizationUuid: agent.organizationUuid,
-                projectUuid: agent.projectUuid,
-                metadata: {
-                    agentUuid: agent.uuid,
-                    agentName: agent.name,
-                },
-            }),
-        )
-    ) {
-        return true;
-    }
+    if (canManageAiAgent(user, agent, auditedAbility)) return true;
 
     if (agent.adminOnly) return false;
 
@@ -63,15 +68,5 @@ export const canAccessAiAgentThread = async (
     if (!(await canAccessAiAgent(user, agent, dependencies))) return false;
     if (threadUserUuid === user.userUuid) return true;
 
-    return dependencies.auditedAbility.can(
-        'manage',
-        subject('AiAgent', {
-            organizationUuid: agent.organizationUuid,
-            projectUuid: agent.projectUuid,
-            metadata: {
-                agentUuid: agent.uuid,
-                agentName: agent.name,
-            },
-        }),
-    );
+    return canManageAiAgent(user, agent, dependencies.auditedAbility);
 };

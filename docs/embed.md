@@ -82,12 +82,13 @@ replace resource ownership, project, allowlist, or space checks.
 
 A resolved actor never carries its whole role. `getEmbedWriteUser` narrows the
 actor's ability to the operations listed in `embedActorAbility.ts`: reading
-project content, running Explore queries, creating and updating charts and
-dashboards, using an AI agent, and the embed capability scopes. Role conditions
+project content, running Explore queries, creating and updating charts,
+dashboards and documents (including custom fields, SQL table calculations,
+merges and verified content), using an AI agent, and the embed capability scopes. Role conditions
 such as project and space access still apply, and nothing is added to a role.
 
 Anything else a role grants is refused for an embed token: deleting content,
-scheduled deliveries, data apps, SQL access, spaces, and project or
+scheduled deliveries, building data apps, the SQL runner, spaces, and project or
 organization administration. A permission added to a role stays out of reach
 of embed tokens until it is added to that list.
 

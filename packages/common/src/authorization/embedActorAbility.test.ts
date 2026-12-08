@@ -1,7 +1,7 @@
-import { subject } from '@casl/ability';
+import { Ability, subject } from '@casl/ability';
 import { ScopeGroup } from '../types/scopes';
 import { SpaceMemberRole } from '../types/space';
-import { limitEmbedActorAbility } from './embedActorAbility';
+import { limitEmbedActor, limitEmbedActorAbility } from './embedActorAbility';
 import { defineUserAbility } from './index';
 import {
     ORGANIZATION_ADMIN,
@@ -10,7 +10,11 @@ import {
 } from './organizationMemberAbility.mock';
 import { parseScope } from './parseScopes';
 import { getScopes } from './scopes';
-import { type AbilityAction, type CaslSubjectNames } from './types';
+import {
+    type AbilityAction,
+    type CaslSubjectNames,
+    type PossibleAbilities,
+} from './types';
 
 const { organizationUuid, userUuid } = ORGANIZATION_ADMIN;
 const projectUuid = 'project';
@@ -92,7 +96,6 @@ describe('limitEmbedActorAbility', () => {
         ['manage', 'DataApp'],
         ['manage', 'SqlRunner'],
         ['manage', 'CustomSql'],
-        ['manage', 'CustomFields'],
         ['manage', 'ContentAsCode'],
         ['manage', 'VirtualView'],
         ['update', 'Project'],
@@ -106,11 +109,45 @@ describe('limitEmbedActorAbility', () => {
         ['manage', 'OrganizationWarehouseCredentials'],
         ['manage', 'AiAgent'],
     ])('refuses %s %s for an admin actor', (action, resource) => {
-        // Guards the test itself: the role must grant what the ceiling removes.
+        // Guards the test itself: the role must grant what the allow-list removes.
         expect(admin.can(action, resource)).toBe(true);
         expect(
             limitEmbedActorAbility(admin, 'write').can(action, resource),
         ).toBe(false);
+    });
+
+    it.each<[AbilityAction, CaslSubjectNames]>([
+        ['manage', 'CustomFields'],
+        ['manage', 'CustomSqlTableCalculations'],
+        ['manage', 'MergeQuery'],
+        ['manage', 'ComposerChart'],
+        ['manage', 'VerifiedContent'],
+        ['manage', 'ContentVerification'],
+        ['create', 'Document'],
+        ['update', 'Document'],
+        ['view', 'DataApp'],
+    ])('keeps %s %s for an admin actor that writes', (action, resource) => {
+        expect(admin.can(action, resource)).toBe(true);
+        expect(
+            limitEmbedActorAbility(admin, 'write').can(action, resource),
+        ).toBe(true);
+        expect(
+            limitEmbedActorAbility(admin, 'read').can(action, resource),
+        ).toBe(false);
+    });
+
+    it('splits rules that list several actions or subjects', () => {
+        const limited = limitEmbedActorAbility(
+            new Ability<PossibleAbilities>([
+                { action: ['view', 'delete'], subject: ['Dashboard', 'Space'] },
+            ]),
+            'write',
+        );
+
+        expect(limited.can('view', 'Dashboard')).toBe(true);
+        expect(limited.can('view', 'Space')).toBe(true);
+        expect(limited.can('delete', 'Dashboard')).toBe(false);
+        expect(limited.can('delete', 'Space')).toBe(false);
     });
 
     it('keeps the conditions of the actor role', () => {
@@ -217,5 +254,15 @@ describe('limitEmbedActorAbility', () => {
             ).toBe(true);
             expect(limited.can(action, resource)).toBe(false);
         });
+    });
+
+    it('marks the narrowed actor so a reload can narrow it again', () => {
+        const actor = limitEmbedActor(
+            { ability: admin, abilityRules: admin.rules },
+            'read',
+        );
+        expect(actor.embedActorAccess).toBe('read');
+        expect(actor.abilityRules).toBe(actor.ability.rules);
+        expect(actor.ability.can('create', 'SavedChart')).toBe(false);
     });
 });

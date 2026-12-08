@@ -1,4 +1,5 @@
 import { Ability } from '@casl/ability';
+import { castArray } from 'es-toolkit/compat';
 import { ScopeGroup } from '../types/scopes';
 import { parseScope } from './parseScopes';
 import { getScopes } from './scopes';
@@ -9,12 +10,17 @@ import {
     type PossibleAbilities,
 } from './types';
 
+type AbilityHolder = {
+    ability: MemberAbility;
+    abilityRules: MemberAbility['rules'];
+};
+
 type EmbedActorOperation = readonly [AbilityAction, CaslSubjectNames];
 
 /** `read` is for tokens that never write, such as API access tokens. */
 export type EmbedActorAccess = 'read' | 'write';
 
-// `applyEmbedScopeAbilities` reads these from the actor, so the ceiling must keep them.
+// `applyEmbedScopeAbilities` reads these from the actor, so the allow-list must keep them.
 const EMBED_SCOPE_OPERATIONS: EmbedActorOperation[] = getScopes({
     isEnterprise: true,
 })
@@ -24,7 +30,6 @@ const EMBED_SCOPE_OPERATIONS: EmbedActorOperation[] = getScopes({
         return [action, resource];
     });
 
-/** What the actor of a token that only reads may do. */
 const EMBED_ACTOR_READ_OPERATIONS: EmbedActorOperation[] = [
     ...EMBED_SCOPE_OPERATIONS,
     ['view', 'Project'],
@@ -42,11 +47,7 @@ const EMBED_ACTOR_READ_OPERATIONS: EmbedActorOperation[] = [
     ['view', 'JobStatus'],
 ];
 
-/**
- * Everything an embed token's actor may do. Anything a role grants beyond these
- * lists is dropped when the actor is resolved, so a new permission stays out of
- * reach of embed tokens until it is added here.
- */
+/** Allow-list per access level; a permission not listed here is dropped from the actor. */
 const EMBED_ACTOR_OPERATIONS: Record<EmbedActorAccess, EmbedActorOperation[]> =
     {
         read: EMBED_ACTOR_READ_OPERATIONS,
@@ -63,19 +64,25 @@ const EMBED_ACTOR_OPERATIONS: Record<EmbedActorAccess, EmbedActorOperation[]> =
             ['view', 'AiAgentSkill'],
             ['view', 'AiAgentThread'],
             ['create', 'AiAgentThread'],
+            ['manage', 'CustomFields'],
+            ['manage', 'CustomSqlTableCalculations'],
+            ['manage', 'MergeQuery'],
+            ['manage', 'ComposerChart'],
+            ['manage', 'VerifiedContent'],
+            ['manage', 'ContentVerification'],
+            ['create', 'Document'],
+            ['update', 'Document'],
+            ['view', 'DataApp'],
         ],
     };
-
-const toArray = <T>(value: T | T[]): T[] =>
-    Array.isArray(value) ? value : [value];
 
 const limitRules = (
     rules: MemberAbility['rules'],
     operations: EmbedActorOperation[],
 ): MemberAbility['rules'] =>
     rules.flatMap((rule) => {
-        const actions = toArray(rule.action);
-        const subjects = toArray(rule.subject);
+        const actions = castArray(rule.action);
+        const subjects = castArray(rule.subject);
         return operations
             .filter(
                 ([action, resource]) =>
@@ -97,3 +104,17 @@ export const limitEmbedActorAbility = (
     new Ability<PossibleAbilities>(
         limitRules(ability.rules, EMBED_ACTOR_OPERATIONS[access]),
     );
+
+/** Narrows an actor and marks it, so a reload of its role is narrowed again. */
+export const limitEmbedActor = <T extends AbilityHolder>(
+    actor: T,
+    access: EmbedActorAccess,
+): T & { embedActorAccess: EmbedActorAccess } => {
+    const ability = limitEmbedActorAbility(actor.ability, access);
+    return {
+        ...actor,
+        ability,
+        abilityRules: ability.rules,
+        embedActorAccess: access,
+    };
+};
