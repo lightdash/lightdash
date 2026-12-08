@@ -957,10 +957,12 @@ export class DataAppAnalysisService extends BaseService {
         );
         // Most views have nothing stored: answer without reading any rows.
         if (!(await this.dataAppAnalysisModel.hasDetect(target))) {
-            await Promise.all(
-                body.sources.map((source) =>
-                    this.assertSourceAnalysable(account, projectUuid, source),
-                ),
+            // Only the first source: it is the one detect always reads, so
+            // lookup never refuses a view detect would serve.
+            await this.assertSourceAnalysable(
+                account,
+                projectUuid,
+                body.sources[0],
             );
             return null;
         }

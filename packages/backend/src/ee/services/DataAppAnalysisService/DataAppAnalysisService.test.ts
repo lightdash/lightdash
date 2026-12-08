@@ -1233,8 +1233,37 @@ describe('DataAppAnalysisService reuse', () => {
             dataAppAnalysisModel.findLatestDetectByHash,
         ).not.toHaveBeenCalled();
         // Ownership and context are still checked, from the history row.
-        expect(asyncQueryService.getAsyncQueryHistory).toHaveBeenCalledTimes(
-            request.sources.length,
+        expect(asyncQueryService.getAsyncQueryHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not refuse a later source detect may never read when nothing is stored', async () => {
+        const { service, dataAppAnalysisModel, asyncQueryService } =
+            buildService();
+        dataAppAnalysisModel.hasDetect.mockResolvedValue(false);
+        asyncQueryService.getAsyncQueryHistory.mockImplementation(
+            async ({ queryUuid }: { queryUuid: string }) => {
+                if (queryUuid === 'q2') {
+                    throw new ForbiddenError('Insufficient permissions');
+                }
+                return { context: QueryExecutionContext.EXPLORE };
+            },
+        );
+        expect(
+            await service.lookup(
+                account(),
+                'proj-1',
+                { kind: 'app', appUuid: 'app-1' },
+                {
+                    sources: [
+                        ...request.sources,
+                        { queryUuid: 'q2', label: 'Revoked' },
+                    ],
+                },
+            ),
+        ).toBeNull();
+        expect(asyncQueryService.getAsyncQueryHistory).toHaveBeenCalledTimes(1);
+        expect(asyncQueryService.getAsyncQueryHistory).toHaveBeenCalledWith(
+            expect.objectContaining({ queryUuid: 'q1' }),
         );
     });
 
