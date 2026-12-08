@@ -1,3 +1,10 @@
+# [3.551.0](https://github.com/lightdash/lightdash/compare/3.550.10...3.551.0) (2026-12-08)
+
+
+### Features
+
+* **backend:** require a headless browser token to render ([#34406](https://github.com/lightdash/lightdash/issues/34406)) ([14d4e30](https://github.com/lightdash/lightdash/commit/14d4e30af4f697b0ccd5772a15dd38fcb661119a))
+
 ## [3.550.10](https://github.com/lightdash/lightdash/compare/3.550.9...3.550.10) (2026-12-08)
 
 
