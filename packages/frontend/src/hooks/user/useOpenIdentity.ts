@@ -1,6 +1,9 @@
 import {
+    isOpenIdIdentityIssuerType,
     type ApiError,
     type DeleteOpenIdentity,
+    type LoginOptions,
+    type OpenIdIdentityIssuerType,
     type OpenIdIdentitySummary,
 } from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -65,6 +68,27 @@ export const useCreateOpenIdLinkIntentMutation = () => {
                 apiError: error,
             });
         },
+    });
+};
+
+const getLoginOptionsForEmail = async (
+    lightdashApi: LightdashApi,
+    email: string,
+) =>
+    lightdashApi<LoginOptions>({
+        url: `/user/login-options?${new URLSearchParams({ email }).toString()}`,
+        method: 'GET',
+        body: undefined,
+    });
+
+export const useSsoProvidersForEmail = (email: string | undefined) => {
+    const lightdashApi = useLightdashApi();
+    return useQuery<LoginOptions, ApiError, Set<OpenIdIdentityIssuerType>>({
+        queryKey: ['ssoProvidersForEmail', email],
+        queryFn: () => getLoginOptionsForEmail(lightdashApi, email ?? ''),
+        enabled: !!email,
+        select: (options) =>
+            new Set(options.showOptions.filter(isOpenIdIdentityIssuerType)),
     });
 };
 

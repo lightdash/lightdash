@@ -23,7 +23,9 @@ import {
     useCreateOpenIdLinkIntentMutation,
     useDeleteOpenIdentityMutation,
     useOpenIdentities,
+    useSsoProvidersForEmail,
 } from '../../../hooks/user/useOpenIdentity';
+import useApp from '../../../providers/App/useApp';
 import MantineIcon from '../../common/MantineIcon';
 import { ThirdPartySignInButton } from '../../common/ThirdPartySignInButton';
 
@@ -58,6 +60,10 @@ const isIssuerTypeAvailable = (
 
 const SocialLoginsPanel: FC = () => {
     const { data: health } = useHealth();
+    const { user } = useApp();
+    const { data: ssoProvidersForUser } = useSsoProvidersForEmail(
+        user.data?.email,
+    );
     const { data: userSocialLogins } = useOpenIdentities();
     const deleteMutation = useDeleteOpenIdentityMutation();
     const linkIntentMutation = useCreateOpenIdLinkIntentMutation();
@@ -82,8 +88,10 @@ const SocialLoginsPanel: FC = () => {
                     typeof userSocialLogins
                 >
             )
-                .filter(([issuerType]) =>
-                    isIssuerTypeAvailable(health, issuerType),
+                .filter(
+                    ([issuerType]) =>
+                        isIssuerTypeAvailable(health, issuerType) ||
+                        ssoProvidersForUser?.has(issuerType),
                 )
                 .map(([issuerType, logins], index) => (
                     <Fragment key={issuerType}>
@@ -123,6 +131,14 @@ const SocialLoginsPanel: FC = () => {
                                     size="xs"
                                     providerName={issuerType}
                                     intent="add"
+                                    forceShow={ssoProvidersForUser?.has(
+                                        issuerType,
+                                    )}
+                                    loginHint={
+                                        ssoProvidersForUser?.has(issuerType)
+                                            ? user.data?.email
+                                            : undefined
+                                    }
                                     loading={
                                         linkIntentMutation.isLoading &&
                                         linkIntentMutation.variables ===

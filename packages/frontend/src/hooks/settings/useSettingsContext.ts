@@ -18,6 +18,7 @@ import { useProject } from '../useProject';
 import { useProjects } from '../useProjects';
 import { useServerFeatureFlag } from '../useServerOrClientFeatureFlag';
 import { type SettingsContext } from './types';
+import { useHasSocialLogin } from './useHasSocialLogin';
 import { useProjectSettingsAccess } from './useProjectSettingsAccess';
 
 /**
@@ -192,12 +193,7 @@ export const useSettingsContext = (): SettingsContext => {
     const allowPasswordAuthentication =
         !health?.auth.disablePasswordAuthentication;
 
-    const hasSocialLogin =
-        health?.auth.google.enabled ||
-        health?.auth.okta.enabled ||
-        health?.auth.oneLogin.enabled ||
-        health?.auth.azuread.enabled ||
-        health?.auth.oidc.enabled;
+    const hasSocialLogin = useHasSocialLogin(health, user?.email);
 
     const isAgentIdentityEnabled = agentIdentityFlag?.enabled ?? false;
 
