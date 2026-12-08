@@ -13810,6 +13810,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             apiSource.connectionUuid,
             context,
+            queryComposer.getUserAccessControls()?.userAttributes,
         );
         // The planner splits the query into vendor fetches and a composer
         // step. One fetch is the recorded call; fetches that depend on its
