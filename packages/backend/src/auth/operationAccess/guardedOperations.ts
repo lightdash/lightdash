@@ -5,7 +5,11 @@ import {
     SessionUser,
 } from '@lightdash/common';
 import { RequestHandler } from 'express';
-import { getAccessLimit } from './accessLimit';
+import {
+    ACCESS_LIMIT_REFUSAL,
+    getAccessLimit,
+    limitAllows,
+} from './accessLimit';
 import { type OperationAccess } from './classification';
 
 export const GUARDED_OPERATIONS = {
@@ -314,11 +318,20 @@ export const GUARDED_OPERATIONS = {
     'UserController.verifyEmailPasscode': 'write',
 } as const satisfies Record<string, OperationAccess>;
 
+// A capture never starts another capture or calls MCP, under either enforcement.
+const REFUSED_TO_CAPTURES: ReadonlySet<keyof typeof GUARDED_OPERATIONS> =
+    new Set([
+        'SavedChartController.exportSavedChartImage',
+        'DocumentController.exportPdf',
+        'DashboardControllerV2.exportDashboardContent',
+        'dashboardRouter POST /:dashboardUuid/export',
+        'mcpRouter.handle',
+    ]);
+
 export const assertOperationAccess = (
     actor: Account | SessionUser,
     operation: keyof typeof GUARDED_OPERATIONS,
 ): void => {
-    if (isAccount(actor) && actor.authentication.type !== 'oauth') return;
     const limit = getAccessLimit(
         isAccount(actor) ? actor.user.ability : actor.ability,
     );
@@ -326,19 +339,12 @@ export const assertOperationAccess = (
     const classification = Object.hasOwn(GUARDED_OPERATIONS, operation)
         ? GUARDED_OPERATIONS[operation]
         : null;
-    const allowed =
-        classification !== null &&
-        limit.scopes.some(
-            (scope) =>
-                scope === 'write' ||
-                scope === 'mcp:write' ||
-                (classification === 'read' &&
-                    (scope === 'read' || scope === 'mcp:read')),
-        );
-    if (allowed) return;
+    const refusedToCapture =
+        limit.credential === 'capture' && REFUSED_TO_CAPTURES.has(operation);
+    if (!refusedToCapture && limitAllows(limit, classification)) return;
     limit.record(classification ?? 'unknown', operation, null);
-    if (limit.mode === 'enforce') {
-        throw new ForbiddenError('OAuth scope does not allow this operation');
+    if (limit.mode === 'enforce' || refusedToCapture) {
+        throw new ForbiddenError(ACCESS_LIMIT_REFUSAL);
     }
 };
 

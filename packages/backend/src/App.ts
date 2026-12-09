@@ -44,6 +44,7 @@ import { EventStreamSink } from './analytics/eventStream/EventStreamSink';
 import { eventStreamRegistry } from './analytics/eventStream/registry';
 import { LightdashAnalytics } from './analytics/LightdashAnalytics';
 import { KnexSessionStore } from './auth/KnexSessionStore';
+import { createCaptureSessionMiddleware } from './auth/operationAccess/captureSession';
 import { getFrontendBuildHash } from './buildHash';
 import {
     ClientProviderMap,
@@ -924,6 +925,12 @@ export default class App {
             }
             next();
         });
+
+        expressApp.use(
+            createCaptureSessionMiddleware({
+                featureFlagModel: this.models.getFeatureFlagModel(),
+            }),
+        );
 
         // api router
         expressApp.use('/api/v1', apiV1Router);

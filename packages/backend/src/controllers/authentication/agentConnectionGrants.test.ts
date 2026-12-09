@@ -14,6 +14,7 @@ import { fromApiKey } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
 import { AgentConnectionGrantService } from '../../auth/agentConnectionGrants/AgentConnectionGrantService';
 import { projectGrantFixture } from '../../auth/agentConnectionGrants/grant.mock';
+import { ACCESS_LIMIT_REFUSAL } from '../../auth/operationAccess/accessLimit';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import { AgentConnectionGrantModel } from '../../models/AgentConnectionGrantModel';
@@ -174,7 +175,7 @@ it('enforces OAuth wire scopes on a bound unchecked operation in unrestricted/lo
         value: 'DeployController_addDeployBatch',
     });
     expect((await run(allowApiKeyAuthentication)).error).toMatchObject({
-        message: expect.stringContaining('scope'),
+        message: ACCESS_LIMIT_REFUSAL,
     });
 });
 

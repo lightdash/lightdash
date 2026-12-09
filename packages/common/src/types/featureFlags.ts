@@ -296,6 +296,12 @@ export enum FeatureFlags {
      * (Composer and merges) start as soon as those finish and read local copies.
      */
     FastDuckdbReferences = 'fast-duckdb-references',
+    /**
+     * Rollback switch, off by default: capture sessions only log what their
+     * read access limit would refuse, instead of refusing it. Organization
+     * scope; no handler.
+     */
+    CaptureAccessLimitLogOnly = 'capture-access-limit-log-only',
 }
 
 export type FeatureFlag = {

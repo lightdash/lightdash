@@ -40,6 +40,9 @@ import {
     assertOAuthMcpToolAllowed,
     MCP_TOOL_SCOPE_MAP,
 } from '../oauthScopes/mcpTools';
+import { ACCESS_LIMIT_REFUSAL } from './accessLimit';
+import { limitCaptureSession } from './captureSession';
+import { classifyOperationAccess } from './classification';
 import {
     assertOperationAccess,
     GUARDED_OPERATIONS,
@@ -135,12 +138,34 @@ const oauthActors = (mode: Enforcement): Actor[] =>
         label: scope,
         build: () => oauth(SCOPES[scope], mode),
     }));
+const serviceAccountUser: SessionUser = {
+    ...user,
+    serviceAccount: { uuid: 'sa', description: 'sa' },
+};
+const capture = (mode: Enforcement, base: SessionUser) =>
+    limitCaptureSession(
+        base,
+        base.serviceAccount
+            ? fromServiceAccount(base, 'sa')
+            : fromSession(base, 'cookie'),
+        { mode, getRequest: () => ({ method: 'GET', routeTemplate: '/x' }) },
+    ).account;
+const captureActors = (mode: Enforcement): Actor[] =>
+    [
+        { label: 'session', build: () => capture(mode, user) },
+        {
+            label: 'service-account',
+            build: () => capture(mode, serviceAccountUser),
+        },
+    ].map((actor) => ({ group: `capture-${mode}`, ...actor }));
 const ACTORS = [
     ...NON_OAUTH_ACTORS,
     ...LIMITED_NON_OAUTH_ACTORS,
     OAUTH_NO_LIMIT,
     ...oauthActors('enforce'),
     ...oauthActors('log'),
+    ...captureActors('enforce'),
+    ...captureActors('log'),
 ];
 const REGISTERED_ACTORS = ACTORS.filter((actor) => actor.label !== 'jwt');
 const actorId = (actor: Actor) => `${actor.group}/${actor.label}`;
@@ -174,7 +199,7 @@ const legend = (actors: Actor[]) =>
 // Cell codes: '.' allowed, 'L' allowed with a logged refusal, a refusal code
 // below when refused, lowercase when the refusal was not logged.
 const REFUSALS: Record<string, string> = {
-    'OAuth scope does not allow this operation': 'S',
+    [ACCESS_LIMIT_REFUSAL]: 'S',
     'OAuth scope does not allow this MCP tool': 'T',
     'You are not allowed to access MCP': 'M',
     'OAuth tokens cannot manage credentials': 'O',
@@ -407,6 +432,25 @@ test('CASL abilities outside enforce keep full rights and log would-be refusals'
                     ).toBe(true),
                 ),
             ).toBe(refused ? 'L' : '.');
+        }
+    }
+});
+
+test('CASL abilities of capture sessions allow only read operations', () => {
+    for (const [action, subjectType] of PAIRS) {
+        const read = classifyOperationAccess(action, subjectType) === 'read';
+        for (const actor of captureActors('enforce')) {
+            expect(actor.build().user.ability.can(action, subjectType)).toBe(
+                read,
+            );
+        }
+        for (const actor of captureActors('log')) {
+            const { ability } = actor.build().user;
+            expect(
+                decide(() =>
+                    expect(ability.can(action, subjectType)).toBe(true),
+                ),
+            ).toBe(read ? '.' : 'L');
         }
     }
 });

@@ -726,6 +726,22 @@ organization overrides. A Console change applies to the next sign-up attempt
 without a restart. With the flag on, the first admin of a new self-hosted
 instance also needs a work email to sign up.
 
+## Capture access limit rollback
+
+`capture-access-limit-log-only` is off by default, in previews too. Off, a
+capture session is limited to read operations and refused everything else
+(see [docs/capture/CONTEXT.md](capture/CONTEXT.md)). On, it keeps its account's
+full rights and each operation the limit would refuse is logged as
+`access_refusal`; starting another capture, MCP, credential minting and agent
+connection management stay refused either way.
+
+It resolves per organization with no handler: set an organization override in
+Console, or the instance default to cover every organization. A capture
+without an organization is always limited. Each request resolves the flag, so
+a Console change applies to the next request without a restart. Use it to
+unblock an organization while a missed operation is classified, then turn it
+off again.
+
 ## Left navigation
 
 `left-navigation` is off by default. When on, the top navbar is replaced by a

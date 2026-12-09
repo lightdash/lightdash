@@ -60,13 +60,18 @@ export const assertOAuthMcpToolAllowed = (
     toolName: string,
 ): void => {
     const limit = getAccessLimit(ability);
-    if (limit === null || isMcpToolAllowed(limit.scopes, toolName)) return;
+    if (limit === null) return;
+    if (
+        limit.credential === 'oauth' &&
+        isMcpToolAllowed(limit.scopes, toolName)
+    )
+        return;
     limit.record(
         'call',
         'McpTool',
         Object.hasOwn(MCP_TOOL_SCOPE_MAP, toolName) ? toolName : '[unknown]',
     );
-    if (limit.mode === 'enforce') {
+    if (limit.mode === 'enforce' || limit.credential === 'capture') {
         throw new ForbiddenError('OAuth scope does not allow this MCP tool');
     }
 };

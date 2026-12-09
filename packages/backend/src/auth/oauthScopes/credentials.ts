@@ -6,7 +6,7 @@ import {
 } from '@lightdash/common';
 import Logger from '../../logging/logger';
 import { DEFAULT_OAUTH_CLIENT_ID } from '../../models/OAuth2Model';
-import { getAccessLimit } from '../operationAccess/accessLimit';
+import { getAccessLimit, refuseCapture } from '../operationAccess/accessLimit';
 import { clientIdForOAuthRecord, scopesForOAuthRecord } from './mode';
 
 export const OAUTH_CREDENTIAL_OPERATIONS = {
@@ -117,9 +117,11 @@ export const assertOAuthCredentialOperationAllowed = (
             'actor',
             'Personal access tokens created by CLI browser login cannot manage credentials',
         );
-    const limit = getAccessLimit(
-        isAccount(actor) ? actor.user.ability : actor.ability,
-    );
+    const ability = isAccount(actor) ? actor.user.ability : actor.ability;
+    const [action, subjectType] = OAUTH_CREDENTIAL_OPERATIONS[operation];
+    refuseCapture(ability, action, subjectType);
+    const limit = getAccessLimit(ability);
+    const oauthLimit = limit?.credential === 'oauth' ? limit : null;
     const oauth =
         isAccount(actor) && actor.authentication.type === 'oauth'
             ? actor.authentication
@@ -128,9 +130,9 @@ export const assertOAuthCredentialOperationAllowed = (
     Logger.warn('oauth_credential_mint_refused', {
         operation,
         clientId: clientIdForOAuthRecord(
-            oauth?.clientId ?? limit?.clientId ?? null,
+            oauth?.clientId ?? oauthLimit?.clientId ?? null,
         ),
-        scopes: scopesForOAuthRecord(oauth?.scopes ?? limit?.scopes ?? []),
+        scopes: scopesForOAuthRecord(oauth?.scopes ?? oauthLimit?.scopes ?? []),
         userUuid: isAccount(actor) ? actor.user.id : actor.userUuid,
         organizationUuid:
             (isAccount(actor)

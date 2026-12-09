@@ -35,7 +35,11 @@ import {
 } from '../../auth/oauthScopes/oauthResources';
 import { type OAuthTokenBinding } from '../../auth/oauthScopes/oauthTokenBinding';
 import { OAuthBearerRefusalError } from '../../auth/oauthScopes/security';
-import { AccessLimitPolicy } from '../../auth/operationAccess/accessLimit';
+import {
+    AccessLimitPolicy,
+    getAccessLimitRequest,
+} from '../../auth/operationAccess/accessLimit';
+import { restoreCaptureSession } from '../../auth/operationAccess/captureSession';
 import {
     assertOperationAccess,
     GUARDED_OPERATIONS,
@@ -102,16 +106,10 @@ const hasWrongOAuthAudience = (
 
 const getOAuthAccessLimitPolicy = (req: Request): AccessLimitPolicy => ({
     mode: 'enforce',
-    getRequest: () => {
-        const route = req.route as { path: unknown } | undefined;
-        return {
-            method: req.method,
-            routeTemplate:
-                !req.baseUrl.endsWith('/mcp') && typeof route?.path === 'string'
-                    ? route.path
-                    : null,
-        };
-    },
+    getRequest: () =>
+        isMcpRequest(req)
+            ? { method: req.method, routeTemplate: null }
+            : getAccessLimitRequest(req),
 });
 
 const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
@@ -357,6 +355,7 @@ Used for endpoints that intentionally exclude PAT auth, e.g. creating a PAT.
 For most endpoints, use allowApiKeyAuthentication which includes OAuth + all other auth methods.
 */
 export const allowOauthAuthentication: RequestHandler = (req, res, next) => {
+    restoreCaptureSession(req);
     if (req.isAuthenticated() && !hasSessionAndBearer(req)) {
         next();
         return;
@@ -463,6 +462,7 @@ We first try OAuth (bearer header), then service accounts (bearer header),
 then Personal access tokens (ApiKey header), which can throw an error if the token is invalid.
 */
 export const allowApiKeyAuthentication: RequestHandler = (req, res, next) => {
+    restoreCaptureSession(req);
     if (req.isAuthenticated() && !hasSessionAndBearer(req)) {
         next();
         return;
@@ -624,6 +624,7 @@ export const allowApiKeyAuthenticationIfPresent: RequestHandler = (
     res,
     next,
 ) => {
+    restoreCaptureSession(req);
     if (!req.headers.authorization) {
         next();
         return;

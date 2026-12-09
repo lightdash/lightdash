@@ -6188,11 +6188,18 @@ export class McpService extends BaseService {
         const accessLimit = options.req.user
             ? getAccessLimit(options.req.user.ability)
             : null;
-        if (accessLimit?.mode === 'enforce') {
+        if (
+            accessLimit !== null &&
+            (accessLimit.mode === 'enforce' ||
+                accessLimit.credential === 'capture')
+        ) {
             const registerTool = newServer.registerTool.bind(newServer);
             newServer.registerTool = (name, config, handler) => {
                 const tool = registerTool(name, config, handler);
-                if (!isMcpToolAllowed(accessLimit.scopes, name)) {
+                if (
+                    accessLimit.credential !== 'oauth' ||
+                    !isMcpToolAllowed(accessLimit.scopes, name)
+                ) {
                     tool.disable();
                 }
                 return tool;
