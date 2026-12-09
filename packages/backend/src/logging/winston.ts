@@ -21,6 +21,8 @@ import ExecutionContext from 'node-execution-context';
 import qs from 'qs';
 import * as winston from 'winston';
 import { lightdashConfig } from '../config/lightdashConfig';
+import { getCloudTraceId } from '../utils/clientAddress';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     getAiAgentLogContext,
     type AiAgentLogContext,
@@ -471,6 +473,8 @@ export const expressWinstonMiddleware: express.RequestHandler =
             clientVersion: req.header(LightdashVersionHeader),
             authPresented: getPresentedCredentials(req),
             authResolved: getResolvedAuthentication(req),
+            clientIp: getRequestClientAddress(req),
+            cloudTraceId: getCloudTraceId(req),
             includesResponse: true,
         }),
         requestWhitelist: ['url', 'headers', 'method'],
@@ -503,6 +507,8 @@ export const expressWinstonPreResponseMiddleware: express.RequestHandler = (
             organizationUuid: req.user?.organizationUuid,
             impersonationAdmin: req.session?.impersonation?.adminUserUuid,
             impersonationTarget: req.session?.impersonation?.targetUserUuid,
+            clientIp: getRequestClientAddress(req),
+            cloudTraceId: getCloudTraceId(req),
         });
     }
     next();

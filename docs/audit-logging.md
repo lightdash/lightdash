@@ -82,6 +82,23 @@ Every audit event contains:
 
 ---
 
+## Client IP Address
+
+`context.ip` on audit events and `clientIp` on HTTP request logs come from `getRequestClientAddress(req)` in `packages/backend/src/utils/requestClientAddress.ts`. Use it in place of `req.ip`, which is the address of the last proxy when Lightdash runs behind one.
+
+The value is always the socket address or a valid IP address, never raw header text. `X-Forwarded-For` is client-controlled, so Lightdash reads it only when `TRUST_PROXY=true` and the connection comes from a proxy, and never returns an entry a client prepended.
+
+| Deployment | Settings | Address logged |
+|---|---|---|
+| No proxy | None | The socket address, which is the client |
+| Proxy on a private network, such as nginx or an AWS load balancer | `TRUST_PROXY=true` | The first public address from the right of `X-Forwarded-For` |
+| Google Cloud load balancer | `TRUST_PROXY=true` and `TRUST_PROXY_HOPS=2` | The entry the load balancer wrote for the client |
+| Proxy with a public address that Lightdash doesn't recognise | Any | The proxy's address |
+
+`TRUST_PROXY_HOPS` is the number of proxies in front of Lightdash, counting the one that connects to it. Each hop after the first is one entry from the right of `X-Forwarded-For`. Set it only when a proxy appends its own public address to the header, as a Google Cloud load balancer does. Setting it too high lets a client choose the address that's logged.
+
+Behind a Google Cloud load balancer, request logs also carry `cloudTraceId`, the trace ID from `X-Cloud-Trace-Context`. It matches the `trace` field of the load balancer's own log entry. A client can send this header too, so use it to correlate logs, not as proof of origin.
+
 ## Winston Log Levels
 
 Audit events use a custom Winston log level:

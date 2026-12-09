@@ -27,6 +27,7 @@ import {
 import express from 'express';
 import { toSessionUser } from '../auth/account';
 import { lightdashConfig } from '../config/lightdashConfig';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     isAuthenticated,
     unauthorisedInDemo,
@@ -209,7 +210,10 @@ export class MobileSignInController extends BaseController {
                     codeUuid,
                     requireNonce(body),
                     decision,
-                    { ip: req.ip, userAgent: req.get('user-agent') },
+                    {
+                        ip: getRequestClientAddress(req),
+                        userAgent: req.get('user-agent'),
+                    },
                 ),
         };
     }

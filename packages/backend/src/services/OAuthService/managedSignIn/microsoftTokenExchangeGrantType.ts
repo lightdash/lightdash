@@ -95,7 +95,7 @@ export const createMicrosoftTokenExchangeGrantType = (
             }
 
             const auditContext = {
-                ip: request.get('x-forwarded-for') ?? undefined,
+                ip: tokenRequestClientIps.get(request),
                 userAgent: request.get('user-agent') ?? undefined,
             };
 

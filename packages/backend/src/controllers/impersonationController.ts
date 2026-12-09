@@ -17,6 +17,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import { isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
 
@@ -51,7 +52,7 @@ export class ImpersonationController extends BaseController {
                         req.session.impersonation = data;
                     },
                     context: {
-                        ip: req.ip,
+                        ip: getRequestClientAddress(req),
                         userAgent: req.get('user-agent'),
                     },
                 },
@@ -80,7 +81,7 @@ export class ImpersonationController extends BaseController {
                 delete req.session.impersonation;
             },
             context: {
-                ip: req.ip,
+                ip: getRequestClientAddress(req),
                 userAgent: req.get('user-agent'),
             },
         });

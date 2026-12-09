@@ -21,6 +21,7 @@ export const createMobileAppRedirectHandler =
         mobileAppService: Pick<MobileAppService, 'recordScan'>,
         stores: LightdashConfig['mobileAppStores'],
         trustProxy: LightdashConfig['trustProxy'],
+        trustProxyHops?: LightdashConfig['trustProxyHops'],
     ) =>
     async (req: Request, res: Response): Promise<void> => {
         const platform = detectMobileAppPlatform(req.get('user-agent'));
@@ -29,7 +30,11 @@ export const createMobileAppRedirectHandler =
                 await mobileAppService.recordScan({
                     scanId: req.params.scanId,
                     platform,
-                    clientAddress: getClientAddress(req, trustProxy),
+                    clientAddress: getClientAddress(
+                        req,
+                        trustProxy,
+                        trustProxyHops,
+                    ),
                 });
             } catch (error) {
                 Logger.warn('Failed to record a mobile app link scan', {

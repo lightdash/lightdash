@@ -45,6 +45,7 @@ import {
     OAuthScope,
     OAuthService,
 } from '../services/OAuthService/OAuthService';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     handleAgentApprovalAuthorize,
     hasAgentApprovalParameter,
@@ -584,6 +585,9 @@ oauthRouter.post('/token', async (req, res, next) => {
             oauthReq,
             req.services.getMobileSignInService().getClientAddress(req),
         );
+    } else {
+        const clientAddress = getRequestClientAddress(req);
+        if (clientAddress) setTokenRequestClientIp(oauthReq, clientAddress);
     }
     const oauthRes = new OAuth2Server.Response(res);
 
