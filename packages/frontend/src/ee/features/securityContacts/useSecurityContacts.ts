@@ -3,6 +3,7 @@ import {
     SecurityContactsResultsSchema,
     type ApiError,
     type SecurityContactsResults,
+    type UpdateSecurityContactsRequest,
 } from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import useToaster from '../../../hooks/toaster/useToaster';
@@ -32,7 +33,7 @@ export function useSecurityContacts() {
     });
 
     return {
-        emails: data?.emails,
+        contacts: data,
         isLoading: isInitialLoading,
         // No customer record carries this instance's license yet.
         isNotConfigured: isApiError(error) && error.error.statusCode === 404,
@@ -44,13 +45,17 @@ export function useUpdateSecurityContacts() {
     const queryClient = useQueryClient();
     const { showToastSuccess, showToastApiError } = useToaster();
 
-    return useMutation<SecurityContactsResults, ApiError, string[]>({
-        mutationFn: async (emails) =>
+    return useMutation<
+        SecurityContactsResults,
+        ApiError,
+        UpdateSecurityContactsRequest
+    >({
+        mutationFn: async (request) =>
             SecurityContactsResultsSchema.parse(
                 await lightdashApi<SecurityContactsResults>({
                     url: URL,
                     method: 'PUT',
-                    body: JSON.stringify({ emails }),
+                    body: JSON.stringify(request),
                     version: 'v1',
                 }),
             ),

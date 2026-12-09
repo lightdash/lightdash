@@ -91,15 +91,35 @@ describe('SecurityContactsService', () => {
 
     it('reads and saves with the instance license and no organization identifier', async () => {
         const service = buildService();
+        const alerting = {
+            method: 'slack_channel',
+            slackChannelId: 'C0A9MKMC5U3',
+            useAtHere: true,
+        } as const;
+        respond(200, {
+            status: 'ok',
+            results: {
+                emails: ['security@example.com'],
+                alerting,
+                lastConfirmedOn: '2026-12-09',
+            },
+        });
 
         await expect(service.getContacts(admin)).resolves.toEqual({
             emails: ['security@example.com'],
+            alerting,
+            lastConfirmedOn: '2026-12-09',
         });
         await expect(
             service.updateContacts(admin, {
                 emails: [' Security@Example.com '],
+                alerting: { ...alerting, slackChannelId: ' c0a9mkmc5u3 ' },
             }),
-        ).resolves.toEqual({ emails: ['security@example.com'] });
+        ).resolves.toEqual({
+            emails: ['security@example.com'],
+            alerting,
+            lastConfirmedOn: '2026-12-09',
+        });
 
         expect(fetchMock).toHaveBeenCalledTimes(2);
         const [[getUrl, getInit], [putUrl, putInit]] = fetchMock.mock.calls;
@@ -113,10 +133,43 @@ describe('SecurityContactsService', () => {
         );
         expect(JSON.parse(putInit.body)).toEqual({
             emails: ['security@example.com'],
+            alerting,
         });
         expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(
             sessionOrgUuid,
         );
+    });
+
+    it('reads a contacts service that predates alerting', async () => {
+        await expect(buildService().getContacts(admin)).resolves.toEqual({
+            emails: ['security@example.com'],
+            alerting: null,
+            lastConfirmedOn: null,
+        });
+    });
+
+    it.each([
+        [
+            {
+                method: 'slack_group_dm',
+                slackUsers: ['u092pmu0x0e', 'Ada@Example.com'],
+            },
+            {
+                method: 'slack_group_dm',
+                slackUsers: ['U092PMU0X0E', 'ada@example.com'],
+            },
+        ],
+        [
+            { method: 'email', emails: [' Oncall@Example.com '] },
+            { method: 'email', emails: ['oncall@example.com'] },
+        ],
+        [null, null],
+    ])('normalises the %j alerting preference', async (alerting, expected) => {
+        await buildService().updateContacts(admin, { emails: [], alerting });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+            emails: [],
+            alerting: expected,
+        });
     });
 
     it.each([
@@ -132,16 +185,49 @@ describe('SecurityContactsService', () => {
             ForbiddenError,
         );
         await expect(
-            service.updateContacts(account, { emails: [] }),
+            service.updateContacts(account, { emails: [], alerting: null }),
         ).rejects.toThrow(ForbiddenError);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it.each([
-        [{ emails: ['not-an-email'] }],
-        [{ emails: Array.from({ length: 11 }, (_, i) => `u${i}@example.com`) }],
+        [{ emails: ['not-an-email'], alerting: null }],
+        [
+            {
+                emails: Array.from(
+                    { length: 11 },
+                    (_, i) => `u${i}@example.com`,
+                ),
+                alerting: null,
+            },
+        ],
         [{}],
-        [{ emails: [], organizationUuid: 'another-org-uuid' }],
+        [{ emails: [] }],
+        [{ emails: [], alerting: null, organizationUuid: 'another-org-uuid' }],
+        [
+            {
+                emails: [],
+                alerting: {
+                    method: 'slack_channel',
+                    slackChannelId: '#security',
+                    useAtHere: false,
+                },
+            },
+        ],
+        [
+            {
+                emails: [],
+                alerting: { method: 'slack_group_dm', slackUsers: [] },
+            },
+        ],
+        [
+            {
+                emails: [],
+                alerting: { method: 'slack_group_dm', slackUsers: ['@ada'] },
+            },
+        ],
+        [{ emails: [], alerting: { method: 'email', emails: ['nope'] } }],
+        [{ emails: [], alerting: { method: 'pager' } }],
     ])(
         'rejects an invalid update %j before calling the service',
         async (body) => {

@@ -11,6 +11,7 @@ import {
     UpdateSecurityContactsRequestSchema,
     type Account,
     type SecurityContactsResults,
+    type UpdateSecurityContactsRequest,
 } from '@lightdash/common';
 import type { LightdashConfig } from '../../../config/parseConfig';
 import { BaseService } from '../../../services/BaseService';
@@ -24,6 +25,8 @@ const SECURITY_CONTACTS_MODES: LightdashMode[] = [
 const UNAVAILABLE_MESSAGE = 'Security contacts are not available';
 const NOT_CONFIGURED_MESSAGE =
     'Security contacts are not set up for this license';
+const INVALID_MESSAGE =
+    'Enter up to 10 valid email addresses for security contacts, and a valid Slack channel ID, Slack user IDs or email addresses for security alerts';
 const FAILURE_MESSAGE =
     'Could not reach the security contacts service. Please try again.';
 
@@ -50,9 +53,7 @@ export class SecurityContactsService extends BaseService {
         const licenseKey = this.authorize(account);
         const parsed = UpdateSecurityContactsRequestSchema.safeParse(body);
         if (!parsed.success) {
-            throw new ParameterError(
-                'Enter up to 10 valid email addresses for security contacts',
-            );
+            throw new ParameterError(INVALID_MESSAGE);
         }
         return this.request(licenseKey, 'PUT', parsed.data);
     }
@@ -87,7 +88,7 @@ export class SecurityContactsService extends BaseService {
     private async request(
         licenseKey: string,
         method: 'GET' | 'PUT',
-        body?: { emails: string[] },
+        body?: UpdateSecurityContactsRequest,
     ): Promise<SecurityContactsResults> {
         // Control Center serves security contacts from the same origin as the
         // roadmap. Contacts belong to the license, so no organization is sent.
@@ -126,9 +127,7 @@ export class SecurityContactsService extends BaseService {
             throw new NotFoundError(NOT_CONFIGURED_MESSAGE);
         }
         if (response.status === 400) {
-            throw new ParameterError(
-                'Enter up to 10 valid email addresses for security contacts',
-            );
+            throw new ParameterError(INVALID_MESSAGE);
         }
         if (response.status !== 200) {
             this.logger.warn('Security contacts service returned an error', {
