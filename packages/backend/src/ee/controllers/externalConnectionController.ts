@@ -56,7 +56,10 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import {
+    assertOAuthScopeOperation,
+    requireOAuthScopeOperation,
+} from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -906,6 +909,12 @@ export class ExternalConnectionController extends BaseController {
     ): Promise<ApiExternalFetchResponse> {
         if (!req.account) {
             throw new ForbiddenError('Account is required');
+        }
+        if ((body.method ?? 'GET') !== 'GET') {
+            assertOAuthScopeOperation(
+                req.account,
+                'ExternalConnectionController.externalFetchNonGet',
+            );
         }
         this.setStatus(200);
         const results = await this.getService().proxyFetch(

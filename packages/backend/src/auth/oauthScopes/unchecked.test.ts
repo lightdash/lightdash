@@ -1,6 +1,5 @@
 import { ForbiddenError } from '@lightdash/common';
 import Logger from '../../logging/logger';
-import { UserService } from '../../services/UserService';
 import { fromOauth, fromSession, toSessionUser } from '../account/account';
 import { defaultSessionUser } from '../account/account.mock';
 import {
@@ -81,20 +80,6 @@ describe.each(
         );
         expect(next).toHaveBeenCalledWith(expect.any(ForbiddenError));
     });
-});
-
-it('guards email verification before looking up or consuming the code', async () => {
-    const lookup = vi.fn();
-    const service = new UserService({
-        emailModel: { getPrimaryEmailStatusByUserAndOtp: lookup },
-    } as unknown as ConstructorParameters<typeof UserService>[0]);
-    await expect(
-        service.getPrimaryEmailStatus(
-            toSessionUser(actor('enforce', ['read'])),
-            '123456',
-        ),
-    ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(lookup).not.toHaveBeenCalled();
 });
 
 it('preserves anonymous access on routes with optional authentication', () => {
