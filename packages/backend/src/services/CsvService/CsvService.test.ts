@@ -14,7 +14,6 @@ import { type FileStorageClient } from '../../clients/FileStorage/FileStorageCli
 import { lightdashConfig } from '../../config/lightdashConfig';
 import { PreAggregateModel } from '../../ee/models/PreAggregateModel';
 import { AnalyticsModel } from '../../models/AnalyticsModel';
-import { type AppModel } from '../../models/AppModel';
 import type { CatalogModel } from '../../models/CatalogModel/CatalogModel';
 import { ContentModel } from '../../models/ContentModel/ContentModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
@@ -116,7 +115,6 @@ describe('Csv service', () => {
             adminNotificationService: {} as AdminNotificationService,
             permissionsService: new PermissionsService({
                 dashboardModel: {} as DashboardModel,
-                appModel: {} as AppModel,
             }),
             spacePermissionService: {} as SpacePermissionService,
             directAccessService: {} as never,

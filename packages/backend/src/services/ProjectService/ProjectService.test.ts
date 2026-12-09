@@ -177,7 +177,6 @@ import {
     snowflakeSecrets,
 } from '../../models/AiServiceAccountCredentialsModel/AiServiceAccountCredentialsModel.mock';
 import { AnalyticsModel } from '../../models/AnalyticsModel';
-import { type AppModel } from '../../models/AppModel';
 import type { CatalogModel } from '../../models/CatalogModel/CatalogModel';
 import { ContentModel } from '../../models/ContentModel/ContentModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
@@ -909,7 +908,6 @@ const getMockedProjectService = (
         } as unknown as AdminNotificationService,
         permissionsService: new PermissionsService({
             dashboardModel: dashboardModel as unknown as DashboardModel,
-            appModel: {} as AppModel,
         }),
         spacePermissionService:
             overrides.spacePermissionService ?? ({} as SpacePermissionService),

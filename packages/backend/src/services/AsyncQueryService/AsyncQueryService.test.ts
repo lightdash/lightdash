@@ -179,7 +179,6 @@ import {
     trinoSecrets,
 } from '../../models/AiServiceAccountCredentialsModel/AiServiceAccountCredentialsModel.mock';
 import type { AnalyticsModel } from '../../models/AnalyticsModel';
-import type { AppModel } from '../../models/AppModel';
 import type { CatalogModel } from '../../models/CatalogModel/CatalogModel';
 import type { ContentDraftModel } from '../../models/ContentDraftModel';
 import type { ContentModel } from '../../models/ContentModel/ContentModel';
@@ -25191,7 +25190,6 @@ describe('embedded field value search dashboard scoping', () => {
                         async () => chartOnDashboard,
                     ),
                 } as unknown as DashboardModel,
-                appModel: {} as AppModel,
             });
             const assertCustomSql = vi.spyOn(
                 internals,

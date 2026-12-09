@@ -5,44 +5,19 @@ import {
     OssEmbed,
     type UUID,
 } from '@lightdash/common';
-import { AppModel } from '../../models/AppModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { BaseService } from '../BaseService';
 
 type PermissionsServiceArguments = {
     dashboardModel: DashboardModel;
-    appModel: AppModel;
 };
 
 export class PermissionsService extends BaseService {
     private readonly dashboardModel: DashboardModel;
 
-    private readonly appModel: AppModel;
-
     constructor(args: PermissionsServiceArguments) {
         super();
         this.dashboardModel = args.dashboardModel;
-        this.appModel = args.appModel;
-    }
-
-    // A data app token only reaches the charts its latest version links.
-    private async checkEmbeddedDataAppChartPermission(
-        appUuid: string | undefined,
-        savedChartUuid: UUID,
-    ) {
-        const latest = appUuid
-            ? await this.appModel.getLatestReadyVersion(appUuid)
-            : null;
-        const isLinked = latest?.consumer_data_references?.references.some(
-            (reference) =>
-                reference.kind === 'savedChart' &&
-                reference.chartUuid === savedChartUuid,
-        );
-        if (!isLinked) {
-            throw new ForbiddenError(
-                `Chart ${savedChartUuid} is not linked by this data app`,
-            );
-        }
     }
 
     private async checkEmbeddedDashboardPermission(
@@ -123,10 +98,13 @@ export class PermissionsService extends BaseService {
                     embed,
                 );
             case 'dataApp':
-                return this.checkEmbeddedDataAppChartPermission(
-                    content.appUuid,
-                    savedChartUuid,
-                );
+                // The token's charts are the ones its app links.
+                if (!content.chartUuids.includes(savedChartUuid)) {
+                    throw new ForbiddenError(
+                        `Chart ${savedChartUuid} is not linked by this data app`,
+                    );
+                }
+                return undefined;
             case 'aiAgent':
                 throw new ForbiddenError(
                     'AI agent embeds cannot access charts',

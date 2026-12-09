@@ -1004,7 +1004,6 @@ export class ServiceRepository
             () =>
                 new PermissionsService({
                     dashboardModel: this.models.getDashboardModel(),
-                    appModel: this.models.getAppModel(),
                 }),
         );
     }

@@ -1,46 +1,36 @@
 import { ForbiddenError, type AnonymousAccount } from '@lightdash/common';
-import { type AppModel } from '../../models/AppModel';
 import { type DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { PermissionsService } from './PermissionsService';
 
-const buildService = (latestVersion: unknown) =>
-    new PermissionsService({
-        dashboardModel: {} as DashboardModel,
-        appModel: {
-            getLatestReadyVersion: vi.fn(async () => latestVersion),
-        } as unknown as AppModel,
-    });
-
-const dataAppAccount = {
-    embed: { projectUuid: 'project-uuid' },
-    access: { content: { type: 'dataApp', appUuid: 'app-uuid' } },
-} as unknown as AnonymousAccount;
-
-const versionLinking = (chartUuid: string | null) => ({
-    consumer_data_references: {
-        references: [{ kind: 'savedChart', chartUuid }],
-    },
+const service = new PermissionsService({
+    dashboardModel: {} as DashboardModel,
 });
 
+const dataAppAccount = (chartUuids: string[]) =>
+    ({
+        embed: { projectUuid: 'project-uuid' },
+        access: {
+            content: { type: 'dataApp', appUuid: 'app-uuid', chartUuids },
+        },
+    }) as unknown as AnonymousAccount;
+
 describe('PermissionsService.checkEmbedPermissions for data apps', () => {
-    test('allows a chart the latest app version links', async () => {
+    test('allows a chart the app links', async () => {
         await expect(
-            buildService(versionLinking('chart-uuid')).checkEmbedPermissions(
-                dataAppAccount,
+            service.checkEmbedPermissions(
+                dataAppAccount(['chart-uuid']),
                 'chart-uuid',
             ),
         ).resolves.toBeUndefined();
     });
 
     test.each([
-        ['links another chart', versionLinking('other-chart-uuid')],
-        ['has an unresolved link', versionLinking(null)],
-        ['has no saved data references', { consumer_data_references: null }],
-        ['has no ready version', null],
-    ])('rejects a chart when the app %s', async (_, latestVersion) => {
+        ['links another chart', ['other-chart-uuid']],
+        ['links no charts', []],
+    ])('rejects a chart when the app %s', async (_, chartUuids) => {
         await expect(
-            buildService(latestVersion).checkEmbedPermissions(
-                dataAppAccount,
+            service.checkEmbedPermissions(
+                dataAppAccount(chartUuids),
                 'chart-uuid',
             ),
         ).rejects.toThrow(ForbiddenError);
