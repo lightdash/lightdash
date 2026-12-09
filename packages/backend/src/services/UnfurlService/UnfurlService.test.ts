@@ -177,6 +177,7 @@ describe('UnfurlService', () => {
         const pageContext = {
             addCookies: vi.fn().mockResolvedValue(undefined),
             newCDPSession: vi.fn().mockResolvedValue(cdpSession),
+            on: vi.fn(),
             route: vi.fn().mockResolvedValue(undefined),
             routeWebSocket: vi.fn().mockResolvedValue(undefined),
         };
@@ -883,6 +884,7 @@ describe('UnfurlService', () => {
                 addInitScript: vi.fn().mockResolvedValue(undefined),
                 context: vi.fn().mockReturnValue({
                     addCookies: vi.fn().mockResolvedValue(undefined),
+                    on: vi.fn(),
                     route: vi.fn().mockResolvedValue(undefined),
                     routeWebSocket: vi.fn().mockResolvedValue(undefined),
                 }),
@@ -1783,6 +1785,7 @@ describe('UnfurlService', () => {
             const pageContext = {
                 addCookies: vi.fn().mockResolvedValue(undefined),
                 newCDPSession: vi.fn().mockResolvedValue(cdpSession),
+                on: vi.fn(),
                 route: vi.fn().mockResolvedValue(undefined),
                 routeWebSocket: vi.fn().mockResolvedValue(undefined),
             };
@@ -2087,6 +2090,101 @@ describe('UnfurlService', () => {
                 allowedProtocols: ['http:', 'https:'],
             });
             expect(route.continue).toHaveBeenCalledWith();
+        });
+
+        describe('redirected browser requests', () => {
+            const createMockRequest = (urls: string[]) =>
+                urls.reduce<{
+                    url: () => string;
+                    redirectedFrom: () => unknown;
+                } | null>(
+                    (previous, url) => ({
+                        url: () => url,
+                        redirectedFrom: () => previous,
+                    }),
+                    null,
+                );
+
+            const emitRequest = async (urls: string[]) => {
+                const { service, page } = setup();
+                page.evaluate.mockResolvedValue(validManifest);
+                const warn = vi.spyOn(
+                    (service as unknown as { logger: { warn: () => void } })
+                        .logger,
+                    'warn',
+                );
+
+                await service.captureAppDeliveryManifest({
+                    url: APP_URL,
+                    authUserUuid: 'user-uuid-1',
+                });
+
+                const registration = page.pageContext.on.mock.calls.find(
+                    ([event]) => event === 'request',
+                );
+                if (!registration) {
+                    throw new Error('Expected a browser request listener');
+                }
+                registration[1](createMockRequest(urls));
+                await new Promise(process.nextTick);
+                return warn;
+            };
+
+            it('logs a redirect that lands on a non-public destination', async () => {
+                ssrfMocks.validatePublicHttpUrl.mockRejectedValueOnce(
+                    new Error('non-public destination'),
+                );
+
+                const warn = await emitRequest([
+                    'https://public.example.com/a',
+                    'https://hop.example.com/b',
+                    'http://10.0.0.1/a',
+                ]);
+
+                expect(ssrfMocks.validatePublicHttpUrl).toHaveBeenCalledWith(
+                    'http://10.0.0.1/a',
+                    { allowedProtocols: ['http:', 'https:'] },
+                );
+                expect(warn).toHaveBeenCalledWith(
+                    'Headless browser request redirected to non-public origin: http://10.0.0.1, first requested origin: https://public.example.com',
+                );
+            });
+
+            it('stays quiet for a redirect between public destinations', async () => {
+                ssrfMocks.validatePublicHttpUrl.mockResolvedValueOnce(
+                    new URL('https://cdn.example.com/image.png'),
+                );
+
+                const warn = await emitRequest([
+                    'https://public.example.com/a',
+                    'https://cdn.example.com/image.png',
+                ]);
+
+                expect(warn).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['a request that was not redirected', ['http://10.0.0.1/a']],
+                [
+                    'a redirect issued by the instance',
+                    [
+                        'http://headless-browser:8080/api/v1/file',
+                        'http://10.0.0.1/a',
+                    ],
+                ],
+                [
+                    'a redirect back to the instance',
+                    [
+                        'https://public.example.com/a',
+                        'http://headless-browser:8080/',
+                    ],
+                ],
+            ])('does not check %s', async (_name, urls) => {
+                const warn = await emitRequest(urls);
+
+                expect(ssrfMocks.validatePublicHttpUrl).not.toHaveBeenCalled();
+                expect(warn).not.toHaveBeenCalled();
+            });
         });
 
         it('blocks websocket connections to non-public destinations', async () => {
