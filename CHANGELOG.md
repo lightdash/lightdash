@@ -1,3 +1,10 @@
+## [3.553.6](https://github.com/lightdash/lightdash/compare/3.553.5...3.553.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **embed:** run linked charts in embedded data apps ([#34458](https://github.com/lightdash/lightdash/issues/34458)) ([e6e4222](https://github.com/lightdash/lightdash/commit/e6e42225b8e15f07e893fc101dd6651a572fc18c)), closes [#34455](https://github.com/lightdash/lightdash/issues/34455)
+
 ## [3.553.5](https://github.com/lightdash/lightdash/compare/3.553.4...3.553.5) (2026-12-09)
 
 
