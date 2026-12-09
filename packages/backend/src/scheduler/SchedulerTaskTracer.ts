@@ -17,6 +17,10 @@ import {
 } from '../sentry/organizationNameResolver';
 import { continueTrace, traceSpan } from '../tracing/tracing';
 import { TypedTask, type TypedTaskList } from './types';
+import {
+    deferRetryAfterWarehouseOverload,
+    isWarehouseOverloadError,
+} from './WarehouseOverloadRetry';
 
 const getTagsForTask: {
     [K in SchedulerTaskName]: (
@@ -616,10 +620,20 @@ export const traceTask = <T extends SchedulerTaskName>(
                                     },
                                 });
 
+                                const isWarehouseOverload =
+                                    isWarehouseOverloadError(e);
+                                if (isWarehouseOverload) {
+                                    await deferRetryAfterWarehouseOverload(
+                                        helpers,
+                                        e,
+                                    );
+                                }
+
                                 // Only capture to Sentry if this is the final attempt or it's not a retryable error
                                 // ResultsExpiredError is expected (expired S3 cache) and should not go to Sentry
                                 const isRetryableError =
-                                    e instanceof GoogleSheetsTransientError;
+                                    e instanceof GoogleSheetsTransientError ||
+                                    isWarehouseOverload;
                                 const isExpectedError =
                                     e instanceof ResultsExpiredError;
                                 const hasRetriesRemaining =
@@ -630,13 +644,27 @@ export const traceTask = <T extends SchedulerTaskName>(
                                     (!isRetryableError || !hasRetriesRemaining)
                                 ) {
                                     Sentry.withScope((scope) => {
-                                        scope.setFingerprint([
-                                            'scheduler_worker',
-                                            taskName,
-                                            (e as Error).name || 'Error',
-                                            (e as Error).message ||
-                                                'Unknown error',
-                                        ]);
+                                        if (isWarehouseOverload) {
+                                            // The customer's warehouse ran out of capacity; the message carries varying byte counts.
+                                            scope.setLevel('warning');
+                                            scope.setTag(
+                                                'warehouse.error',
+                                                'overloaded',
+                                            );
+                                            scope.setFingerprint([
+                                                'scheduler_worker',
+                                                taskName,
+                                                'warehouse_overloaded',
+                                            ]);
+                                        } else {
+                                            scope.setFingerprint([
+                                                'scheduler_worker',
+                                                taskName,
+                                                (e as Error).name || 'Error',
+                                                (e as Error).message ||
+                                                    'Unknown error',
+                                            ]);
+                                        }
                                         Sentry.captureException(e);
                                     });
                                 }
