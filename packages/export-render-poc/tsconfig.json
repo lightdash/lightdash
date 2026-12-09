@@ -1,0 +1,13 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "Preserve",
+        "moduleResolution": "Bundler",
+        "types": ["node"],
+        "strict": true,
+        "resolveJsonModule": true,
+        "noEmit": true,
+        "skipLibCheck": true
+    },
+    "include": ["*.ts"]
+}

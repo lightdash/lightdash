@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Chart and dashboard export comparison</title>
+<style>
+  :root { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #23322d; background: #f5f6f3; accent-color: #366e5e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1544px; padding: 28px clamp(14px, 3.2vw, 48px) 48px; margin: auto; }
+  h1 { font-size: clamp(26px, 3.5vw, 42px); letter-spacing: -.045em; line-height: 1.1; margin: 0; font-weight: 650; }
+  h2 { font-size: 19px; margin: 0 0 12px; letter-spacing: -.025em; }
+  p { margin: 0; }
+  .context { color: #52635b; font-size: 14px; margin: 9px 0 22px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+  .control { display: grid; gap: 5px; font-size: 12px; color: #4a5b53; font-weight: 600; }
+  select, .zoom button { font: inherit; color: #22372c; background: white; border: 1px solid #cfd7ce; border-radius: 6px; }
+  select { padding: 7px 30px 7px 10px; height: 36px; font-size: 14px; font-weight: 500; }
+  button, select, summary { cursor: pointer; }
+  :focus-visible { outline: 3px solid #1c756e; outline-offset: 3px; }
+  .zoom { display: flex; margin-left: auto; align-items: center; }
+  .zoom button { height: 36px; padding: 0 14px; font-size: 13px; font-weight: 550; }
+  .zoom button:first-child { border-radius: 6px 0 0 6px; }
+  .zoom button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .zoom button[aria-pressed=true] { background: #e5eee7; box-shadow: inset 0 0 0 1px #7f9a87; }
+  [hidden] { display: none !important; }
+  .card { position: relative; border: 1px solid #d5dbd3; border-radius: 10px; background: #fff; overflow: hidden; }
+  .legend { min-height: 45px; padding: 10px clamp(10px, 2vw, 20px); display: flex; justify-content: space-between; gap: 15px; align-items: center; border-bottom: 1px solid #dfe4dd; font-size: 14px; font-weight: 600; }
+  .label { display: inline-flex; gap: 8px; align-items: center; }
+  .tag { min-width: 22px; height: 22px; padding: 2px 6px; border-radius: 5px; display: inline-grid; place-items: center; background: #e1ece9; color: #215745; font-size: 11px; font-weight: 700; }
+  .candidate-tag { background: #ede8f3; color: #604d78; }
+  #viewport { background: #ebeeea; overflow: auto; overscroll-behavior-x: contain; }
+  #stage { --split: 50%; width: min(100%, var(--width)); aspect-ratio: var(--ratio); display: block; position: relative; background: white; user-select: none; isolation: isolate; margin: 0 auto; }
+  #viewport[data-mode=native] #stage { width: var(--width); }
+  #stage img { position: absolute; top: 0; left: 0; display: block; pointer-events: none; }
+  #reveal { position: absolute; inset: 0; overflow: hidden; clip-path: inset(0 calc(100% - var(--split)) 0 0); background: white; }
+  #divider { position: absolute; left: var(--split); top: 0; bottom: 0; width: 20px; transform: translateX(-50%); touch-action: none; cursor: ew-resize; }
+  #divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 9px; width: 2px; background: #315f53; box-shadow: 0 0 0 1px #fff9; }
+  #divider::after { content: "‹ ›"; white-space: pre; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 1px solid #315f53; border-radius: 12px; color: white; background: #315f53; width: 27px; height: 27px; display: grid; place-items: center; letter-spacing: 1px; font-size: 17px; font-weight: 600; }
+  #divider[data-endpoint=true]::before, #divider[data-endpoint=true]::after { visibility: hidden; }
+  .slider { display: flex; align-items: center; justify-content: center; gap: 13px; min-height: 48px; padding: 7px 16px; border-top: 1px solid #dfe4dd; background: #fafbf9; }
+  .slider label, .slider output { font-size: 12px; color: #46564f; }
+  .slider input { width: min(44vw, 440px); cursor: ew-resize; }
+  .slider output { min-width: 85px; font-variant-numeric: tabular-nums; }
+  .readout { padding-top: 18px; }
+  .dimensions { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; color: #4e6258; padding: 0 0 14px; }
+  .dimensions b { color: #253b31; font-weight: 600; }
+  .metrics { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+  .metrics th, .metrics td { border-bottom: 1px solid #d9e0d7; padding: 9px 8px; font-variant-numeric: tabular-nums; }
+  .metrics th { font-size: 12px; color: #4f6257; font-weight: 600; }
+  .metrics td:first-child, .metrics th:first-child { padding-left: 0; }
+  .metrics td:nth-child(3) { font-weight: 650; }
+  details { margin-top: 16px; color: #46594e; font-size: 13px; max-width: 88ch; }
+  summary { font-weight: 600; }
+  details p { margin-top: 8px; line-height: 1.5; }
+  .alert { padding-top: 12px; color: #8a4823; }
+  @media (max-width: 620px) {
+    main { padding-top: 20px; }
+    .controls { gap: 8px; }
+    .zoom { margin-left: 0; }
+    select { padding-right: 17px; }
+    .legend { font-size: 12px; }
+    .metrics td, .metrics th { font-size: 12px; padding: 8px 4px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chart and dashboard export comparison</h1>
+  <p class="context">Jaffle Shop · saved content</p>
+  <section class="controls" aria-label="Comparison controls">
+    <label class="control">Content
+      <select id="sample"><option value="dashboard">Dashboard</option><option value="bar">Bar chart</option><option value="pie">Pie chart</option></select>
+    </label>
+    <label class="control">Format
+      <select id="format"><option value="png">PNG</option><option value="pdf">PDF · 96 dpi</option></select>
+    </label>
+    <label class="control" id="candidateControl">Compare with
+      <select id="candidate"></select>
+    </label>
+    <label id="pageControl" class="control" hidden>Page<select id="page"></select></label>
+    <div class="zoom" role="group" aria-label="Image size">
+      <button id="fit" type="button" aria-pressed="true">Fit width</button>
+      <button id="native" type="button" aria-pressed="false">Native size · 100%</button>
+    </div>
+  </section>
+  <section aria-label="Image comparison" class="card">
+    <div class="legend">
+      <span class="label"><span class="tag">R</span>Chromium reference</span>
+      <span class="label"><span class="tag candidate-tag" id="candidateTag">C</span><span id="candidateName">Node canvas</span></span>
+    </div>
+    <div id="viewport" data-mode="fit">
+      <div id="stage">
+        <img id="candidateImage" draggable="false" alt="">
+        <div id="reveal"><img id="referenceImage" draggable="false" alt=""></div>
+        <div id="divider" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="slider">
+      <label for="wipe">Wipe</label>
+      <input id="wipe" type="range" min="0" max="100" step="1" value="50" aria-label="Reference visibility">
+      <output for="wipe" id="wipeValue">50% reference</output>
+    </div>
+  </section>
+  <section class="readout" aria-label="Pixel comparison metrics">
+    <h2>Pixel comparison</h2>
+    <div class="dimensions">
+      <p><b>Reference</b> <span id="referenceSize"></span></p>
+      <p><b id="candidateSizeLabel">Node canvas</b> <span id="candidateSize"></span></p>
+    </div>
+    <p class="alert" id="warning" role="status" hidden></p>
+    <table class="metrics" id="metricTable">
+      <thead><tr><th scope="col">Region</th><th scope="col">Pixels compared</th><th scope="col">Changed &gt; 16 RGB levels</th><th scope="col">Exact match</th></tr></thead>
+      <tbody id="metricsBody"></tbody>
+    </table>
+    <details>
+      <summary>How the scores are calculated</summary>
+      <p>Every PNG is composited onto white. Each PDF page is rasterized with Poppler at 96 dpi. Both images retain their original dimensions and coordinates. The wipe and zoom change the display only.</p>
+      <p>“Changed &gt; 16” counts pixels whose largest absolute difference across red, green and blue exceeds 16 on the 0–255 scale. “Exact match” requires all three channels to be identical. Small color differences can fall between these measures.</p>
+      <p>“Ink union” includes any position where at least one RGB channel is below 215 in either image. This gives text, gridlines and chart marks more weight than the blank background. Each percentage uses the number of pixels in its own region.</p>
+    </details>
+  </section>
+</main>
+<script type="application/json" id="data">{{EXPORT_COMPARISON_DATA}}</script>
+<script>
+  "use strict";
+  let comparison;
+  try {
+    comparison = JSON.parse(document.getElementById("data").textContent);
+  } catch {
+    document.querySelector("main").textContent = "The comparison data could not be read. Regenerate this file with compare.py.";
+    throw new Error("Invalid comparison data");
+  }
+  const {metrics, images, names} = comparison;
+  const el = (id) => document.getElementById(id);
+  const candidates = Object.keys(names).filter((key) => key !== "reference");
+  for (const key of candidates) el("candidate").add(new Option(names[key], key));
+  el("candidateControl").hidden = candidates.length === 1;
+  const integer = new Intl.NumberFormat("en-US");
+  const fraction = (n) => n === null ? "n/a" : n.toFixed(2) + "%";
+
+  function setWipe(value) {
+    const position = Math.round(Math.max(0, Math.min(100, value)));
+    el("wipe").value = position;
+    el("stage").style.setProperty("--split", position + "%");
+    el("divider").dataset.endpoint = position === 0 || position === 100;
+    el("wipeValue").value = position + "% reference";
+    el("wipe").setAttribute("aria-valuetext", el("wipeValue").value);
+  }
+
+  function describeSource(meta, page) {
+    const size = meta.pageSizesPx[page];
+    if (!size) return "Page unavailable";
+    const points = meta.pageSizesPt?.[page];
+    const units = points ? " · " + points.join(" × ") + " pt" : "";
+    return size.join(" × ") + " px" + units + " · " + meta.pageCount + (meta.pageCount === 1 ? " page" : " pages");
+  }
+
+  function displayImage(node, src, natural, width, height, alt) {
+    node.hidden = !src;
+    if (!src) { node.removeAttribute("src"); return; }
+    node.alt = alt;
+    node.src = src;
+    node.style.width = (100 * natural[0] / width) + "%";
+    node.style.height = (100 * natural[1] / height) + "%";
+  }
+
+  function update(resetPage = true) {
+    const key = el("sample").value + "/" + el("format").value;
+    const variant = el("candidate").value;
+    const pair = metrics.comparisons[key][variant];
+    if (resetPage) {
+      el("page").replaceChildren(...pair.map((_, i) => new Option(String(i + 1), String(i))));
+      el("pageControl").hidden = pair.length === 1;
+    }
+    const i = Number(el("page").value) || 0;
+    const reference = metrics.sources[key].reference;
+    const candidate = metrics.sources[key][variant];
+    const rs = reference.pageSizesPx[i] ?? [0, 0];
+    const cs = candidate.pageSizesPx[i] ?? [0, 0];
+    const width = Math.max(rs[0], cs[0]), height = Math.max(rs[1], cs[1]);
+    el("stage").style.setProperty("--width", width + "px");
+    el("stage").style.setProperty("--ratio", width + " / " + height);
+    const sample = el("sample").selectedOptions[0].text;
+    displayImage(el("referenceImage"), images[key].reference[i], rs, width, height, "Chromium " + sample);
+    displayImage(el("candidateImage"), images[key][variant][i], cs, width, height, names[variant] + " " + sample);
+    el("candidateName").textContent = names[variant];
+    el("candidateTag").textContent = variant === "canvas" ? "C" : "S";
+    el("candidateSizeLabel").textContent = names[variant];
+    el("candidateSize").textContent = describeSource(candidate, i);
+    el("referenceSize").textContent = describeSource(reference, i);
+    const m = pair[i];
+    el("warning").hidden = m.comparable;
+    el("warning").textContent = m.comparable ? "" : m.reason + ". This pair has no pixel score.";
+    el("metricTable").hidden = !m.comparable;
+    const body = el("metricsBody");
+    body.replaceChildren();
+    if (m.comparable) {
+      for (const [region, score] of [["Whole image", m.whole], ["Ink union", m.inkUnion]]) {
+        const row = body.insertRow();
+        for (const value of [region, integer.format(score.pixels), fraction(score.changedAbove16Percent), fraction(score.exactMatchPercent)]) {
+          row.insertCell().textContent = value;
+        }
+      }
+    }
+  }
+  for (const id of ["sample", "format", "candidate"]) el(id).addEventListener("change", () => update());
+  el("page").addEventListener("change", () => update(false));
+  el("wipe").addEventListener("input", (event) => setWipe(Number(event.target.value)));
+  for (const mode of ["fit", "native"]) {
+    el(mode).addEventListener("click", () => {
+      el("viewport").dataset.mode = mode;
+      el("fit").setAttribute("aria-pressed", String(mode === "fit"));
+      el("native").setAttribute("aria-pressed", String(mode === "native"));
+      if (mode === "fit") el("viewport").scrollLeft = 0;
+    });
+  }
+  const stage = el("stage");
+  function pointerWipe(event) {
+    const rect = stage.getBoundingClientRect();
+    setWipe(100 * (event.clientX - rect.left) / rect.width);
+  }
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (event.pointerType === "touch" && event.target !== el("divider")) return;
+    stage.setPointerCapture(event.pointerId);
+    pointerWipe(event);
+  });
+  stage.addEventListener("pointermove", (event) => {
+    if (stage.hasPointerCapture(event.pointerId)) pointerWipe(event);
+  });
+  stage.addEventListener("pointerup", (event) => {
+    if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+  });
+  update();
+  setWipe(50);
+</script>
+</body>
+</html>

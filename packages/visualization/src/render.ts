@@ -92,6 +92,8 @@ export type RenderOptions = {
     colors?: ChartColors;
     /** The box the chart draws in, in px: gauges scale their text to it, outside legends truncate to it. */
     size?: { width: number; height: number };
+    /** Width in CSS pixels of a label in the 12px body font, when rendering without a DOM. */
+    measureLabelWidth?: (text: string) => number;
     /** Animate the first draw. Defaults to true; off for exports and screenshots. */
     animation?: boolean;
     /**
@@ -408,6 +410,7 @@ export const buildChart = (
                 buildCartesianEchartsOption({
                     ...context,
                     validCartesianConfig: config,
+                    measureLabelWidth: options.measureLabelWidth,
                     tooltipHtmlTemplate: config.eChartsConfig.tooltip,
                     tooltipSort: config.eChartsConfig.tooltipSort,
                     pivotDimensions: derived.pivotColumns,

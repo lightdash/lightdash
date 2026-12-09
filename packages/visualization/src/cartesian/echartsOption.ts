@@ -1666,6 +1666,7 @@ export const getHorizontalLegendLayout = (
     >,
     labels: string[],
     chartSize: { width: number; height: number } | null,
+    measureLabelWidth: (text: string) => number = calculateWidthText,
 ): HorizontalLegendLayout | null => {
     if (legend.orient !== 'horizontal') return null;
 
@@ -1704,7 +1705,7 @@ export const getHorizontalLegendLayout = (
             ECHARTS_LEGEND_ICON_LABEL_GAP +
             paddingLeft +
             paddingRight +
-            calculateWidthText(label);
+            measureLabelWidth(label);
         if (x > 0 && x + itemWidth > maxWidth) {
             rows += 1;
             x = 0;
@@ -2149,7 +2150,9 @@ const getEchartAxes = ({
     resolvedTimezone,
     displayTimezone,
     isTimeAxisShifted,
+    measureLabelWidth = calculateWidthText,
 }: {
+    measureLabelWidth?: (text: string) => number;
     validCartesianConfig: CartesianChart;
     itemsMap: ItemsMap;
     series: EChartsSeries[];
@@ -2342,8 +2345,8 @@ const getEchartAxes = ({
                 : value.toLocaleString('en-US');
 
         return Math.max(
-            calculateWidthText(formatTick(tickMax)),
-            calculateWidthText(formatTick(tickMin)),
+            measureLabelWidth(formatTick(tickMax)),
+            measureLabelWidth(formatTick(tickMin)),
         );
     };
 
@@ -2354,7 +2357,7 @@ const getEchartAxes = ({
             ...getLongestLabelsForAxis({
                 rows: resultsData?.rows,
                 axisIds,
-            }).map(calculateWidthText),
+            }).map(measureLabelWidth),
         );
 
     // 100% stacking forces the left axis to 0-100
@@ -2457,7 +2460,7 @@ const getEchartAxes = ({
 
     const bottomAxisFormatterConfig = getAxisFormatterConfig({
         axisItem: bottomAxisXField,
-        longestLabelWidth: calculateWidthText(longestValueXAxisBottom),
+        longestLabelWidth: measureLabelWidth(longestValueXAxisBottom ?? ''),
         rotate: xAxisConfiguration?.[0]?.rotate,
         defaultNameGap: 30,
         show: showXAxis,
@@ -2483,7 +2486,7 @@ const getEchartAxes = ({
     // Left labels need a gutter as wide as the widest value label
     // (longestValueXAxisBottom is that value when flipped).
     const leftValueLabelGutter = hasLeftBarValueLabels
-        ? calculateWidthText(longestValueXAxisBottom) +
+        ? measureLabelWidth(longestValueXAxisBottom ?? '') +
           LEFT_VALUE_LABEL_GUTTER_PADDING
         : 0;
 
@@ -2512,7 +2515,7 @@ const getEchartAxes = ({
 
     const topAxisFormatterConfig = getAxisFormatterConfig({
         axisItem: topAxisXField,
-        longestLabelWidth: calculateWidthText(longestValueXAxisTop),
+        longestLabelWidth: measureLabelWidth(longestValueXAxisTop ?? ''),
         defaultNameGap: 30,
         show: showXAxis,
         parameters,
@@ -3512,6 +3515,7 @@ export const relocateMarkLinesToVisibleSeries = (
 export type LegendValues = { [name: string]: boolean } | undefined;
 
 export type CartesianEchartsOptionInput = VisualizationContextInput & {
+    measureLabelWidth?: (text: string) => number;
     /** The resolved chart config; see `resolveCartesianChartConfig`. */
     validCartesianConfig: CartesianChart | undefined;
     /** Custom tooltip HTML template, when the chart has one. */
@@ -3536,6 +3540,7 @@ export type CartesianChartDataInput = Omit<
 
 const buildCartesianChartBase = ({
     validCartesianConfig,
+    measureLabelWidth,
     tooltipHtmlTemplate: tooltipConfig,
     tooltipSort: tooltipSortConfig,
     pivotDimensions,
@@ -3609,6 +3614,7 @@ const buildCartesianChartBase = ({
                   continuousDateRange: undefined as string[] | undefined,
               }
             : getEchartAxes({
+                  measureLabelWidth,
                   itemsMap,
                   series,
                   validCartesianConfig,
@@ -4724,10 +4730,12 @@ export const buildCartesianEchartsOptionFromData = (
     {
         chartWidth = null,
         chartHeight = null,
+        measureLabelWidth,
         now = new Date(),
     }: {
         chartWidth?: number | null;
         chartHeight?: number | null;
+        measureLabelWidth?: (text: string) => number;
         now?: Date;
     } = {},
 ) => {
@@ -4792,6 +4800,7 @@ export const buildCartesianEchartsOptionFromData = (
                 chartHeight > 0
                 ? { width: chartWidth, height: chartHeight }
                 : null,
+            measureLabelWidth,
         );
 
         const grid = applyLegendSpaceToGrid(
@@ -4948,7 +4957,7 @@ export const buildCartesianEchartsOption = ({
             buildCartesianChartData(input),
             legendSelected,
         ),
-        { chartWidth, chartHeight },
+        { chartWidth, chartHeight, measureLabelWidth: input.measureLabelWidth },
     );
 
 export type CartesianEchartsOption = NonNullable<

@@ -1,0 +1,643 @@
+{
+  "width": 1400,
+  "height": 400,
+  "charts": [
+    {
+      "chart": {
+        "chartConfig": {
+          "type": "cartesian",
+          "config": {
+            "layout": {
+              "xField": "payments_payment_method",
+              "yField": [
+                "payments_total_revenue",
+                "payments_unique_payment_count"
+              ],
+              "flipAxes": true
+            },
+            "eChartsConfig": {
+              "series": [
+                {
+                  "type": "bar",
+                  "encode": {
+                    "xRef": {
+                      "field": "payments_payment_method"
+                    },
+                    "yRef": {
+                      "field": "payments_total_revenue"
+                    }
+                  },
+                  "yAxisIndex": 0
+                },
+                {
+                  "type": "bar",
+                  "encode": {
+                    "xRef": {
+                      "field": "payments_payment_method"
+                    },
+                    "yRef": {
+                      "field": "payments_unique_payment_count"
+                    }
+                  },
+                  "yAxisIndex": 0
+                }
+              ]
+            }
+          }
+        },
+        "tableConfig": {
+          "columnOrder": [
+            "payments_payment_method",
+            "payments_total_revenue",
+            "payments_unique_payment_count"
+          ]
+        }
+      },
+      "data": {
+        "rows": [
+          {
+            "payments_payment_method": {
+              "value": {
+                "raw": "coupon",
+                "formatted": "coupon"
+              }
+            },
+            "payments_total_revenue": {
+              "value": {
+                "raw": 258.64,
+                "formatted": "258.64"
+              }
+            },
+            "payments_unique_payment_count": {
+              "value": {
+                "raw": "19",
+                "formatted": "19"
+              }
+            }
+          },
+          {
+            "payments_payment_method": {
+              "value": {
+                "raw": "gift_card",
+                "formatted": "gift_card"
+              }
+            },
+            "payments_total_revenue": {
+              "value": {
+                "raw": 811.64,
+                "formatted": "811.64"
+              }
+            },
+            "payments_unique_payment_count": {
+              "value": {
+                "raw": "36",
+                "formatted": "36"
+              }
+            }
+          },
+          {
+            "payments_payment_method": {
+              "value": {
+                "raw": "bank_transfer",
+                "formatted": "bank_transfer"
+              }
+            },
+            "payments_total_revenue": {
+              "value": {
+                "raw": 1079.93,
+                "formatted": "1,079.93"
+              }
+            },
+            "payments_unique_payment_count": {
+              "value": {
+                "raw": "60",
+                "formatted": "60"
+              }
+            }
+          },
+          {
+            "payments_payment_method": {
+              "value": {
+                "raw": "credit_card",
+                "formatted": "credit_card"
+              }
+            },
+            "payments_total_revenue": {
+              "value": {
+                "raw": 1998.91,
+                "formatted": "1,998.91"
+              }
+            },
+            "payments_unique_payment_count": {
+              "value": {
+                "raw": "93",
+                "formatted": "93"
+              }
+            }
+          }
+        ],
+        "fields": {
+          "payments_payment_method": {
+            "type": "string",
+            "label": "Payment method",
+            "fieldType": "dimension",
+            "tableLabel": "Payments"
+          },
+          "payments_total_revenue": {
+            "type": "sum",
+            "label": "Total revenue",
+            "fieldType": "metric",
+            "tableLabel": "Payments"
+          },
+          "payments_unique_payment_count": {
+            "type": "count_distinct",
+            "label": "Unique payment count",
+            "fieldType": "metric",
+            "tableLabel": "Payments"
+          }
+        },
+        "query": {
+          "exploreName": "payments",
+          "dimensions": [
+            "payments_payment_method"
+          ],
+          "metrics": [
+            "payments_total_revenue",
+            "payments_unique_payment_count"
+          ],
+          "sorts": [
+            {
+              "fieldId": "payments_total_revenue",
+              "descending": false
+            }
+          ],
+          "limit": 10
+        },
+        "timezone": "UTC",
+        "pivotDetails": null
+      },
+      "palette": [
+        "#5470c6",
+        "#fc8452",
+        "#91cc75",
+        "#fac858",
+        "#ee6666",
+        "#73c0de",
+        "#3ba272",
+        "#9a60b4",
+        "#ea7ccc"
+      ],
+      "parameters": {},
+      "frame": {
+        "box": {
+          "x": 10,
+          "y": 10,
+          "width": 685,
+          "height": 380
+        },
+        "title": "How much revenue do we have per payment method?"
+      },
+      "plot": {
+        "x": 27,
+        "y": 63,
+        "width": 651,
+        "height": 310
+      }
+    },
+    {
+      "chart": {
+        "chartConfig": {
+          "type": "pie",
+          "config": {
+            "isDonut": true,
+            "metricId": "customers_unique_customer_count",
+            "showValue": false,
+            "showLegend": true,
+            "valueLabel": "inside",
+            "groupFieldIds": [
+              "customers_created_month"
+            ],
+            "legendPosition": "horizontal",
+            "showPercentage": true,
+            "groupSortOverrides": [],
+            "groupColorOverrides": {},
+            "groupLabelOverrides": {},
+            "groupValueOptionOverrides": {}
+          }
+        },
+        "pivotConfig": {
+          "columns": [
+            "payments_payment_method"
+          ]
+        },
+        "tableConfig": {
+          "columnOrder": [
+            "customers_created_month",
+            "customers_unique_customer_count"
+          ]
+        }
+      },
+      "data": {
+        "rows": [
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-02-01",
+                "formatted": "2023-02"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-03-01",
+                "formatted": "2023-03"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-04-01",
+                "formatted": "2023-04"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-07-01",
+                "formatted": "2023-07"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-08-01",
+                "formatted": "2023-08"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-09-01",
+                "formatted": "2023-09"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2023-12-01",
+                "formatted": "2023-12"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-01-01",
+                "formatted": "2024-01"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-03-01",
+                "formatted": "2024-03"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-04-01",
+                "formatted": "2024-04"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-05-01",
+                "formatted": "2024-05"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-06-01",
+                "formatted": "2024-06"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "3",
+                "formatted": "3"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-07-01",
+                "formatted": "2024-07"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "76",
+                "formatted": "76"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-08-01",
+                "formatted": "2024-08"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-09-01",
+                "formatted": "2024-09"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-10-01",
+                "formatted": "2024-10"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-11-01",
+                "formatted": "2024-11"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2024-12-01",
+                "formatted": "2024-12"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-02-01",
+                "formatted": "2025-02"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-03-01",
+                "formatted": "2025-03"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-04-01",
+                "formatted": "2025-04"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-05-01",
+                "formatted": "2025-05"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-06-01",
+                "formatted": "2025-06"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          },
+          {
+            "customers_created_month": {
+              "value": {
+                "raw": "2025-07-01",
+                "formatted": "2025-07"
+              }
+            },
+            "customers_unique_customer_count": {
+              "value": {
+                "raw": "1",
+                "formatted": "1"
+              }
+            }
+          }
+        ],
+        "fields": {
+          "customers_created_month": {
+            "type": "date",
+            "label": "Created month",
+            "fieldType": "dimension",
+            "tableLabel": "Customers",
+            "timeInterval": "MONTH",
+            "timeIntervalBaseDimensionType": "timestamp"
+          },
+          "customers_unique_customer_count": {
+            "type": "count_distinct",
+            "label": "Unique customer count",
+            "fieldType": "metric",
+            "tableLabel": "Customers"
+          }
+        },
+        "query": {
+          "exploreName": "customers",
+          "dimensions": [
+            "customers_created_month"
+          ],
+          "metrics": [
+            "customers_unique_customer_count"
+          ],
+          "sorts": [
+            {
+              "fieldId": "customers_created_month",
+              "descending": false
+            }
+          ],
+          "limit": 500
+        },
+        "timezone": "UTC",
+        "pivotDetails": null
+      },
+      "palette": [
+        "#5470c6",
+        "#fc8452",
+        "#91cc75",
+        "#fac858",
+        "#ee6666",
+        "#73c0de",
+        "#3ba272",
+        "#9a60b4",
+        "#ea7ccc"
+      ],
+      "parameters": {},
+      "frame": {
+        "box": {
+          "x": 705,
+          "y": 10,
+          "width": 685,
+          "height": 380
+        },
+        "title": "How many users were created each month ?"
+      },
+      "plot": {
+        "x": 722,
+        "y": 63,
+        "width": 651,
+        "height": 310
+      }
+    }
+  ]
+}
