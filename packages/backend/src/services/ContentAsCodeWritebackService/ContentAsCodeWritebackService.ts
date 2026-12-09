@@ -1052,6 +1052,9 @@ export class ContentAsCodeWritebackService extends BaseService {
         if (!draft || draft.projectUuid !== projectUuid) {
             throw new ParameterError('Draft not found');
         }
+        if (draft.status === 'discarded') {
+            throw new ConflictError('This draft was discarded by its author');
+        }
         if (
             draft.contentType !== 'chart' &&
             draft.contentType !== 'dashboard'
@@ -1149,6 +1152,7 @@ export class ContentAsCodeWritebackService extends BaseService {
         if (!draft || draft.projectUuid !== projectUuid) {
             throw new ParameterError('Draft not found');
         }
+        if (draft.status === 'discarded') return;
         await this.contentDraftModel.update(draft.uuid, {
             status: 'dismissed',
         });

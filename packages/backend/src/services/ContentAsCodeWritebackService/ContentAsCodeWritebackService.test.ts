@@ -442,6 +442,18 @@ describe('ContentAsCodeWritebackService', () => {
         ).not.toHaveBeenCalled();
     });
 
+    it('keeps a discarded draft discarded when it is dismissed or written back', async () => {
+        const { service, contentDraftModel } = buildService({
+            draft: { ...dismissedDraft, status: 'discarded' },
+        });
+
+        await service.dismissDraft(user, 'project-uuid', 'draft-uuid');
+        await expect(
+            service.writeBackDraft(user, 'project-uuid', 'draft-uuid'),
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(contentDraftModel.update).not.toHaveBeenCalled();
+    });
+
     it('shows the same reopened row in the review queue immediately', async () => {
         const { service, contentDraftModel } = buildService({
             draft: dismissedDraft,
