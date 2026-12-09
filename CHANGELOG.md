@@ -1,3 +1,10 @@
+## [3.553.9](https://github.com/lightdash/lightdash/compare/3.553.8...3.553.9) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** limit password reset emails to 3 per address per hour ([#34454](https://github.com/lightdash/lightdash/issues/34454)) ([0ae9b46](https://github.com/lightdash/lightdash/commit/0ae9b46d1a9eb2a6d538998b563d254235dbe1ee))
+
 ## [3.553.8](https://github.com/lightdash/lightdash/compare/3.553.7...3.553.8) (2026-12-09)
 
 
