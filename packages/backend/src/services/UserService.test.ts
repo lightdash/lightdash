@@ -132,6 +132,9 @@ const userModel = {
     hasUsers: vi.fn<UserModel['hasUsers']>(async () => false),
     updateUser: vi.fn(async () => sessionUser),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
+    resetPasswordAndEndSessions: vi.fn<
+        UserModel['resetPasswordAndEndSessions']
+    >(async () => undefined),
     getUserDetailsByUuid: vi.fn<UserModel['getUserDetailsByUuid']>(
         async () => userWithoutOrg,
     ),
@@ -2473,49 +2476,11 @@ describe('UserService', () => {
     });
 
     describe('resetPassword', () => {
-        test('upserts the first password for a passwordless user', async () => {
-            const resetLink: PasswordResetLink = {
-                code: 'reset-code',
-                email: 'passwordless@example.com',
-                expiresAt: new Date(Date.now() + 60_000),
-                url: 'https://example.com/reset-password/reset-code',
-                isExpired: false,
-            };
-            const passwordResetLinkModel = {
-                getByCode: vi.fn<PasswordResetLinkModel['getByCode']>(
-                    async () => resetLink,
-                ),
-                deleteByCode: vi.fn<PasswordResetLinkModel['deleteByCode']>(
-                    async () => undefined,
-                ),
-            };
-            const service = createUserService(lightdashConfigMock, {
-                passwordResetLinkModel,
-            });
-            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
-
-            await service.resetPassword({
-                code: resetLink.code,
-                newPassword: 'new-password1!',
-            });
-
-            expect(userModel.upsertPassword).toHaveBeenCalledWith(
-                sessionUser.userUuid,
-                'new-password1!',
-            );
-            expect(passwordResetLinkModel.deleteByCode).toHaveBeenCalledWith(
-                resetLink.code,
-            );
-        });
-
         const createResetService = (resetLink: PasswordResetLink) =>
             createUserService(lightdashConfigMock, {
                 passwordResetLinkModel: {
                     getByCode: vi.fn<PasswordResetLinkModel['getByCode']>(
                         async () => resetLink,
-                    ),
-                    deleteByCode: vi.fn<PasswordResetLinkModel['deleteByCode']>(
-                        async () => undefined,
                     ),
                 },
             });
@@ -2527,7 +2492,7 @@ describe('UserService', () => {
             isExpired: false,
         };
 
-        test('ends every session of the user once the password is set', async () => {
+        test('sets the password and ends the sessions of the user in one step', async () => {
             const service = createResetService(validResetLink);
             userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
 
@@ -2536,30 +2501,71 @@ describe('UserService', () => {
                 newPassword: 'new-password1!',
             });
 
-            expect(sessionModel.deleteAllByUserUuid).toHaveBeenCalledWith(
+            expect(userModel.resetPasswordAndEndSessions).toHaveBeenCalledWith(
                 sessionUser.userUuid,
-            );
-            expect(
-                userModel.upsertPassword.mock.invocationCallOrder[0],
-            ).toBeLessThan(
-                sessionModel.deleteAllByUserUuid.mock.invocationCallOrder[0],
+                'new-password1!',
             );
         });
 
-        test('leaves sessions alone when the link has expired', async () => {
-            const service = createResetService({
-                ...validResetLink,
-                isExpired: true,
-            });
+        test('records the reset in the audit log with the request context', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await service.resetPassword(
+                { code: validResetLink.code, newPassword: 'new-password1!' },
+                { ip: '203.0.113.7', userAgent: 'test-agent' },
+            );
+
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'password_reset',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
+        });
+
+        test('records nothing when the reset fails', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+            userModel.resetPasswordAndEndSessions.mockRejectedValueOnce(
+                new Error('database unavailable'),
+            );
+            auditLogSpy.mockClear();
 
             await expect(
                 service.resetPassword({
                     code: validResetLink.code,
                     newPassword: 'new-password1!',
                 }),
-            ).rejects.toThrow(new NotFoundError('Password reset link expired'));
-            expect(sessionModel.deleteAllByUserUuid).not.toHaveBeenCalled();
-            expect(userModel.upsertPassword).not.toHaveBeenCalled();
+            ).rejects.toThrow('database unavailable');
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
+        });
+
+        test('changes nothing when the link has expired', async () => {
+            const service = createResetService({
+                ...validResetLink,
+                isExpired: true,
+            });
+            userModel.resetPasswordAndEndSessions.mockClear();
+
+            await expect(
+                service.resetPassword({
+                    code: validResetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow(NotFoundError);
+
+            expect(
+                userModel.resetPasswordAndEndSessions,
+            ).not.toHaveBeenCalled();
         });
     });
 

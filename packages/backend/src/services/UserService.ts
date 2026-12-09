@@ -266,7 +266,8 @@ const emitAuthAuditEvent = ({
         | 'logout'
         | 'impersonation_start'
         | 'impersonation_stop'
-        | 'leave_organization';
+        | 'leave_organization'
+        | 'password_reset';
     resourceType:
         | 'Session'
         | 'PersonalAccessToken'
@@ -2393,20 +2394,30 @@ export class UserService extends BaseService {
         }
     }
 
-    async resetPassword(data: PasswordReset): Promise<void> {
+    async resetPassword(
+        data: PasswordReset,
+        context?: AuthAuditContext,
+    ): Promise<void> {
         const link = await this.passwordResetLinkModel.getByCode(data.code);
         if (link.isExpired) {
             throw new NotFoundError('Password reset link expired');
         }
         const user = await this.userModel.findUserByEmail(link.email);
         if (user) {
-            await this.userModel.upsertPassword(
+            // Whoever held a session before the reset must sign in again
+            await this.userModel.resetPasswordAndEndSessions(
                 user.userUuid,
                 data.newPassword,
             );
-            // Whoever held a session before the reset must sign in again
-            await this.sessionModel.deleteAllByUserUuid(user.userUuid);
-            await this.passwordResetLinkModel.deleteByCode(link.code);
+            emitAuthAuditEvent({
+                actor: createActorFromUser(user),
+                action: 'password_reset',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid: user.organizationUuid,
+                metadata: { sessionsEnded: true },
+                context,
+            });
             this.analytics.track({
                 userId: user.userUuid,
                 event: 'password_reset_link.used',

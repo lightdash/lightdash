@@ -66,6 +66,7 @@ import {
     DbPasswordLoginIn,
     PasswordLoginTableName,
 } from '../database/entities/passwordLogins';
+import { PasswordResetTableName } from '../database/entities/passwordResetLinks';
 import {
     DbPersonalAccessToken,
     PersonalAccessTokenTableName,
@@ -78,6 +79,7 @@ import {
     RolesTableName,
     ScopedRolesTableName,
 } from '../database/entities/roles';
+import { SessionTableName } from '../database/entities/sessions';
 import {
     DbUser,
     DbUserIn,
@@ -2006,6 +2008,52 @@ export class UserModel {
             .where('user_uuid', userUuid)
             .first('session_version');
         return user?.session_version;
+    }
+
+    // One transaction: a failed step must not leave the new password in
+    // place while the old sessions and reset links still work.
+    async resetPasswordAndEndSessions(
+        userUuid: string,
+        password: string,
+    ): Promise<void> {
+        if (!validatePassword(password)) {
+            throw new ParameterError("Password doesn't meet requirements");
+        }
+        const passwordHash = await bcrypt.hash(
+            password,
+            await bcrypt.genSalt(),
+        );
+        await this.database.transaction(async (trx) => {
+            // The version outlives the rows: a late save can write a
+            // session row back, but not with the new version.
+            const [user] = await trx(UserTableName)
+                .where('user_uuid', userUuid)
+                .increment('session_version', 1)
+                .returning('user_id');
+            if (!user) {
+                throw new NotFoundError(
+                    `Cannot find user with uuid ${userUuid}`,
+                );
+            }
+            await trx(PasswordLoginTableName)
+                .insert({ user_id: user.user_id, password_hash: passwordHash })
+                .onConflict('user_id')
+                .merge();
+            await trx(SessionTableName)
+                .whereRaw(`sess @> ?::jsonb`, [
+                    JSON.stringify({ passport: { user: { id: userUuid } } }),
+                ])
+                .delete();
+            await trx(PasswordResetTableName)
+                .whereIn(
+                    'email_id',
+                    trx(EmailTableName)
+                        .where('user_id', user.user_id)
+                        .select('email_id'),
+                )
+                .delete();
+        });
+        this.invalidateSessionUserCache(userUuid);
     }
 
     async upsertPassword(userUuid: string, password: string): Promise<void> {

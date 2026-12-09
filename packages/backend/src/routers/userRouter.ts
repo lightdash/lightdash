@@ -5,6 +5,7 @@ import {
     unauthorisedWhileImpersonating,
 } from '../controllers/authentication';
 import { createOpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 
 export const userRouter: Router = express.Router();
 
@@ -70,7 +71,10 @@ userRouter.post(
 userRouter.post('/password/reset', unauthorisedInDemo, async (req, res, next) =>
     req.services
         .getUserService()
-        .resetPassword(req.body)
+        .resetPassword(req.body, {
+            ip: getRequestClientAddress(req),
+            userAgent: req.get('user-agent'),
+        })
         .then(() => {
             res.json({
                 status: 'ok',
