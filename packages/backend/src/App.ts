@@ -18,6 +18,7 @@ import {
 import { MotherduckInstanceCache } from '@lightdash/warehouses';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
+import { ValidateError } from '@tsoa/runtime';
 import flash from 'connect-flash';
 import cors from 'cors';
 import { EventEmitter } from 'events';
@@ -1052,9 +1053,14 @@ export default class App {
                         : null,
                 );
                 const errorResponse = errorHandler(error);
+                // A validation error holds the submitted values, which can
+                // be credentials: it is logged below without them
                 if (
                     error instanceof UnexpectedServerError ||
-                    !(error instanceof LightdashError)
+                    !(
+                        error instanceof LightdashError ||
+                        error instanceof ValidateError
+                    )
                 ) {
                     // This intentionally uses console vs. winston because of problems from some error/JSON payloads.
                     console.error(error);

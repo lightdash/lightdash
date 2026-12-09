@@ -6,6 +6,7 @@ import {
     isExpectedError,
     NotFoundError,
 } from '@lightdash/common';
+import { ValidateError } from '@tsoa/runtime';
 import { errorHandler } from './errors';
 
 describe('handled API error reporting', () => {
@@ -96,5 +97,110 @@ it('serializes all optional diagnostic fields in the REST error data', () => {
         blockers: expect.arrayContaining([
             expect.objectContaining({ checkId: 'capability:publish' }),
         ]),
+    });
+});
+
+describe('validation error API response', () => {
+    const SECRET = 'marker-secret-value';
+
+    it('names what failed without echoing the submitted body', () => {
+        const response = errorHandler(
+            new ValidateError(
+                {
+                    'body.allowedContentTypes': {
+                        message: "'allowedContentTypes' is required",
+                    },
+                    body: {
+                        message:
+                            '"extra" is an excess property and therefore is not allowed',
+                        value: { name: 'Source', secret: SECRET },
+                    },
+                },
+                '',
+            ),
+        );
+        expect(response.statusCode).toBe(422);
+        expect(response.data).toEqual({
+            'body.allowedContentTypes': {
+                message: "'allowedContentTypes' is required",
+            },
+            body: {
+                message:
+                    '"extra" is an excess property and therefore is not allowed',
+            },
+        });
+        expect(JSON.stringify(response)).not.toContain(SECRET);
+        expect(response.message).toContain("'allowedContentTypes' is required");
+    });
+
+    it('keeps the issues of a union failure without their submitted values', () => {
+        const issues = [
+            {
+                'body.auth': {
+                    message:
+                        'Could not match the union against any of the items. Issues: [{"body.auth.secret":{"message":"invalid string value","value":"marker-secret-value"}}]',
+                    value: { secret: SECRET },
+                },
+            },
+        ];
+        const response = errorHandler(
+            new ValidateError(
+                {
+                    body: {
+                        message: `Could not match the union against any of the items. Issues: ${JSON.stringify(issues)}`,
+                        value: { auth: { secret: SECRET } },
+                    },
+                },
+                '',
+            ),
+        );
+        const serialized = JSON.stringify(response);
+        expect(serialized).not.toContain(SECRET);
+        expect(serialized).toContain('invalid string value');
+        expect(response.message).not.toContain(SECRET);
+    });
+
+    it('keeps the issue of a parameter named value', () => {
+        const response = errorHandler(
+            new ValidateError(
+                {
+                    body: {
+                        message: `Could not match the union against any of the items. Issues: ${JSON.stringify(
+                            [
+                                {
+                                    value: {
+                                        message: 'invalid float number',
+                                        value: SECRET,
+                                    },
+                                },
+                            ],
+                        )}`,
+                    },
+                },
+                '',
+            ),
+        );
+        expect(response.message).toContain(
+            '[{"value":{"message":"invalid float number"}}]',
+        );
+        expect(response.message).not.toContain(SECRET);
+    });
+
+    it('drops issues it cannot read', () => {
+        const response = errorHandler(
+            new ValidateError(
+                {
+                    body: {
+                        message: `Could not match the union against any of the items. Issues: [{"secret":"${SECRET}"`,
+                    },
+                },
+                '',
+            ),
+        );
+        expect(response.data).toEqual({
+            body: {
+                message: 'Could not match the union against any of the items.',
+            },
+        });
     });
 });
