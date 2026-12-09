@@ -232,7 +232,6 @@ it.each(['session', 'pat'] as const)(
                     data: {
                         grantUuid: {
                             message: validationMessage,
-                            value: 'not-a-uuid',
                         },
                     },
                 },
