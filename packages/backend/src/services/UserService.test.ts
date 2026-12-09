@@ -194,6 +194,7 @@ const inviteLinkModel = {
 const emailClient = {
     sendInviteEmail: vi.fn(),
     sendOneTimePasscodeEmail: vi.fn(),
+    sendPasswordRecoveryEmail: vi.fn(),
 };
 
 const organizationModel = {
@@ -268,9 +269,11 @@ type UserServiceTestOverrides = {
         OrganizationAllowedEmailDomainsModel,
         'findAllowedEmailDomains'
     >;
-    passwordResetLinkModel?: Pick<
-        PasswordResetLinkModel,
-        'getByCode' | 'deleteByCode'
+    passwordResetLinkModel?: Partial<
+        Pick<
+            PasswordResetLinkModel,
+            'getByCode' | 'deleteByCode' | 'createWithinLimit'
+        >
     >;
     rolesModel?: Partial<
         Pick<
@@ -3976,6 +3979,67 @@ describe('UserService', () => {
                 redirectUri: undefined,
                 showOptions: ['email', 'google'],
             });
+        });
+    });
+
+    describe('password reset email limit', () => {
+        const email = 'user@example.com';
+        const passwordResetLinkModel = {
+            getByCode: vi.fn(),
+            deleteByCode: vi.fn(),
+            createWithinLimit: vi.fn<
+                PasswordResetLinkModel['createWithinLimit']
+            >(async (code, expiresAt) => ({
+                code,
+                email,
+                expiresAt,
+                url: `https://test.lightdash.cloud/reset-password/${code}`,
+                isExpired: false,
+            })),
+        };
+        const service = createUserService(lightdashConfigMock, {
+            passwordResetLinkModel,
+        });
+
+        test('allows 3 reset links per address per hour', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+
+            await service.recoverPassword({ email });
+
+            expect(
+                passwordResetLinkModel.createWithinLimit,
+            ).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.any(Date),
+                email,
+                { maxLinks: 3, windowSeconds: 60 * 60 },
+            );
+            expect(emailClient.sendPasswordRecoveryEmail).toHaveBeenCalledTimes(
+                1,
+            );
+        });
+
+        test('sends nothing and gives the same response when the address is over the limit', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+            passwordResetLinkModel.createWithinLimit.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                service.recoverPassword({ email }),
+            ).resolves.toBeUndefined();
+            expect(
+                emailClient.sendPasswordRecoveryEmail,
+            ).not.toHaveBeenCalled();
+            expect(analyticsMock.track).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'password_reset_link.created',
+                }),
+            );
         });
     });
 
