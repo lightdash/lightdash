@@ -81,6 +81,25 @@ const readBanner = (port: number): Promise<string> =>
         });
     });
 
+const readPrivateBanner = (tunnel: SshTunnel<Credentials>): Promise<string> =>
+    new Promise((resolve, reject) => {
+        const forward = tunnel.privateForward;
+        if (!forward) throw new Error('Expected a private database forward');
+        const stream = forward.createStream();
+        let received = '';
+        stream.setEncoding('utf8');
+        stream.once('error', reject);
+        stream.once('close', () => reject(new Error('Database stream closed')));
+        stream.on('data', (data: string) => {
+            received += data;
+            if (received.endsWith('\n')) {
+                stream.destroy();
+                resolve(received);
+            }
+        });
+        stream.connect();
+    });
+
 const expectPortRefused = async (port: number) => {
     await vi.waitFor(async () => {
         const error = await new Promise<Error | null>((resolve) => {
@@ -261,7 +280,7 @@ describe('SshTunnel with a local SSH server', () => {
     });
 
     test.each(credentialCases)(
-        '$name multiplexes cold and warm queries while scoping listeners and database credentials',
+        '$name multiplexes cold and warm queries with private streams and separate database credentials',
         async ({ credentials }) => {
             const scope = sharing();
             const first = createTunnel(credentials());
@@ -274,35 +293,54 @@ describe('SshTunnel with a local SSH server', () => {
                 first.connect(scope),
                 second.connect(scope),
             ]);
-            expect(one.port).not.toBe(two.port);
+            expect(first.localPort).toBeUndefined();
+            expect(second.localPort).toBeUndefined();
+            expect(one.port).toBe(0);
             expect(two).toMatchObject({
+                port: 0,
                 user: 'another-user',
                 password: 'another-password',
             });
             expect(
-                await Promise.all([readBanner(one.port), readBanner(two.port)]),
+                await Promise.all([
+                    readPrivateBanner(first),
+                    readPrivateBanner(second),
+                ]),
             ).toEqual([BANNER, BANNER]);
             expect(sshConnections).toBe(1);
             await first.disconnect();
-            await expectPortRefused(one.port);
-            await expect(readBanner(two.port)).resolves.toBe(BANNER);
+            await expect(readPrivateBanner(first)).rejects.toThrow();
+            await expect(readPrivateBanner(second)).resolves.toBe(BANNER);
             await second.disconnect();
-            const warm = await createTunnel(credentials()).connect(scope);
-            await expect(readBanner(warm.port)).resolves.toBe(BANNER);
+            const warm = createTunnel(credentials());
+            await warm.connect(scope);
+            await expect(readPrivateBanner(warm)).resolves.toBe(BANNER);
             expect(sshConnections).toBe(1);
             expect(openedChannels).toBe(4);
         },
     );
+
+    test('a pooled query opens no listening socket', async () => {
+        const listenSpy = vi.spyOn(net.Server.prototype, 'listen');
+        try {
+            const tunnel = createTunnel(postgresCredentials());
+            await tunnel.connect(sharing());
+            await expect(readPrivateBanner(tunnel)).resolves.toBe(BANNER);
+            expect(listenSpy).not.toHaveBeenCalled();
+        } finally {
+            listenSpy.mockRestore();
+        }
+    });
 
     test('expires only idle transports and reauthenticates after eviction', async () => {
         const scope = sharing(new SshTransportPool(30));
         const first = createTunnel(postgresCredentials());
         const second = createTunnel(postgresCredentials());
         await first.connect(scope);
-        const { port } = await second.connect(scope);
+        await second.connect(scope);
         await first.disconnect();
         await first.disconnect();
-        await expect(readBanner(port)).resolves.toBe(BANNER);
+        await expect(readPrivateBanner(second)).resolves.toBe(BANNER);
         await second.disconnect();
         await vi.waitFor(() => expect(clients.size).toBe(0), WAIT_OPTIONS);
         await createTunnel(postgresCredentials()).connect(scope);
@@ -312,12 +350,13 @@ describe('SshTunnel with a local SSH server', () => {
     test('drains an aged transport without interrupting an active query scope', async () => {
         const scope = sharing(new SshTransportPool(60_000, 0));
         const first = createTunnel(postgresCredentials());
-        const { port } = await first.connect(scope);
-        const second = await createTunnel(postgresCredentials()).connect(scope);
+        await first.connect(scope);
+        const second = createTunnel(postgresCredentials());
+        await second.connect(scope);
         expect(sshConnections).toBe(2);
-        await expect(readBanner(port)).resolves.toBe(BANNER);
+        await expect(readPrivateBanner(first)).resolves.toBe(BANNER);
         await first.disconnect();
-        await expect(readBanner(second.port)).resolves.toBe(BANNER);
+        await expect(readPrivateBanner(second)).resolves.toBe(BANNER);
         await vi.waitFor(() => expect(clients.size).toBe(1), WAIT_OPTIONS);
     });
 
@@ -344,7 +383,8 @@ describe('SshTunnel with a local SSH server', () => {
     test('checks the effective SSH key and user, and coalesces failed handshakes', async () => {
         const scope = sharing();
         const credentials = postgresCredentials();
-        const good = await createTunnel(credentials).connect(scope);
+        const good = createTunnel(credentials);
+        await good.connect(scope);
         const wrongKey = { ...credentials, sshTunnelPrivateKey: hostKey };
         const failed = await Promise.allSettled([
             createTunnel(wrongKey).connect(scope),
@@ -365,20 +405,23 @@ describe('SshTunnel with a local SSH server', () => {
             }).connect(scope),
         ).rejects.toBeInstanceOf(SshTunnelError);
         expect(sshConnections).toBe(3);
-        await expect(readBanner(good.port)).resolves.toBe(BANNER);
+        await expect(readPrivateBanner(good)).resolves.toBe(BANNER);
     });
 
     test('recovers from a lost transport and keeps channel failures scoped', async () => {
         const scope = sharing();
-        const first = await createTunnel(postgresCredentials()).connect(scope);
+        const first = createTunnel(postgresCredentials());
+        await first.connect(scope);
         refuseNextChannel = true;
-        await expect(readBanner(first.port)).rejects.toThrow();
-        await expect(readBanner(first.port)).resolves.toBe(BANNER);
+        await expect(readPrivateBanner(first)).rejects.toThrow();
+        await expect(readPrivateBanner(first)).resolves.toBe(BANNER);
         expect(sshConnections).toBe(1);
         clients.forEach((client) => client.end());
-        await expectPortRefused(first.port);
-        const next = await createTunnel(postgresCredentials()).connect(scope);
-        await expect(readBanner(next.port)).resolves.toBe(BANNER);
+        await vi.waitFor(() => expect(clients.size).toBe(0), WAIT_OPTIONS);
+        await expect(readPrivateBanner(first)).rejects.toThrow();
+        const next = createTunnel(postgresCredentials());
+        await next.connect(scope);
+        await expect(readPrivateBanner(next)).resolves.toBe(BANNER);
         expect(sshConnections).toBe(2);
     });
 
@@ -513,14 +556,17 @@ describe('SshTunnel with a local SSH server', () => {
                 sshTunnelPort: closedPort,
             };
             const tunnel = createTunnel(credentials);
-            await expect(tunnel.connect()).rejects.toBeInstanceOf(
-                SshTunnelError,
-            );
+            const listenSpy = vi.spyOn(net.Server.prototype, 'listen');
+            try {
+                await expect(tunnel.connect()).rejects.toBeInstanceOf(
+                    SshTunnelError,
+                );
+                expect(listenSpy).not.toHaveBeenCalled();
+            } finally {
+                listenSpy.mockRestore();
+            }
             expect(tunnel.localPort).toBeUndefined();
             expect(tunnel.overrideCredentials).toBe(credentials);
-            const localServer = tunnel['sshConnection']!['localTcpServer'];
-            expect(localServer.listening).toBe(false);
-            expect(localServer.address()).toBeNull();
             expect(sshConnections).toBe(0);
             expect(databaseConnections).toBe(0);
         },

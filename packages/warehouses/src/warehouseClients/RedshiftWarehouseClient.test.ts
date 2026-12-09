@@ -4,7 +4,7 @@ import {
     type CreateRedshiftCredentials,
 } from '@lightdash/common';
 import * as pg from 'pg';
-import { Readable } from 'stream';
+import { PassThrough, Readable } from 'stream';
 import { PostgresClient } from './PostgresWarehouseClient';
 import { mintRedshiftIamCredentials } from './redshiftIamCredentials';
 import { RedshiftWarehouseClient } from './RedshiftWarehouseClient';
@@ -41,18 +41,23 @@ describe('RedshiftWarehouseClient result cache', () => {
 
     const mockConnection = (
         prepareCache: () => Promise<void> = async () => {},
+        cursor = Readable.from([], { objectMode: true }),
     ) => {
         const query = vi.fn((statement: unknown) => {
             if (statement === cacheStatement) return prepareCache();
             if (typeof statement === 'string') return Promise.resolve();
-            return Readable.from([], { objectMode: true });
+            return cursor;
         });
         const release = vi.fn();
         const end = vi.fn(async () => {});
         vi.mocked(pg.Pool).mockImplementationOnce(
             class MockPool {
                 connect = vi.fn((callback) =>
-                    callback(null, { query, on: vi.fn() }, release),
+                    callback(
+                        null,
+                        { processID: 41, query, on: vi.fn() },
+                        release,
+                    ),
                 );
 
                 on = vi.fn();
@@ -155,6 +160,46 @@ describe('RedshiftWarehouseClient result cache', () => {
         ]);
         expect(release).toHaveBeenCalledOnce();
         expect(end).toHaveBeenCalledOnce();
+    });
+
+    it('opens a separate private stream to check a forwarded Serverless query', async () => {
+        vi.useFakeTimers();
+        const cursor = new PassThrough({ objectMode: true });
+        mockConnection(undefined, cursor);
+        const createStream = vi.fn(() => {
+            throw new Error('private lookup unavailable');
+        });
+        const logger = { warn: vi.fn(), info: vi.fn() };
+        const warehouse = new RedshiftWarehouseClient(
+            { ...credentials, host: '127.0.0.1', port: 0 },
+            {
+                sshTunnel: {
+                    databaseHost:
+                        'wg.123.eu-west-1.redshift-serverless.amazonaws.com',
+                    databasePort: 5439,
+                    createStream,
+                },
+                logger,
+            },
+        );
+        const query = warehouse.streamQuery('select 1', () => {}, {
+            recoverStalledQuery: true,
+        });
+        try {
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(createStream).toHaveBeenCalledOnce();
+            expect(logger.warn).toHaveBeenCalledWith(
+                'Redshift stall lookup failed',
+                {
+                    pid: 41,
+                    error: 'private lookup unavailable',
+                },
+            );
+        } finally {
+            cursor.end();
+            vi.useRealTimers();
+            await query;
+        }
     });
 });
 

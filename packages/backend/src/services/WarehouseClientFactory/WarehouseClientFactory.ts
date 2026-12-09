@@ -963,6 +963,7 @@ export class WarehouseClientFactory {
                   credentials,
                   compileGroup.listedDatabases,
                   compileGroup.onSkippedDatabase,
+                  options.sshTunnel,
               )
             : this.projectModel.getWarehouseClientFromCredentials(
                   credentials,
@@ -1051,27 +1052,34 @@ export class WarehouseClientFactory {
             }
             const usedSshTunnel =
                 'useSshTunnel' in credentials && !!credentials.useSshTunnel;
-            const shareTransport =
+            const scope =
                 usedSshTunnel &&
                 allowSshTransportReuse &&
-                this.releaseSshTunnelOnScopeExit &&
                 organizationUuid !== null &&
-                projectUuid !== null &&
+                projectUuid !== null
+                    ? { organizationUuid, projectUuid, warehouseConnectionUuid }
+                    : null;
+            if (
+                scope &&
+                !(await this.projectModel.hasWarehouseConnectionScope(scope))
+            ) {
+                throw new ForbiddenError(
+                    'Warehouse connection is unavailable for this project',
+                );
+            }
+            const shareTransport =
+                scope !== null &&
+                this.releaseSshTunnelOnScopeExit &&
                 (
                     await this.featureFlagModel.get({
-                        user: { organizationUuid },
+                        user: { organizationUuid: scope.organizationUuid },
                         featureFlagId: FeatureFlags.SshTunnelMultiplexing,
                     })
                 ).enabled;
             const tunnelStart = performance.now();
             const warehouseSshCredentials = await sshTunnel.connect(
                 shareTransport
-                    ? {
-                          pool: this.sshTransports,
-                          organizationUuid,
-                          projectUuid,
-                          warehouseConnectionUuid,
-                      }
+                    ? { ...scope, pool: this.sshTransports }
                     : undefined,
             );
             const tunnelConnectMs = usedSshTunnel
@@ -1227,6 +1235,9 @@ export class WarehouseClientFactory {
                 ...identityOptions,
                 ...resolverOptions,
                 ...requestedClientOptions,
+                ...(sshTunnel.privateForward
+                    ? { sshTunnel: sshTunnel.privateForward }
+                    : {}),
                 ...(aiPlan ||
                 credentialsWithOverrides.type === WarehouseTypes.BIGQUERY
                     ? { agentJobControls: !!aiPlan }

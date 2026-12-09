@@ -28,9 +28,11 @@ import {
     type WarehouseQueryTimeoutDetails,
 } from '@lightdash/common';
 import { readFileSync } from 'fs';
+import { isIP } from 'net';
 import path from 'path';
 import * as pg from 'pg';
 import { PoolConfig, QueryResult, types } from 'pg';
+import type { Duplex } from 'stream';
 import * as tls from 'tls';
 import { rootCertificates } from 'tls';
 import { normalizeUnicode } from '../utils/sql';
@@ -298,6 +300,37 @@ export type PostgresStreamQueryOptions = {
     onPhaseTiming?: (phase: WarehouseQueryPhase, durationMs: number) => void;
 };
 
+export type PostgresWarehouseClientOptions = {
+    agentSession?: boolean;
+    sshTunnel?: {
+        databaseHost: string;
+        databasePort: number;
+        // pg calls this once for each database session on the leased SSH transport.
+        createStream: () => Duplex;
+    };
+};
+
+const getForwardedSslConfig = (
+    ssl: PoolConfig['ssl'],
+    sslmode: string | undefined,
+    databaseHost: string,
+): PoolConfig['ssl'] => {
+    if (!ssl) return ssl;
+    const options = ssl === true ? {} : ssl;
+    // pg sees the loopback transport address. Authenticate the warehouse, even for IP literals.
+    const checkIdentity =
+        sslmode === 'verify-full'
+            ? tls.checkServerIdentity
+            : (options.checkServerIdentity ?? tls.checkServerIdentity);
+    return {
+        ...options,
+        rejectUnauthorized: options.rejectUnauthorized ?? true,
+        ...(isIP(databaseHost) === 0 && { servername: databaseHost }),
+        checkServerIdentity: (_hostname, cert) =>
+            checkIdentity(databaseHost, cert),
+    };
+};
+
 export type PostgresQueryAttempt = {
     getBackendPid: () => number | null;
     hasSentQuery: () => boolean;
@@ -332,18 +365,30 @@ export class PostgresClient<
 
     config: pg.PoolConfig;
 
+    protected readonly sshTunnel: PostgresWarehouseClientOptions['sshTunnel'];
+
     constructor(
         credentials: T,
         config: pg.PoolConfig,
-        options?: { agentSession?: boolean },
+        options?: PostgresWarehouseClientOptions,
     ) {
         super(
             credentials,
             new PostgresSqlBuilder(credentials.startOfWeek),
             options,
         );
+        const sshTunnel = options?.sshTunnel;
+        this.sshTunnel = sshTunnel;
         this.config = {
             ...config,
+            ...(sshTunnel && {
+                stream: () => sshTunnel.createStream(),
+                ssl: getForwardedSslConfig(
+                    config.ssl,
+                    credentials.sslmode,
+                    sshTunnel.databaseHost,
+                ),
+            }),
             ...(this.agentSession
                 ? { application_name: AI_AGENT_APPLICATION_NAME }
                 : {}),
@@ -1135,7 +1180,7 @@ export class PostgresWarehouseClient extends PostgresClient<CreatePostgresCreden
 
     constructor(
         credentials: CreatePostgresCredentials,
-        options?: { agentSession?: boolean },
+        options?: PostgresWarehouseClientOptions,
     ) {
         const ssl = getSSLConfigFromMode(credentials);
         super(
@@ -1174,10 +1219,10 @@ export class PostgresWarehouseClient extends PostgresClient<CreatePostgresCreden
             );
         }
 
-        const client = new PostgresWarehouseClient({
-            ...this.credentials,
-            dbname: database,
-        });
+        const client = new PostgresWarehouseClient(
+            { ...this.credentials, dbname: database },
+            { sshTunnel: this.sshTunnel },
+        );
         return operation(client);
     }
 

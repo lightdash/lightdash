@@ -13529,6 +13529,9 @@ describe('AsyncQueryService', () => {
                 const mockProjectModel = {
                     ...projectModel,
                     ...singleRouteProjectModelMethods,
+                    hasWarehouseConnectionScope: vi
+                        .fn()
+                        .mockResolvedValue(true),
                     getWarehouseCredentialsForProject: vi.fn(() =>
                         Promise.resolve(originalCredentials),
                     ),
@@ -13590,6 +13593,13 @@ describe('AsyncQueryService', () => {
                 expect(service.featureFlagModel.get).toHaveBeenCalledWith({
                     featureFlagId: FeatureFlags.SshTunnelMultiplexing,
                     user: { organizationUuid: runAsyncArgs.organizationUuid },
+                });
+                expect(
+                    mockProjectModel.hasWarehouseConnectionScope,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    organizationUuid: runAsyncArgs.organizationUuid,
+                    projectUuid,
+                    warehouseConnectionUuid: null,
                 });
                 expect(mockSshTunnel.connect).toHaveBeenLastCalledWith(
                     undefined,

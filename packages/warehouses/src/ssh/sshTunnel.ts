@@ -8,7 +8,11 @@ import {
 } from '@lightdash/common';
 import { once } from 'events';
 import * as net from 'net';
-import type { Client, ClientChannel } from 'ssh2';
+import type { ClientChannel } from 'ssh2';
+import {
+    createSshDatabaseStream,
+    type SshDatabaseStream,
+} from './sshDatabaseStream';
 import {
     openDedicatedSshTransport,
     SshTunnelStageFailure,
@@ -20,11 +24,16 @@ import { describeSshTunnelFailure } from './sshTunnelFailure';
 
 export { SshTransportPool } from './sshTransport';
 
-class SSH2Tunnel {
-    private readonly localTcpServer = net.createServer((socket) => {
-        void this.forward(socket);
-    });
+type SshForward =
+    | { kind: 'tcp'; port: number }
+    | {
+          kind: 'stream';
+          databaseHost: string;
+          databasePort: number;
+          createStream: () => SshDatabaseStream;
+      };
 
+class SSH2Tunnel {
     private readonly sockets = new Set<net.Socket>();
 
     private readonly closed = new AbortController();
@@ -37,12 +46,14 @@ class SSH2Tunnel {
     ) {}
 
     private openChannel(
-        client: Client,
         sourceHost: string,
         sourcePort: number,
     ): Promise<ClientChannel> {
         return new Promise((resolve, reject) => {
-            client.forwardOut(
+            if (!this.lease || this.closed.signal.aborted) {
+                throw new Error('SSH forwarding scope is closed');
+            }
+            this.lease.transport.client.forwardOut(
                 sourceHost,
                 sourcePort,
                 this.config.databaseHost,
@@ -79,7 +90,6 @@ class SSH2Tunnel {
         });
         try {
             const stream = await this.openChannel(
-                transport.client,
                 socket.remoteAddress,
                 socket.remotePort,
             );
@@ -120,11 +130,11 @@ class SSH2Tunnel {
         }
     };
 
-    async connect(sharing?: SshTunnelSharing): Promise<number> {
-        this.lease =
-            sharing && !this.probeForwardOnConnect
-                ? await sharing.pool.acquire(sharing, this.config)
-                : await openDedicatedSshTransport(this.config);
+    async connect(sharing?: SshTunnelSharing): Promise<SshForward> {
+        const shared = this.probeForwardOnConnect ? undefined : sharing;
+        this.lease = shared
+            ? await shared.pool.acquire(shared, this.config)
+            : await openDedicatedSshTransport(this.config);
         const { transport } = this.lease;
         try {
             if (transport.closed.aborted || this.closed.signal.aborted)
@@ -132,37 +142,48 @@ class SSH2Tunnel {
             transport.closed.addEventListener('abort', this.close, {
                 once: true,
             });
+            if (shared) {
+                return {
+                    kind: 'stream',
+                    databaseHost: this.config.databaseHost,
+                    databasePort: this.config.databasePort,
+                    createStream: () =>
+                        createSshDatabaseStream(
+                            () => this.openChannel('127.0.0.1', 0),
+                            this.closed.signal,
+                        ),
+                };
+            }
             if (this.probeForwardOnConnect) {
-                const probe = await this.openChannel(
-                    transport.client,
-                    '127.0.0.1',
-                    0,
-                );
+                const probe = await this.openChannel('127.0.0.1', 0);
                 probe.close();
             }
             this.closed.signal.throwIfAborted();
-            const listening = once(this.localTcpServer, 'listening', {
+            const localTcpServer = net.createServer((socket) => {
+                void this.forward(socket);
+            });
+            const listening = once(localTcpServer, 'listening', {
                 signal: this.closed.signal,
             });
-            this.localTcpServer.on('error', (error) => {
+            localTcpServer.on('error', (error) => {
                 console.error(
                     `SSH tunnel ${transport.id} error from local tcp server: ${error.message}`,
                 );
                 this.close();
             });
-            this.localTcpServer.listen({
+            localTcpServer.listen({
                 host: '127.0.0.1',
                 port: 0,
                 signal: this.closed.signal,
             });
             await listening;
-            const address = this.localTcpServer.address();
+            const address = localTcpServer.address();
             if (!address || typeof address === 'string')
                 throw new Error('Local TCP server has no port');
             console.log(
                 `SSH tunnel ${transport.id} - local tcp server listening on ${address.port}`,
             );
-            return address.port;
+            return { kind: 'tcp', port: address.port };
         } catch (error) {
             this.close();
             throw new SshTunnelStageFailure('forward', getErrorMessage(error));
@@ -191,6 +212,8 @@ export class SshTunnel<T extends CreateWarehouseCredentials> {
     overrideCredentials: T;
 
     localPort: number | undefined;
+
+    privateForward?: Extract<SshForward, { kind: 'stream' }>;
 
     private sshConnection: SSH2Tunnel | undefined;
 
@@ -227,12 +250,17 @@ export class SshTunnel<T extends CreateWarehouseCredentials> {
                             remoteHostConfig,
                             this.options.probeForward,
                         );
-                        this.localPort =
+                        const forward =
                             await this.sshConnection.connect(sharing);
+                        this.privateForward =
+                            forward.kind === 'stream' ? forward : undefined;
+                        this.localPort =
+                            forward.kind === 'tcp' ? forward.port : undefined;
                         this.overrideCredentials = {
                             ...this.originalCredentials,
                             host: '127.0.0.1',
-                            port: this.localPort,
+                            // A private forward is usable only through its stream factory.
+                            port: this.localPort ?? 0,
                         };
                     } catch (e: unknown) {
                         console.error(

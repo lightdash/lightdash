@@ -1,6 +1,6 @@
 # Warehouse client factory
 
-`WarehouseClientFactory.withWarehouseClient` acquires a warehouse client, runs a callback, and closes its local SSH forwarding listener when the callback exits. Release runs after success and after failure. Clients that use SSH tunnels do not enter the client cache. Failed acquisition also releases the tunnel.
+`WarehouseClientFactory.withWarehouseClient` acquires a warehouse client, runs a callback, and releases its SSH forwarding channels when the callback exits. Release runs after success and after failure. Clients that use SSH tunnels do not enter the client cache. Failed acquisition also releases the tunnel.
 
 ## Credential resolution
 
@@ -146,12 +146,19 @@ applies. API and worker processes check the organisation at each eligible
 acquisition. Disabling the override returns subsequent queries to dedicated
 SSH connections without interrupting running queries.
 
-When enabled, each factory shares one authenticated SSH transport across eligible query scopes
-in its process. The pool matches the organisation, project, warehouse connection,
-bastion address and user, effective private-key fingerprint, and database host and port.
-Concurrent scopes share the first handshake. Each scope owns its loopback
-listener and authenticates to the database with its own warehouse credentials.
-Releasing a scope closes its listener and channels.
+For each SSH query eligible for reuse, the factory checks that the project belongs
+to the organisation and that any named warehouse connection belongs to the project.
+This check also runs when the organisation's pilot flag is off.
+The pool matches these identifiers, the bastion address and user, the effective
+private-key fingerprint, and the database host and port. Matching concurrent
+queries in one worker can share the SSH handshake.
+
+Each pooled query opens its database connections through a process-private
+stream to the configured destination. The database driver authenticates each
+connection with that query's warehouse credentials and applies its configured
+TLS policy. Releasing the query closes its channels and prevents its stream
+factory from opening new ones. Compile and connection-test tools use a
+dedicated loopback listener for the lifetime of their scope.
 
 The transport closes after 60 seconds idle. After 15 minutes new queries
 authenticate again while existing queries finish. Changing the effective SSH key

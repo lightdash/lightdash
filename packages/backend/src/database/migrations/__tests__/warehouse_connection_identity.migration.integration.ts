@@ -228,6 +228,46 @@ describe('Multi runtime identity on the real schema', () => {
         return row.warehouse_connection_uuid ?? null;
     };
 
+    test('a warehouse scope belongs to its organization, project and saved connection', async () => {
+        const org = await createOrganization();
+        const project = await createMultiProject(org);
+        const sibling = await createMultiProject(org);
+        const other = await createMultiProject();
+        const scope = {
+            organizationUuid: project.organizationUuid,
+            projectUuid: project.projectUuid,
+            warehouseConnectionUuid: project.extraUuid,
+        };
+        await expect(
+            projectModel.hasWarehouseConnectionScope(scope),
+        ).resolves.toBe(true);
+        await expect(
+            projectModel.hasWarehouseConnectionScope({
+                ...scope,
+                warehouseConnectionUuid: null,
+            }),
+        ).resolves.toBe(true);
+        await expect(
+            projectModel.hasWarehouseConnectionScope({
+                ...scope,
+                organizationUuid: other.organizationUuid,
+                warehouseConnectionUuid: null,
+            }),
+        ).resolves.toBe(false);
+        await expect(
+            projectModel.hasWarehouseConnectionScope({
+                ...scope,
+                warehouseConnectionUuid: sibling.extraUuid,
+            }),
+        ).resolves.toBe(false);
+        await expect(
+            projectModel.hasWarehouseConnectionScope({
+                ...scope,
+                warehouseConnectionUuid: other.extraUuid,
+            }),
+        ).resolves.toBe(false);
+    });
+
     describe('SQL chart save bindings', () => {
         test('a multi save writes the extra connection on the new version', async () => {
             const project = await createMultiProject();

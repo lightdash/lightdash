@@ -6352,6 +6352,38 @@ export class ProjectModel {
         );
     }
 
+    async hasWarehouseConnectionScope({
+        organizationUuid,
+        projectUuid,
+        warehouseConnectionUuid,
+    }: {
+        organizationUuid: string;
+        projectUuid: string;
+        warehouseConnectionUuid: string | null;
+    }): Promise<boolean> {
+        const query = this.database(ProjectTableName)
+            .innerJoin(
+                OrganizationTableName,
+                'organizations.organization_id',
+                'projects.organization_id',
+            )
+            .where('organizations.organization_uuid', organizationUuid)
+            .where('projects.project_uuid', projectUuid);
+        if (warehouseConnectionUuid !== null) {
+            query
+                .innerJoin(
+                    'warehouse_connections',
+                    'warehouse_connections.project_uuid',
+                    'projects.project_uuid',
+                )
+                .where(
+                    'warehouse_connections.warehouse_connection_uuid',
+                    warehouseConnectionUuid,
+                );
+        }
+        return !!(await query.first('projects.project_uuid'));
+    }
+
     private getWarehouseConnectionModel(): WarehouseConnectionModel {
         return new WarehouseConnectionModel({
             database: this.database,

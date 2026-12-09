@@ -1,5 +1,4 @@
 import {
-    AI_AGENT_APPLICATION_NAME,
     AI_AGENT_SESSION_SETTING,
     CreateRedshiftCredentials,
     getErrorMessage,
@@ -20,6 +19,7 @@ import {
     PostgresSqlBuilder,
     type PostgresQueryAttempt,
     type PostgresStreamQueryOptions,
+    type PostgresWarehouseClientOptions,
 } from './PostgresWarehouseClient';
 import { mintRedshiftIamCredentials } from './redshiftIamCredentials';
 
@@ -109,8 +109,6 @@ export class RedshiftSqlBuilder extends PostgresSqlBuilder {
 }
 
 export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCredentials> {
-    private readonly ssl: PoolConfig['ssl'];
-
     private readonly agentJobControls: boolean;
 
     private readonly logger: RedshiftLogger | undefined;
@@ -119,14 +117,13 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
     // the SYS_QUERY_HISTORY lookup is pure extra load.
     private readonly isServerlessWorkgroup: boolean;
 
-    private cachedIamPoolConfig:
-        | { config: PoolConfig; expiresAt: number }
+    private cachedIamConnectionString:
+        | { connectionString: string; expiresAt: number }
         | undefined;
 
     constructor(
         credentials: CreateRedshiftCredentials,
-        options?: {
-            agentSession?: boolean;
+        options?: PostgresWarehouseClientOptions & {
             agentJobControls?: boolean;
             logger?: RedshiftLogger;
         },
@@ -142,7 +139,7 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
         // For password auth the connection string is fixed at construction.
         // For IAM auth credentials are minted lazily before each query (the
         // constructor is synchronous and minted credentials expire), so the
-        // base config carries only the SSL settings until then.
+        // base config carries the transport and session settings until then.
         super(
             credentials,
             isIam
@@ -158,12 +155,13 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
                   },
             options,
         );
-        this.ssl = ssl;
         this.agentJobControls = options?.agentJobControls ?? false;
         this.logger = options?.logger;
         this.isServerlessWorkgroup =
             credentials.isServerless === true ||
-            SERVERLESS_HOST_PATTERN.test(credentials.host.trim());
+            SERVERLESS_HOST_PATTERN.test(
+                (this.sshTunnel?.databaseHost ?? credentials.host).trim(),
+            );
         // Override the sqlBuilder with RedshiftSqlBuilder
         this.sqlBuilder = new RedshiftSqlBuilder(credentials.startOfWeek);
     }
@@ -214,7 +212,8 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
             this.credentials.authenticationType ===
                 RedshiftAuthenticationType.IAM_BROWSER
         ) {
-            this.config = await this.resolveIamPoolConfig();
+            this.config.connectionString =
+                await this.resolveIamConnectionString();
         }
         if (!options.recoverStalledQuery || !this.isServerlessWorkgroup) {
             return super.streamQuery(sql, streamCallback, options);
@@ -441,35 +440,36 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
         return this.parsePostgresCatalog(rows);
     }
 
-    private async resolveIamPoolConfig(): Promise<PoolConfig> {
+    private async resolveIamConnectionString(): Promise<string> {
         const now = Date.now();
         if (
-            this.cachedIamPoolConfig &&
-            this.cachedIamPoolConfig.expiresAt > now
+            this.cachedIamConnectionString &&
+            this.cachedIamConnectionString.expiresAt > now
         ) {
-            return this.cachedIamPoolConfig.config;
+            return this.cachedIamConnectionString.connectionString;
         }
 
         const { dbUser, dbPassword, expiration } =
-            await mintRedshiftIamCredentials(this.credentials);
-
-        const config: PoolConfig = {
-            ...(this.agentSession
-                ? { application_name: AI_AGENT_APPLICATION_NAME }
-                : {}),
-            connectionString: RedshiftWarehouseClient.getConnectionString(
-                this.credentials,
-                dbUser,
-                dbPassword,
-            ),
-            ssl: this.ssl,
-        };
+            await mintRedshiftIamCredentials(
+                this.sshTunnel
+                    ? {
+                          ...this.credentials,
+                          host: this.sshTunnel.databaseHost,
+                          port: this.sshTunnel.databasePort,
+                      }
+                    : this.credentials,
+            );
+        const connectionString = RedshiftWarehouseClient.getConnectionString(
+            this.credentials,
+            dbUser,
+            dbPassword,
+        );
 
         const expiresAt = expiration
             ? expiration.getTime() - CREDENTIALS_REFRESH_BUFFER_MS
             : now + CREDENTIALS_FALLBACK_LIFETIME_MS;
-        this.cachedIamPoolConfig = { config, expiresAt };
+        this.cachedIamConnectionString = { connectionString, expiresAt };
 
-        return config;
+        return connectionString;
     }
 }

@@ -12,6 +12,7 @@ import {
     DucklakeCatalogType,
     DucklakeDataPathType,
     FeatureFlags,
+    ForbiddenError,
     getAgentClientLabel,
     ProjectMemberRole,
     ProjectType,
@@ -38,6 +39,7 @@ import {
     ListedDatabasesPostgresWarehouseClient,
     SshTunnel,
     warehouseClientFromCredentials,
+    type WarehouseClientOptions,
 } from '@lightdash/warehouses';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
@@ -165,14 +167,26 @@ vi.mock('@lightdash/warehouses', async (importOriginal) => ({
     SshTunnel: vi.fn().mockImplementation(function MockSshTunnel(
         this: {
             overrideCredentials: CreateWarehouseCredentials;
-            connect: () => Promise<CreateWarehouseCredentials>;
+            privateForward?: WarehouseClientOptions['sshTunnel'];
+            connect: SshTunnel<CreateWarehouseCredentials>['connect'];
             disconnect: () => Promise<void>;
         },
         credentials: CreateWarehouseCredentials,
     ) {
         this.overrideCredentials = credentials;
-        this.connect = vi.fn(async () => {
+        this.connect = vi.fn(async (sharing) => {
             this.overrideCredentials = await connect(credentials);
+            if (
+                sharing &&
+                (credentials.type === WarehouseTypes.POSTGRES ||
+                    credentials.type === WarehouseTypes.REDSHIFT)
+            ) {
+                this.privateForward = {
+                    databaseHost: credentials.host,
+                    databasePort: credentials.port,
+                    createStream: () => new PassThrough(),
+                };
+            }
             return this.overrideCredentials;
         });
         this.disconnect = disconnect;
@@ -260,6 +274,9 @@ const buildFixture = (
         })),
         get: vi.fn<ProjectModel['get']>(),
         getSummary: vi.fn<ProjectModel['getSummary']>(),
+        hasWarehouseConnectionScope: vi
+            .fn<ProjectModel['hasWarehouseConnectionScope']>()
+            .mockResolvedValue(true),
         getWarehouseClientIdentityOptions:
             vi.fn<ProjectModel['getWarehouseClientIdentityOptions']>(),
         getHighestSystemProjectRole: vi
@@ -5257,6 +5274,103 @@ describe('resolver cache identity and lifecycle', () => {
 });
 
 describe('SSH transport materialisation', () => {
+    it('rechecks the saved scope and the pilot flag while a pooled query is running', async () => {
+        const { factory, projectModel, featureFlagModel, credentialSource } =
+            buildFixture();
+        let enabled = true;
+        vi.mocked(featureFlagModel.get).mockImplementation(
+            async ({ featureFlagId }) => ({
+                id: featureFlagId,
+                enabled:
+                    featureFlagId === FeatureFlags.SshTunnelMultiplexing &&
+                    enabled,
+            }),
+        );
+        credentialSource.finish.mockResolvedValue({
+            ...sshCredentials[0],
+            userWarehouseCredentialsUuid: undefined,
+        });
+        projectModel.hasWarehouseConnectionScope
+            .mockResolvedValueOnce(true)
+            .mockResolvedValue(false);
+        const operation = vi.fn();
+        await factory.withWarehouseClient(
+            bindingRef,
+            contextFor(),
+            async () => {
+                await expect(
+                    factory.withWarehouseClient(
+                        bindingRef,
+                        contextFor(),
+                        operation,
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                expect(connect).toHaveBeenCalledTimes(1);
+                expect(operation).not.toHaveBeenCalled();
+                enabled = false;
+                await expect(
+                    factory.withWarehouseClient(
+                        bindingRef,
+                        contextFor(),
+                        operation,
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                expect(connect).toHaveBeenCalledTimes(1);
+                projectModel.hasWarehouseConnectionScope.mockResolvedValue(
+                    true,
+                );
+                await factory.withWarehouseClient(
+                    bindingRef,
+                    contextFor(),
+                    operation,
+                );
+                expect(
+                    vi.mocked(SshTunnel).mock.instances.at(-1)?.connect,
+                ).toHaveBeenCalledExactlyOnceWith(undefined);
+            },
+        );
+        expect(connect).toHaveBeenCalledTimes(2);
+        expect(projectModel.hasWarehouseConnectionScope).toHaveBeenCalledTimes(
+            4,
+        );
+    });
+
+    it('refuses an unowned project or connection before opening an SSH transport', async () => {
+        const { factory, projectModel, featureFlagModel } = buildFixture();
+        vi.mocked(featureFlagModel.get).mockResolvedValue({
+            id: FeatureFlags.SshTunnelMultiplexing,
+            enabled: true,
+        });
+        projectModel.hasWarehouseConnectionScope.mockResolvedValue(false);
+        const operation = vi.fn();
+        await expect(
+            factory.withWarehouseClient(
+                {
+                    kind: 'resolved',
+                    projectUuid: 'project-uuid',
+                    warehouseConnectionUuid: 'other-connection',
+                    credentials: sshCredentials[0],
+                    aiPlan: null,
+                    connectionRoute: null,
+                },
+                contextFor(),
+                operation,
+            ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+        expect(
+            projectModel.hasWarehouseConnectionScope,
+        ).toHaveBeenCalledExactlyOnceWith({
+            organizationUuid: 'org-uuid',
+            projectUuid: 'project-uuid',
+            warehouseConnectionUuid: 'other-connection',
+        });
+        expect(connect).not.toHaveBeenCalled();
+        expect(
+            projectModel.getWarehouseClientFromCredentials,
+        ).not.toHaveBeenCalled();
+        expect(operation).not.toHaveBeenCalled();
+    });
+
     it.each(sshCredentials)(
         'hydrates $type keys before query, compile and rollback tunnel construction',
         async (creds) => {
@@ -5396,7 +5510,7 @@ describe('identity-resolved credentials', () => {
             connect.mockImplementation(async (creds) => ({
                 ...creds,
                 host: '127.0.0.1',
-                port: 43210,
+                port: 0,
             }));
 
             await factory.withWarehouseClient(
@@ -5409,11 +5523,12 @@ describe('identity-resolved credentials', () => {
                     connectionRoute: null,
                 },
                 context,
-                async ({ connectionCredentials }) => {
+                async ({ connectionCredentials, deriveClient }) => {
                     expect(connectionCredentials).toMatchObject({
                         host: '127.0.0.1',
-                        port: 43210,
+                        port: 0,
                     });
+                    deriveClient(connectionCredentials);
                 },
             );
 
@@ -5459,9 +5574,26 @@ describe('identity-resolved credentials', () => {
             expect(
                 projectModel.getWarehouseClientFromCredentials,
             ).toHaveBeenCalledWith(
-                expect.objectContaining({ host: '127.0.0.1', port: 43210 }),
-                expect.any(Object),
+                expect.objectContaining({ host: '127.0.0.1', port: 0 }),
+                expect.objectContaining({
+                    sshTunnel: expect.objectContaining({
+                        databaseHost: credentials.host,
+                        databasePort: credentials.port,
+                        createStream: expect.any(Function),
+                    }),
+                }),
             );
+            const { calls } =
+                projectModel.getWarehouseClientFromCredentials.mock;
+            expect(calls).toHaveLength(2);
+            expect(calls[0][1]?.sshTunnel).toBe(calls[1][1]?.sshTunnel);
+            expect(
+                projectModel.hasWarehouseConnectionScope,
+            ).toHaveBeenCalledExactlyOnceWith({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                warehouseConnectionUuid: null,
+            });
             expect(disconnect).toHaveBeenCalledOnce();
             expect(disposeIdentity).toHaveBeenCalledOnce();
         },

@@ -2,7 +2,10 @@ import {
     type CreatePostgresCredentials,
     type WarehouseCatalog,
 } from '@lightdash/common';
-import { PostgresWarehouseClient } from './PostgresWarehouseClient';
+import {
+    PostgresWarehouseClient,
+    type PostgresWarehouseClientOptions,
+} from './PostgresWarehouseClient';
 
 type CatalogRequest = {
     database: string;
@@ -31,8 +34,9 @@ export class ListedDatabasesPostgresWarehouseClient extends PostgresWarehouseCli
         credentials: CreatePostgresCredentials,
         listedDatabases: WarehouseListedDatabases,
         onSkippedDatabase: (database: string) => void,
+        sshTunnel?: PostgresWarehouseClientOptions['sshTunnel'],
     ) {
-        super(credentials);
+        super(credentials, { sshTunnel });
         this.listedDatabases = listedDatabases;
         this.onSkippedDatabase = onSkippedDatabase;
     }
@@ -80,10 +84,10 @@ export class ListedDatabasesPostgresWarehouseClient extends PostgresWarehouseCli
         database: string,
         requests: CatalogRequest[],
     ): Promise<WarehouseCatalog> {
-        const client = new PostgresWarehouseClient({
-            ...this.credentials,
-            dbname: database,
-        });
+        const client = new PostgresWarehouseClient(
+            { ...this.credentials, dbname: database },
+            { sshTunnel: this.sshTunnel },
+        );
         try {
             return await client.getCatalog(requests);
         } catch (error) {
