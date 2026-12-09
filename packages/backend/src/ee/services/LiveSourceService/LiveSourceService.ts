@@ -204,7 +204,7 @@ import {
 } from '../../models/ProjectModelDocumentModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import {
-    assertSupabaseKey,
+    assertApiSourceKey,
     validateApiSourceConnection,
     withApiSourceAccessRules,
 } from '../connections/apiSourceConnection';
@@ -902,7 +902,7 @@ export class LiveSourceService extends BaseService {
             connectionUuid,
         );
         assertNotSignInType(existing.type);
-        assertSupabaseKey(existing.apiSource, secret);
+        assertApiSourceKey(existing.apiSource, secret);
         await this.externalConnectionModel.rotateSecret(connectionUuid, secret);
         await this.purgeAfterCredentialChange(connectionUuid);
         this.trackLiveSourceLifecycle(account, 'secret_rotated', existing);

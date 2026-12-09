@@ -1,5 +1,6 @@
 import {
     ApiConnectorType,
+    getStripeKeyError,
     getSupabaseKeyError,
     ParameterError,
     type ExternalConnectionApiSource,
@@ -31,13 +32,22 @@ export const withApiSourceAccessRules = <
           }
         : config;
 
-/** Refuses a Supabase key that would scan nothing or read no rows */
-export const assertSupabaseKey = (
+const KEY_ERRORS: Partial<
+    Record<ApiConnectorType, (secret: string) => string | undefined>
+> = {
+    // A Supabase key that would scan nothing or read no rows
+    [ApiConnectorType.SUPABASE]: getSupabaseKeyError,
+    // A Stripe key that can do more than read
+    [ApiConnectorType.STRIPE]: getStripeKeyError,
+};
+
+/** Refuses a key of a kind the integration doesn't take */
+export const assertApiSourceKey = (
     apiSource: ExternalConnectionApiSource | null | undefined,
     secret: string | null | undefined,
 ): void => {
-    if (apiSource?.connector !== ApiConnectorType.SUPABASE || !secret) return;
-    const error = getSupabaseKeyError(secret);
+    if (!apiSource || !secret) return;
+    const error = KEY_ERRORS[apiSource.connector]?.(secret);
     if (error) throw new ParameterError(error);
 };
 
@@ -68,5 +78,5 @@ export const validateApiSourceConnection = ({
         origin,
         oauthTokenUrl,
     });
-    assertSupabaseKey(apiSource, secret);
+    assertApiSourceKey(apiSource, secret);
 };
