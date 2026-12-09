@@ -12,6 +12,7 @@ import { type LiveCatalog } from '../catalog/catalog';
 import { extendLiveModel, isLiveModelName } from '../integration';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveExtension, type LiveExtraFields } from '../types';
+import { withShortVendorText } from '../vendorText';
 import {
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
@@ -306,7 +307,7 @@ export const getLiveExtension = (
                   getLiveIntegration(connector).model,
                   state.scan.metadata,
               ) ?? {})
-            : (state.legacy?.extension ?? {}),
+            : withShortVendorText(state.legacy?.extension ?? {}),
     ).extension;
 
 /**
