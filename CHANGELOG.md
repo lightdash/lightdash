@@ -1,3 +1,10 @@
+## [3.553.5](https://github.com/lightdash/lightdash/compare/3.553.4...3.553.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **embed:** let the embedded agent edit an existing dashboard ([#34453](https://github.com/lightdash/lightdash/issues/34453)) ([9af7506](https://github.com/lightdash/lightdash/commit/9af7506390f0fa1ef48e18ec422612217221cd12))
+
 ## [3.553.4](https://github.com/lightdash/lightdash/compare/3.553.3...3.553.4) (2026-12-09)
 
 
