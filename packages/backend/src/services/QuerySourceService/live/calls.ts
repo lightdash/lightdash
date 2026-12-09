@@ -7,7 +7,10 @@ import {
 } from '@lightdash/common';
 import Logger from '../../../logging/logger';
 import { getLiveHttpError, parseRetryAfterSeconds } from './httpErrors';
-import type { LiveQueryOutcome } from './query/outcome';
+import {
+    LiveQueryCancelledError,
+    type LiveQueryOutcome,
+} from './query/outcome';
 import type {
     LiveHttpRequest,
     LiveHttpResponse,
@@ -53,13 +56,26 @@ export const readLiveRateLimit = (
     };
 };
 
-/** The calls an integration's `run` and scan make over one connection's transport. */
+/** Refuses to go on once the query's signal has aborted. */
+export const assertLiveQueryRunning = (signal: AbortSignal | undefined) => {
+    if (signal?.aborted) {
+        throw new LiveQueryCancelledError();
+    }
+};
+
+/**
+ * The calls an integration's `run` and scan make over one connection's
+ * transport. Once `signal` aborts no further call is sent, so a cancelled
+ * query stops spending the vendor's rate limit.
+ */
 export const createLiveRuntime = (
     integration: LiveIntegration,
     settings: ExternalConnectionApiSource,
     transport: LiveTransport,
+    signal?: AbortSignal,
 ): LiveRuntime => {
     const send = async (request: LiveHttpRequest) => {
+        assertLiveQueryRunning(signal);
         const response = await transport(request);
         if (!isOk(response.status)) {
             const error = getLiveHttpError(integration, response, settings);
@@ -140,6 +156,8 @@ export type MeteredLiveSource = {
     cache: LiveCachePolicy;
     runtime: LiveRuntime;
     usage(): LiveCallUsage;
+    /** Stops the query: its runtime sends no further call. A call already sent finishes. */
+    cancel(): void;
     /** Logs the finished query against its connection; never throws. */
     logCall(call: LiveQueryCall): Promise<void>;
 };
