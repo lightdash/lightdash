@@ -1,3 +1,10 @@
+# [3.553.0](https://github.com/lightdash/lightdash/compare/3.552.3...3.553.0) (2026-12-09)
+
+
+### Features
+
+* **backend:** log the real client address on request and audit logs ([#34439](https://github.com/lightdash/lightdash/issues/34439)) ([e83a340](https://github.com/lightdash/lightdash/commit/e83a3400ba2646abe376f7135b8fddb5601a7e15))
+
 ## [3.552.3](https://github.com/lightdash/lightdash/compare/3.552.2...3.552.3) (2026-12-09)
 
 
