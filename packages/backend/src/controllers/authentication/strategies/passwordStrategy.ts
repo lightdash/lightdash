@@ -3,6 +3,7 @@
 import { AuthorizationError, LightdashError } from '@lightdash/common';
 import { Strategy as LocalStrategy } from 'passport-local';
 import type { UserService } from '../../../services/UserService';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
 
 export const localPassportStrategy = ({
     userService,
@@ -21,7 +22,7 @@ export const localPassportStrategy = ({
                     email,
                     password,
                     {
-                        ip: req.ip,
+                        ip: getRequestClientAddress(req),
                         userAgent: req.get('user-agent'),
                     },
                 );

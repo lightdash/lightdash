@@ -1600,6 +1600,17 @@ export class SchedulerWorker extends SchedulerTask {
                         return; // Swallow so graphile does not retry
                     }
 
+                    if (policy.type === 'pauseAfterRetries') {
+                        if (!isFinalAttempt) throw e.cause;
+                        await this.disableGsheetsScheduler(
+                            payload.schedulerUuid,
+                            e.createdByUserUuid,
+                            policy.reason,
+                            payload,
+                        );
+                        return;
+                    }
+
                     if (
                         policy.type === 'pauseAfterConsecutiveFailures' &&
                         isFinalAttempt &&

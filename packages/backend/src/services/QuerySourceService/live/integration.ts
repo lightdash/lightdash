@@ -31,6 +31,7 @@ import type {
     LiveModels,
     LiveRuntime,
 } from './types';
+import { withShortVendorText } from './vendorText';
 
 /**
  * An integration's catalog and models, built for the core. The explores of
@@ -201,7 +202,11 @@ export const extendLiveModel = <C extends ApiConnectorType>(
         return null;
     }
     const parsed = model.metadata.safeParse(metadata);
-    return parsed.success ? model.extend(parsed.data) : null;
+    // The one place a scan's texts enter the product: every integration's
+    // labels and descriptions are capped here
+    return parsed.success
+        ? withShortVendorText(model.extend(parsed.data))
+        : null;
 };
 
 /**

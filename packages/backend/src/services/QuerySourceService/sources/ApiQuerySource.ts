@@ -10,6 +10,7 @@ import {
     type QuerySourceSchemaTable,
     type RegisteredAccount,
     type SourceQuery,
+    type UserAttributeValueMap,
 } from '@lightdash/common';
 import type { AsyncQueryService } from '../../AsyncQueryService/AsyncQueryService';
 import type { MeteredLiveSource } from '../live/calls';
@@ -27,6 +28,8 @@ export type LiveSourceResolver = (
     projectUuid: string,
     connectionUuid: string,
     context: QueryExecutionContext,
+    // The attributes the query's explore was filtered with
+    userAttributes?: UserAttributeValueMap,
 ) => Promise<MeteredLiveSource>;
 
 /** Schema tables of the connections the caller may query, from their last scans. */

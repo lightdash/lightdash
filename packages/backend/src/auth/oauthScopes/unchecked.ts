@@ -234,7 +234,8 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'DashboardAnalysisController.lookup': 'read',
     'DashboardAnalysisController.getAnalysis': 'read',
     'DashboardAnalysisController.investigate': 'write',
-    'ExternalConnectionController.externalFetch': 'write',
+    'ExternalConnectionController.externalFetch': 'read',
+    'ExternalConnectionController.externalFetchNonGet': 'write',
     'AppStateController.getAppState': 'read',
     'AppStateController.getAdminOverview': 'read',
     'AppStateController.setUserState': 'write',
@@ -307,7 +308,8 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'organizationRouter.getActiveCreateProjectJob': 'read',
     'organizationRouter.getOnboarding': 'read',
     'organizationRouter.setOnboardingSuccessDate': 'write',
-    'UserService.verifyEmail': 'write',
+    'UserController.getEmailVerificationStatus': 'read',
+    'UserController.verifyEmailPasscode': 'write',
 } as const;
 
 export const assertOAuthScopeOperation = (

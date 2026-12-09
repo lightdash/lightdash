@@ -91,6 +91,53 @@ describe('normalizeAndValidatePath', () => {
         ).toThrow(ParameterError);
     });
 
+    it('rejects traversal whose dots and slashes are all encoded twice', () => {
+        // One decode leaves `%2e%2e%2f`, which the URL parser doesn't collapse
+        // but an upstream that decodes its paths reads as `../`.
+        expect(() =>
+            normalizeAndValidatePath('/v1/%252e%252e%252fadmin', prefixes),
+        ).toThrow(ParameterError);
+        expect(() =>
+            normalizeAndValidatePath(
+                '/v1/x%252f%252e%252e%252f%252e%252e%252fadmin',
+                prefixes,
+            ),
+        ).toThrow(ParameterError);
+    });
+
+    it('rejects traversal encoded more than twice', () => {
+        expect(() =>
+            normalizeAndValidatePath(
+                '/v1/%25252e%25252e%25252fadmin',
+                prefixes,
+            ),
+        ).toThrow(ParameterError);
+    });
+
+    it('rejects a path encoded too many times to check', () => {
+        expect(() =>
+            normalizeAndValidatePath(
+                `/v1/%${'25'.repeat(8)}2e%${'25'.repeat(8)}2e/admin`,
+                prefixes,
+            ),
+        ).toThrow(ParameterError);
+    });
+
+    it('rejects a .. segment carrying path parameters', () => {
+        expect(() =>
+            normalizeAndValidatePath('/v1/..;/admin', prefixes),
+        ).toThrow(ParameterError);
+        expect(() =>
+            normalizeAndValidatePath('/v1/%2e%2e%3Bx/admin', prefixes),
+        ).toThrow(ParameterError);
+    });
+
+    it('still accepts a twice-encoded separator that stays inside the prefix', () => {
+        expect(normalizeAndValidatePath('/v1/files/a%252Fb', prefixes)).toBe(
+            '/v1/files/a%2Fb',
+        );
+    });
+
     it('still accepts a legitimate path with a literal dot in a segment', () => {
         // Regression guard: the collapse check must not over-reject normal dots.
         expect(normalizeAndValidatePath('/v1/users.json', prefixes)).toBe(

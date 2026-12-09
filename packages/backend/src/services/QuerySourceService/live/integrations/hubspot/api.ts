@@ -8,7 +8,11 @@ import {
     type HubspotObject,
 } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import {
+    formatVendorDetail,
+    type LiveErrorReader,
+    type LiveHttpResponse,
+} from '../../sdk';
 
 /** One search takes at most this many filters in a group. */
 export const HUBSPOT_MAX_FILTERS = 6;
@@ -155,12 +159,15 @@ const unreadableErrors = new WeakSet<Error>();
 export const isUnreadableObjectError = (error: unknown) =>
     error instanceof Error && unreadableErrors.has(error);
 
-const toError = (response: LiveHttpResponse): Error => {
+const toError = (
+    response: LiveHttpResponse,
+    reader: LiveErrorReader,
+): Error => {
     const parsed = errorSchema.safeParse(response.body);
     const message = parsed.success ? (parsed.data.message ?? '') : '';
     const requiredScopes = parsed.success ? getRequiredScopes(parsed.data) : [];
     // HubSpot's messages often end with a full stop; ours add their own
-    const trimmed = message.trim().replace(/[.!]+$/, '');
+    const trimmed = formatVendorDetail({ message }).replace(/[.!]+$/, '');
     const detail = trimmed ? `: ${trimmed}` : '';
     if (response.status === 429) {
         const retryAfterSeconds = getRetryAfterSeconds(
@@ -183,6 +190,12 @@ const toError = (response: LiveHttpResponse): Error => {
             `HubSpot rejected the access token${detail}. Copy the service key or private app token again, or rotate it, and update this live source.`,
         );
     }
+    if (response.status === 403 && reader === 'viewer') {
+        // Which scopes the token has and lacks is for those who manage it
+        return new WarehouseConnectionError(
+            "This HubSpot source can't read that object with its token's scopes. Ask an admin of the source to check them.",
+        );
+    }
     if (response.status === 403) {
         const needed =
             requiredScopes.length > 0
@@ -203,8 +216,12 @@ const toError = (response: LiveHttpResponse): Error => {
 };
 
 /** Turns a HubSpot error response into an error that says what to change. */
-export const toHubspotError = (response: LiveHttpResponse): Error => {
-    const error = toError(response);
+export const toHubspotError = (
+    response: LiveHttpResponse,
+    _settings?: unknown,
+    reader: LiveErrorReader = 'viewer',
+): Error => {
+    const error = toError(response, reader);
     if (UNREADABLE_STATUSES.has(response.status)) {
         unreadableErrors.add(error);
     }

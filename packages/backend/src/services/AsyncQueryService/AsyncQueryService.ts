@@ -669,6 +669,9 @@ const SCHEDULED_CHART_DISPATCH_RETRY_MS = 30_000;
 // plus its rate limit waits; a row older than this is treated as stuck.
 const LIVE_IN_FLIGHT_WAIT_MS = 120_000;
 
+// How often a running live query checks whether it was cancelled
+const LIVE_CANCEL_CHECK_MS = 1_000;
+
 /** What a live query can answer from instead of calling its integration. */
 type LiveResultReuse =
     | { kind: 'stored'; stored: StoredLiveResult }
@@ -13810,6 +13813,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             apiSource.connectionUuid,
             context,
+            queryComposer.getUserAccessControls()?.userAttributes,
         );
         // The planner splits the query into vendor fetches and a composer
         // step. One fetch is the recorded call; fetches that depend on its
@@ -14369,6 +14373,10 @@ export class AsyncQueryService extends ProjectService {
                         cacheHit: false,
                         ...call,
                     });
+                const cancellation = this.cancelLiveSourceWithQuery(
+                    queryUuid,
+                    source,
+                );
                 try {
                     const { result, shaped } =
                         await this.traceComposerQueryStage(
@@ -14387,7 +14395,7 @@ export class AsyncQueryService extends ProjectService {
                                     toResult,
                                     toError,
                                 ),
-                        );
+                        ).finally(cancellation.stop);
                     executeMs = Date.now() - startedAt;
                     span.setAttributes({
                         'lightdash.rowCount': result.rows.length,
@@ -14523,6 +14531,22 @@ export class AsyncQueryService extends ProjectService {
                         } from ${connectorType} in ${Date.now() - startedAt}ms`,
                     );
                 } catch (e) {
+                    if (cancellation.isCancelled()) {
+                        // The query is already marked cancelled; this only
+                        // records the calls it made before it stopped
+                        this.logger.info(
+                            `Api query ${queryUuid} stopped after ${source.usage().apiCalls} calls: it was cancelled`,
+                        );
+                        logCall({
+                            outcome: 'cancelled',
+                            errorCode: null,
+                            errorMessage: null,
+                            rowCount: null,
+                            columnCount: null,
+                            truncated: null,
+                        });
+                        return;
+                    }
                     const message = getErrorMessage(e);
                     const { outcome, errorCode } = getLiveQueryFailure(e);
                     span.setAttributes({
@@ -14621,6 +14645,40 @@ export class AsyncQueryService extends ProjectService {
                 }
             },
         );
+    }
+
+    /**
+     * Stops a live source's calls once its query is cancelled, so a query
+     * nobody waits for stops spending the vendor's rate limit. Cancelling
+     * only marks the query's row, possibly from another process, so the
+     * row is read while the query runs.
+     */
+    private cancelLiveSourceWithQuery(
+        queryUuid: string,
+        source: Pick<MeteredLiveSource, 'cancel'>,
+    ): { isCancelled: () => boolean; stop: () => void } {
+        let cancelled = false;
+        let checking = false;
+        const timer = setInterval(() => {
+            if (checking) return;
+            checking = true;
+            void this.isQueryCancelled(queryUuid)
+                .then((isCancelled) => {
+                    if (!isCancelled) return;
+                    cancelled = true;
+                    clearInterval(timer);
+                    source.cancel();
+                })
+                // A failed read is tried again on the next tick
+                .catch(() => undefined)
+                .finally(() => {
+                    checking = false;
+                });
+        }, LIVE_CANCEL_CHECK_MS);
+        return {
+            isCancelled: () => cancelled,
+            stop: () => clearInterval(timer),
+        };
     }
 
     /**

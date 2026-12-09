@@ -113,7 +113,6 @@ import {
     requestOAuthRefreshWithDeadline,
     type OAuthRefreshCallback,
 } from '../auth/oauthRequestDeadline';
-import { assertOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfig as configuredLightdashConfig } from '../config/lightdashConfig';
 import { LightdashConfig } from '../config/parseConfig';
@@ -2342,6 +2341,11 @@ export class UserService extends BaseService {
     }
 
     async recoverPassword(data: CreatePasswordResetLink): Promise<void> {
+        // The body is unvalidated user input: a missing or non-string email
+        // must fail as a bad request rather than reach the query builder.
+        if (typeof data?.email !== 'string' || data.email.trim() === '') {
+            throw new ParameterError('Email is required');
+        }
         const user = await this.userModel.findUserByEmail(data.email);
         if (user) {
             if (
@@ -2823,7 +2827,6 @@ export class UserService extends BaseService {
     ): Promise<EmailStatusExpiring> {
         // Attempt to verify the passcode if it's provided
         if (passcode) {
-            assertOAuthScopeOperation(user, 'UserService.verifyEmail');
             const purpose = user.isSetupComplete
                 ? 'email_change'
                 : 'signup_verification';

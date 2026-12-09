@@ -3,6 +3,7 @@
 import { AuthorizationError } from '@lightdash/common';
 import { HeaderAPIKeyStrategy } from 'passport-headerapikey';
 import type { UserService } from '../../../services/UserService';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
 
 export const apiKeyPassportStrategy = ({
     userService,
@@ -18,7 +19,7 @@ export const apiKeyPassportStrategy = ({
                     token,
                     req
                         ? {
-                              ip: req.ip,
+                              ip: getRequestClientAddress(req),
                               userAgent: req.get('user-agent'),
                           }
                         : undefined,

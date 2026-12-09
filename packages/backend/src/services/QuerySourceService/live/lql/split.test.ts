@@ -534,6 +534,88 @@ describe('full SQL on live tables', async () => {
         );
     });
 
+    describe('a total that doesn’t add up, renamed on its way to a SUM', () => {
+        const DAILY = `daily AS (
+            SELECT posthog_events_date AS day, posthog_events_unique_users AS users,
+                   posthog_events_event_count AS events
+            FROM live.posthog_events GROUP BY 1
+        )`;
+
+        it.each<[string, string]>([
+            [
+                'by a later CTE',
+                `WITH ${DAILY}, renamed AS (SELECT users AS u FROM daily)
+                 SELECT SUM(u) FROM renamed`,
+            ],
+            [
+                'by two CTEs in a row',
+                `WITH ${DAILY}, a AS (SELECT users AS u FROM daily), b AS (SELECT u AS v FROM a)
+                 SELECT SUM(v) FROM b`,
+            ],
+            [
+                'by a subquery',
+                `WITH ${DAILY} SELECT SUM(u) FROM (SELECT users AS u FROM daily)`,
+            ],
+            [
+                'inside an expression',
+                `WITH ${DAILY} SELECT SUM(u) FROM (SELECT users + 0 AS u FROM daily)`,
+            ],
+            [
+                'by a column list on the table reading it',
+                `WITH ${DAILY} SELECT SUM(u) FROM daily AS d(day, u, e)`,
+            ],
+            [
+                'by a column list on its CTE',
+                `WITH daily(day, u) AS (
+                    SELECT posthog_events_date, posthog_events_unique_users
+                    FROM live.posthog_events GROUP BY 1
+                 )
+                 SELECT SUM(u) FROM daily`,
+            ],
+            [
+                'by a column list on a subquery',
+                `WITH ${DAILY}
+                 SELECT SUM(u) FROM (SELECT day, users FROM daily) AS d(day, u)`,
+            ],
+            [
+                'and summed in a window',
+                `WITH ${DAILY}, renamed AS (SELECT day, users AS u FROM daily)
+                 SELECT day, SUM(u) OVER (ORDER BY day) FROM renamed`,
+            ],
+            [
+                'and summed by a column pattern',
+                `WITH ${DAILY}, renamed AS (SELECT users AS u FROM daily)
+                 SELECT SUM(COLUMNS('u')) FROM renamed`,
+            ],
+        ])('refuses it renamed %s', async (_, sql) => {
+            const refusal = await refusalOf(() =>
+                compileLiveSql({ sql, explore: EVENTS, limit: undefined }),
+            );
+            expect(refusal.data).toMatchObject({
+                liveSourceErrorCode: 'live_source.refused.non_additive',
+            });
+            expect(refusal.message).toBe(
+                "SUM adds up Unique users, which doesn't add up across rows: rows can share what it counts. Select Unique users at the grain you need instead.",
+            );
+        });
+
+        it.each<[string, string]>([
+            [
+                'through a later CTE',
+                `WITH ${DAILY}, renamed AS (SELECT events AS e, users AS u FROM daily)
+                 SELECT SUM(e) FROM renamed`,
+            ],
+            [
+                'through a column list',
+                `WITH ${DAILY} SELECT SUM(e) FROM daily AS d(day, u, e)`,
+            ],
+        ])('still sums a total that adds up, renamed %s', async (_, sql) => {
+            await expect(
+                compileLiveSql({ sql, explore: EVENTS, limit: undefined }),
+            ).resolves.toBeDefined();
+        });
+    });
+
     it('sums a total that adds up', async () => {
         const { result } = await runSql(
             `WITH daily AS (

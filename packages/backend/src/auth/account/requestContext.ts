@@ -1,5 +1,6 @@
 import type { AccountRequestContext } from '@lightdash/common';
 import type { Request } from 'express';
+import { getRequestClientAddress } from '../../utils/requestClientAddress';
 
 const headerToString = (
     value: string | string[] | undefined,
@@ -11,7 +12,7 @@ const headerToString = (
 export const requestContextFromExpress = (
     req: Request,
 ): AccountRequestContext => ({
-    ip: req.ip,
+    ip: getRequestClientAddress(req),
     userAgent: headerToString(req.headers['user-agent']),
     requestId:
         headerToString(req.headers['x-request-id']) ??

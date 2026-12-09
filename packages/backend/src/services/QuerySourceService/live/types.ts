@@ -302,8 +302,16 @@ export type LiveQuery<
     request: z.ZodType<Request> | ((query: string) => Request);
     compile: (args: LiveCompileArgs) => LiveCompiledRequest;
     run: (args: LiveRunArgs<C, Request>) => Promise<LiveRunResult>;
-    /** Turns a response outside 2xx into an error that says what to change. */
-    toError: (response: LiveHttpResponse, settings: ApiSourceOf<C>) => Error;
+    /**
+     * Turns a response outside 2xx into an error that says what to change.
+     * `reader` says who reads it: a query's error reaches anyone who can
+     * query the source, so it leaves out what only its admins should see.
+     */
+    toError: (
+        response: LiveHttpResponse,
+        settings: ApiSourceOf<C>,
+        reader?: LiveErrorReader,
+    ) => Error;
     /**
      * The vendor's error codes in a failed response, for server logs. Codes
      * only: messages can echo filter values.
@@ -456,6 +464,9 @@ export type LiveTestSummary = {
     summary: string;
     facts: LiveSourceTestFact[];
 };
+
+/** Who reads an error: `admin` manages the source, `viewer` only queries it. */
+export type LiveErrorReader = 'admin' | 'viewer';
 
 export type LiveHttpResponse = {
     status: number;

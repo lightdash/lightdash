@@ -89,6 +89,7 @@ describe('getLiveSourceQueryErrorCode', () => {
             ),
         ).toEqual({
             ok: null,
+            cancelled: null,
             invalid_request: 'live_source.internal.invalid_request',
             query_error: 'live_source.upstream.invalid_request',
             connection_error: 'live_source.upstream.auth',

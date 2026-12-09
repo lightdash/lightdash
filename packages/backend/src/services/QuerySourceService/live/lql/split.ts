@@ -334,6 +334,109 @@ const getConjuncts = (node: LqlExpression): LqlExpression[] =>
         ? node.children.flatMap(getConjuncts)
         : [node];
 
+const toNames = (list: unknown): string[] =>
+    Array.isArray(list)
+        ? list
+              .filter((name): name is string => typeof name === 'string')
+              .map((name) => name.toLowerCase())
+        : [];
+
+/**
+ * Every name the totals that don't add up are read by anywhere in the query,
+ * following them from the pushed SELECT through the SELECTs, CTEs and
+ * subqueries that rename them: `users AS u`, `users + 0 AS u`, and column
+ * lists such as `daily(day, u)`. Names aren't scoped to the SELECT that
+ * gives them, so a column elsewhere sharing one counts too: refusing a SUM
+ * that would have been right is the safe mistake.
+ */
+const followRenames = ({
+    tree,
+    pushed,
+    pushedNames,
+}: {
+    tree: unknown;
+    pushed: Json;
+    pushedNames: Map<string, CompiledMetric>;
+}): Map<string, CompiledMetric> => {
+    const named = new Map(pushedNames);
+    const selects: Json[] = [];
+    // What gives a column list its columns, by position: [the list, the SELECT]
+    const columnLists: [string[], unknown][] = [];
+    const cteQueries = new Map<string, unknown>();
+    walk(tree, (node) => {
+        if (node.type === 'SELECT_NODE') selects.push(node);
+        if (isObject(node.cte_map) && Array.isArray(node.cte_map.map)) {
+            node.cte_map.map.forEach((entry) => {
+                if (!isObject(entry) || !isObject(entry.value)) return;
+                const { aliases, query } = entry.value;
+                const source = isObject(query) ? query.node : null;
+                cteQueries.set(String(entry.key).toLowerCase(), source);
+                columnLists.push([toNames(aliases), source]);
+            });
+        }
+    });
+    walk(tree, (node) => {
+        if (node.type === 'SUBQUERY' && isObject(node.subquery)) {
+            columnLists.push([
+                toNames(node.column_name_alias),
+                node.subquery.node,
+            ]);
+        }
+        if (node.type === 'BASE_TABLE') {
+            columnLists.push([
+                toNames(node.column_name_alias),
+                cteQueries.get(String(node.table_name).toLowerCase()),
+            ]);
+        }
+    });
+    /** The total a column of a SELECT holds, if any. */
+    const getTotal = (select: Json, item: Json): CompiledMetric | undefined => {
+        if (select === pushed) {
+            const [name] =
+                item.class === 'COLUMN_REF' ? getColumnNames(item) : [];
+            return pushedNames.get(
+                (String(item.alias || '') || name || '').toLowerCase(),
+            );
+        }
+        return getColumnNames(item)
+            .map((name) => named.get(name))
+            .find((metric) => metric !== undefined);
+    };
+    const [anyTotal] = pushedNames.values();
+    let size = -1;
+    while (size !== named.size) {
+        size = named.size;
+        selects
+            .filter((select) => select !== pushed)
+            .forEach((select) =>
+                (select.select_list as Json[]).forEach((item) => {
+                    const total = getTotal(select, item);
+                    if (total && item.alias) {
+                        named.set(String(item.alias).toLowerCase(), total);
+                    }
+                }),
+            );
+        columnLists.forEach(([names, source]) => {
+            const items =
+                isObject(source) &&
+                source.type === 'SELECT_NODE' &&
+                Array.isArray(source.select_list) &&
+                !hasStar(source.select_list)
+                    ? (source.select_list as Json[])
+                    : null;
+            names.forEach((name, index) => {
+                // A list over `*` or a UNION can't be matched by position, so
+                // each of its names may be a total
+                const total = items
+                    ? items[index] && getTotal(source as Json, items[index])
+                    : anyTotal;
+                if (total) named.set(name, total);
+            });
+        });
+    }
+    return named;
+};
+
 /**
  * Refuses SUM over a pushed column holding a total that doesn't add up,
  * such as a count of distinct users: summing it counts some twice.
@@ -349,7 +452,7 @@ const assertSumsAddUp = ({
     explore: Explore;
     findField: (name: string) => Field | undefined;
 }) => {
-    const nonAdditive = new Map<string, CompiledMetric>();
+    const pushedNames = new Map<string, CompiledMetric>();
     (pushed.select_list as Json[]).forEach((item) => {
         if (item.class !== 'COLUMN_REF') return;
         const names = item.column_names as string[];
@@ -358,13 +461,15 @@ const assertSumsAddUp = ({
             field?.fieldType === 'metric' &&
             !isLiveMetricAdditive(explore, field)
         ) {
-            nonAdditive.set(
+            pushedNames.set(
                 (String(item.alias) || names[names.length - 1]).toLowerCase(),
                 field,
             );
         }
     });
-    if (nonAdditive.size === 0) return;
+    if (pushedNames.size === 0) return;
+    const nonAdditive = followRenames({ tree, pushed, pushedNames });
+    const [anyTotal] = pushedNames.values();
     // The pushed SELECT's own SUM over a total reads the total itself
     walk(replaceNode(tree, pushed, null), (node) => {
         if (
@@ -374,15 +479,18 @@ const assertSumsAddUp = ({
         ) {
             return;
         }
-        getColumnNames(node.children).forEach((name) => {
-            const metric = nonAdditive.get(name);
-            if (metric) {
-                throw refuseLiveQuery(
-                    'live_source.refused.non_additive',
-                    `SUM adds up ${metric.label}, which doesn't add up across rows: rows can share what it counts. Select ${metric.label} at the grain you need instead.`,
-                );
-            }
-        });
+        const metric =
+            getColumnNames(node.children)
+                .map((name) => nonAdditive.get(name))
+                .find((each) => each !== undefined) ??
+            // `SUM(COLUMNS(...))` picks its columns by pattern, totals included
+            (hasStar(node.children) ? anyTotal : undefined);
+        if (metric) {
+            throw refuseLiveQuery(
+                'live_source.refused.non_additive',
+                `SUM adds up ${metric.label}, which doesn't add up across rows: rows can share what it counts. Select ${metric.label} at the grain you need instead.`,
+            );
+        }
     });
 };
 

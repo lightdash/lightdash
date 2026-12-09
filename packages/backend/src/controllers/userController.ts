@@ -59,9 +59,13 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { serializeAccount, toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import {
+    assertOAuthScopeOperation,
+    requireOAuthScopeOperation,
+} from '../auth/oauthScopes/unchecked';
 import Logger from '../logging/logger';
 import { UserModel } from '../models/UserModel';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     allowOauthAuthentication,
@@ -202,7 +206,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserService.verifyEmail'),
+        requireOAuthScopeOperation('UserController.getEmailVerificationStatus'),
     ])
     @Get('/me/email/status')
     @OperationId('GetEmailVerificationStatus')
@@ -211,6 +215,12 @@ export class UserController extends BaseController {
         @Query() passcode?: string,
     ): Promise<ApiEmailStatusResponse> {
         assertRegisteredAccount(req.account);
+        if (passcode) {
+            assertOAuthScopeOperation(
+                req.account,
+                'UserController.verifyEmailPasscode',
+            );
+        }
         // Throws 404 error if not found
         const status = await this.services
             .getUserService()
@@ -476,7 +486,7 @@ export class UserController extends BaseController {
         await this.services
             .getUserService()
             .leaveOrganization(toSessionUser(req.account), {
-                ip: req.ip,
+                ip: getRequestClientAddress(req),
                 userAgent: req.get('user-agent'),
             });
 
@@ -851,7 +861,7 @@ export class UserController extends BaseController {
         const sessionUser = await this.services
             .getUserService()
             .loginWithEmailOtp(body.email, body.passcode, {
-                ip: req.ip,
+                ip: getRequestClientAddress(req),
                 userAgent: req.get('user-agent'),
             });
         return new Promise((resolve, reject) => {

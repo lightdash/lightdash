@@ -942,6 +942,81 @@ describe('ExternalConnectionService.proxyFetch', () => {
         });
     });
 
+    describe('credentials echoed by the upstream', () => {
+        const echo = (bodyText: string, headers = {}) =>
+            mockSecureFetch.mockResolvedValue({
+                status: 200,
+                contentType: 'application/json',
+                headers,
+                bodyText,
+            });
+        const fetchOnce = (service: ExternalConnectionService) =>
+            service.proxyFetch(user, 'proj-1', 'app-1', {
+                connectionAlias: 'weather',
+                path: '/v1/x',
+            });
+
+        it('redacts a stored bearer token', async () => {
+            echo('{"headers":{"Authorization":"Bearer stored-bearer-token"}}');
+            const { service } = buildService({
+                connection: baseConnection({ type: 'bearer_token' }),
+                secret: 'stored-bearer-token',
+            });
+            await expect(fetchOnce(service)).resolves.toMatchObject({
+                body: { headers: { Authorization: 'Bearer [REDACTED]' } },
+            });
+        });
+
+        it('redacts a stored API key sent as a header', async () => {
+            echo('{"headers":{"X-Api-Key":"stored-api-key"}}');
+            const { service } = buildService({
+                connection: baseConnection({
+                    type: 'api_key',
+                    apiKeyName: 'X-Api-Key',
+                    apiKeyLocation: 'header',
+                }),
+                secret: 'stored-api-key',
+            });
+            await expect(fetchOnce(service)).resolves.toMatchObject({
+                body: { headers: { 'X-Api-Key': '[REDACTED]' } },
+            });
+        });
+
+        it('redacts a stored API key sent in the query, from the body and from response headers', async () => {
+            echo(
+                '{"url":"https://api.example.com/v1/x?apikey=stored%2Fapi%2Bkey"}',
+                { etag: '"stored/api+key"' },
+            );
+            const { service } = buildService({
+                connection: baseConnection({
+                    type: 'api_key',
+                    apiKeyName: 'apikey',
+                    apiKeyLocation: 'query',
+                }),
+                secret: 'stored/api+key',
+            });
+            await expect(fetchOnce(service)).resolves.toMatchObject({
+                body: { url: 'https://api.example.com/v1/x?apikey=[REDACTED]' },
+                headers: { etag: '"[REDACTED]"' },
+            });
+        });
+
+        it('redacts a minted Google access token', async () => {
+            echo('{"token":"minted-access-token"}');
+            const { service } = buildService({
+                connection: baseConnection({
+                    type: 'google_service_account',
+                    oauthScopes: ['https://www.googleapis.com/auth/bigquery'],
+                }),
+                secret: '{"type":"service_account"}',
+                googleToken: 'minted-access-token',
+            });
+            await expect(fetchOnce(service)).resolves.toMatchObject({
+                body: { token: '[REDACTED]' },
+            });
+        });
+    });
+
     it('refreshes a rejected OAuth token and retries the resource request once', async () => {
         const authorizations: Array<string | undefined> = [];
         mockSecureFetch.mockImplementation(async (_url, options) => {

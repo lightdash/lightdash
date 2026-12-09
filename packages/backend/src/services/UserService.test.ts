@@ -4098,6 +4098,18 @@ describe('UserService', () => {
             );
         });
 
+        test.each([
+            ['a missing body', undefined],
+            ['a body without an email', {}],
+            ['a non-string email', { email: { $ne: '' } }],
+            ['an empty email', { email: ' ' }],
+        ])('rejects password recovery for %s', async (_, body) => {
+            await expect(
+                userService.recoverPassword(body as never),
+            ).rejects.toThrow(new ParameterError('Email is required'));
+            expect(userModel.findUserByEmail).not.toHaveBeenCalled();
+        });
+
         test('keeps password recovery as a no-op when no account exists', async () => {
             vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
                 undefined,

@@ -8,10 +8,15 @@ import {
     UnexpectedGoogleSheetsError,
     WarehouseConnectionError,
 } from '@lightdash/common';
+import { isWarehouseOverloadError } from './WarehouseOverloadError';
+
+export const WAREHOUSE_OVERLOAD_PAUSE_REASON =
+    'The warehouse ran out of memory or query capacity on every attempt of this sync. Other syncs or deliveries probably run at the same time. Spread their schedules across different times, then turn this sync back on.';
 
 type DeliveryErrorPolicy =
     | { type: 'retry' }
     | { type: 'pauseImmediately'; reason: string }
+    | { type: 'pauseAfterRetries'; reason: string }
     | {
           type: 'pauseAfterConsecutiveFailures';
           failedRunThreshold: number;
@@ -45,6 +50,11 @@ export function getDeliveryErrorPolicy(
         return { type: 'retry' };
     }
 
+    if (isWarehouseOverloadError(error))
+        return {
+            type: 'pauseAfterRetries',
+            reason: WAREHOUSE_OVERLOAD_PAUSE_REASON,
+        };
     if (error instanceof NotFoundError)
         return pauseImmediately(
             'A resource required by this Google Sheets sync could not be found.',

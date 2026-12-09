@@ -25,6 +25,48 @@ function pathMatchesAllowedPrefixes(
     });
 }
 
+// How many times a path may be percent-encoded over the one decode it is sent
+// with. Real paths encode a reserved character once or twice.
+const MAX_PATH_DECODE_ROUNDS = 3;
+
+// A `..` segment, alone or carrying path parameters (`..;x`), which some
+// servers drop before resolving the segment.
+const isParentSegment = (segment: string) => segment.split(';', 1)[0] === '..';
+
+// One decoded form of a path: no traversal, no backslash, and inside the
+// allowlist both as written and as the WHATWG URL parser collapses it.
+function assertStaysAllowed(
+    form: string,
+    isAllowed: (path: string) => boolean,
+): void {
+    if (form.includes('\\')) {
+        throw new ParameterError('path must not contain backslashes');
+    }
+    if (form.split('/').some(isParentSegment)) {
+        throw new ParameterError('path must not contain .. traversal');
+    }
+    if (!isAllowed(form)) {
+        throw new ParameterError('path is not allowed by this connection');
+    }
+    // The parser reads `%2e%2e` as a ".." segment when buildOutboundUrl
+    // constructs the real URL, so `/v1/%2e%2e/admin` is sent as `/admin`.
+    // The collapse is origin-independent.
+    let collapsedPath: string;
+    try {
+        collapsedPath = decodeURIComponent(
+            new URL(form, PATH_NORMALIZATION_BASE).pathname,
+        );
+    } catch {
+        throw new ParameterError('path could not be normalized');
+    }
+    if (
+        collapsedPath.split('/').some(isParentSegment) ||
+        !isAllowed(collapsedPath)
+    ) {
+        throw new ParameterError('path is not allowed by this connection');
+    }
+}
+
 // Reject anything that could escape the configured origin or smuggle a host.
 // The decoded path must be a plain, host-free, relative path that prefix-matches
 // one of the connection's allowlisted prefixes, or that `isAllowed` accepts
@@ -94,35 +136,25 @@ export function normalizeAndValidatePath(
         throw new ParameterError('path must not contain @');
     }
 
-    // Path traversal in either raw or decoded form.
-    const segments = decoded.split('/');
-    if (segments.some((s) => s === '..')) {
-        throw new ParameterError('path must not contain .. traversal');
-    }
-
-    // Prefix allowlist match against the decoded, host-free path.
-    if (!isAllowed(decoded)) {
-        throw new ParameterError('path is not allowed by this connection');
-    }
-
-    // Backstop against encoded dot-segments. A double-encoded `%252e%252e`
-    // survives the single decode above as the inert string `%2e%2e` (no literal
-    // ".." for the check above to catch), but the WHATWG URL parser collapses
-    // `%2e%2e` to a ".." segment when buildOutboundUrl constructs the real URL —
-    // so `/v1/%252e%252e/admin` would be sent as `/admin`, outside the prefix.
-    // Re-validate the COLLAPSED path (the collapse is origin-independent) so
-    // the allowlist holds for what is actually requested. We still return the
-    // un-collapsed `decoded` so legitimate requests are forwarded unchanged.
-    let collapsedPath: string;
-    try {
-        collapsedPath = decodeURIComponent(
-            new URL(decoded, PATH_NORMALIZATION_BASE).pathname,
-        );
-    } catch {
-        throw new ParameterError('path could not be normalized');
-    }
-    if (!isAllowed(collapsedPath)) {
-        throw new ParameterError('path is not allowed by this connection');
+    // The decoded path is what gets sent, and it can still hold encoded
+    // dots and slashes (`%252e%252e%252f` decodes once to `%2e%2e%2f`).
+    // The URL parser collapses some of those and an upstream that decodes
+    // its paths reads the rest, so every form the path decodes to must stay
+    // inside the allowlist, down to the one that decodes no further.
+    let form = decoded;
+    for (let round = 0; ; round += 1) {
+        assertStaysAllowed(form, isAllowed);
+        let next: string;
+        try {
+            next = decodeURIComponent(form);
+        } catch {
+            break;
+        }
+        if (next === form) break;
+        if (round === MAX_PATH_DECODE_ROUNDS) {
+            throw new ParameterError('path is encoded too many times');
+        }
+        form = next;
     }
 
     // Return the decoded path; buildOutboundUrl re-encodes via the URL API.

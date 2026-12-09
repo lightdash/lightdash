@@ -1,3 +1,81 @@
+## [3.553.3](https://github.com/lightdash/lightdash/compare/3.553.2...3.553.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **auth:** split read and write guards for email status and external fetch ([#34446](https://github.com/lightdash/lightdash/issues/34446)) ([1d0d3b6](https://github.com/lightdash/lightdash/commit/1d0d3b6b2a022b4227ee0866eac3a948404466b4))
+
+## [3.553.2](https://github.com/lightdash/lightdash/compare/3.553.1...3.553.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** each capture attempt gets its own short-lived session ([#34442](https://github.com/lightdash/lightdash/issues/34442)) ([d1a2556](https://github.com/lightdash/lightdash/commit/d1a2556d163f2a124426992f17e55ebe3ced4b49))
+
+## [3.553.1](https://github.com/lightdash/lightdash/compare/3.553.0...3.553.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **scheduler:** pause Sheets syncs when the warehouse is overloaded ([#34440](https://github.com/lightdash/lightdash/issues/34440)) ([8b06286](https://github.com/lightdash/lightdash/commit/8b06286890104827dc8b211b680c0dbfd9b2784e))
+
+# [3.553.0](https://github.com/lightdash/lightdash/compare/3.552.3...3.553.0) (2026-12-09)
+
+
+### Features
+
+* **backend:** log the real client address on request and audit logs ([#34439](https://github.com/lightdash/lightdash/issues/34439)) ([e83a340](https://github.com/lightdash/lightdash/commit/e83a3400ba2646abe376f7135b8fddb5601a7e15))
+
+## [3.552.3](https://github.com/lightdash/lightdash/compare/3.552.2...3.552.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** keep submitted values out of validation error responses ([#34434](https://github.com/lightdash/lightdash/issues/34434)) ([d7fac82](https://github.com/lightdash/lightdash/commit/d7fac82e8b2a381a4dd7059197f760a2d70fb3fb))
+* **live-sources:** cap vendor error text in every integration ([#34435](https://github.com/lightdash/lightdash/issues/34435)) ([cabb7b3](https://github.com/lightdash/lightdash/commit/cabb7b3f54ea70127972297e2dcbb52964fa7f12))
+* **live-sources:** cap vendor labels and descriptions from a scan ([#34436](https://github.com/lightdash/lightdash/issues/34436)) ([2f6b0a8](https://github.com/lightdash/lightdash/commit/2f6b0a89e22e3672ffcaf2c65b475037ed531768))
+* **live-sources:** stop a cancelled query's vendor calls ([#34437](https://github.com/lightdash/lightdash/issues/34437)) ([6390ef4](https://github.com/lightdash/lightdash/commit/6390ef449e7cea45c75c6723e935894305b6e914))
+
+## [3.552.2](https://github.com/lightdash/lightdash/compare/3.552.1...3.552.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** headless browser render logging ([#34432](https://github.com/lightdash/lightdash/issues/34432)) ([16fdfad](https://github.com/lightdash/lightdash/commit/16fdfadf5f4ec82cd4c8185e704b737b02474e93))
+
+## [3.552.1](https://github.com/lightdash/lightdash/compare/3.552.0...3.552.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** headless browser request logging ([#34431](https://github.com/lightdash/lightdash/issues/34431)) ([bb4a5e8](https://github.com/lightdash/lightdash/commit/bb4a5e85292a2e95d42bc791a62f9a9bb2782f43))
+
+# [3.552.0](https://github.com/lightdash/lightdash/compare/3.551.2...3.552.0) (2026-12-08)
+
+
+### Features
+
+* **backend:** log how each request authenticated ([#34427](https://github.com/lightdash/lightdash/issues/34427)) ([666d920](https://github.com/lightdash/lightdash/commit/666d92040c673691f93081fb06dd8cedb0e9868a))
+
+## [3.551.2](https://github.com/lightdash/lightdash/compare/3.551.1...3.551.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **auth:** reject password reset requests without an email ([#34426](https://github.com/lightdash/lightdash/issues/34426)) ([41f1f8c](https://github.com/lightdash/lightdash/commit/41f1f8c0a4beb03fa084487892b1746384aa81e4))
+
+## [3.551.1](https://github.com/lightdash/lightdash/compare/3.551.0...3.551.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **connections:** check every decoded form of an upstream path against the allowlist ([#34417](https://github.com/lightdash/lightdash/issues/34417)) ([c46e074](https://github.com/lightdash/lightdash/commit/c46e0746fdd49db0263d8b97dee038b75aa26176))
+* **connections:** keep connection credentials out of error reports ([#34419](https://github.com/lightdash/lightdash/issues/34419)) ([560206b](https://github.com/lightdash/lightdash/commit/560206b694398b72b9c36709cbe2c2c752fb264d))
+* **connections:** rate limit AI connection config proposals per user ([#34420](https://github.com/lightdash/lightdash/issues/34420)) ([5c2e2a3](https://github.com/lightdash/lightdash/commit/5c2e2a37f2c69ef64f09b184fa2a982ef1a25156))
+* **connections:** redact stored and minted credentials echoed in upstream responses ([#34418](https://github.com/lightdash/lightdash/issues/34418)) ([ce721a3](https://github.com/lightdash/lightdash/commit/ce721a38355415038f873b0c7a7f7382373911b4))
+* **live-sources:** check a live source's stored access rule on every explore query ([#34421](https://github.com/lightdash/lightdash/issues/34421)) ([92def9f](https://github.com/lightdash/lightdash/commit/92def9f08d05847c4007a93bb46e00f275ce3457))
+* **live-sources:** follow renamed columns in the LQL non-additive SUM check ([#34422](https://github.com/lightdash/lightdash/issues/34422)) ([ae3086c](https://github.com/lightdash/lightdash/commit/ae3086c5d49a1d4d2d661f2e27d495d46a6a6867))
+
 # [3.551.0](https://github.com/lightdash/lightdash/compare/3.550.10...3.551.0) (2026-12-08)
 
 

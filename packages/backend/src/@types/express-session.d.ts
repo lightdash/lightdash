@@ -72,6 +72,8 @@ declare module 'express-session' {
             threadTs?: string | undefined;
             trigger?: 'vote' | 'app_mention' | undefined;
         };
+        // Set on headless browser logins; the session must not outlive it
+        captureExpiresAt?: number;
         headlessServiceAccount?: {
             userUuid: string;
             serviceAccountUuid: string;
