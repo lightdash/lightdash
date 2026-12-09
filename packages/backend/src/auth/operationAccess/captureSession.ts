@@ -157,7 +157,7 @@ export const createCaptureSessionMiddleware = ({
                 account.organization.organizationUuid,
             );
             const routeTemplate = trackRouteTemplate(req);
-            // Reads probe write rights, so under enforce only a failed request's refusals count
+            // Reads probe write rights and public routes succeed anonymously, so under enforce only failed requests log
             const refusals: AccessRefusal[] = [];
             const limited = limitCaptureSession(req.user, account, {
                 mode,
@@ -178,8 +178,10 @@ export const createCaptureSessionMiddleware = ({
             req.user = mode === 'enforce' ? undefined : limited.user;
             req.account = mode === 'enforce' ? undefined : limited.account;
             res.on('finish', () => {
-                if (res.statusCode >= 400) refusals.forEach(logAccessRefusal);
+                const failed = res.statusCode >= 400;
+                if (failed) refusals.forEach(logAccessRefusal);
                 if (
+                    (mode === 'enforce' && !failed) ||
                     capture.classified ||
                     routeTemplate() === null ||
                     !req.originalUrl.startsWith('/api/')

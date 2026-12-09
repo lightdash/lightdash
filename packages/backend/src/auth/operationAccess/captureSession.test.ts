@@ -246,7 +246,7 @@ describe.each([
         ]);
     });
 
-    it('is anonymous to unclassified routes and logs them', async () => {
+    it('is anonymous to unclassified routes and logs the ones that fail', async () => {
         expect(
             (
                 await app.send('PATCH', '/api/v1/dashboards/d/session-only', {
@@ -270,10 +270,6 @@ describe.each([
                 action: 'request',
                 subjectType: 'UnclassifiedRoute',
             },
-            expect.objectContaining({
-                method: 'GET',
-                routeTemplate: '/api/v1/dashboards/:dashboardUuid/raw',
-            }),
         ]);
     });
 
