@@ -1,0 +1,66 @@
+{
+    "testedCommit": "0eb67fcbb145dc65328390aa79d74ef107f1baea",
+    "fixture": "Seeded Jaffle Shop, one internal HTML recipient, inline PNG, one worker, serial Send Now requests",
+    "clock": "Elapsed milliseconds from just before POST /api/v1/schedulers/send to Mailpit SMTP receipt on the same host",
+    "order": "One first send, then six alternating pairs per matched resource. The three full dashboard controls used the unmodified scheduler.",
+    "queryPolicy": "Same seeded actor and scheduledDelivery context. All 42 queries in the 28 matched sends had fresh results and cache_disabled.",
+    "matched": {
+        "bar": {
+            "chromium": {
+                "firstInboxMs": 4924,
+                "subsequentInboxMs": [4755, 4190, 4245, 4331, 4098, 4169],
+                "subsequentCaptureMs": [4395, 3857, 3908, 3829, 3778, 3844],
+                "acceptedPngSha256": "eb8ab31fd2061525eefb0e1428fd9a2c45d7d778637000ed450f4f5b5f727504",
+                "imageSizePx": [1400, 600]
+            },
+            "native": {
+                "firstInboxMs": 1298,
+                "subsequentInboxMs": [1312, 1251, 891, 1310, 1270, 1195],
+                "subsequentCaptureMs": [950, 924, 550, 926, 923, 871],
+                "acceptedPngSha256": "5bcda6cf0d1a322794fd337e33a6faaef237f50b9b96129d48e49e8f65a10579",
+                "imageSizePx": [1400, 600]
+            }
+        },
+        "dashboard": {
+            "chromium": {
+                "firstInboxMs": 7513,
+                "subsequentInboxMs": [4903, 5053, 4933, 4944, 5073, 4864],
+                "subsequentCaptureMs": [4513, 4633, 4577, 4577, 4671, 4499],
+                "acceptedPngSha256": "ef267cb50e8cc925bfb1df114e2312ec6932330b49913f10f32cbb599770ef2a",
+                "imageSizePx": [1400, 400]
+            },
+            "native": {
+                "firstInboxMs": 2380,
+                "subsequentInboxMs": [1929, 1855, 1857, 1853, 1825, 1823],
+                "subsequentCaptureMs": [1530, 1485, 1488, 1483, 1456, 1460],
+                "acceptedPngSha256": "5083e602c2f374f6a047271317390037527095f83bee05949bf3a97da04062f8",
+                "imageSizePx": [1400, 400]
+            }
+        }
+    },
+    "unmodifiedSchedulerInboxMs": {
+        "bar": [4296, 4314],
+        "dashboard": [5579, 4868]
+    },
+    "fullJaffleDashboard": {
+        "tiles": 9,
+        "tileTypes": {
+            "loom": 1,
+            "markdown": 3,
+            "saved_chart": 5
+        },
+        "savedChartTypes": {
+            "cartesian": 3,
+            "big_number": 1,
+            "table": 1
+        },
+        "chromiumInboxMs": [8451, 7809, 6161],
+        "chromiumImageSizePx": [1400, 2740],
+        "chromiumPngSha256": "44579bda06329466bcefe88e4c9135c69a4ced5942ccdfcb4cfc837379ed0433",
+        "native": {
+            "reason": "Unsupported dashboard tile: loom",
+            "createdImage": false,
+            "submittedEmail": false
+        }
+    }
+}

@@ -52,6 +52,8 @@ These measurements compare the Linux Chromium reference with candidates on macOS
 | Donut | 1.17% / 9.04% | 0.88% / 6.69% |
 | Dashboard | 2.48% / 21.64% | 1.67% / 14.47% |
 
+A separate saved two-series daily line chart also produced a 1400 × 600 PNG through the native CLI and the Chromium chart export API. Both series labels appeared, and their centre lines stayed within one pixel in 2,448 of 2,450 shared columns. Raster differences above the same threshold covered 1.28% of the page and 70.75% of its sparse ink. A saved big-number chart was rejected without creating a file.
+
 ## Performance
 
 Run `pnpm -F @lightdash/export-render-poc benchmark` for canvas or append `both` to include librsvg. Warm medians in milliseconds measure chart-option generation, layout, drawing and output encoding. Each cell represents 31 serial draws after five warm-ups on an Apple M5, Node 24.22.1. The SVG timing includes one converter process per output.
@@ -62,7 +64,33 @@ Run `pnpm -F @lightdash/export-render-poc benchmark` for canvas or append `both`
 | Donut | 23.1 | 4.4 | 51.7 | 39.2 |
 | Dashboard | 40.1 | 20.8 | 106.9 | 80.8 |
 
-A fresh live dashboard PNG export took **4.29 s** from CLI startup to file, including **3.29 s** in the API and **166 ms** drawing. The current dashboard PNG job completed in **4.47–4.82 s** and PDF in **5.23–5.27 s** on the seeded preview. Those paths include different startup, query, queue, storage and network costs. Sustained throughput, peak memory and production export latency need a controlled worker benchmark.
+A fresh live dashboard PNG export took **4.29 s** from CLI startup to file, including **3.29 s** in the API and **166 ms** drawing. The current dashboard PNG job completed in **4.47–4.82 s** and PDF in **5.23–5.27 s** on the seeded preview. Those paths include different startup and delivery costs. The Send Now experiment below times the same pipeline for both engines. Peak memory and throughput under concurrency remain unmeasured.
+
+### Send Now to email receipt
+
+On a seeded Linux preview at `0eb67fcbb1`, both engines used the same Send Now API, Graphile worker, object storage, email template, loopback SMTP and Mailpit inbox. A benchmark-only adapter substituted the native PNG at the capture step for the two named seed resources. Every message carried the actual PNG as an inline MIME part referenced by its HTML. The clock starts immediately before the API request and ends at Mailpit receipt.
+
+| PNG delivered | Chromium median (range) | Native median (range) | Median reduction |
+| --- | ---: | ---: | ---: |
+| Standalone payment-method bar | 4.22 s (4.10–4.76) | 1.26 s (0.89–1.31) | 70.1% |
+| Two-chart Jaffle Shop dashboard | 4.94 s (4.86–5.07) | 1.85 s (1.82–1.93) | 62.5% |
+| Full seeded Jaffle dashboard, nine tiles | 7.81 s (6.16–8.45) | Unsupported | — |
+
+The first two rows use six repeated sends per renderer and resource, interleaved in alternating order after one first send each. The first observed sends on the running service took 4.92 s / 1.30 s for the chart and 7.51 s / 2.38 s for the dashboard (Chromium / native). All 42 queries recorded scheduled-delivery context, the same actor, fresh warehouse queries and matching result counts. The capture step, including data loading, took a median 3.85 s / 0.92 s for the chart and 4.58 s / 1.48 s for the dashboard. The four matched attachment hashes also agreed with the separately inspected Linux and Chromium images. [Timing samples and PNG hashes](fixtures/email-delivery-timings.json)
+
+The full-board control used the unmodified scheduler for three sends. Its 1400 × 2740 attachment included the charts, KPI, table and Markdown. The Loom video tile showed a broken embed in this preview. Native rejected the Loom tile during layout, and produced no file or email. The same board also contains an unsupported big number and table. Warehouse load, concurrent sends and delivery by an external email provider remain unmeasured.
+
+## Dashboard tabs
+
+The native exporter rejects any dashboard with tabs before it runs a tile query. For the Chromium reference, a two-tab Jaffle Shop fixture put a differently named chart at the same grid position on each tab. The three Send Now emails below arrived in Mailpit. The HTML emails referenced hosted PNGs and carried their PDFs as MIME attachments.
+
+| Selection and delivery options | Result received from Chromium |
+| --- | --- |
+| All tabs, image with PDF | One 1400 × 930 PNG and one single-page PDF. Both contained both chart titles in dashboard order. |
+| Second tab only, image with PDF and one page per tab | One 1400 × 465 PNG and one single-page PDF. Both contained only the second chart title. |
+| All tabs, PDF with one page per tab | Two PDF pages, one chart per page, in dashboard order. |
+
+Dashboards need per-tab grid coordinates, selected-tab ordering and per-tab PDF page breaks. Legacy tiles with no tab, hidden tabs and empty tabs also have specific layout rules in the existing minimal dashboard. [Existing tab layout](../frontend/src/pages/MinimalDashboard.tsx)
 
 ## What the experiment exercises
 
@@ -70,6 +98,7 @@ A fresh live dashboard PNG export took **4.29 s** from CLI startup to file, incl
 - `render.ts` feeds the shared visualization engine real text widths, then composes the ECharts paths and glyphs into the chart or dashboard page. Native PDF keeps chart marks as paths and text selectable. Card shadows can use raster masks. The drawing step needs no browser, session cookie, page navigation or external images.
 - The package is private. The shared visualization change adds an optional label-width callback. The frontend regression replay matched all 3,664 baseline snapshots across 877 charts and four modes.
 - This version handles saved desktop geometry, optional single-line titles and saved optional filters. It rejects unsupported chart or tile types, tabs, required filters, date zoom, parameter controls, wrapped titles and oversized exports. The live client accepts saved UUIDs and the caller must be able to read each chart's metadata. Tables, big numbers, Markdown, custom visualizations, user-supplied export overrides and data apps need their current path.
-- A production worker would need a single source for the dashboard's layout/theme, a pinned font/native stack, scoped query access for scheduled recipients, S3 delivery, cancellation and memory/concurrency limits. The experiment demonstrates the default canvas engine as an opt-in candidate for simple saved exports. Pixel equivalence across the broader export surface is still open.
+- A production worker must query as the schedule's effective execution account. A cron send uses its creator, while a manual send of a saved schedule uses the caller. The email recipient is a delivery address. Preserve chart access checks, row-level restrictions, filter and parameter overrides, and the delivery's cache policy. The POC's standalone API key is sufficient for the demo.
+- For a chart-first rollout, keep PDF attachments and unsupported chart kinds on their current path until they have matching coverage. Use a bounded renderer process so synchronous drawing and ECharts' process-wide font and image settings are isolated from the scheduler. Dashboard rollout also needs shared layout/theme rules, pinned fonts, tab selection and per-tab pagination.
 
 Earlier issues proposed server-side chart rendering and dashboard image composition. [Chart rendering issue](https://github.com/lightdash/lightdash/issues/4592) · [Related export issue](https://github.com/lightdash/lightdash/issues/4599) · [ECharts server-side rendering](https://echarts.apache.org/handbook/en/how-to/cross-platform/server/)

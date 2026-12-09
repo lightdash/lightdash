@@ -30,8 +30,10 @@ export function dashboardLayout(
         'tabs' | 'parameters' | 'config' | 'filters' | 'tiles'
     >,
 ) {
+    if (dashboard.tabs.length > 0) {
+        throw new Error('Tabbed dashboards need the browser export');
+    }
     if (
-        dashboard.tabs.length > 0 ||
         Object.keys(dashboard.parameters ?? {}).length > 0 ||
         dashboard.config?.dateZoomConfig ||
         dashboard.config?.defaultDateZoomGranularity ||
@@ -41,7 +43,7 @@ export function dashboardLayout(
         )
     ) {
         throw new Error(
-            'Tabs, parameter controls, required filters and date zoom need the browser export',
+            'Parameter controls, required filters and date zoom need the browser export',
         );
     }
     if (!dashboard.tiles.length || dashboard.tiles.length > 48) {

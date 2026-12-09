@@ -143,6 +143,42 @@ test('validates instance URL and content identifiers before issuing a request', 
 
 afterEach(() => vi.unstubAllGlobals());
 
+test('rejects a tabbed dashboard before querying any charts', async () => {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    const tabs = [
+        { uuid: 'first', name: 'Revenue', order: 0 },
+        { uuid: 'second', name: 'Signups', order: 1 },
+    ];
+    const tiles = tabs.map((tab) => ({
+        uuid: tab.uuid,
+        type: DashboardTileTypes.SAVED_CHART,
+        tabUuid: tab.uuid,
+        x: 0,
+        y: 0,
+        w: 18,
+        h: 6,
+        properties: { savedChartUuid: uuid },
+    }));
+    const fetchDashboard = vi.fn(async () =>
+        Response.json({
+            status: 'ok',
+            results: {
+                uuid,
+                tabs,
+                tiles,
+                filters: { dimensions: [], metrics: [], tableCalculations: [] },
+            },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchDashboard);
+    const source = new ExportSource('https://example.test', 'test', uuid);
+    await assert.rejects(
+        source.load('dashboard', uuid),
+        /Tabbed dashboards need the browser export/,
+    );
+    assert.equal(fetchDashboard.mock.calls.length, 1);
+});
+
 test('fetches every result page and rejects partial query results', async () => {
     const uuid = '11111111-1111-4111-8111-111111111111';
     const urls: URL[] = [];
