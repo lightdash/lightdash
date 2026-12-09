@@ -34,6 +34,8 @@ const GA4_ACCOUNT_SUMMARIES_URL =
 const GA4_ACCOUNT_SUMMARY_PAGES = 5;
 const YOUTUBE_CHANNELS_URL =
     'https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true&maxResults=50';
+// 1,000 channels; a page is one YouTube Data quota unit
+const YOUTUBE_CHANNEL_PAGES = 20;
 
 /** Reads a Google API as the signed-in account; returns the status and parsed JSON body. */
 export type GoogleApiGet = (
@@ -98,6 +100,7 @@ const channelsSchema = z.object({
             }),
         )
         .optional(),
+    nextPageToken: z.string().optional(),
 });
 
 const SITE_PERMISSION_LABELS: Record<string, string> = {
@@ -357,16 +360,27 @@ export const GOOGLE_CONNECTORS: Record<
         scope: 'https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.readonly',
         origin: YOUTUBE_ANALYTICS_ORIGIN,
         listChoices: async ({ get }, accessToken) => {
-            const response = await get(YOUTUBE_CHANNELS_URL, accessToken);
-            assertOk(response, 'YouTube Data');
-            const parsed = channelsSchema.safeParse(response.body);
-            return (parsed.success ? (parsed.data.items ?? []) : [])
-                .map(({ id, snippet }) => ({
-                    value: id,
-                    label: snippet?.title ?? id,
-                    description: `Channel ${id}`,
-                }))
-                .sort((a, b) => a.label.localeCompare(b.label));
+            const choices: GoogleLiveSourceChoice[] = [];
+            let pageToken: string | undefined;
+            for (let page = 0; page < YOUTUBE_CHANNEL_PAGES; page += 1) {
+                const url = new URL(YOUTUBE_CHANNELS_URL);
+                if (pageToken) url.searchParams.set('pageToken', pageToken);
+                // eslint-disable-next-line no-await-in-loop
+                const response = await get(url.href, accessToken);
+                assertOk(response, 'YouTube Data');
+                const parsed = channelsSchema.safeParse(response.body);
+                if (!parsed.success) break;
+                parsed.data.items?.forEach(({ id, snippet }) =>
+                    choices.push({
+                        value: id,
+                        label: snippet?.title ?? id,
+                        description: `Channel ${id}`,
+                    }),
+                );
+                pageToken = parsed.data.nextPageToken;
+                if (!pageToken) break;
+            }
+            return choices.sort((a, b) => a.label.localeCompare(b.label));
         },
         toApiSource: (channelId) => ({
             connector: ApiConnectorType.YOUTUBE_ANALYTICS,
