@@ -4,7 +4,7 @@ import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
 import Logger from '../logging/logger';
-import { pinHeadlessSessionExpiry } from '../middlewares/headlessSessionExpiry';
+import { pinCaptureSessionExpiry } from '../middlewares/captureSessionExpiry';
 import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserPrecondition';
 
 export const headlessBrowserRouter: Router = express.Router({
@@ -85,9 +85,9 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
         };
 
         const expiresAt =
-            Date.now() + lightdashConfig.headlessBrowser.sessionMaxAgeMs;
+            Date.now() + lightdashConfig.headlessBrowser.captureSessionMaxAgeMs;
         // Set before req.login so passport's first write carries the deadline
-        req.session.headlessExpiresAt = expiresAt;
+        req.session.captureExpiresAt = expiresAt;
         req.session.cookie.expires = new Date(expiresAt);
         if (serviceAccountUser) {
             req.session.headlessServiceAccount = {
@@ -107,7 +107,7 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
                     next(err);
                     return;
                 }
-                pinHeadlessSessionExpiry(req.session);
+                pinCaptureSessionExpiry(req.session);
                 sendLoginResponse();
             },
         );

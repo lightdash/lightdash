@@ -390,11 +390,11 @@ type HeadlessBrowserAuth =
     | { type: 'session'; userUuid: string }
     | { type: 'embedToken'; embedToken: string };
 
-type HeadlessSession = { cookieValue: string; sid: string };
+type CaptureSession = { cookieValue: string; sid: string };
 
-export const parseHeadlessSessionCookie = (
+export const parseCaptureSessionCookie = (
     setCookieHeader: string,
-): HeadlessSession => {
+): CaptureSession => {
     const cookieValue = setCookieHeader.match(/connect\.sid=([^;,]+)/)?.[1];
     // Signed express-session value: s:<sid>.<signature>
     const sid = cookieValue
@@ -408,9 +408,9 @@ export const parseHeadlessSessionCookie = (
     return { cookieValue, sid };
 };
 
-export const buildHeadlessSessionCookie = (
+export const buildCaptureSessionCookie = (
     pageUrl: string,
-    { cookieValue }: HeadlessSession,
+    { cookieValue }: CaptureSession,
 ) => {
     const { hostname, protocol } = new URL(pageUrl);
     return {
@@ -2190,12 +2190,12 @@ export class UnfurlService extends BaseService {
 
                 let browser: playwright.Browser | undefined;
                 let page: playwright.Page | undefined;
-                let session: HeadlessSession | undefined;
+                let session: CaptureSession | undefined;
                 let appContentHeight: number | undefined;
                 const releaseSession = async () => {
                     const opened = session;
                     session = undefined;
-                    if (opened) await this.closeHeadlessSession(opened);
+                    if (opened) await this.closeCaptureSession(opened);
                 };
                 const abortCapture = () => {
                     void page?.close().catch(() => {});
@@ -2384,11 +2384,11 @@ export class UnfurlService extends BaseService {
 
                     if (auth.type === 'session') {
                         // Minted per attempt, after any browser queue wait
-                        session = await this.openHeadlessSession(auth.userUuid);
+                        session = await this.openCaptureSession(auth.userUuid);
                         await page
                             .context()
                             .addCookies([
-                                buildHeadlessSessionCookie(url, session),
+                                buildCaptureSessionCookie(url, session),
                             ]);
                     }
 
@@ -3375,7 +3375,7 @@ export class UnfurlService extends BaseService {
                     }
 
                     hasError = true;
-                    // Headless login refused: keep the caller-facing error type
+                    // Capture login refused: keep the caller-facing error type
                     if (e instanceof AuthorizationError) throw e;
 
                     this.logger.error(
@@ -3476,7 +3476,7 @@ export class UnfurlService extends BaseService {
         }
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
-        let session: HeadlessSession | undefined;
+        let session: CaptureSession | undefined;
         try {
             browser = await playwright.chromium.connectOverCDP(
                 getAppBrowserEndpoint(
@@ -3512,10 +3512,10 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            session = await this.openHeadlessSession(authUserUuid);
+            session = await this.openCaptureSession(authUserUuid);
             await page
                 .context()
-                .addCookies([buildHeadlessSessionCookie(url, session)]);
+                .addCookies([buildCaptureSessionCookie(url, session)]);
 
             page.on('console', (msg) => {
                 if (msg.type() === 'error') {
@@ -3560,7 +3560,7 @@ export class UnfurlService extends BaseService {
         } finally {
             if (page) await page.close().catch(() => {});
             if (browser) await browser.close().catch(() => {});
-            if (session) await this.closeHeadlessSession(session);
+            if (session) await this.closeCaptureSession(session);
         }
     }
 
@@ -3595,7 +3595,7 @@ export class UnfurlService extends BaseService {
 
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
-        let session: HeadlessSession | undefined;
+        let session: CaptureSession | undefined;
         try {
             browser = await playwright.chromium.connectOverCDP(
                 getAppBrowserEndpoint(
@@ -3631,11 +3631,11 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            session = await this.openHeadlessSession(authUserUuid);
+            session = await this.openCaptureSession(authUserUuid);
             await page
                 .context()
                 .addCookies([
-                    buildHeadlessSessionCookie(exportUrl.href, session),
+                    buildCaptureSessionCookie(exportUrl.href, session),
                 ]);
 
             page.on('console', (msg) => {
@@ -3685,7 +3685,7 @@ export class UnfurlService extends BaseService {
         } finally {
             if (page) await page.close().catch(() => {});
             if (browser) await browser.close().catch(() => {});
-            if (session) await this.closeHeadlessSession(session);
+            if (session) await this.closeCaptureSession(session);
         }
     }
 
@@ -3995,21 +3995,19 @@ export class UnfurlService extends BaseService {
         return header;
     }
 
-    private async openHeadlessSession(
+    private async openCaptureSession(
         userUuid: string,
-    ): Promise<HeadlessSession> {
-        return parseHeadlessSessionCookie(await this.getUserCookie(userUuid));
+    ): Promise<CaptureSession> {
+        return parseCaptureSessionCookie(await this.getUserCookie(userUuid));
     }
 
     // Server-side destroy; the session also expires on its own if this fails
-    private async closeHeadlessSession({
-        sid,
-    }: HeadlessSession): Promise<void> {
+    private async closeCaptureSession({ sid }: CaptureSession): Promise<void> {
         try {
             await this.sessionModel.deleteBySid(sid);
         } catch (e) {
             this.logger.warn(
-                `Failed to destroy headless browser session: ${getErrorMessage(e)}`,
+                `Failed to destroy capture session: ${getErrorMessage(e)}`,
             );
         }
     }

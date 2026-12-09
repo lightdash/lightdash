@@ -1,9 +1,9 @@
 import { AuthorizationError } from '@lightdash/common';
 import type { NextFunction, Request, Response } from 'express';
 
-// `rolling` touches every response to now + maxAge; hold a headless session at its deadline
-export const pinHeadlessSessionExpiry = (session: Request['session']) => {
-    const expiresAt = session.headlessExpiresAt;
+// `rolling` touches every response to now + maxAge; hold a capture session at its deadline
+export const pinCaptureSessionExpiry = (session: Request['session']) => {
+    const expiresAt = session.captureExpiresAt;
     if (expiresAt === undefined) return;
     Object.defineProperty(session, 'touch', {
         configurable: true,
@@ -16,15 +16,15 @@ export const pinHeadlessSessionExpiry = (session: Request['session']) => {
 };
 
 /**
- * Headless browser sessions have a fixed lifetime that requests never extend.
+ * Capture sessions have a fixed lifetime that requests never extend.
  * Must run after express-session and before passport.session().
  */
-export const headlessSessionExpiryMiddleware = (
+export const captureSessionExpiryMiddleware = (
     req: Request,
     res: Response,
     next: NextFunction,
 ) => {
-    const expiresAt = req.session?.headlessExpiresAt;
+    const expiresAt = req.session?.captureExpiresAt;
     if (expiresAt === undefined) {
         next();
         return;
@@ -35,6 +35,6 @@ export const headlessSessionExpiryMiddleware = (
         );
         return;
     }
-    pinHeadlessSessionExpiry(req.session);
+    pinCaptureSessionExpiry(req.session);
     next();
 };

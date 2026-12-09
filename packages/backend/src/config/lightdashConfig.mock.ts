@@ -416,7 +416,7 @@ export const lightdashConfigMock: LightdashConfig = {
         maxScreenshotRetries: 5,
         retryBaseDelayMs: 3000,
         screenshotTimeoutMs: 180000,
-        sessionMaxAgeMs: 15 * 60_000,
+        captureSessionMaxAgeMs: 15 * 60_000,
     },
     contentAsCode: {
         maxDownloads: 100,

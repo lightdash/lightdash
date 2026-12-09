@@ -142,9 +142,9 @@ export const getPositiveIntegerFromEnvironmentVariable = (
     return value;
 };
 
-// One render attempt: page load (150s) + grid, ready and capture waits (up to
+// One capture attempt: page load (150s) + grid, ready and capture waits (up to
 // the screenshot timeout each), floored at 15 minutes.
-const getDefaultHeadlessSessionMaxAgeMs = (
+const getDefaultCaptureSessionMaxAgeMs = (
     screenshotTimeoutMs: number,
 ): number => Math.max(15 * 60_000, 150_000 + 3 * (screenshotTimeoutMs || 0));
 
@@ -2180,8 +2180,8 @@ export type HeadlessBrowserConfig = {
     // screenshotting. The browser container's own session timeout (browserless
     // TIMEOUT env) must be >= this value or it becomes the binding limit.
     screenshotTimeoutMs: number;
-    // Fixed lifetime of a headless browser session; one is minted per render attempt
-    sessionMaxAgeMs: number;
+    // Fixed lifetime of a capture session; one is minted per capture attempt
+    captureSessionMaxAgeMs: number;
 };
 export type S3Config = {
     region: string;
@@ -3988,9 +3988,9 @@ export const parseConfig = (): LightdashConfig => {
                 process.env.HEADLESS_BROWSER_RETRY_BASE_DELAY_MS || '3000',
                 10,
             ),
-            sessionMaxAgeMs: getPositiveIntegerFromEnvironmentVariable(
-                'HEADLESS_BROWSER_SESSION_MAX_AGE_MS',
-                getDefaultHeadlessSessionMaxAgeMs(headlessScreenshotTimeoutMs),
+            captureSessionMaxAgeMs: getPositiveIntegerFromEnvironmentVariable(
+                'HEADLESS_BROWSER_CAPTURE_SESSION_MAX_AGE_MS',
+                getDefaultCaptureSessionMaxAgeMs(headlessScreenshotTimeoutMs),
                 24 * 60 * 60 * 1000,
             ),
         },

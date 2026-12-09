@@ -47,10 +47,10 @@ import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
 import {
-    buildHeadlessSessionCookie,
+    buildCaptureSessionCookie,
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
-    parseHeadlessSessionCookie,
+    parseCaptureSessionCookie,
     ScreenshotContext,
     UnfurlService,
 } from './UnfurlService';
@@ -869,7 +869,7 @@ describe('UnfurlService', () => {
         });
     });
 
-    describe('headless browser session', () => {
+    describe('capture session', () => {
         const EXPORT_ARGS = {
             projectUuid: '11111111-1111-4111-8111-111111111111',
             appUuid: '22222222-2222-4222-8222-222222222222',
@@ -927,7 +927,7 @@ describe('UnfurlService', () => {
             ).toHaveBeenCalledExactlyOnceWith('session-id');
         });
 
-        it('surfaces a refused headless login as an authorization error', async () => {
+        it('surfaces a refused capture login as an authorization error', async () => {
             const { service } = setupScreenshot();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             vi.spyOn(service as any, 'getUserCookie').mockRejectedValue(
@@ -961,9 +961,9 @@ describe('UnfurlService', () => {
         });
     });
 
-    describe('headless session cookie', () => {
+    describe('capture session cookie', () => {
         it('reads the session id from a signed express-session cookie', () => {
-            expect(parseHeadlessSessionCookie(SESSION_SET_COOKIE)).toEqual({
+            expect(parseCaptureSessionCookie(SESSION_SET_COOKIE)).toEqual({
                 cookieValue: 's%3Asession-id.signature',
                 sid: 'session-id',
             });
@@ -971,21 +971,21 @@ describe('UnfurlService', () => {
 
         it('rejects a cookie without a session id', () => {
             expect(() =>
-                parseHeadlessSessionCookie('connect.sid=unsigned; Path=/'),
+                parseCaptureSessionCookie('connect.sid=unsigned; Path=/'),
             ).toThrow();
         });
 
         it('is httpOnly and secure only on https pages', () => {
             const session = { cookieValue: 'value', sid: 'sid' };
             expect(
-                buildHeadlessSessionCookie('https://app.example/x', session),
+                buildCaptureSessionCookie('https://app.example/x', session),
             ).toMatchObject({
                 domain: 'app.example',
                 httpOnly: true,
                 secure: true,
             });
             expect(
-                buildHeadlessSessionCookie('http://lightdash:8080/x', session),
+                buildCaptureSessionCookie('http://lightdash:8080/x', session),
             ).toMatchObject({ httpOnly: true, secure: false });
         });
     });
@@ -2034,7 +2034,7 @@ describe('UnfurlService', () => {
             expect(browser.close).toHaveBeenCalled();
         });
 
-        it('destroys the headless session when the capture fails', async () => {
+        it('destroys the capture session when the capture fails', async () => {
             const { service } = setup();
 
             await expect(

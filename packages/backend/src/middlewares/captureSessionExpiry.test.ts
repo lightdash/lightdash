@@ -1,10 +1,10 @@
 import { AuthorizationError } from '@lightdash/common';
 import type { NextFunction, Request, Response } from 'express';
-import { headlessSessionExpiryMiddleware } from './headlessSessionExpiry';
+import { captureSessionExpiryMiddleware } from './captureSessionExpiry';
 
 const run = (session: Record<string, unknown>) => {
     const next = vi.fn() as unknown as NextFunction;
-    headlessSessionExpiryMiddleware(
+    captureSessionExpiryMiddleware(
         { session } as unknown as Request,
         {} as Response,
         next,
@@ -12,11 +12,11 @@ const run = (session: Record<string, unknown>) => {
     return next;
 };
 
-describe('headlessSessionExpiryMiddleware', () => {
-    it('destroys an expired headless session and refuses the request', () => {
+describe('captureSessionExpiryMiddleware', () => {
+    it('destroys an expired capture session and refuses the request', () => {
         const destroy = vi.fn((cb: (err?: unknown) => void) => cb());
         const next = run({
-            headlessExpiresAt: Date.now() - 1,
+            captureExpiresAt: Date.now() - 1,
             cookie: {},
             destroy,
         });

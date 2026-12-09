@@ -19,7 +19,7 @@ import { lightdashConfig } from '../config/lightdashConfig';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
-import { headlessSessionExpiryMiddleware } from '../middlewares/headlessSessionExpiry';
+import { captureSessionExpiryMiddleware } from '../middlewares/captureSessionExpiry';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
@@ -201,7 +201,7 @@ const startApp = async (
             cookie: { maxAge: 24 * 60 * 60 * 1000, secure: secureCookies },
         }),
     );
-    app.use(headlessSessionExpiryMiddleware);
+    app.use(captureSessionExpiryMiddleware);
     app.use(passport.initialize());
     app.use(passport.session());
     app.use((req, _res, next) => {
@@ -349,8 +349,9 @@ describe('POST /api/v1/headless-browser/login', () => {
     beforeEach(async () => {
         originalConnectHeaders = lightdashConfig.headlessBrowser.connectHeaders;
         originalSessionMaxAgeMs =
-            lightdashConfig.headlessBrowser.sessionMaxAgeMs;
-        lightdashConfig.headlessBrowser.sessionMaxAgeMs = SESSION_MAX_AGE_MS;
+            lightdashConfig.headlessBrowser.captureSessionMaxAgeMs;
+        lightdashConfig.headlessBrowser.captureSessionMaxAgeMs =
+            SESSION_MAX_AGE_MS;
         lightdashConfig.headlessBrowser.connectHeaders = {
             Authorization: 'Bearer browser-token',
         };
@@ -362,7 +363,7 @@ describe('POST /api/v1/headless-browser/login', () => {
         vi.restoreAllMocks();
         server.close();
         lightdashConfig.headlessBrowser.connectHeaders = originalConnectHeaders;
-        lightdashConfig.headlessBrowser.sessionMaxAgeMs =
+        lightdashConfig.headlessBrowser.captureSessionMaxAgeMs =
             originalSessionMaxAgeMs;
     });
 
@@ -407,7 +408,7 @@ describe('POST /api/v1/headless-browser/login', () => {
                         );
                     },
                 );
-            const deadline = (await stored())!.headlessExpiresAt!;
+            const deadline = (await stored())!.captureExpiresAt!;
             expect(deadline).toBeGreaterThanOrEqual(
                 loggedInAt + SESSION_MAX_AGE_MS,
             );
@@ -440,11 +441,11 @@ describe('POST /api/v1/headless-browser/login', () => {
 
         const [first] = writes;
         expect(first.passport).toBeDefined();
-        expect(first.headlessExpiresAt).toBeGreaterThanOrEqual(
+        expect(first.captureExpiresAt).toBeGreaterThanOrEqual(
             loggedInAt + SESSION_MAX_AGE_MS,
         );
         expect(new Date(first.cookie.expires!).getTime()).toBe(
-            first.headlessExpiresAt,
+            first.captureExpiresAt,
         );
         expect(first.headlessServiceAccount?.userUuid).toBe(SA_USER_UUID);
     });
