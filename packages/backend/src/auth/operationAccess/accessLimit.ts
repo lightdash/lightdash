@@ -34,8 +34,14 @@ export type AccessRefusal = {
     subjectType: string;
 };
 
-export const logAccessRefusal = (refusal: AccessRefusal): void => {
-    Logger.warn('access_refusal', refusal);
+export const logAccessRefusal = (
+    refusal: AccessRefusal,
+    statusCode: number | null = null,
+): void => {
+    Logger.warn(
+        'access_refusal',
+        statusCode === null ? refusal : { ...refusal, statusCode },
+    );
 };
 
 export type AccessLimitPolicy = {

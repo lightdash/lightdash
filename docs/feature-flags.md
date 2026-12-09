@@ -736,11 +736,14 @@ operation it would refuse as `access_refusal`.
 
 Either way, the access limit refuses these operations:
 
-- starting another capture
+- starting another capture: exports, Send now, chart-image XLSX downloads
 - MCP requests
 - minting credentials or granting OAuth access
 - agent connections
 - approving agent connections or mobile sign-ins
+
+Everything else, including profile, email and password changes, is allowed
+when the flag is on.
 
 The flag resolves per organization with no handler. Set an organization
 override in Console, or set the instance default to cover every organization.

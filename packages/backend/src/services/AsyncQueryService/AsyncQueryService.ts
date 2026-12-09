@@ -259,6 +259,7 @@ import {
     fromSession,
     toSessionUser,
 } from '../../auth/account/account';
+import { refuseCapture } from '../../auth/operationAccess/accessLimit';
 import { destroyS3Body } from '../../clients/Aws/s3Streams';
 import { transformAndExportResults } from '../../clients/Aws/transformAndExportResults';
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
@@ -3502,6 +3503,8 @@ export class AsyncQueryService extends ProjectService {
     ) {
         const { account, ...payload } = args;
         assertIsAccountWithOrg(account);
+        if (payload.xlsxContent === XlsxExportContent.CHART_IMAGE)
+            refuseCapture(account.user.ability, 'export', 'ChartImageXlsx');
         const project = await this.projectModel.getSummary(payload.projectUuid);
         await this.assertAnalyticsProjectAccess(account, project);
         this.assertAnalyticsDownloadSupported(project, payload.type);

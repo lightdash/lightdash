@@ -301,6 +301,7 @@ describe.each([
                 toolName: null,
                 action: 'request',
                 subjectType: 'UnclassifiedRoute',
+                statusCode: 401,
             },
         ]);
     });

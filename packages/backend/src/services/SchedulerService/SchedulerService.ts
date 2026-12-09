@@ -66,6 +66,7 @@ import {
     SchedulerDashboardUpsertEvent,
     SchedulerUpsertEvent,
 } from '../../analytics/LightdashAnalytics';
+import { refuseCapture } from '../../auth/operationAccess/accessLimit';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { GoogleDriveClient } from '../../clients/Google/GoogleDriveClient';
 import { SlackClient } from '../../clients/Slack/SlackClient';
@@ -1974,6 +1975,7 @@ export class SchedulerService extends BaseService {
         if (!isUserWithOrg(user)) {
             throw new ForbiddenError('User is not part of an organization');
         }
+        refuseCapture(user.ability, 'create', 'ScheduledDeliverySend');
         if (!scheduler.name) {
             throw new ParameterError(
                 'You must give a name to this scheduled delivery',
@@ -2121,6 +2123,7 @@ export class SchedulerService extends BaseService {
         if (!isUserWithOrg(user)) {
             throw new ForbiddenError('User is not part of an organization');
         }
+        refuseCapture(user.ability, 'create', 'ScheduledDeliverySend');
 
         const {
             scheduler,

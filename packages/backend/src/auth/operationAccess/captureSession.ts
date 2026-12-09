@@ -179,7 +179,10 @@ export const createCaptureSessionMiddleware = ({
             req.account = mode === 'enforce' ? undefined : limited.account;
             res.on('finish', () => {
                 const failed = res.statusCode >= 400;
-                if (failed) refusals.forEach(logAccessRefusal);
+                if (failed)
+                    refusals.forEach((refusal) =>
+                        logAccessRefusal(refusal, res.statusCode),
+                    );
                 if (
                     (mode === 'enforce' && !failed) ||
                     capture.classified ||
@@ -187,17 +190,20 @@ export const createCaptureSessionMiddleware = ({
                     !req.originalUrl.startsWith('/api/')
                 )
                     return;
-                logAccessRefusal({
-                    credential: 'capture',
-                    mode,
-                    userUuid: limited.user.userUuid,
-                    organizationUuid: limited.user.organizationUuid ?? null,
-                    method: req.method,
-                    routeTemplate: routeTemplate(),
-                    toolName: null,
-                    action: 'request',
-                    subjectType: 'UnclassifiedRoute',
-                });
+                logAccessRefusal(
+                    {
+                        credential: 'capture',
+                        mode,
+                        userUuid: limited.user.userUuid,
+                        organizationUuid: limited.user.organizationUuid ?? null,
+                        method: req.method,
+                        routeTemplate: routeTemplate(),
+                        toolName: null,
+                        action: 'request',
+                        subjectType: 'UnclassifiedRoute',
+                    },
+                    res.statusCode,
+                );
             });
             next();
         } catch (error) {
