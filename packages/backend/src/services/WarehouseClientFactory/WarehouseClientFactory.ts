@@ -27,6 +27,7 @@ import {
 } from '@lightdash/common';
 import {
     ListedDatabasesPostgresWarehouseClient,
+    SshTransportPool,
     SshTunnel,
     type SshTunnelOptions,
     type WarehouseClientOptions,
@@ -215,6 +216,8 @@ export class WarehouseClientFactory {
     warehouseClients: Record<string, WarehouseClient> = {};
 
     readonly credentialResolvers: CredentialResolverRegistry;
+
+    private readonly sshTransports = new SshTransportPool();
 
     private readonly clientOptions = new WeakMap<
         object,
@@ -812,6 +815,9 @@ export class WarehouseClientFactory {
         );
         const bypassClientOptions =
             ref.kind === 'bypass' ? ref.clientOptions : undefined;
+        const allowsReuse =
+            ref.kind === 'binding' ||
+            (ref.kind === 'resolved' && ref.cachePolicy !== 'disabled');
         const { warehouseClient, sshTunnel, tunnelConnectMs } =
             await this.acquireUnscoped(
                 ref.projectUuid,
@@ -823,13 +829,9 @@ export class WarehouseClientFactory {
                     refusalScope,
                     warehouseConnectionUuid,
                     cacheEnabled:
-                        (materialization?.cacheable ?? true) &&
-                        ref.kind !== 'bypass' &&
-                        ref.kind !== 'compile' &&
-                        !(
-                            ref.kind === 'resolved' &&
-                            ref.cachePolicy === 'disabled'
-                        ),
+                        allowsReuse && (materialization?.cacheable ?? true),
+                    allowSshTransportReuse:
+                        allowsReuse && context.purpose === 'query',
                     resolverOptions: agentIdentityEnabled
                         ? {
                               ...materialization?.clientOptions,
@@ -979,6 +981,7 @@ export class WarehouseClientFactory {
         organizationUuid: string | null = null,
         {
             cacheEnabled,
+            allowSshTransportReuse = false,
             wrapConstructionErrors,
             compileGroup,
             clientOptions: requestedClientOptions,
@@ -988,6 +991,7 @@ export class WarehouseClientFactory {
             resolverOptions,
         }: {
             cacheEnabled: boolean;
+            allowSshTransportReuse?: boolean;
             wrapConstructionErrors: boolean;
             cacheKeyIdentity?: readonly (string | null)[];
             resolverOptions?: Partial<WarehouseClientOptions>;
@@ -1047,8 +1051,29 @@ export class WarehouseClientFactory {
             }
             const usedSshTunnel =
                 'useSshTunnel' in credentials && !!credentials.useSshTunnel;
+            const shareTransport =
+                usedSshTunnel &&
+                allowSshTransportReuse &&
+                this.releaseSshTunnelOnScopeExit &&
+                organizationUuid !== null &&
+                projectUuid !== null &&
+                (
+                    await this.featureFlagModel.get({
+                        user: { organizationUuid },
+                        featureFlagId: FeatureFlags.SshTunnelMultiplexing,
+                    })
+                ).enabled;
             const tunnelStart = performance.now();
-            const warehouseSshCredentials = await sshTunnel.connect();
+            const warehouseSshCredentials = await sshTunnel.connect(
+                shareTransport
+                    ? {
+                          pool: this.sshTransports,
+                          organizationUuid,
+                          projectUuid,
+                          warehouseConnectionUuid,
+                      }
+                    : undefined,
+            );
             const tunnelConnectMs = usedSshTunnel
                 ? performance.now() - tunnelStart
                 : null;

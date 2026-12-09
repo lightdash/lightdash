@@ -1,6 +1,6 @@
 # Warehouse client factory
 
-`WarehouseClientFactory.withWarehouseClient` acquires a warehouse client, runs a callback, and releases its SSH tunnel when the callback exits. Release runs after success and after failure. Clients that use SSH tunnels do not enter the client cache. Failed acquisition also releases the tunnel.
+`WarehouseClientFactory.withWarehouseClient` acquires a warehouse client, runs a callback, and closes its local SSH forwarding listener when the callback exits. Release runs after success and after failure. Clients that use SSH tunnels do not enter the client cache. Failed acquisition also releases the tunnel.
 
 ## Credential resolution
 
@@ -134,11 +134,36 @@ The identity tuple contains `ssh-tunnel-v1`, the organisation UUID, the key sour
 (`organizationKeyPair` or `copiedKey`), the SHA-256 public key digest, the SSH host,
 effective SSH port, SSH user, database host and database port. Absent fields use
 null; ports use strings and the SSH port defaults to 22. It contains no private
-key. Transport identity follows authentication identity, and SSH clients are not
-cached.
+key. Transport identity follows authentication identity. The factory builds a
+warehouse client for each tunneled operation.
 
-The factory still opens and closes each tunnel. The SSH resolver's disposal hook
-is a no-op. When a mode and transport compose, their options merge with transport
+### SSH multiplexing
+
+Enable `ssh-tunnel-multiplexing` in Console for the target organisation to pilot
+transport reuse. It defaults off in production and previews. Self-hosters can
+enable it with `LIGHTDASH_ENABLE_FEATURE_FLAGS`. The [standard flag precedence](feature-flags.md#resolution-and-precedence)
+applies. API and worker processes check the organisation at each eligible
+acquisition. Disabling the override returns subsequent queries to dedicated
+SSH connections without interrupting running queries.
+
+When enabled, each factory shares one authenticated SSH transport across eligible query scopes
+in its process. The pool matches the organisation, project, warehouse connection,
+bastion address and user, effective private-key fingerprint, and database host and port.
+Concurrent scopes share the first handshake. Each scope owns its loopback
+listener and authenticates to the database with its own warehouse credentials.
+Releasing a scope closes its listener and channels.
+
+The transport closes after 60 seconds idle. After 15 minutes new queries
+authenticate again while existing queries finish. Changing the effective SSH key
+in the connection selects a fresh transport immediately. If a key is removed
+only on the bastion, an already authenticated transport can admit new queries
+until that 15-minute window ends. A disconnected transport is
+evicted, and a failed handshake is returned to callers for one second before
+another attempt. Compile, connection tests, explicitly uncached and unscoped calls
+use a dedicated transport, as does the legacy scoped-release rollback path.
+
+The SSH resolver's disposal hook is a no-op. When a mode and transport compose,
+their options merge with transport
 options taking precedence, cacheability requires both, and disposal runs the
 transport before the mode. Disposal is idempotent and still runs the mode hook
 if the transport hook fails.

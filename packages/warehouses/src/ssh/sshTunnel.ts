@@ -1,4 +1,3 @@
-// Updates any configuration that includes host and port to include the ssh tunnel configuration
 import {
     assertUnreachable,
     CreateWarehouseCredentials,
@@ -7,362 +6,167 @@ import {
     SshTunnelStage,
     WarehouseTypes,
 } from '@lightdash/common';
-import * as crypto from 'crypto';
+import { once } from 'events';
 import * as net from 'net';
-import * as ssh2 from 'ssh2';
+import type { Client, ClientChannel } from 'ssh2';
 import {
-    classifySshClientError,
-    describeSshTunnelFailure,
-    SshClientError,
-    sshClientErrorMessage,
-} from './sshTunnelFailure';
+    openDedicatedSshTransport,
+    SshTunnelStageFailure,
+    type SshTransportConfig,
+    type SshTransportLease,
+    type SshTunnelSharing,
+} from './sshTransport';
+import { describeSshTunnelFailure } from './sshTunnelFailure';
 
-// The TCP connect is done here, not by ssh2, so a bastion that silently drops
-// packets fails as a tcp stage with ETIMEDOUT instead of ssh2's generic
-// handshake timeout. ssh2's ready timeout then only covers handshake and auth.
-const TCP_CONNECT_TIMEOUT_MS = 10000;
-const SSH_READY_TIMEOUT_MS = 15000;
-
-class SshTunnelStageFailure extends Error {
-    readonly stage: SshTunnelStage;
-
-    constructor(stage: SshTunnelStage, cause: string) {
-        super(cause);
-        this.name = 'SshTunnelStageFailure';
-        this.stage = stage;
-    }
-}
+export { SshTransportPool } from './sshTransport';
 
 class SSH2Tunnel {
-    private readonly id: string;
+    private readonly localTcpServer = net.createServer((socket) => {
+        void this.forward(socket);
+    });
 
-    private readonly sshConnectConfig: ssh2.ConnectConfig;
+    private readonly sockets = new Set<net.Socket>();
 
-    private readonly databaseHostOnRemote: string;
+    private readonly closed = new AbortController();
 
-    private readonly databasePortOnRemote: number;
+    private lease: SshTransportLease | null = null;
 
-    private sshClient: ssh2.Client;
+    constructor(
+        private readonly config: SshTransportConfig,
+        private readonly probeForwardOnConnect: boolean,
+    ) {}
 
-    private localTcpServer: net.Server;
+    private openChannel(
+        client: Client,
+        sourceHost: string,
+        sourcePort: number,
+    ): Promise<ClientChannel> {
+        return new Promise((resolve, reject) => {
+            client.forwardOut(
+                sourceHost,
+                sourcePort,
+                this.config.databaseHost,
+                this.config.databasePort,
+                (error, stream) => {
+                    if (error) reject(error);
+                    else resolve(stream);
+                },
+            );
+        });
+    }
 
-    private error: Error | undefined = undefined;
-
-    private tcpConnected = false;
-
-    private handshakeCompleted = false;
-
-    // Wall-clock (ms) when this tunnel was constructed. Used only for logging:
-    // how long a connection survived before it was closed / dropped / timed out.
-    private readonly openedAt: number = Date.now();
-
-    private readonly probeForwardOnConnect: boolean;
-
-    private readonly sshHost: string;
-
-    private readonly sshPort: number;
-
-    constructor(args: {
-        sshHost: string;
-        sshPort: number;
-        sshUser: string;
-        sshPrivateKey: string;
-        databaseHostOnRemote: string;
-        databasePortOnRemote: number;
-        probeForward: boolean;
-    }) {
-        this.id = crypto.randomBytes(8).toString('hex');
-        this.probeForwardOnConnect = args.probeForward;
-        this.sshHost = args.sshHost;
-        this.sshPort = args.sshPort;
-        this.databaseHostOnRemote = args.databaseHostOnRemote;
-        this.databasePortOnRemote = args.databasePortOnRemote;
-        this.sshConnectConfig = {
-            username: args.sshUser,
-            privateKey: args.sshPrivateKey,
-            host: args.sshHost,
-            port: args.sshPort,
-            readyTimeout: SSH_READY_TIMEOUT_MS,
-        };
-        this.sshClient = new ssh2.Client();
-        this.localTcpServer = net.createServer();
-
-        this.sshClient.on('error', (e: Error | undefined) => {
+    private async forward(socket: net.Socket) {
+        if (!this.lease || !socket.remoteAddress || !socket.remotePort) {
+            socket.destroy();
+            return;
+        }
+        const { transport } = this.lease;
+        this.sockets.add(socket);
+        socket.once('close', () => this.sockets.delete(socket));
+        socket.on('error', (error) => {
             console.error(
-                `SSH tunnel ${this.id} error from ssh client: ${
-                    e?.message || 'undefined'
-                }`,
+                `SSH tunnel ${transport.id} - local tcp server connection error: ${error.message}`,
             );
-            this.error = e;
-            this.close();
+            socket.destroy();
         });
-
-        this.localTcpServer.on('error', (e) => {
-            console.error(
-                `SSH tunnel ${this.id} error from local tcp server: ${e.message}`,
+        const openedAt = Date.now();
+        socket.setTimeout(5 * 60_000, () => {
+            console.warn(
+                `[ssh-tunnel] ${transport.id} local socket idle timeout after 5 minutes (elapsedSinceOpen=${Date.now() - openedAt}ms ` +
+                    `bytesFromClient=${socket.bytesRead} bytesToClient=${socket.bytesWritten}) - destroying pg<->tunnel socket`,
             );
-            this.error = e;
-            this.close();
+            socket.destroy();
         });
-
-        this.sshClient.on('close', () => {
-            console.log(`SSH tunnel ${this.id} closed by ssh client socket`);
-            this.localTcpServer.close();
-        });
-
-        this.sshClient.on('end', () => {
-            console.log(`SSH tunnel ${this.id} - ssh client received "end"`);
-        });
-
-        this.sshClient.on('handshake', () => {
-            this.handshakeCompleted = true;
-            console.log(`SSH tunnel ${this.id} - ssh client handshake success`);
-        });
-
-        this.localTcpServer.on('close', () => {
-            console.log(
-                `SSH tunnel ${this.id} closed by local tcp server disconnecting`,
-            );
-            this.sshClient.end();
-        });
-
-        this.localTcpServer.on('drop', () => {
-            console.log(
-                `SSH tunnel ${this.id} - local tcp server dropped connection due to maxConnections`,
-            );
-        });
-
-        this.localTcpServer.on('connection', (socket) => {
-            console.log(
-                `SSH tunnel ${this.id} - local tcp server received an incoming connection`,
-            );
-            if (this.error) {
-                console.error(
-                    `SSH tunnel ${this.id} - local tcp server received an incoming connection but has an error: ${this.error.message}`,
-                );
-                socket.destroy();
-                return;
-            }
-            socket.on('error', (e) => {
-                console.error(
-                    `SSH tunnel ${this.id} - local tcp server connection error: ${e.message}`,
-                );
-                this.error = e;
-                socket.destroy();
-            });
-            socket.setTimeout(60000 * 5, () => {
-                // A query that scanned without streaming rows back sends no
-                // bytes on this socket, so bytesToClient stays ~0 and
-                // elapsedSinceOpen ~= 5 minutes. Destroying the socket here is
-                // what surfaces to pg as "Connection terminated unexpectedly",
-                // so log elapsed + byte counts to make such drops measurable
-                // rather than inferred.
-                console.warn(
-                    `[ssh-tunnel] ${this.id} local socket idle timeout after ` +
-                        `5 minutes (elapsedSinceOpen=${Date.now() - this.openedAt}ms ` +
-                        `bytesFromClient=${socket.bytesRead} ` +
-                        `bytesToClient=${socket.bytesWritten}) - destroying ` +
-                        `pg<->tunnel socket`,
-                );
-                socket.destroy();
-            });
-            if (!socket.remoteAddress || !socket.remotePort) {
-                console.error(
-                    `SSH tunnel ${this.id} - local tcp server connection does not have remote address/port`,
-                );
-                this.error = new Error(
-                    'local tcp server connection does not have remote address/port',
-                );
-                socket.destroy();
-                return;
-            }
-            this.sshClient.forwardOut(
+        try {
+            const stream = await this.openChannel(
+                transport.client,
                 socket.remoteAddress,
                 socket.remotePort,
-                this.databaseHostOnRemote,
-                this.databasePortOnRemote,
-                (err, stream) => {
-                    if (err) {
-                        console.error(
-                            `SSH tunnel ${this.id} - ssh client forwardOut error: ${err.message}`,
-                        );
-                        this.error = err;
-                        socket.destroy();
-                        return;
-                    }
-                    if (socket.destroyed) {
-                        console.error(
-                            `SSH tunnel ${this.id} - local tcp server socket destroyed before ssh client forwardOut success`,
-                        );
-                        stream.close();
-                        return;
-                    }
-                    console.log(
-                        `SSH tunnel ${this.id} - ssh client forwardOut success`,
-                    );
-                    socket
-                        .on('error', () => {
-                            stream.close();
-                        })
-                        .on('close', () => {
-                            console.log(
-                                `SSH tunnel ${this.id} - local tcp server socket closed`,
-                            );
-                            stream.close();
-                        })
-                        .pipe(stream)
-                        .on('error', () => {
-                            console.error(
-                                `SSH tunnel ${this.id} - ssh client stream error`,
-                            );
-                            this.error = new Error('ssh client stream error');
-                            socket.end();
-                            this.close();
-                        })
-                        .on('close', () => {
-                            console.log(
-                                `SSH tunnel ${this.id} - ssh client stream closed`,
-                            );
-                            socket.end();
-                        })
-                        .pipe(socket);
-                },
             );
-        });
-    }
-
-    public close(onClose?: () => void) {
-        this.sshClient.end();
-        this.localTcpServer.close(onClose);
-    }
-
-    // Opens one forward to the database host and closes it straight away, so
-    // a bastion that cannot reach the database fails here as a "forward"
-    // stage instead of later as an opaque database error.
-    private probeForward(): Promise<void> {
-        return new Promise((resolve, reject) => {
-            this.sshClient.forwardOut(
-                '127.0.0.1',
-                0,
-                this.databaseHostOnRemote,
-                this.databasePortOnRemote,
-                (err, stream) => {
-                    if (err) {
-                        console.error(
-                            `SSH tunnel ${this.id} - forward probe to ${this.databaseHostOnRemote}:${this.databasePortOnRemote} failed: ${err.message}`,
-                        );
-                        reject(
-                            new SshTunnelStageFailure('forward', err.message),
-                        );
-                        return;
-                    }
-                    console.log(
-                        `SSH tunnel ${this.id} - forward probe to ${this.databaseHostOnRemote}:${this.databasePortOnRemote} succeeded`,
-                    );
-                    stream.close();
-                    resolve();
-                },
-            );
-        });
-    }
-
-    public async connect(): Promise<number> {
-        return new Promise((resolve, reject) => {
-            let settled = false;
-            const fail = (stage: SshTunnelStage, cause: string) => {
-                if (settled) return;
-                settled = true;
-                reject(new SshTunnelStageFailure(stage, cause));
-            };
-            if (this.error) {
-                fail('tcp', this.error.message);
+            if (socket.destroyed) {
+                stream.close();
                 return;
             }
-            this.localTcpServer.on('error', (e) => {
-                fail('forward', e.message);
-            });
-            this.sshClient.on('error', (e: SshClientError) => {
-                fail(
-                    classifySshClientError(e, {
-                        tcpConnected: this.tcpConnected,
-                        handshakeCompleted: this.handshakeCompleted,
-                    }),
-                    sshClientErrorMessage(e),
+            console.log(
+                `SSH tunnel ${transport.id} - ssh client forwardOut success`,
+            );
+            socket.once('close', () => stream.close());
+            stream.on('error', (error: Error) => {
+                console.error(
+                    `SSH tunnel ${transport.id} - ssh client stream error: ${error.message}`,
                 );
+                socket.destroy();
             });
+            stream.once('close', () => socket.end());
+            socket.pipe(stream).pipe(socket);
+        } catch (error) {
+            console.error(
+                `SSH tunnel ${transport.id} - ssh client forwardOut error: ${getErrorMessage(error)}`,
+            );
+            socket.destroy();
+        }
+    }
 
-            const sock = net.connect({
-                host: this.sshHost,
-                port: this.sshPort,
-            });
-            sock.setTimeout(TCP_CONNECT_TIMEOUT_MS);
-            const onConnectError = (e: SshClientError) => {
-                sock.destroy();
-                fail(
-                    classifySshClientError(e, {
-                        tcpConnected: false,
-                        handshakeCompleted: false,
-                    }),
-                    sshClientErrorMessage(e),
-                );
-            };
-            const onConnectTimeout = () => {
-                const e: SshClientError = Object.assign(
-                    new Error(
-                        `connect ETIMEDOUT ${this.sshHost}:${this.sshPort} after ${TCP_CONNECT_TIMEOUT_MS}ms`,
-                    ),
-                    { code: 'ETIMEDOUT' },
-                );
-                onConnectError(e);
-            };
-            sock.once('error', onConnectError);
-            sock.once('timeout', onConnectTimeout);
-            sock.once('connect', () => {
-                this.tcpConnected = true;
-                sock.setTimeout(0);
-                sock.off('error', onConnectError);
-                sock.off('timeout', onConnectTimeout);
-                console.log(
-                    `SSH tunnel ${this.id} - tcp connected to ${this.sshHost}:${this.sshPort}`,
-                );
-                this.sshClient.connect({ ...this.sshConnectConfig, sock });
-            });
+    close = () => {
+        this.closed.abort();
+        for (const socket of this.sockets) socket.destroy();
+        if (this.lease) {
+            this.lease.transport.closed.removeEventListener(
+                'abort',
+                this.close,
+            );
+            this.lease.release();
+            this.lease = null;
+        }
+    };
 
-            // When SSH Client has connected and the forward works - start
-            // listening on local tcp server
-            this.sshClient.on('ready', () => {
-                console.log(`SSH tunnel ${this.id} - ssh client ready`);
-                const probe = this.probeForwardOnConnect
-                    ? this.probeForward()
-                    : Promise.resolve();
-                probe
-                    .then(() => {
-                        this.localTcpServer.listen(0); // random port
-                    })
-                    .catch((e: unknown) => {
-                        this.close();
-                        if (e instanceof SshTunnelStageFailure) {
-                            fail(e.stage, e.message);
-                        } else {
-                            fail('forward', getErrorMessage(e));
-                        }
-                    });
+    async connect(sharing?: SshTunnelSharing): Promise<number> {
+        this.lease =
+            sharing && !this.probeForwardOnConnect
+                ? await sharing.pool.acquire(sharing, this.config)
+                : await openDedicatedSshTransport(this.config);
+        const { transport } = this.lease;
+        try {
+            if (transport.closed.aborted || this.closed.signal.aborted)
+                throw new Error('SSH connection closed before forwarding');
+            transport.closed.addEventListener('abort', this.close, {
+                once: true,
             });
-
-            // When local tcp server is listening - resolve
-            this.localTcpServer.on('listening', () => {
-                const address = this.localTcpServer.address();
-                if (address === null || typeof address === 'string') {
-                    fail('forward', 'local tcp server address has no port');
-                    return;
-                }
-                console.log(
-                    `SSH tunnel ${this.id} - local tcp server listening on ${address.port}`,
+            if (this.probeForwardOnConnect) {
+                const probe = await this.openChannel(
+                    transport.client,
+                    '127.0.0.1',
+                    0,
                 );
-                settled = true;
-                resolve(address.port);
+                probe.close();
+            }
+            this.closed.signal.throwIfAborted();
+            const listening = once(this.localTcpServer, 'listening', {
+                signal: this.closed.signal,
             });
-        });
+            this.localTcpServer.on('error', (error) => {
+                console.error(
+                    `SSH tunnel ${transport.id} error from local tcp server: ${error.message}`,
+                );
+                this.close();
+            });
+            this.localTcpServer.listen({
+                host: '127.0.0.1',
+                port: 0,
+                signal: this.closed.signal,
+            });
+            await listening;
+            const address = this.localTcpServer.address();
+            if (!address || typeof address === 'string')
+                throw new Error('Local TCP server has no port');
+            console.log(
+                `SSH tunnel ${transport.id} - local tcp server listening on ${address.port}`,
+            );
+            return address.port;
+        } catch (error) {
+            this.close();
+            throw new SshTunnelStageFailure('forward', getErrorMessage(error));
+        }
     }
 }
 
@@ -403,7 +207,7 @@ export class SshTunnel<T extends CreateWarehouseCredentials> {
         this.options = options;
     }
 
-    connect = async (): Promise<T> => {
+    connect = async (sharing?: SshTunnelSharing): Promise<T> => {
         const { type } = this.originalCredentials;
         switch (type) {
             case WarehouseTypes.POSTGRES:
@@ -415,22 +219,16 @@ export class SshTunnel<T extends CreateWarehouseCredentials> {
                         username: this.originalCredentials.sshTunnelUser || '',
                         privateKey:
                             this.originalCredentials.sshTunnelPrivateKey || '',
-                        reconnect: false,
+                        databaseHost: this.originalCredentials.host,
+                        databasePort: this.originalCredentials.port,
                     };
                     try {
-                        this.sshConnection = new SSH2Tunnel({
-                            sshHost: remoteHostConfig.host,
-                            sshPort: remoteHostConfig.port,
-                            sshUser: remoteHostConfig.username,
-                            sshPrivateKey: remoteHostConfig.privateKey,
-                            databaseHostOnRemote: this.originalCredentials.host,
-                            databasePortOnRemote: this.originalCredentials.port,
-                            probeForward: this.options.probeForward,
-                        });
-                        console.info(
-                            `Opening SSH tunnel to remote host: ${this.originalCredentials.host}:${this.originalCredentials.port}`,
+                        this.sshConnection = new SSH2Tunnel(
+                            remoteHostConfig,
+                            this.options.probeForward,
                         );
-                        this.localPort = await this.sshConnection.connect();
+                        this.localPort =
+                            await this.sshConnection.connect(sharing);
                         this.overrideCredentials = {
                             ...this.originalCredentials,
                             host: '127.0.0.1',

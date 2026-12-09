@@ -17,7 +17,7 @@ import {
     test,
     vi,
 } from 'vitest';
-import { SshTunnel } from './sshTunnel';
+import { SshTransportPool, SshTunnel } from './sshTunnel';
 
 const HOST = '127.0.0.1';
 const SSH_USER = 'tunnel-test';
@@ -109,6 +109,7 @@ describe('SshTunnel with a local SSH server', () => {
     let databaseConnections: number;
     let sshConnections: number;
     let openedChannels: number;
+    let refuseNextChannel: boolean;
     let endedClients: number;
     let sockets: Set<net.Socket>;
     let clients: Set<ssh2.Connection>;
@@ -134,6 +135,7 @@ describe('SshTunnel with a local SSH server', () => {
         databaseConnections = 0;
         sshConnections = 0;
         openedChannels = 0;
+        refuseNextChannel = false;
         endedClients = 0;
         sockets = new Set();
         clients = new Set();
@@ -179,7 +181,12 @@ describe('SshTunnel with a local SSH server', () => {
                 context.accept();
             });
             client.on('tcpip', (accept, reject, info) => {
-                if (info.destIP !== HOST || info.destPort !== databasePort) {
+                if (
+                    refuseNextChannel ||
+                    info.destIP !== HOST ||
+                    info.destPort !== databasePort
+                ) {
+                    refuseNextChannel = false;
                     reject();
                     return;
                 }
@@ -237,11 +244,158 @@ describe('SshTunnel with a local SSH server', () => {
         },
     ];
 
-    const createTunnel = (credentials: Credentials) => {
-        const tunnel = new SshTunnel(credentials, TUNNEL_OPTIONS);
+    const createTunnel = (
+        credentials: Credentials,
+        options = TUNNEL_OPTIONS,
+    ) => {
+        const tunnel = new SshTunnel(credentials, options);
         tunnels.push(tunnel);
         return tunnel;
     };
+
+    const sharing = (pool = new SshTransportPool()) => ({
+        pool,
+        organizationUuid: 'org-a',
+        projectUuid: 'project-a',
+        warehouseConnectionUuid: 'connection-a',
+    });
+
+    test.each(credentialCases)(
+        '$name multiplexes cold and warm queries while scoping listeners and database credentials',
+        async ({ credentials }) => {
+            const scope = sharing();
+            const first = createTunnel(credentials());
+            const second = createTunnel({
+                ...credentials(),
+                user: 'another-user',
+                password: 'another-password',
+            });
+            const [one, two] = await Promise.all([
+                first.connect(scope),
+                second.connect(scope),
+            ]);
+            expect(one.port).not.toBe(two.port);
+            expect(two).toMatchObject({
+                user: 'another-user',
+                password: 'another-password',
+            });
+            expect(
+                await Promise.all([readBanner(one.port), readBanner(two.port)]),
+            ).toEqual([BANNER, BANNER]);
+            expect(sshConnections).toBe(1);
+            await first.disconnect();
+            await expectPortRefused(one.port);
+            await expect(readBanner(two.port)).resolves.toBe(BANNER);
+            await second.disconnect();
+            const warm = await createTunnel(credentials()).connect(scope);
+            await expect(readBanner(warm.port)).resolves.toBe(BANNER);
+            expect(sshConnections).toBe(1);
+            expect(openedChannels).toBe(4);
+        },
+    );
+
+    test('expires only idle transports and reauthenticates after eviction', async () => {
+        const scope = sharing(new SshTransportPool(30));
+        const first = createTunnel(postgresCredentials());
+        const second = createTunnel(postgresCredentials());
+        await first.connect(scope);
+        const { port } = await second.connect(scope);
+        await first.disconnect();
+        await first.disconnect();
+        await expect(readBanner(port)).resolves.toBe(BANNER);
+        await second.disconnect();
+        await vi.waitFor(() => expect(clients.size).toBe(0), WAIT_OPTIONS);
+        await createTunnel(postgresCredentials()).connect(scope);
+        expect(sshConnections).toBe(2);
+    });
+
+    test('drains an aged transport without interrupting an active query scope', async () => {
+        const scope = sharing(new SshTransportPool(60_000, 0));
+        const first = createTunnel(postgresCredentials());
+        const { port } = await first.connect(scope);
+        const second = await createTunnel(postgresCredentials()).connect(scope);
+        expect(sshConnections).toBe(2);
+        await expect(readBanner(port)).resolves.toBe(BANNER);
+        await first.disconnect();
+        await expect(readBanner(second.port)).resolves.toBe(BANNER);
+        await vi.waitFor(() => expect(clients.size).toBe(1), WAIT_OPTIONS);
+    });
+
+    test('isolates tenants, project connections, and forwarding destinations', async () => {
+        const scope = sharing();
+        const credentials = postgresCredentials();
+        const refs = [
+            [scope, credentials],
+            [{ ...scope, organizationUuid: 'org-b' }, credentials],
+            [{ ...scope, projectUuid: 'project-b' }, credentials],
+            [
+                { ...scope, warehouseConnectionUuid: 'connection-b' },
+                credentials,
+            ],
+            [scope, { ...credentials, host: 'another-database' }],
+            [scope, { ...credentials, port: credentials.port + 1 }],
+        ] as const;
+        await Promise.all(
+            refs.map(([ref, creds]) => createTunnel(creds).connect(ref)),
+        );
+        expect(sshConnections).toBe(refs.length);
+    });
+
+    test('checks the effective SSH key and user, and coalesces failed handshakes', async () => {
+        const scope = sharing();
+        const credentials = postgresCredentials();
+        const good = await createTunnel(credentials).connect(scope);
+        const wrongKey = { ...credentials, sshTunnelPrivateKey: hostKey };
+        const failed = await Promise.allSettled([
+            createTunnel(wrongKey).connect(scope),
+            createTunnel(wrongKey).connect(scope),
+        ]);
+        expect(failed.map((result) => result.status)).toEqual([
+            'rejected',
+            'rejected',
+        ]);
+        await expect(
+            createTunnel(wrongKey).connect(scope),
+        ).rejects.toBeInstanceOf(SshTunnelError);
+        expect(sshConnections).toBe(2);
+        await expect(
+            createTunnel({
+                ...credentials,
+                sshTunnelUser: 'another-user',
+            }).connect(scope),
+        ).rejects.toBeInstanceOf(SshTunnelError);
+        expect(sshConnections).toBe(3);
+        await expect(readBanner(good.port)).resolves.toBe(BANNER);
+    });
+
+    test('recovers from a lost transport and keeps channel failures scoped', async () => {
+        const scope = sharing();
+        const first = await createTunnel(postgresCredentials()).connect(scope);
+        refuseNextChannel = true;
+        await expect(readBanner(first.port)).rejects.toThrow();
+        await expect(readBanner(first.port)).resolves.toBe(BANNER);
+        expect(sshConnections).toBe(1);
+        clients.forEach((client) => client.end());
+        await expectPortRefused(first.port);
+        const next = await createTunnel(postgresCredentials()).connect(scope);
+        await expect(readBanner(next.port)).resolves.toBe(BANNER);
+        expect(sshConnections).toBe(2);
+    });
+
+    test('a connection probe independently authenticates and tests the destination', async () => {
+        const scope = sharing();
+        await createTunnel(postgresCredentials()).connect(scope);
+        const probe = createTunnel(postgresCredentials(), {
+            ...TUNNEL_OPTIONS,
+            probeForward: true,
+        });
+        refuseNextChannel = true;
+        await expect(probe.connect(scope)).rejects.toBeInstanceOf(
+            SshTunnelError,
+        );
+        expect(sshConnections).toBe(2);
+        await vi.waitFor(() => expect(clients.size).toBe(1), WAIT_OPTIONS);
+    });
 
     test.each(credentialCases)(
         '$name returns local credentials without changing the originals',

@@ -8,6 +8,8 @@ import { LIVE_SOURCE_FEATURE_FLAGS } from '../utils/liveSourceIntegrations';
  * redeploy. Keep the reason next to each entry.
  */
 const PREVIEW_EXCLUDED_FEATURE_FLAGS: ReadonlySet<string> = new Set<string>([
+    // Exercise fresh SSH handshakes by default until an organization opts into sharing.
+    FeatureFlags.SshTunnelMultiplexing,
     // Blocks or degrades every page.
     FeatureFlags.OrganizationTrialBlock,
     FeatureFlags.OrganizationTrialWarning,

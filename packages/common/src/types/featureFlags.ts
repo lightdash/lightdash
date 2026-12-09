@@ -20,6 +20,9 @@ export enum FeatureFlags {
      */
     McpPatWithAgentIdentity = 'mcp-pat-with-agent-identity',
 
+    /** Share authenticated SSH transports between warehouse queries. Off by default, organization scope. */
+    SshTunnelMultiplexing = 'ssh-tunnel-multiplexing',
+
     MultiConnectionProjects = 'multi-connection-projects',
     /**
      * CLI previews inherit the parent's connection settings on a different

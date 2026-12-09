@@ -171,10 +171,10 @@ vi.mock('@lightdash/warehouses', async (importOriginal) => ({
         credentials: CreateWarehouseCredentials,
     ) {
         this.overrideCredentials = credentials;
-        this.connect = async () => {
+        this.connect = vi.fn(async () => {
             this.overrideCredentials = await connect(credentials);
             return this.overrideCredentials;
-        };
+        });
         this.disconnect = disconnect;
     }),
 }));
@@ -732,6 +732,7 @@ describe('WarehouseClientFactory', () => {
                 'org-uuid',
                 {
                     cacheEnabled: true,
+                    allowSshTransportReuse: true,
                     wrapConstructionErrors: false,
                     warehouseConnectionUuid: 'extra-uuid',
                     compileGroup: undefined,
@@ -5342,6 +5343,9 @@ describe('SSH transport materialisation', () => {
                 }),
                 undefined,
             );
+            expect(
+                vi.mocked(SshTunnel).mock.instances[0].connect,
+            ).toHaveBeenCalledWith(undefined);
             expect(sshKeyPairModel.find).toHaveBeenCalledTimes(2);
             expect(
                 projectModel.getWarehouseClientFromCredentials,
@@ -5413,6 +5417,19 @@ describe('identity-resolved credentials', () => {
                 },
             );
 
+            expect(featureFlagModel.get).toHaveBeenCalledWith({
+                user: { organizationUuid: 'org-uuid' },
+                featureFlagId: FeatureFlags.SshTunnelMultiplexing,
+            });
+            expect(
+                vi.mocked(SshTunnel).mock.instances[0].connect,
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    organizationUuid: 'org-uuid',
+                    projectUuid: 'project-uuid',
+                    warehouseConnectionUuid: null,
+                }),
+            );
             expect(SshTunnel).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({
                     host: credentials.host,

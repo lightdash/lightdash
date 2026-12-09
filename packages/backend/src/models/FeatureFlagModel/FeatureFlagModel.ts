@@ -28,6 +28,7 @@ const ORG_OVERRIDE_CONFLICT_TARGET =
 const ORGANIZATION_ONLY_FLAGS: ReadonlySet<string> = new Set([
     FeatureFlags.FastDuckdbReferences,
     FeatureFlags.MobileAppAccess,
+    FeatureFlags.SshTunnelMultiplexing,
     ...LIVE_SOURCE_FEATURE_FLAGS,
 ]);
 
