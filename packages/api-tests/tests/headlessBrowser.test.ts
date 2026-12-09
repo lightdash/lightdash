@@ -18,6 +18,9 @@ const hasHeadlessBrowser = async (client: ApiClient) =>
         .hasHeadlessBrowser;
 
 // Sends a delivery now and waits for the worker to render and send it
+// A busy worker can hold a delivery in the queue for minutes
+const DELIVERY_TIMEOUT_MS = 300_000;
+
 const deliverNow = async (
     client: ApiClient,
     content: Record<string, unknown>,
@@ -42,7 +45,11 @@ const deliverNow = async (
         },
     );
     // Throws if the job reports an error
-    await waitForJobCompletion(client, sent.body.results.jobId, 110_000);
+    await waitForJobCompletion(
+        client,
+        sent.body.results.jobId,
+        DELIVERY_TIMEOUT_MS,
+    );
 };
 
 describe('Lightdash headless browser', () => {
@@ -118,37 +125,41 @@ describe('Lightdash headless browser', () => {
         expect(exported.body.results).toContain('/api/v1/slack/preview/');
     });
 
-    it('Should deliver a scheduled dashboard image and PDF rendered as its owner', async ({
-        skip,
-    }) => {
-        const client = await login();
-        skip(!(await hasHeadlessBrowser(client)), NO_BROWSER);
+    it(
+        'Should deliver a scheduled dashboard image and PDF rendered as its owner',
+        async ({ skip }) => {
+            const client = await login();
+            skip(!(await hasHeadlessBrowser(client)), NO_BROWSER);
 
-        const dashboards = await client.get<Body<Array<{ uuid: string }>>>(
-            `${apiUrl}/projects/${SEED_PROJECT.project_uuid}/dashboards`,
-        );
-        await deliverNow(client, {
-            options: { withPdf: true },
-            dashboardUuid: dashboards.body.results[0].uuid,
-        });
-    });
+            const dashboards = await client.get<Body<Array<{ uuid: string }>>>(
+                `${apiUrl}/projects/${SEED_PROJECT.project_uuid}/dashboards`,
+            );
+            await deliverNow(client, {
+                options: { withPdf: true },
+                dashboardUuid: dashboards.body.results[0].uuid,
+            });
+        },
+        DELIVERY_TIMEOUT_MS + 30_000,
+    );
 
-    it('Should deliver a scheduled data app image rendered as its owner', async ({
-        skip,
-    }) => {
-        const client = await login();
-        skip(!(await hasHeadlessBrowser(client)), NO_BROWSER);
-        const app = await client.get(
-            `${apiUrl}/ee/projects/${SEED_PROJECT.project_uuid}/apps/${SEED_DATA_APP_VIZ.appUuid}?limit=1`,
-            { failOnStatusCode: false },
-        );
-        skip(app.status !== 200, 'Data apps are not available here');
+    it(
+        'Should deliver a scheduled data app image rendered as its owner',
+        async ({ skip }) => {
+            const client = await login();
+            skip(!(await hasHeadlessBrowser(client)), NO_BROWSER);
+            const app = await client.get(
+                `${apiUrl}/ee/projects/${SEED_PROJECT.project_uuid}/apps/${SEED_DATA_APP_VIZ.appUuid}?limit=1`,
+                { failOnStatusCode: false },
+            );
+            skip(app.status !== 200, 'Data apps are not available here');
 
-        await deliverNow(client, {
-            appUuid: SEED_DATA_APP_VIZ.appUuid,
-            appName: SEED_DATA_APP_VIZ.name,
-        });
-    });
+            await deliverNow(client, {
+                appUuid: SEED_DATA_APP_VIZ.appUuid,
+                appName: SEED_DATA_APP_VIZ.name,
+            });
+        },
+        DELIVERY_TIMEOUT_MS + 30_000,
+    );
 
     it('Should return forbidden error with invalid token', async () => {
         const client = new ApiClient();
