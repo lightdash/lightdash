@@ -177,6 +177,7 @@ describe('UnfurlService', () => {
         const pageContext = {
             addCookies: vi.fn().mockResolvedValue(undefined),
             newCDPSession: vi.fn().mockResolvedValue(cdpSession),
+            pages: vi.fn().mockReturnValue([]),
             on: vi.fn(),
             route: vi.fn().mockResolvedValue(undefined),
             routeWebSocket: vi.fn().mockResolvedValue(undefined),
@@ -884,6 +885,7 @@ describe('UnfurlService', () => {
                 addInitScript: vi.fn().mockResolvedValue(undefined),
                 context: vi.fn().mockReturnValue({
                     addCookies: vi.fn().mockResolvedValue(undefined),
+                    pages: vi.fn().mockReturnValue([]),
                     on: vi.fn(),
                     route: vi.fn().mockResolvedValue(undefined),
                     routeWebSocket: vi.fn().mockResolvedValue(undefined),
@@ -1785,6 +1787,7 @@ describe('UnfurlService', () => {
             const pageContext = {
                 addCookies: vi.fn().mockResolvedValue(undefined),
                 newCDPSession: vi.fn().mockResolvedValue(cdpSession),
+                pages: vi.fn().mockReturnValue([]),
                 on: vi.fn(),
                 route: vi.fn().mockResolvedValue(undefined),
                 routeWebSocket: vi.fn().mockResolvedValue(undefined),
@@ -2181,6 +2184,72 @@ describe('UnfurlService', () => {
                 ],
             ])('does not check %s', async (_name, urls) => {
                 const warn = await emitRequest(urls);
+
+                expect(ssrfMocks.validatePublicHttpUrl).not.toHaveBeenCalled();
+                expect(warn).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('websockets the route never saw', () => {
+            const emitWebSocket = async (url: string) => {
+                const { service, page } = setup();
+                page.evaluate.mockResolvedValue(validManifest);
+                const warn = vi.spyOn(
+                    (service as unknown as { logger: { warn: () => void } })
+                        .logger,
+                    'warn',
+                );
+
+                await service.captureAppDeliveryManifest({
+                    url: APP_URL,
+                    authUserUuid: 'user-uuid-1',
+                });
+
+                const registration = page.pageContext.on.mock.calls.find(
+                    ([event]) => event === 'page',
+                );
+                if (!registration) {
+                    throw new Error('Expected a browser page listener');
+                }
+                const openedPage = { on: vi.fn() };
+                registration[1](openedPage);
+                const [event, listener] = openedPage.on.mock.calls[0];
+                expect(event).toBe('websocket');
+                listener({ url: () => url });
+                await new Promise(process.nextTick);
+                return warn;
+            };
+
+            it('logs a websocket to a non-public destination', async () => {
+                ssrfMocks.validatePublicHttpUrl.mockRejectedValueOnce(
+                    new Error('non-public destination'),
+                );
+
+                const warn = await emitWebSocket('ws://127.0.0.1:3000/');
+
+                expect(ssrfMocks.validatePublicHttpUrl).toHaveBeenCalledWith(
+                    'ws://127.0.0.1:3000/',
+                    { allowedProtocols: ['ws:', 'wss:'] },
+                );
+                expect(warn).toHaveBeenCalledWith(
+                    'Headless browser websocket opened to non-public origin: ws://127.0.0.1:3000',
+                );
+            });
+
+            it('stays quiet for a websocket to a public destination', async () => {
+                ssrfMocks.validatePublicHttpUrl.mockResolvedValueOnce(
+                    new URL('wss://public.example.com/'),
+                );
+
+                const warn = await emitWebSocket('wss://public.example.com/');
+
+                expect(warn).not.toHaveBeenCalled();
+            });
+
+            it('does not check a websocket to the instance', async () => {
+                const warn = await emitWebSocket(
+                    'ws://headless-browser:8080/socket',
+                );
 
                 expect(ssrfMocks.validatePublicHttpUrl).not.toHaveBeenCalled();
                 expect(warn).not.toHaveBeenCalled();
