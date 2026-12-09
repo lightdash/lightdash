@@ -196,16 +196,38 @@ it.each([false, true])(
             });
             return { delay, ready, scheduled };
         });
+        // Pin only the timers the CLI's own code schedules. Node and dependency
+        // internals can reach the faked global setTimeout too, which on CI
+        // counted extra timers that were never the deploy's.
+        const scheduledByCli = () =>
+            (new Error().stack ?? '')
+                .split('\n')
+                .some(
+                    (frame) =>
+                        /[\\/]cli[\\/]src[\\/]/.test(frame) &&
+                        !frame.includes('.test.ts'),
+                );
+        const cliTimers = new Map<unknown, number>();
+        const pendingCliTimers = () =>
+            [...cliTimers.values()].filter((due) => due > Date.now()).length;
         const fakeSetTimeout = global.setTimeout;
+        const fakeClearTimeout = global.clearTimeout;
         vi.spyOn(global, 'setTimeout').mockImplementation(
             (callback, delay, ...args) => {
                 const timer = fakeSetTimeout(callback, delay, ...args);
-                backoffs
-                    .find((backoff) => backoff.delay === delay)
-                    ?.scheduled();
+                if (scheduledByCli()) {
+                    cliTimers.set(timer, Date.now() + (delay ?? 0));
+                    backoffs
+                        .find((backoff) => backoff.delay === delay)
+                        ?.scheduled();
+                }
                 return timer;
             },
         );
+        vi.spyOn(global, 'clearTimeout').mockImplementation((timer) => {
+            cliTimers.delete(timer);
+            fakeClearTimeout(timer);
+        });
         const began = Date.now();
         const result = deploy([compiledExplore], options).then(
             () => null,
@@ -215,7 +237,7 @@ it.each([false, true])(
             await previous;
             await server.waitForRequest(2 + index);
             await backoffs[index].ready;
-            expect(vi.getTimerCount()).toBe(1);
+            expect(pendingCliTimers()).toBe(1);
             expect(Date.now() - began).toBe([0, 500, 1500][index]);
             await vi.advanceTimersByTimeAsync(delay - 1);
             expect(server.requests.length).toBe(2 + index);
