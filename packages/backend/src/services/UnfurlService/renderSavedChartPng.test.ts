@@ -9,7 +9,7 @@ import {
     type ChartConfig,
 } from '@lightdash/common';
 import { createCanvas, loadImage } from 'canvas';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
     MAX_SAVED_CHART_PNG_ROWS,
     renderSavedChartPng,
@@ -63,6 +63,11 @@ const input: SavedChartPngInput = {
 };
 
 describe('renderSavedChartPng', () => {
+    beforeAll(() => {
+        // The first text measurement initializes the host's font catalog on fresh CI runners.
+        createCanvas(1, 1).getContext('2d').measureText('0');
+    });
+
     it.each([cartesian, pie])(
         'renders a $type chart in the supplied palette with the saved-chart inset',
         async (chartConfig) => {
