@@ -157,6 +157,7 @@ import {
 } from '../features/apps/hooks/useTrackedExternalRequests';
 import { getTemplate } from '../features/apps/templates';
 import {
+    resolveNewAppDesignUuid,
     toAppClarifyParams,
     toAppGeneratePayload,
     type AppBuildRequest,
@@ -975,8 +976,11 @@ const AppGenerate: FC = () => {
     // have applied anyway. Existing apps use the latest version's design
     // snapshot and send explicit changes as style-only iterations.
     // `null` means "no theme" (the Lightdash default styling).
-    const { data: orgThemes = [], isFetched: hasFetchedOrgThemes } =
-        useOrganizationDesigns();
+    const {
+        data: orgThemes = [],
+        isSuccess: hasLoadedOrgThemes,
+        isError: orgThemesUnavailable,
+    } = useOrganizationDesigns();
     const [themeOverride, setThemeOverride] = useState<
         string | null | undefined
     >(undefined);
@@ -984,6 +988,14 @@ const AppGenerate: FC = () => {
         orgThemes.find((t) => t.isDefault)?.designUuid ?? null;
     const selectedThemeUuid: string | null =
         themeOverride !== undefined ? themeOverride : orgDefaultThemeUuid;
+    // What a first build sends. Authors who cannot list themes (org members
+    // with a project role get a 403) send nothing, so the backend applies
+    // the organization default instead of reading `null` as "no theme".
+    const newAppDesignUuid = resolveNewAppDesignUuid({
+        pickedThemeUuid: themeOverride,
+        hasLoadedThemes: hasLoadedOrgThemes,
+        orgDefaultThemeUuid,
+    });
     const effectiveThemeChipOverride =
         themeChipOverride &&
         (themeChipOverride.appUuid === null ||
@@ -1086,7 +1098,7 @@ const AppGenerate: FC = () => {
     const hasThemeChipSource = isNewApp
         ? currentThemeUuid !== null ||
           themeOverride === null ||
-          (themeOverride === undefined && hasFetchedOrgThemes)
+          (themeOverride === undefined && hasLoadedOrgThemes)
         : effectiveThemeChipOverride !== undefined || latestVersion !== null;
     const latestVersionDesign = latestVersion?.resources?.design ?? null;
     const latestVersionThemeName =
@@ -1966,10 +1978,12 @@ const AppGenerate: FC = () => {
             // the generate request both use the same app-scoped S3 path.
             const isFirstBuild = !activeAppUuid;
             const targetAppUuid = activeAppUuid ?? uuid4();
-            if (isFirstBuild) {
+            // With the theme left to the backend there is nothing to show
+            // until the first version reports the theme it was built with.
+            if (isFirstBuild && newAppDesignUuid !== undefined) {
                 setThemeChipOverride({
                     appUuid: targetAppUuid,
-                    designUuid: selectedThemeUuid,
+                    designUuid: newAppDesignUuid,
                 });
             }
 
@@ -2117,7 +2131,7 @@ const AppGenerate: FC = () => {
                     externalConnections,
                     spaceUuid: targetSpaceUuid,
                     modelRequest,
-                    designUuid: selectedThemeUuid,
+                    designUuid: newAppDesignUuid,
                 });
             }
         } finally {
@@ -3333,21 +3347,28 @@ const AppGenerate: FC = () => {
                                                         my="auto"
                                                     />
                                                 )}
-                                                {newAppLanding && (
-                                                    <ThemePicker
-                                                        compact
-                                                        value={currentThemeUuid}
-                                                        onChange={
-                                                            handleThemeChange
-                                                        }
-                                                        fallbackLabel={
-                                                            currentThemeUuid &&
-                                                            displayThemeName
-                                                                ? displayThemeName
-                                                                : undefined
-                                                        }
-                                                    />
-                                                )}
+                                                {/* Hidden when themes cannot be
+                                                    listed: the picker would read
+                                                    "no theme" while the build
+                                                    inherits the org default. */}
+                                                {newAppLanding &&
+                                                    !orgThemesUnavailable && (
+                                                        <ThemePicker
+                                                            compact
+                                                            value={
+                                                                currentThemeUuid
+                                                            }
+                                                            onChange={
+                                                                handleThemeChange
+                                                            }
+                                                            fallbackLabel={
+                                                                currentThemeUuid &&
+                                                                displayThemeName
+                                                                    ? displayThemeName
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    )}
                                                 {newAppLanding &&
                                                     selectedTemplate !==
                                                         null && (
