@@ -29,6 +29,7 @@ import express from 'express';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
+    allowApiKeyAuthenticationIfPresent,
     isAuthenticated,
     unauthorisedInDemo,
 } from './authentication';
@@ -164,6 +165,12 @@ export class OrganizationBrandController extends BaseController {
      * @param req express request
      */
     @Hidden()
+    @Middlewares([
+        allowApiKeyAuthenticationIfPresent,
+        requireOperationAccess(
+            'OrganizationBrandController.getOrganizationBrandFavicon',
+        ),
+    ])
     @Get('/brand/favicon')
     @OperationId('GetOrganizationBrandFavicon')
     async getOrganizationBrandFavicon(

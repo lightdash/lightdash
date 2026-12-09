@@ -29,8 +29,12 @@ const routerMounts: readonly [RegExp, string][] = [
 export const getRouteTemplate = (
     baseUrl: string,
     route: { path?: unknown } | undefined,
-): string | null =>
-    typeof route?.path === 'string' ? `${baseUrl}${route.path}` : null;
+): string | null => {
+    const paths = Array.isArray(route?.path) ? route.path : [route?.path];
+    return paths.every((path) => typeof path === 'string')
+        ? paths.map((path) => `${baseUrl}${path}`).join('|')
+        : null;
+};
 
 export const resolveRouteOperation = (req: Request): string | null => {
     const route = req.route as

@@ -237,11 +237,6 @@ describe.each([
         ).toBe(403);
         expect(refusals()).toEqual([
             expect.objectContaining({
-                routeTemplate: '/api/v1/dashboards/:dashboardUuid',
-                action: 'update',
-                subjectType: 'Dashboard',
-            }),
-            expect.objectContaining({
                 credential: 'capture',
                 mode: 'enforce',
                 routeTemplate: '/api/v1/dashboards/:dashboardUuid/favorite',

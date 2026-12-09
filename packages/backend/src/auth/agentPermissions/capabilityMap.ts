@@ -1399,6 +1399,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationBrandController.getOrganizationBrandLogo': [
         AgentCapability.ReadDiscover,
     ],
+    'OrganizationBrandController.getOrganizationBrandFavicon': [
+        AgentCapability.ReadDiscover,
+    ],
     'OrganizationController.getOrganizationMemberByEmail': [
         AgentCapability.ReadDiscover,
     ],

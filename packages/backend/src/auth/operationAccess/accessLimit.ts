@@ -20,9 +20,28 @@ import {
 
 export type Enforcement = 'log' | 'enforce';
 
+export type AccessRefusal = {
+    credential: AccessLimitGrant['credential'];
+    mode: Enforcement;
+    clientId?: string | null;
+    scopes?: string[];
+    userUuid: string | null;
+    organizationUuid: string | null;
+    method: string | null;
+    routeTemplate: string | null;
+    toolName: string | null;
+    action: string;
+    subjectType: string;
+};
+
+export const logAccessRefusal = (refusal: AccessRefusal): void => {
+    Logger.warn('access_refusal', refusal);
+};
+
 export type AccessLimitPolicy = {
     mode: Enforcement;
     getRequest: () => { method: string | null; routeTemplate: string | null };
+    report?: (refusal: AccessRefusal) => void;
 };
 
 /** What an access limit allows, by credential. */
@@ -175,7 +194,7 @@ export const limitAbility = (
             user?: OAuthRecordUser;
         },
 ): MemberAbility => {
-    const { mode, user, getRequest } = options;
+    const { mode, user, getRequest, report = logAccessRefusal } = options;
     const grant = copyGrant(options);
     const recorded = new Set<string>();
     const limit: AccessLimit = {
@@ -186,7 +205,7 @@ export const limitAbility = (
             if (recorded.has(key)) return;
             recorded.add(key);
             const { method, routeTemplate } = getRequest();
-            Logger.warn('access_refusal', {
+            report({
                 credential: grant.credential,
                 mode,
                 ...(grant.credential === 'oauth' && {

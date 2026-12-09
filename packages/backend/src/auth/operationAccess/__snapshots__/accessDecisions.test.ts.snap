@@ -381,6 +381,7 @@ exports[`guarded operations by account kind and scope 1`] = `
     "OrgLiveIntegrationsController.getEnabledLiveIntegrations": ". | ..... .. . S....S.. L....L.. .. .. | .... .. . S....S.. L....L.. .. ..",
     "OrganizationAgentIdentityController.getSettings": ". | ..... .. . S....S.. L....L.. .. .. | .... .. . S....S.. L....L.. .. ..",
     "OrganizationBrandController.getOrganizationBrand": ". | ..... .. . S....S.. L....L.. .. .. | .... .. . S....S.. L....L.. .. ..",
+    "OrganizationBrandController.getOrganizationBrandFavicon": ". | ..... .. . S....S.. L....L.. .. .. | .... .. . S....S.. L....L.. .. ..",
     "OrganizationBrandController.getOrganizationBrandLogo": ". | ..... .. . S....S.. L....L.. .. .. | .... .. . S....S.. L....L.. .. ..",
     "OrganizationController.createOrganization": ". | ..... SS . SSS..SS. LLL..LL. SS LL | .... SS . SSS..SS. LLL..LL. SS LL",
     "OrganizationController.createProject": ". | ..... SS . SSS..SS. LLL..LL. SS LL | .... SS . SSS..SS. LLL..LL. SS LL",

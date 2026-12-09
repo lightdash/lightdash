@@ -59,6 +59,7 @@ export const GUARDED_OPERATIONS = {
     'OrgLiveIntegrationsController.getEnabledLiveIntegrations': 'read',
     'OrganizationBrandController.getOrganizationBrand': 'read',
     'OrganizationBrandController.getOrganizationBrandLogo': 'read',
+    'OrganizationBrandController.getOrganizationBrandFavicon': 'read',
     'OrganizationController.createOrganization': 'write',
     'OrganizationController.getProjects': 'read',
     'OrganizationController.getUserSchedulersSummary': 'read',

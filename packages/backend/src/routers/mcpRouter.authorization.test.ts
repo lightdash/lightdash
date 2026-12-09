@@ -38,7 +38,10 @@ import mcpRouter, {
     extractMcpProjectUuid,
 } from './mcpRouter';
 
-vi.mock('../auth/operationAccess/accessLimit', () => ({
+vi.mock('../auth/operationAccess/accessLimit', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('../auth/operationAccess/accessLimit')
+    >()),
     getAccessLimit: vi.fn().mockReturnValue(null),
 }));
 

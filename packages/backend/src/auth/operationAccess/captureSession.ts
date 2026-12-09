@@ -9,14 +9,15 @@ import {
 } from '@lightdash/common';
 import { type Request, type RequestHandler } from 'express';
 import type { SessionData } from 'express-session';
-import Logger from '../../logging/logger';
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { fromServiceAccount, fromSession } from '../account/account';
 import {
     ACCESS_LIMIT_REFUSAL,
     AccessLimitPolicy,
+    AccessRefusal,
     Enforcement,
     limitAbility,
+    logAccessRefusal,
 } from './accessLimit';
 import { getRouteTemplate } from './routeOperation';
 
@@ -156,12 +157,18 @@ export const createCaptureSessionMiddleware = ({
                 account.organization.organizationUuid,
             );
             const routeTemplate = trackRouteTemplate(req);
+            // Reads probe write rights, so under enforce only a failed request's refusals count
+            const refusals: AccessRefusal[] = [];
             const limited = limitCaptureSession(req.user, account, {
                 mode,
                 getRequest: () => ({
                     method: req.method,
                     routeTemplate: routeTemplate(),
                 }),
+                report:
+                    mode === 'enforce'
+                        ? (refusal) => refusals.push(refusal)
+                        : logAccessRefusal,
             });
             const capture: CaptureRequest = {
                 classified: false,
@@ -171,13 +178,14 @@ export const createCaptureSessionMiddleware = ({
             req.user = mode === 'enforce' ? undefined : limited.user;
             req.account = mode === 'enforce' ? undefined : limited.account;
             res.on('finish', () => {
+                if (res.statusCode >= 400) refusals.forEach(logAccessRefusal);
                 if (
                     capture.classified ||
                     routeTemplate() === null ||
                     !req.originalUrl.startsWith('/api/')
                 )
                     return;
-                Logger.warn('access_refusal', {
+                logAccessRefusal({
                     credential: 'capture',
                     mode,
                     userUuid: limited.user.userUuid,
