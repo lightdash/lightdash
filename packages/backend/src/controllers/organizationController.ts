@@ -58,7 +58,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
@@ -79,7 +79,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('OrganizationController.getOrganization'),
+        requireOperationAccess('OrganizationController.getOrganization'),
     ])
     @Get()
     @OperationId('GetMyOrganization')
@@ -105,7 +105,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('OrganizationController.createOrganization'),
+        requireOperationAccess('OrganizationController.createOrganization'),
     ])
     @Put()
     @OperationId('CreateOrganization')
@@ -199,7 +199,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('OrganizationController.getProjects'),
+        requireOperationAccess('OrganizationController.getProjects'),
     ])
     @Get('/projects')
     @OperationId('ListOrganizationProjects')
@@ -405,7 +405,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationController.getUserSchedulersSummary',
         ),
     ])
@@ -467,7 +467,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationController.getUserDashboardsSummary',
         ),
     ])
@@ -498,9 +498,7 @@ export class OrganizationController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
-            'OrganizationController.reassignUserDashboards',
-        ),
+        requireOperationAccess('OrganizationController.reassignUserDashboards'),
     ])
     @Patch('/user/{userUuid}/reassign-dashboards')
     @OperationId('ReassignUserDashboards')
@@ -606,7 +604,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationController.listGroupsInOrganization',
         ),
     ])
@@ -681,7 +679,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('OrganizationController.getColorPalettes'),
+        requireOperationAccess('OrganizationController.getColorPalettes'),
     ])
     @Get('/color-palettes')
     @OperationId('ListColorPalettes')
@@ -789,7 +787,7 @@ export class OrganizationController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('OrganizationController.createProject'),
+        requireOperationAccess('OrganizationController.createProject'),
     ])
     @Post('/projects')
     @OperationId('CreateProject')
@@ -878,7 +876,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('OrganizationController.getLearnAccess'),
+        requireOperationAccess('OrganizationController.getLearnAccess'),
     ])
     @Get('/training-project/access')
     @OperationId('GetLearnAccess')
@@ -902,7 +900,7 @@ export class OrganizationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationController.getImpersonationSettings',
         ),
     ])

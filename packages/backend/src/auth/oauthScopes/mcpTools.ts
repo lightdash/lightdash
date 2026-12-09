@@ -1,7 +1,8 @@
 import { ForbiddenError, type MemberAbility } from '@lightdash/common';
-import { getOAuthScopeContext } from './scopedAbility';
+import { getAccessLimit } from '../operationAccess/accessLimit';
+import { type OperationAccess } from '../operationAccess/classification';
 
-export const MCP_TOOL_SCOPE_MAP: Readonly<Record<string, 'read' | 'write'>> = {
+export const MCP_TOOL_SCOPE_MAP: Readonly<Record<string, OperationAccess>> = {
     connect_agent: 'read',
     get_lightdash_version: 'read',
     generate_hashes: 'read',
@@ -58,14 +59,14 @@ export const assertOAuthMcpToolAllowed = (
     ability: MemberAbility,
     toolName: string,
 ): void => {
-    const context = getOAuthScopeContext(ability);
-    if (context === null || isMcpToolAllowed(context.scopes, toolName)) return;
-    context.record(
+    const limit = getAccessLimit(ability);
+    if (limit === null || isMcpToolAllowed(limit.scopes, toolName)) return;
+    limit.record(
         'call',
         'McpTool',
         Object.hasOwn(MCP_TOOL_SCOPE_MAP, toolName) ? toolName : '[unknown]',
     );
-    if (context.mode === 'enforce') {
+    if (limit.mode === 'enforce') {
         throw new ForbiddenError('OAuth scope does not allow this MCP tool');
     }
 };

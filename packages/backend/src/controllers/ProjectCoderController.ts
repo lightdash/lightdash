@@ -88,7 +88,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { BaseController } from './baseController';
 import {
     CODE_READ_MIDDLEWARES,
@@ -487,7 +487,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.rebaseContentDraft'),
+        requireOperationAccess('ProjectCoderController.rebaseContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/rebase')
@@ -562,7 +562,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.reopenContentDraft'),
+        requireOperationAccess('ProjectCoderController.reopenContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/reopen')

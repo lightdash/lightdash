@@ -1,16 +1,13 @@
 import { type Request, type RequestHandler } from 'express';
 import { validate as isUuid } from 'uuid';
 import { AGENT_CONNECTION_OWNER_OPERATIONS } from '../agentConnectionGrants/operationContracts';
-import { OAUTH_CASL_CHECKED_ROUTES } from './caslCheckedRoutes';
-import {
-    getOAuthScopeOperation,
-    OAUTH_UNCHECKED_OPERATIONS,
-} from './unchecked';
+import { CASL_CHECKED_ROUTES } from './caslCheckedRoutes';
+import { getGuardedOperation, GUARDED_OPERATIONS } from './guardedOperations';
 
 const operations = new Set([
     ...AGENT_CONNECTION_OWNER_OPERATIONS,
-    ...OAUTH_CASL_CHECKED_ROUTES,
-    ...Object.keys(OAUTH_UNCHECKED_OPERATIONS),
+    ...CASL_CHECKED_ROUTES,
+    ...Object.keys(GUARDED_OPERATIONS),
 ]);
 const controllerOperations = new Map(
     [...operations]
@@ -28,7 +25,7 @@ const routerMounts: readonly [RegExp, string][] = [
     [/^\/api\/v1\/ee\/chart-registry$/, 'chartRegistryAssetRouter'],
 ];
 
-export const resolveOAuthRouteOperation = (req: Request): string | null => {
+export const resolveRouteOperation = (req: Request): string | null => {
     const route = req.route as
         | {
               path?: unknown;
@@ -44,7 +41,7 @@ export const resolveOAuthRouteOperation = (req: Request): string | null => {
         return controllerOperations.get(terminalHandler.name) ?? null;
     }
     const guardedOperation = handlers
-        .map(getOAuthScopeOperation)
+        .map(getGuardedOperation)
         .find((operation) => operation !== null);
     if (guardedOperation) return guardedOperation;
     const router = routerMounts.find(([mount]) => mount.test(req.baseUrl))?.[1];
@@ -53,12 +50,12 @@ export const resolveOAuthRouteOperation = (req: Request): string | null => {
     return operations.has(operation) ? operation : null;
 };
 
-export interface OAuthRouteResource {
+export interface RouteResource {
     type: 'dashboard' | 'saved_chart' | 'space' | 'query';
     uuid: string;
 }
 
-const resourceParameters: readonly [string, OAuthRouteResource['type']][] = [
+const resourceParameters: readonly [string, RouteResource['type']][] = [
     ['dashboardUuid', 'dashboard'],
     ['dashboardUuidOrSlug', 'dashboard'],
     ['chartUuid', 'saved_chart'],
@@ -68,9 +65,7 @@ const resourceParameters: readonly [string, OAuthRouteResource['type']][] = [
     ['queryUuid', 'query'],
 ];
 
-export const getOAuthRouteResource = (
-    req: Request,
-): OAuthRouteResource | null => {
+export const getRouteResource = (req: Request): RouteResource | null => {
     for (const [parameter, type] of resourceParameters) {
         const uuid = req.params[parameter];
         if (typeof uuid === 'string' && isUuid(uuid)) return { type, uuid };

@@ -8,7 +8,7 @@ import {
 } from '@lightdash/common';
 import express, { type Router } from 'express';
 import path from 'path';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -132,7 +132,7 @@ projectRouter.get(
 projectRouter.post(
     '/field/:fieldId/search',
     allowApiKeyAuthentication,
-    requireOAuthScopeOperation('projectRouter POST /field/:fieldId/search'),
+    requireOperationAccess('projectRouter POST /field/:fieldId/search'),
     isAuthenticated,
     async (req, res, next) => {
         try {
@@ -204,7 +204,7 @@ projectRouter.post(
 projectRouter.patch(
     '/saved',
     allowApiKeyAuthentication,
-    requireOAuthScopeOperation('projectRouter PATCH /saved'),
+    requireOperationAccess('projectRouter PATCH /saved'),
     isAuthenticated,
     unauthorisedInDemo,
     async (req, res, next) => {

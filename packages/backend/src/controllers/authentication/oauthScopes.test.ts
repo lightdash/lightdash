@@ -282,21 +282,19 @@ describe.each([
                     scopedAllowed ? 0 : 1,
                 );
                 if (!scopedAllowed) {
-                    expect(Logger.warn).toHaveBeenCalledWith(
-                        'oauth_scope_refusal',
-                        {
-                            mode: 'enforce',
-                            clientId: 'client',
-                            scopes,
-                            userUuid: user.userUuid,
-                            organizationUuid: user.organizationUuid,
-                            method: operation.method,
-                            routeTemplate: operation.path,
-                            toolName: null,
-                            action: operation.action,
-                            subjectType: operation.subjectType,
-                        },
-                    );
+                    expect(Logger.warn).toHaveBeenCalledWith('access_refusal', {
+                        credential: 'oauth',
+                        mode: 'enforce',
+                        clientId: 'client',
+                        scopes,
+                        userUuid: user.userUuid,
+                        organizationUuid: user.organizationUuid,
+                        method: operation.method,
+                        routeTemplate: operation.path,
+                        toolName: null,
+                        action: operation.action,
+                        subjectType: operation.subjectType,
+                    });
                 }
                 expect(user.ability.can('manage', 'Organization')).toBe(true);
                 expect(getFlag).not.toHaveBeenCalled();

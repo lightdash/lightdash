@@ -5,7 +5,7 @@ import {
     OnboardingStatus,
 } from '@lightdash/common';
 import express, { type Router } from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -18,7 +18,7 @@ organizationRouter.get(
     '/access',
     allowApiKeyAuthentication,
     isAuthenticated,
-    requireOAuthScopeOperation('organizationRouter.getOrganizationAccess'),
+    requireOperationAccess('organizationRouter.getOrganizationAccess'),
     async (req, res, next) => {
         try {
             const results = await req.services
@@ -38,7 +38,7 @@ organizationRouter.get(
 organizationRouter.post(
     '/projects/precompiled',
     allowApiKeyAuthentication,
-    requireOAuthScopeOperation('organizationRouter POST /projects/precompiled'),
+    requireOperationAccess('organizationRouter POST /projects/precompiled'),
     isAuthenticated,
     unauthorisedInDemo,
     async (req, res, next) =>
@@ -62,7 +62,7 @@ organizationRouter.get(
     '/jobs/create-project/active',
     allowApiKeyAuthentication,
     isAuthenticated,
-    requireOAuthScopeOperation('organizationRouter.getActiveCreateProjectJob'),
+    requireOperationAccess('organizationRouter.getActiveCreateProjectJob'),
     async (req, res, next) => {
         try {
             const results = await req.services
@@ -101,7 +101,7 @@ organizationRouter.get(
     '/onboardingStatus',
     allowApiKeyAuthentication,
     isAuthenticated,
-    requireOAuthScopeOperation('organizationRouter.getOnboarding'),
+    requireOperationAccess('organizationRouter.getOnboarding'),
     async (req, res, next) => {
         try {
             const onboarding = await req.services
@@ -124,7 +124,7 @@ organizationRouter.post(
     '/onboardingStatus/shownSuccess',
     allowApiKeyAuthentication,
     isAuthenticated,
-    requireOAuthScopeOperation('organizationRouter.setOnboardingSuccessDate'),
+    requireOperationAccess('organizationRouter.setOnboardingSuccessDate'),
     async (req, res, next) => {
         try {
             await req.services

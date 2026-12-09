@@ -16,7 +16,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -36,7 +36,7 @@ export class UserNotificationPreferencesController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'UserNotificationPreferencesController.getPreferences',
         ),
     ])
@@ -62,7 +62,7 @@ export class UserNotificationPreferencesController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'UserNotificationPreferencesController.updatePreference',
         ),
         rejectNullBoolean('enabled'),

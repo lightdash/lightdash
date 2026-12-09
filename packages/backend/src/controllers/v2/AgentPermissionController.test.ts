@@ -9,7 +9,7 @@ import {
 } from '@lightdash/common';
 import { type Request } from 'express';
 import { buildAccount } from '../../auth/account/account.mock';
-import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import { AgentPermissionService } from '../../services/AgentPermissionService/AgentPermissionService';
 import {
     agentExecutionContext,
@@ -113,7 +113,8 @@ test.each(operations)(
     'rejects an OAuth scope context on a session account',
     async (operation) => {
         const { controller, req, account } = setup();
-        account.user.ability = createOAuthScopedAbility(account.user.ability, {
+        account.user.ability = limitAbility(account.user.ability, {
+            credential: 'oauth',
             scopes: ['write'],
             clientId: 'client',
             mode: 'log',

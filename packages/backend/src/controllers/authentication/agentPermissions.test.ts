@@ -22,7 +22,7 @@ import passport from 'passport';
 import { fromServiceAccount, fromSession } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
 import { grantFixture } from '../../auth/agentConnectionGrants/grant.mock';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import { errorHandler } from '../../errors';
@@ -304,7 +304,7 @@ describe.each([
         });
         request.route.stack = [
             {
-                handle: requireOAuthScopeOperation(
+                handle: requireOperationAccess(
                     'DeployController.addDeployBatch',
                 ),
             },
@@ -530,9 +530,7 @@ describe.each([
             operation: 'anonymous',
         });
         request.route.stack.unshift({
-            handle: requireOAuthScopeOperation(
-                'ProjectController.createDashboard',
-            ),
+            handle: requireOperationAccess('ProjectController.createDashboard'),
         });
         expect(await run(middleware)).toBeInstanceOf(AiAccessRefusedError);
         expect(assertOperationWithRequest).toHaveBeenCalledWith(

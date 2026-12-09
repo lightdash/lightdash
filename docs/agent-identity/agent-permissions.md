@@ -216,7 +216,7 @@ cancel another.
 | Check | Where |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------- |
 | The person's own permissions on the resource (CASL) | The service that does the work |
-| The OAuth grant and token scopes | `fromOauth`, `scopedAbility.ts`, `mcpTools.ts` |
+| The OAuth grant and token scopes | `fromOauth`, `operationAccess/accessLimit.ts`, `mcpTools.ts` |
 | Group admission and the organization or project capability list | `AgentPermissionService.assertOperation` and `evaluate`  |
 | Project, data and destination limits (pinned project, agent tags, SQL scope) | MCP, agent tools and data services |
 | MCP settings                                                                         | MCP tool registration and configured-agent gates         |

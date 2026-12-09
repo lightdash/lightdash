@@ -28,7 +28,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -136,7 +136,7 @@ export class AiRouterController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiRouterController.route'),
+        requireOperationAccess('AiRouterController.route'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/route')
@@ -163,7 +163,7 @@ export class AiRouterController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiRouterController.commit'),
+        requireOperationAccess('AiRouterController.commit'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/decisions/{decisionUuid}/commit')

@@ -23,7 +23,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     parseEnumList,
     parseWhitelistedList,
@@ -54,7 +54,7 @@ export class SavedChartControllerV2 extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'SavedChartControllerV2.getSavedChartSchedulers',
         ),
     ])

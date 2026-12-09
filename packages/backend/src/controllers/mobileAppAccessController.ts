@@ -15,7 +15,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
 
@@ -32,9 +32,7 @@ export class MobileAppAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'MobileAppAccessController.getMobileAppAccess',
-        ),
+        requireOperationAccess('MobileAppAccessController.getMobileAppAccess'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')

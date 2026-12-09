@@ -1,10 +1,7 @@
 import { Ability, subject } from '@casl/ability';
 import { MemberAbility, PossibleAbilities } from '@lightdash/common';
 import Logger from '../../logging/logger';
-import {
-    createOAuthScopedAbility,
-    getOAuthScopeContext,
-} from './scopedAbility';
+import { getAccessLimit, limitAbility } from './accessLimit';
 
 vi.mock('../../logging/logger', () => ({ default: { warn: vi.fn() } }));
 
@@ -17,7 +14,8 @@ const create = (
     mode: 'log' | 'enforce',
     scopes = ['read'],
 ) =>
-    createOAuthScopedAbility(base, {
+    limitAbility(base, {
+        credential: 'oauth',
         mode,
         scopes,
         clientId: 'client',
@@ -113,8 +111,9 @@ describe.each(['log', 'enforce'] as const)(
                 }),
             );
             expect(Logger.warn).toHaveBeenCalledExactlyOnceWith(
-                'oauth_scope_refusal',
+                'access_refusal',
                 {
+                    credential: 'oauth',
                     mode,
                     clientId: 'client',
                     scopes: ['read'],
@@ -130,11 +129,12 @@ describe.each(['log', 'enforce'] as const)(
         });
 
         it('logs a URL client id without its query and no identity when none is given', () => {
-            createOAuthScopedAbility(
+            limitAbility(
                 new Ability<PossibleAbilities>([
                     { action: 'manage', subject: 'all' },
                 ]),
                 {
+                    credential: 'oauth',
                     mode,
                     scopes: [],
                     clientId: 'https://client.example/metadata.json?token=x',
@@ -142,7 +142,7 @@ describe.each(['log', 'enforce'] as const)(
                 },
             ).can('create', 'SavedChart');
             expect(Logger.warn).toHaveBeenCalledWith(
-                'oauth_scope_refusal',
+                'access_refusal',
                 expect.objectContaining({
                     clientId: 'https://client.example/metadata.json',
                     userUuid: null,
@@ -158,7 +158,7 @@ describe.each(['log', 'enforce'] as const)(
             create(base, mode).can('create', 'SavedChart');
             create(base, mode).can('create', 'SavedChart');
             expect(Logger.warn).toHaveBeenCalledTimes(2);
-            expect(getOAuthScopeContext(base)).toBeNull();
+            expect(getAccessLimit(base)).toBeNull();
         });
     },
 );
@@ -214,17 +214,13 @@ it.each(['log', 'enforce'] as const)(
             ['read', 'https://example.test/?token=secret'],
         );
         ability.can('create', 'SavedChart');
-        getOAuthScopeContext(ability)!.record(
-            'call',
-            'McpTool',
-            'create_content',
-        );
+        getAccessLimit(ability)!.record('call', 'McpTool', 'create_content');
         expect(Logger.warn).toHaveBeenCalledTimes(2);
         expect(JSON.stringify(vi.mocked(Logger.warn).mock.calls)).not.toContain(
             'secret',
         );
         expect(Logger.warn).toHaveBeenCalledWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({ scopes: ['read', 'unknown'] }),
         );
     },

@@ -20,7 +20,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import fetch from 'node-fetch';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { lightdashConfig } from '../config/lightdashConfig';
 import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
@@ -47,7 +47,7 @@ export class MapTileController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('MapTileController.getTile'),
+        requireOperationAccess('MapTileController.getTile'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{style}/{z}/{x}/{y}.png')

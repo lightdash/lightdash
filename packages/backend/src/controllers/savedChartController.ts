@@ -43,7 +43,7 @@ import {
     getContextFromQueryOrHeader,
 } from '../analytics/LightdashAnalytics';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     deprecatedResultsRoute,
@@ -82,7 +82,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
         allowApiKeyAuthentication,
         isAuthenticated,
         deprecatedResultsRoute,
-        requireOAuthScopeOperation('SavedChartController.postChartResults'),
+        requireOperationAccess('SavedChartController.postChartResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/results')
@@ -146,7 +146,7 @@ Migrate to the v2 async query flow: [Execute dashboard chart](https://docs.light
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2025-03-20')),
-        requireOAuthScopeOperation('SavedChartController.postDashboardTile'),
+        requireOperationAccess('SavedChartController.postDashboardTile'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/chart-and-results')
@@ -255,9 +255,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
         allowApiKeyAuthentication,
         isAuthenticated,
         deprecatedResultsRoute,
-        requireOAuthScopeOperation(
-            'SavedChartController.getChartVersionResults',
-        ),
+        requireOperationAccess('SavedChartController.getChartVersionResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('version/{versionUuid}/results')
@@ -343,7 +341,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total instead, which computes totals from a previously-executed async query.',
         }),
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'SavedChartController.calculateTotalFromSavedChart',
         ),
     ])
@@ -437,9 +435,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-01-26')),
-        requireOAuthScopeOperation(
-            'SavedChartController.getSavedChartSchedulers',
-        ),
+        requireOperationAccess('SavedChartController.getSavedChartSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/schedulers')
@@ -499,9 +495,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'SavedChartController.exportSavedChartImage',
-        ),
+        requireOperationAccess('SavedChartController.exportSavedChartImage'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/export')

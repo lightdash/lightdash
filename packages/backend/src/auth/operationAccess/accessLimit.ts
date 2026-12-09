@@ -8,18 +8,20 @@ import Logger from '../../logging/logger';
 import {
     clientIdForOAuthRecord,
     OAuthRecordUser,
-    OAuthScopeMode,
     scopesForOAuthRecord,
-} from './mode';
-import { OAUTH_OPERATIONS, oauthScopeAllows } from './scopeMap';
+} from '../oauthScopes/mode';
+import { CLASSIFIED_OPERATIONS, oauthScopeAllows } from './classification';
 
-export type OAuthScopePolicy = {
-    mode: OAuthScopeMode;
+export type Enforcement = 'log' | 'enforce';
+
+export type AccessLimitPolicy = {
+    mode: Enforcement;
     getRequest: () => { method: string | null; routeTemplate: string | null };
 };
 
-export type OAuthScopeContext = {
-    mode: OAuthScopeMode;
+export type AccessLimit = {
+    credential: 'oauth';
+    mode: Enforcement;
     clientId: string;
     scopes: string[];
     record: (
@@ -29,13 +31,12 @@ export type OAuthScopeContext = {
     ) => void;
 };
 
-const contexts = new WeakMap<MemberAbility, OAuthScopeContext>();
+const limits = new WeakMap<MemberAbility, AccessLimit>();
 
-export const getOAuthScopeContext = (
-    ability: MemberAbility,
-): OAuthScopeContext | null => contexts.get(ability) ?? null;
+export const getAccessLimit = (ability: MemberAbility): AccessLimit | null =>
+    limits.get(ability) ?? null;
 
-const buildScopedRules = (
+const buildLimitedRules = (
     base: MemberAbility,
     scopes: string[],
 ): MemberAbility['rules'] =>
@@ -46,7 +47,7 @@ const buildScopedRules = (
         const subjects = Array.isArray(rule.subject)
             ? rule.subject
             : [rule.subject];
-        return Object.entries(OAUTH_OPERATIONS).flatMap(
+        return Object.entries(CLASSIFIED_OPERATIONS).flatMap(
             ([subjectType, classifiedActions]) => {
                 if (
                     !subjects.includes('all') &&
@@ -70,54 +71,55 @@ const buildScopedRules = (
         );
     });
 
-class OAuthScopedAbility extends Ability<PossibleAbilities> {
+class AccessLimitedAbility extends Ability<PossibleAbilities> {
     constructor(
         private readonly base: MemberAbility,
-        private readonly scoped: MemberAbility,
-        private readonly context: OAuthScopeContext,
+        private readonly limited: MemberAbility,
+        private readonly limit: AccessLimit,
     ) {
-        super(context.mode === 'log' ? base.rules : scoped.rules, {
+        super(limit.mode === 'log' ? base.rules : limited.rules, {
             anyAction:
-                context.mode === 'log'
+                limit.mode === 'log'
                     ? 'manage'
-                    : '__oauth_wildcard_disabled__',
+                    : '__limited_wildcard_disabled__',
         });
     }
 
     relevantRuleFor(...args: Parameters<MemberAbility['relevantRuleFor']>) {
         const baseRule = this.base.relevantRuleFor(...args);
-        const scopedRule = this.scoped.relevantRuleFor(...args);
+        const limitedRule = this.limited.relevantRuleFor(...args);
         if (
             baseRule &&
             !baseRule.inverted &&
-            (!scopedRule || scopedRule.inverted)
+            (!limitedRule || limitedRule.inverted)
         ) {
-            this.context.record(
+            this.limit.record(
                 args[0],
                 String(this.base.detectSubjectType(args[1])),
                 null,
             );
         }
-        return this.context.mode === 'log' ? baseRule : scopedRule;
+        return this.limit.mode === 'log' ? baseRule : limitedRule;
     }
 }
 
-export const createOAuthScopedAbility = (
+export const limitAbility = (
     base: MemberAbility,
     {
+        credential,
         mode,
         scopes,
         clientId,
         user,
         getRequest,
-    }: OAuthScopePolicy & {
-        scopes: string[];
-        clientId: string;
-        user?: OAuthRecordUser;
-    },
+    }: AccessLimitPolicy &
+        Pick<AccessLimit, 'credential' | 'scopes' | 'clientId'> & {
+            user?: OAuthRecordUser;
+        },
 ): MemberAbility => {
     const recorded = new Set<string>();
-    const context: OAuthScopeContext = {
+    const limit: AccessLimit = {
+        credential,
         mode,
         clientId,
         scopes: [...scopes],
@@ -126,10 +128,11 @@ export const createOAuthScopedAbility = (
             if (recorded.has(key)) return;
             recorded.add(key);
             const { method, routeTemplate } = getRequest();
-            Logger.warn('oauth_scope_refusal', {
+            Logger.warn('access_refusal', {
+                credential,
                 mode,
                 clientId: clientIdForOAuthRecord(clientId),
-                scopes: scopesForOAuthRecord(context.scopes),
+                scopes: scopesForOAuthRecord(limit.scopes),
                 userUuid: user?.userUuid ?? null,
                 organizationUuid: user?.organizationUuid ?? null,
                 method,
@@ -140,13 +143,11 @@ export const createOAuthScopedAbility = (
             });
         },
     };
-    const scoped = new Ability<PossibleAbilities>(
-        buildScopedRules(base, scopes),
-        {
-            anyAction: '__oauth_wildcard_disabled__',
-        },
+    const limited = new Ability<PossibleAbilities>(
+        buildLimitedRules(base, scopes),
+        { anyAction: '__limited_wildcard_disabled__' },
     );
-    const ability = new OAuthScopedAbility(base, scoped, context);
-    contexts.set(ability, context);
+    const ability = new AccessLimitedAbility(base, limited, limit);
+    limits.set(ability, limit);
     return ability;
 };

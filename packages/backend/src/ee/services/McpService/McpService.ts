@@ -182,7 +182,7 @@ import {
     assertOAuthMcpToolAllowed,
     isMcpToolAllowed,
 } from '../../../auth/oauthScopes/mcpTools';
-import { getOAuthScopeContext } from '../../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../../auth/operationAccess/accessLimit';
 import { LightdashConfig } from '../../../config/parseConfig';
 import { type AgentActionLogModel } from '../../../models/AgentActionLogModel';
 import { CatalogSearchContext } from '../../../models/CatalogModel/CatalogModel';
@@ -6185,14 +6185,14 @@ export class McpService extends BaseService {
             ...options.featureAvailability,
             pinnedAgent: options.req.pinnedAgent,
         });
-        const scopeContext = options.req.user
-            ? getOAuthScopeContext(options.req.user.ability)
+        const accessLimit = options.req.user
+            ? getAccessLimit(options.req.user.ability)
             : null;
-        if (scopeContext?.mode === 'enforce') {
+        if (accessLimit?.mode === 'enforce') {
             const registerTool = newServer.registerTool.bind(newServer);
             newServer.registerTool = (name, config, handler) => {
                 const tool = registerTool(name, config, handler);
-                if (!isMcpToolAllowed(scopeContext.scopes, name)) {
+                if (!isMcpToolAllowed(accessLimit.scopes, name)) {
                     tool.disable();
                 }
                 return tool;

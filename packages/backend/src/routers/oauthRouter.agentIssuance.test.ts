@@ -9,7 +9,7 @@ import {
     collectOAuthRoutesFromSources,
     parseSource,
     sourceFiles,
-} from '../auth/oauthScopes/testing/routeInventory';
+} from '../auth/operationAccess/testing/routeInventory';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { RegisterRoutes } from '../generated/routes';
 import { AgentConnectionGrantModel } from '../models/AgentConnectionGrantModel';

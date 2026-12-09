@@ -68,7 +68,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -91,7 +91,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getAllThreads'),
+        requireOperationAccess('AiAgentAdminController.getAllThreads'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/threads')
@@ -199,7 +199,7 @@ export class AiAgentAdminController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentAdminController.deleteThread'),
+        requireOperationAccess('AiAgentAdminController.deleteThread'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/threads/{threadUuid}')
@@ -227,7 +227,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getAllEvals'),
+        requireOperationAccess('AiAgentAdminController.getAllEvals'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/evals')
@@ -284,9 +284,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentAdminController.getAdminEvalPrompts',
-        ),
+        requireOperationAccess('AiAgentAdminController.getAdminEvalPrompts'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/evals/{evalUuid}/prompts')
@@ -315,7 +313,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getMcpActivity'),
+        requireOperationAccess('AiAgentAdminController.getMcpActivity'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/mcp-activity')
@@ -389,9 +387,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentAdminController.getMcpActivityStats',
-        ),
+        requireOperationAccess('AiAgentAdminController.getMcpActivityStats'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/mcp-activity/stats')
@@ -442,7 +438,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentAdminController.getProjectPromptActivity',
         ),
     ])
@@ -473,7 +469,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getAllAgents'),
+        requireOperationAccess('AiAgentAdminController.getAllAgents'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/agents')
@@ -498,7 +494,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getReviewItems'),
+        requireOperationAccess('AiAgentAdminController.getReviewItems'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/review-items')
@@ -556,7 +552,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getReviewItem'),
+        requireOperationAccess('AiAgentAdminController.getReviewItem'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/review-items/{fingerprint}')
@@ -583,9 +579,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentAdminController.getReviewItemActivity',
-        ),
+        requireOperationAccess('AiAgentAdminController.getReviewItemActivity'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/review-items/{fingerprint}/activity')
@@ -612,9 +606,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentAdminController.getReviewItemPrDiff',
-        ),
+        requireOperationAccess('AiAgentAdminController.getReviewItemPrDiff'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/review-items/{fingerprint}/pr-diff')
@@ -641,7 +633,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentAdminController.getReviewItemByPreviewThread',
         ),
     ])
@@ -869,7 +861,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentAdminController.getReviewItemWritebackPreview',
         ),
     ])
@@ -1234,7 +1226,7 @@ export class AiAgentAdminController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentAdminController.getSettings'),
+        requireOperationAccess('AiAgentAdminController.getSettings'),
     ])
     @SuccessResponse('200', 'Retrieved AI organization settings')
     @Get('/settings')
@@ -1290,7 +1282,7 @@ export class AiAgentAdminController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentAdminController.upsertSettings'),
+        requireOperationAccess('AiAgentAdminController.upsertSettings'),
     ])
     @SuccessResponse('200', 'Updated AI organization settings')
     @Patch('/settings')

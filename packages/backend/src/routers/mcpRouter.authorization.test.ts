@@ -19,7 +19,7 @@ import {
     fromSession,
 } from '../auth/account/account';
 import { defaultSessionUser } from '../auth/account/account.mock';
-import { getOAuthScopeContext } from '../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../auth/operationAccess/accessLimit';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { AiOrganizationSettingsModel } from '../ee/models/AiOrganizationSettingsModel';
 import {
@@ -38,8 +38,8 @@ import mcpRouter, {
     extractMcpProjectUuid,
 } from './mcpRouter';
 
-vi.mock('../auth/oauthScopes/scopedAbility', () => ({
-    getOAuthScopeContext: vi.fn().mockReturnValue(null),
+vi.mock('../auth/operationAccess/accessLimit', () => ({
+    getAccessLimit: vi.fn().mockReturnValue(null),
 }));
 
 const SITE_URL = 'https://lightdash.test';
@@ -286,7 +286,7 @@ const requestMcp = async ({
 
 afterEach(async () => {
     vi.clearAllMocks();
-    vi.mocked(getOAuthScopeContext).mockReturnValue(null);
+    vi.mocked(getAccessLimit).mockReturnValue(null);
     await Promise.all(
         servers.splice(0).map(
             (server) =>
@@ -901,10 +901,11 @@ describe('MCP call-time OAuth scope enforcement', () => {
         'checks $name in mode=$mode',
         async ({ mode, name, status, records }) => {
             const record = vi.fn();
-            vi.mocked(getOAuthScopeContext).mockReturnValue(
+            vi.mocked(getAccessLimit).mockReturnValue(
                 mode === null
                     ? null
                     : {
+                          credential: 'oauth',
                           mode,
                           clientId: 'client',
                           scopes: ['mcp:read'],

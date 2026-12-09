@@ -27,7 +27,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -41,7 +41,7 @@ import { BaseController } from '../baseController';
 @Middlewares([allowApiKeyAuthentication, isAuthenticated, unauthorisedInDemo])
 export class OrganizationAgentIdentityController extends BaseController {
     @Middlewares([
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationAgentIdentityController.getSettings',
         ),
     ])

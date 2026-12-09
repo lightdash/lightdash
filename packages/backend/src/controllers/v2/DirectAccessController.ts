@@ -25,7 +25,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -45,9 +45,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'DirectAccessController.listDirectAccessGroups',
-        ),
+        requireOperationAccess('DirectAccessController.listDirectAccessGroups'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{resourceType}/{resourceUuid}/groups')
@@ -82,9 +80,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'DirectAccessController.listDirectAccessUsers',
-        ),
+        requireOperationAccess('DirectAccessController.listDirectAccessUsers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{resourceType}/{resourceUuid}/users')
@@ -119,7 +115,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DirectAccessController.listDirectAccessAssignments',
         ),
     ])
@@ -155,7 +151,7 @@ export class DirectAccessController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DirectAccessController.upsertDirectAccessAssignment',
         ),
     ])
@@ -197,7 +193,7 @@ export class DirectAccessController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DirectAccessController.revokeDirectAccessAssignment',
         ),
     ])
@@ -236,7 +232,7 @@ export class DirectAccessController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DirectAccessController.resetDirectAccessAssignments',
         ),
     ])

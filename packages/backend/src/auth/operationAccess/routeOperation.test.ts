@@ -1,6 +1,6 @@
 import { type Request } from 'express';
-import { resolveOAuthRouteOperation } from './routeOperation';
-import { requireOAuthScopeOperation } from './unchecked';
+import { requireOperationAccess } from './guardedOperations';
+import { resolveRouteOperation } from './routeOperation';
 
 const request = (name: string, baseUrl = '', path = '/') =>
     ({
@@ -24,50 +24,44 @@ it.each([
 ])(
     'resolves inventoried TSOA operation %s from the registered handler',
     (key) => {
-        expect(resolveOAuthRouteOperation(request(key.replace('.', '_')))).toBe(
-            key,
-        );
+        expect(resolveRouteOperation(request(key.replace('.', '_')))).toBe(key);
     },
 );
 it('rejects an unreviewed TSOA handler', () => {
-    expect(
-        resolveOAuthRouteOperation(request('NewController_read')),
-    ).toBeNull();
+    expect(resolveRouteOperation(request('NewController_read'))).toBeNull();
 });
 it('uses scope guard identity for handwritten routes', () => {
     const req = request('anonymous');
     req.route.stack.unshift({
-        handle: requireOAuthScopeOperation('organizationRouter.getOnboarding'),
+        handle: requireOperationAccess('organizationRouter.getOnboarding'),
     });
-    expect(resolveOAuthRouteOperation(req)).toBe(
-        'organizationRouter.getOnboarding',
-    );
+    expect(resolveRouteOperation(req)).toBe('organizationRouter.getOnboarding');
 });
 it('does not mistake an unrelated route for a checked router operation', () => {
     expect(
-        resolveOAuthRouteOperation(
+        resolveRouteOperation(
             request('anonymous', '/other', '/:dashboardUuidOrSlug'),
         ),
     ).toBeNull();
 });
 it('resolves a checked handwritten router operation', () => {
     expect(
-        resolveOAuthRouteOperation(
+        resolveRouteOperation(
             request('anonymous', '/api/v1/dashboards', '/:dashboardUuidOrSlug'),
         ),
     ).toBe('dashboardRouter GET /:dashboardUuidOrSlug');
 });
 it('rejects missing route metadata', () => {
-    expect(resolveOAuthRouteOperation({} as Request)).toBeNull();
+    expect(resolveRouteOperation({} as Request)).toBeNull();
 });
 it('prefers the terminal TSOA handler over an earlier scope guard', () => {
     const req = request('OrganizationController_getProjects');
     req.route.stack.unshift({
-        handle: requireOAuthScopeOperation(
+        handle: requireOperationAccess(
             'OrganizationController.getOrganization',
         ),
     });
-    expect(resolveOAuthRouteOperation(req)).toBe(
+    expect(resolveRouteOperation(req)).toBe(
         'OrganizationController.getProjects',
     );
 });

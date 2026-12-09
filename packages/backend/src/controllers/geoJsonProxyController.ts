@@ -9,7 +9,7 @@ import {
     SuccessResponse,
     Tags,
 } from '@tsoa/runtime';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     secureFetch,
     SecureFetchError,
@@ -89,7 +89,7 @@ export class GeoJsonProxyController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('GeoJsonProxyController.get'),
+        requireOperationAccess('GeoJsonProxyController.get'),
     ])
     @SuccessResponse('200', 'Success')
     @Get()

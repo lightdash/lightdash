@@ -28,7 +28,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -49,7 +49,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DataAppAnalysisController.detect'),
+        requireOperationAccess('DataAppAnalysisController.detect'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/detect')
@@ -82,7 +82,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DataAppAnalysisController.lookup'),
+        requireOperationAccess('DataAppAnalysisController.lookup'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/lookup')
@@ -114,7 +114,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DataAppAnalysisController.prompt'),
+        requireOperationAccess('DataAppAnalysisController.prompt'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/prompt')
@@ -147,7 +147,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DataAppAnalysisController.investigate'),
+        requireOperationAccess('DataAppAnalysisController.investigate'),
     ])
     @SuccessResponse('202', 'Accepted')
     @Post('/{analysisId}/investigate')
@@ -183,7 +183,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DataAppAnalysisController.investigateInstruction',
         ),
     ])
@@ -216,7 +216,7 @@ export class DataAppAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DataAppAnalysisController.getAnalysis'),
+        requireOperationAccess('DataAppAnalysisController.getAnalysis'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{analysisId}')

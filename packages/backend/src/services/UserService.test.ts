@@ -38,7 +38,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
-import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../auth/operationAccess/accessLimit';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { LightdashConfig } from '../config/parseConfig';
@@ -5498,7 +5498,8 @@ describe('UserService', () => {
                     });
                 const actor = { ...sessionUser };
                 if (mode !== 'pat' && mode !== 'session')
-                    actor.ability = createOAuthScopedAbility(actor.ability, {
+                    actor.ability = limitAbility(actor.ability, {
+                        credential: 'oauth',
                         mode: 'enforce',
                         scopes: ['read', 'write'],
                         clientId: 'agent',
@@ -5569,7 +5570,8 @@ describe('UserService', () => {
                 });
                 const actor = {
                     ...sessionUser,
-                    ability: createOAuthScopedAbility(sessionUser.ability, {
+                    ability: limitAbility(sessionUser.ability, {
+                        credential: 'oauth',
                         mode: 'enforce',
                         scopes: ['read', 'write'],
                         clientId: 'agent',

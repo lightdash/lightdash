@@ -20,7 +20,7 @@ import {
     oauthApiResource,
     oauthMcpResource,
 } from '../auth/oauthScopes/oauthResources';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     acceptAnyOAuthAudience,
     allowApiKeyAuthentication,
@@ -846,7 +846,7 @@ oauthRouter.get(
     '/userinfo',
     acceptAnyOAuthAudience,
     allowApiKeyAuthentication,
-    requireOAuthScopeOperation('oauthRouter GET /userinfo'),
+    requireOperationAccess('oauthRouter GET /userinfo'),
     isAuthenticated,
     async (req, res) => {
         const user = req.user!;

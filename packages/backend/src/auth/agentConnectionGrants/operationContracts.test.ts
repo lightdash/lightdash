@@ -9,7 +9,7 @@ import {
     descendants,
     parseSource,
     sourceFiles,
-} from '../oauthScopes/testing/routeInventory';
+} from '../operationAccess/testing/routeInventory';
 import { AgentConnectionGrantService } from './AgentConnectionGrantService';
 import {
     CLI_CONNECTION_LIFECYCLE_OPERATIONS,

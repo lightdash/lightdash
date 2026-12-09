@@ -23,7 +23,7 @@ import {
 } from '@lightdash/common';
 import { DatabaseError } from 'pg';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
-import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { LightdashConfig } from '../../config/parseConfig';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
@@ -118,7 +118,8 @@ describe('RolesService', () => {
             ...mockAccount,
             user: {
                 ...mockAccount.user,
-                ability: createOAuthScopedAbility(mockAccount.user.ability, {
+                ability: limitAbility(mockAccount.user.ability, {
+                    credential: 'oauth',
                     mode: 'log',
                     scopes: ['admin'],
                     clientId: 'agent',
