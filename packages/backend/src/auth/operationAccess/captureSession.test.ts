@@ -20,10 +20,7 @@ import {
 import Logger from '../../logging/logger';
 import { sessionAccountMiddleware } from '../../middlewares/accountMiddleware';
 import { buildAccount } from '../account/account.mock';
-import {
-    createCaptureSessionMiddleware,
-    parseCaptureSessionMark,
-} from './captureSession';
+import { createCaptureSessionMiddleware } from './captureSession';
 import { requireOperationAccess } from './guardedOperations';
 
 const ORG_UUID = 'org-uuid';
@@ -213,24 +210,6 @@ beforeEach(() => {
 afterEach(() => {
     app?.server.close();
     vi.restoreAllMocks();
-});
-
-test('parses the capture session mark from the login fields', () => {
-    expect(parseCaptureSessionMark({})).toBeNull();
-    expect(parseCaptureSessionMark({ captureExpiresAt: 1 })).toEqual({
-        actor: { type: 'user' },
-    });
-    expect(
-        parseCaptureSessionMark({
-            captureExpiresAt: 1,
-            headlessServiceAccount: {
-                userUuid: USER_UUID,
-                serviceAccountUuid: SA_UUID,
-            },
-        }),
-    ).toEqual({
-        actor: { type: 'service-account', serviceAccountUuid: SA_UUID },
-    });
 });
 
 describe.each([

@@ -6,7 +6,6 @@ import {
     MemberAbility,
     PossibleAbilities,
 } from '@lightdash/common';
-import { type Request } from 'express';
 import Logger from '../../logging/logger';
 import {
     clientIdForOAuthRecord,
@@ -79,17 +78,6 @@ export const refuseCapture = (
     if (limit?.credential !== 'capture') return;
     limit.record(action, subjectType, null);
     throw new ForbiddenError(ACCESS_LIMIT_REFUSAL);
-};
-
-export const getAccessLimitRequest = (req: Request) => {
-    const route = req.route as { path: unknown } | undefined;
-    return {
-        method: req.method,
-        routeTemplate:
-            typeof route?.path === 'string'
-                ? `${req.baseUrl}${route.path}`
-                : null,
-    };
 };
 
 const buildLimitedRules = (
@@ -182,17 +170,13 @@ const copyGrant = (grant: AccessLimitGrant): AccessLimitGrant => {
 
 export const limitAbility = (
     base: MemberAbility,
-    {
-        mode,
-        user,
-        getRequest,
-        ...requested
-    }: AccessLimitPolicy &
+    options: AccessLimitPolicy &
         AccessLimitGrant & {
             user?: OAuthRecordUser;
         },
 ): MemberAbility => {
-    const grant = copyGrant(requested as AccessLimitGrant);
+    const { mode, user, getRequest } = options;
+    const grant = copyGrant(options);
     const recorded = new Set<string>();
     const limit: AccessLimit = {
         ...grant,

@@ -25,6 +25,13 @@ const routerMounts: readonly [RegExp, string][] = [
     [/^\/api\/v1\/ee\/chart-registry$/, 'chartRegistryAssetRouter'],
 ];
 
+/** The matched route as mounted, so raw routers keep their prefix. */
+export const getRouteTemplate = (
+    baseUrl: string,
+    route: { path?: unknown } | undefined,
+): string | null =>
+    typeof route?.path === 'string' ? `${baseUrl}${route.path}` : null;
+
 export const resolveRouteOperation = (req: Request): string | null => {
     const route = req.route as
         | {

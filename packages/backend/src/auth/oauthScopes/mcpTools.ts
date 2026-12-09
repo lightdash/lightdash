@@ -1,5 +1,12 @@
-import { ForbiddenError, type MemberAbility } from '@lightdash/common';
-import { getAccessLimit } from '../operationAccess/accessLimit';
+import {
+    assertUnreachable,
+    ForbiddenError,
+    type MemberAbility,
+} from '@lightdash/common';
+import {
+    ACCESS_LIMIT_REFUSAL,
+    getAccessLimit,
+} from '../operationAccess/accessLimit';
 import { type OperationAccess } from '../operationAccess/classification';
 
 export const MCP_TOOL_SCOPE_MAP: Readonly<Record<string, OperationAccess>> = {
@@ -71,7 +78,16 @@ export const assertOAuthMcpToolAllowed = (
         'McpTool',
         Object.hasOwn(MCP_TOOL_SCOPE_MAP, toolName) ? toolName : '[unknown]',
     );
-    if (limit.mode === 'enforce' || limit.credential === 'capture') {
-        throw new ForbiddenError('OAuth scope does not allow this MCP tool');
+    switch (limit.credential) {
+        case 'oauth':
+            if (limit.mode === 'enforce')
+                throw new ForbiddenError(
+                    'OAuth scope does not allow this MCP tool',
+                );
+            return;
+        case 'capture':
+            throw new ForbiddenError(ACCESS_LIMIT_REFUSAL);
+        default:
+            assertUnreachable(limit, 'Unknown access limit');
     }
 };

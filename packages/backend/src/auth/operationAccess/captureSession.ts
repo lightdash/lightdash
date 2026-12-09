@@ -18,15 +18,16 @@ import {
     Enforcement,
     limitAbility,
 } from './accessLimit';
+import { getRouteTemplate } from './routeOperation';
 
-export type CaptureSessionMark = {
+type CaptureSessionMark = {
     actor:
         | { type: 'user' }
         | { type: 'service-account'; serviceAccountUuid: string };
 };
 
 /** Read from the fields the headless browser login stores. */
-export const parseCaptureSessionMark = (
+const parseCaptureSessionMark = (
     session: Partial<SessionData> | undefined,
 ): CaptureSessionMark | null => {
     if (typeof session?.captureExpiresAt !== 'number') return null;
@@ -116,10 +117,7 @@ const trackRouteTemplate = (req: Request): (() => string | null) => {
         get: () => route,
         set: (value: { path?: unknown } | undefined) => {
             route = value;
-            template =
-                typeof value?.path === 'string'
-                    ? `${req.baseUrl}${value.path}`
-                    : null;
+            template = getRouteTemplate(req.baseUrl, value);
         },
     });
     return () => template;
@@ -137,11 +135,8 @@ const resolveEnforcement = async (
     return enabled ? 'log' : 'enforce';
 };
 
-/**
- * Limits a capture session to read access. Under enforce its principal is
- * parked, so routes outside the token-auth middlewares see an anonymous request.
- * Runs after the identity-stamping middlewares so logs keep the user.
- */
+/** Limits a capture session to read access; under enforce, routes outside the
+ * token-auth middlewares see it as anonymous. */
 export const createCaptureSessionMiddleware = ({
     featureFlagModel,
 }: {

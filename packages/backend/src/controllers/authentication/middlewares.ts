@@ -35,10 +35,7 @@ import {
 } from '../../auth/oauthScopes/oauthResources';
 import { type OAuthTokenBinding } from '../../auth/oauthScopes/oauthTokenBinding';
 import { OAuthBearerRefusalError } from '../../auth/oauthScopes/security';
-import {
-    AccessLimitPolicy,
-    getAccessLimitRequest,
-} from '../../auth/operationAccess/accessLimit';
+import { AccessLimitPolicy } from '../../auth/operationAccess/accessLimit';
 import { restoreCaptureSession } from '../../auth/operationAccess/captureSession';
 import {
     assertOperationAccess,
@@ -46,6 +43,7 @@ import {
 } from '../../auth/operationAccess/guardedOperations';
 import {
     getRouteResource,
+    getRouteTemplate,
     resolveRouteOperation,
 } from '../../auth/operationAccess/routeOperation';
 import { lightdashConfig } from '../../config/lightdashConfig';
@@ -106,10 +104,15 @@ const hasWrongOAuthAudience = (
 
 const getOAuthAccessLimitPolicy = (req: Request): AccessLimitPolicy => ({
     mode: 'enforce',
-    getRequest: () =>
-        isMcpRequest(req)
-            ? { method: req.method, routeTemplate: null }
-            : getAccessLimitRequest(req),
+    getRequest: () => ({
+        method: req.method,
+        routeTemplate: isMcpRequest(req)
+            ? null
+            : getRouteTemplate(
+                  req.baseUrl,
+                  req.route as { path?: unknown } | undefined,
+              ),
+    }),
 });
 
 const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
