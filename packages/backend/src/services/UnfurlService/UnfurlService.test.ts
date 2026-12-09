@@ -22,6 +22,8 @@ import {
     type Document,
     type PossibleAbilities,
 } from '@lightdash/common';
+import { randomUUID } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
 import type { Route, WebSocketRoute } from 'playwright';
 import { type LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
@@ -173,6 +175,30 @@ function createService(
 }
 
 describe('UnfurlService', () => {
+    it('stores the native PNG for local download when object storage is disabled', async () => {
+        mockFileStorageClient.isEnabled.mockReturnValue(false);
+        const imageId = `chart-${randomUUID()}`;
+        const file = `/tmp/${imageId}.png`;
+        const png = Buffer.from('chart image');
+        try {
+            const url = await createService().hostChartImage(
+                png,
+                imageId,
+                'org-1',
+            );
+            expect(await readFile(file)).toEqual(png);
+            expect(
+                mockDownloadFileModel.createDownloadFile,
+            ).toHaveBeenCalledWith(
+                new URL(url).pathname.split('/').pop(),
+                file,
+                DownloadFileType.IMAGE,
+            );
+        } finally {
+            await rm(file, { force: true });
+        }
+    });
+
     afterEach(() => {
         vi.clearAllMocks();
     });

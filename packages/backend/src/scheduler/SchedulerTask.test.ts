@@ -7518,6 +7518,9 @@ describe('scheduler useCachedResults', () => {
         deps: Partial<TaskDeps>,
     ) => {
         const task = makeTaskWithDeps({
+            featureFlagModel: asDep<'featureFlagModel'>({
+                get: vi.fn().mockResolvedValue({ enabled: false }),
+            }),
             analytics: asDep<'analytics'>({
                 track: vi.fn(),
                 trackAccount: vi.fn(),
@@ -7568,6 +7571,99 @@ describe('scheduler useCachedResults', () => {
         );
         return new URL(unfurlImage.mock.calls[0][0].url);
     };
+
+    it('uses the organization rollout and the execution user for a native image', async () => {
+        const account = buildAccount();
+        const get = vi.fn().mockResolvedValue({ enabled: true });
+        const getAccountByUserUuid = vi.fn().mockResolvedValue(account);
+        const hostChartImage = vi.fn().mockResolvedValue('http://image');
+        const unfurlImage = vi.fn();
+        const image = Buffer.from('native png');
+        const input = {
+            chart: { chartConfig: { type: ChartType.PIE } as const },
+            data: { rows: [], fields: {} },
+            palette: [],
+            parameters: {},
+        };
+        const load = vi
+            .spyOn(await import('./loadSavedChartImage'), 'loadSavedChartImage')
+            .mockResolvedValue(input);
+        const render = vi
+            .spyOn(
+                await import('../services/UnfurlService/renderSavedChartPng'),
+                'renderSavedChartPng',
+            )
+            .mockReturnValue(image);
+        try {
+            await runPageData(
+                {
+                    ...baseScheduler,
+                    format: SchedulerFormat.IMAGE,
+                    options: {},
+                    useCachedResults: true,
+                },
+                {
+                    featureFlagModel: asDep<'featureFlagModel'>({ get }),
+                    userService: asDep<'userService'>({ getAccountByUserUuid }),
+                    asyncQueryService: asDep<'asyncQueryService'>({}),
+                    unfurlService: asDep<'unfurlService'>({
+                        hostChartImage,
+                        unfurlImage,
+                    }),
+                },
+            );
+            expect(get).toHaveBeenCalledWith({
+                featureFlagId: FeatureFlags.NativeChartImageDeliveries,
+                user: { organizationUuid: 'org-1' },
+            });
+            expect(getAccountByUserUuid).toHaveBeenCalledWith('user-1');
+            expect(load).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({
+                    account,
+                    projectUuid: 'project-1',
+                    chartUuid: 'chart-1',
+                    useCachedResults: true,
+                }),
+            );
+            expect(render).toHaveBeenCalledWith(input);
+            expect(hostChartImage).toHaveBeenCalledWith(
+                image,
+                expect.any(String),
+                'org-1',
+            );
+            expect(unfurlImage).not.toHaveBeenCalled();
+        } finally {
+            load.mockRestore();
+            render.mockRestore();
+        }
+    });
+
+    it.each([
+        { options: { withPdf: true } },
+        { filters: {} },
+        { parameters: {} },
+        { thresholds: [{ fieldId: 'orders_count' }] },
+    ])('keeps the existing capture for %j', async (overrides) => {
+        const get = vi.fn();
+        const unfurlImage = vi
+            .fn()
+            .mockResolvedValue({ imageUrl: 'http://image' });
+        await runPageData(
+            {
+                ...baseScheduler,
+                format: SchedulerFormat.IMAGE,
+                options: {},
+                ...overrides,
+            },
+            {
+                featureFlagModel: asDep<'featureFlagModel'>({ get }),
+                unfurlService: asDep<'unfurlService'>({ unfurlImage }),
+            },
+        );
+        expect(get).not.toHaveBeenCalled();
+        expect(unfurlImage).toHaveBeenCalledOnce();
+    });
 
     const runCsvDelivery = async (useCachedResults: boolean | undefined) => {
         const executeAsyncSavedChartQuery = vi

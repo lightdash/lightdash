@@ -9959,33 +9959,55 @@ export class AsyncQueryService extends ProjectService {
         return savedChart;
     }
 
-    async executeAsyncSavedChartQuery({
-        account,
-        projectUuid,
-        chartUuid,
-        versionUuid,
-        context,
-        querySurface,
-        invalidateCache,
-        limit,
-        parameters,
-        pivotResults,
-        pivotConfiguration: requestedPivotConfiguration,
-        filterOverrides,
-        schedulerFilters,
-        dashboardFilters,
-        includeUnpublishedDraft,
-        userAttributeOverrides,
-        intrinsicUserAttributeOverrides,
-    }: ExecuteAsyncSavedChartQueryArgs): Promise<ApiExecuteAsyncSavedChartQueryResults> {
-        assertIsAccountWithOrg(account);
-        const storedChart = await this.getViewableSavedChart({
+    async executeSavedChartImageQuery(
+        args: Pick<
+            ExecuteAsyncSavedChartQueryArgs,
+            'account' | 'projectUuid' | 'chartUuid' | 'invalidateCache'
+        >,
+        canRender: (chart: SavedChartDAO) => boolean,
+    ) {
+        const chart = await this.getViewableSavedChart(args);
+        if (!canRender(chart)) return null;
+        const execution = await this.executeViewableSavedChartQuery(
+            {
+                ...args,
+                context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                pivotResults: true,
+            },
+            chart,
+        );
+        return { execution, palette: chart.resolvedColorPalette.colors };
+    }
+
+    async executeAsyncSavedChartQuery(
+        args: ExecuteAsyncSavedChartQueryArgs,
+    ): Promise<ApiExecuteAsyncSavedChartQueryResults> {
+        const chart = await this.getViewableSavedChart(args);
+        return this.executeViewableSavedChartQuery(args, chart);
+    }
+
+    private async executeViewableSavedChartQuery(
+        {
             account,
             projectUuid,
             chartUuid,
             versionUuid,
-            includeUnpublishedDraft,
-        });
+            context,
+            querySurface,
+            invalidateCache,
+            limit,
+            parameters,
+            pivotResults,
+            pivotConfiguration: requestedPivotConfiguration,
+            filterOverrides,
+            schedulerFilters,
+            dashboardFilters,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
+        }: ExecuteAsyncSavedChartQueryArgs,
+        storedChart: SavedChartDAO,
+    ): Promise<ApiExecuteAsyncSavedChartQueryResults> {
+        assertIsAccountWithOrg(account);
         // Applied to the stored chart so merge queries built from it see the
         // delivery's filters too. The delivery runs as its creator, so this is
         // where a creator who lost explore access stops widening the chart.

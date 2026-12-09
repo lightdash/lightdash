@@ -170,6 +170,7 @@ describe('FeatureFlagModel', () => {
         FeatureFlags.DbtPartialParse,
         FeatureFlags.AgentIdentity,
         FeatureFlags.BigqueryWorkloadIdentityAuth,
+        FeatureFlags.NativeChartImageDeliveries,
     ])('%s production rollout', (featureFlagId) => {
         const config = {
             previewFeatureFlags: { enabled: false },

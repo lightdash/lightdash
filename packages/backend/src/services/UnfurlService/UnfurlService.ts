@@ -952,6 +952,19 @@ export class UnfurlService extends BaseService {
         };
     }
 
+    async hostChartImage(
+        image: Buffer,
+        imageId: string,
+        organizationUuid: string,
+    ): Promise<string> {
+        if (!this.fileStorageClient.isEnabled()) {
+            await fsPromise.writeFile(`/tmp/${imageId}.png`, image, {
+                mode: 0o600,
+            });
+        }
+        return this.hostImage(image, imageId, organizationUuid);
+    }
+
     /**
      * Hosts a screenshot buffer and returns a fetchable URL. With storage +
      * an org, the stable Lightdash preview URL; with storage only, the raw

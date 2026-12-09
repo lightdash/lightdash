@@ -29,6 +29,7 @@ import {
     ExportContentPayload,
     ExportCsvDashboardPayload,
     ExportDocumentPdfPayload,
+    FeatureFlags,
     FeatureNotEnabledError,
     FieldReferenceError,
     FieldType,
@@ -944,6 +945,56 @@ export default class SchedulerTask {
         });
     }
 
+    private async getNativeChartDeliveryImage(
+        scheduler: SendNowScheduler,
+        projectUuid: string,
+        organizationUuid: string,
+        imageId: string,
+        executionAccount?: AccountType,
+    ): Promise<{ imageUrl: string; pdfFile?: never } | null> {
+        if (
+            !isChartScheduler(scheduler) ||
+            scheduler.thresholds?.length ||
+            // Even empty overrides run the browser's edited Explore query.
+            scheduler.filters ||
+            scheduler.parameters ||
+            (isSchedulerImageOptions(scheduler.options) &&
+                scheduler.options.withPdf)
+        ) {
+            return null;
+        }
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.NativeChartImageDeliveries,
+            user: { organizationUuid },
+        });
+        if (!enabled) return null;
+
+        const account =
+            executionAccount ??
+            (await this.userService.getAccountByUserUuid(scheduler.createdBy));
+        const { loadSavedChartImage } = await import('./loadSavedChartImage');
+        const input = await loadSavedChartImage(this.asyncQueryService, {
+            account,
+            projectUuid,
+            chartUuid: scheduler.savedChartUuid,
+            useCachedResults: scheduler.useCachedResults === true,
+            pollingOptions: this.schedulerPollingOptions,
+        });
+        if (!input) return null;
+
+        const { renderSavedChartPng } =
+            await import('../services/UnfurlService/renderSavedChartPng');
+        const image = renderSavedChartPng(input);
+        if (!image) return null;
+        return {
+            imageUrl: await this.unfurlService.hostChartImage(
+                image,
+                imageId,
+                organizationUuid,
+            ),
+        };
+    }
+
     protected async getNotificationPageData(
         scheduler: SendNowScheduler,
         jobId: string,
@@ -958,8 +1009,7 @@ export default class SchedulerTask {
         // Captured once per job by captureAppDeliveryQueries — never rendered here,
         // so the per-channel fan-out can't trigger a second app render.
         appCaptureManifest?: DeliveryCaptureManifest,
-        // Embed/JWT exports pass a pre-resolved anonymous account (no DB user),
-        // used for CSV/XLSX tile queries in place of getAccountByUserUuid.
+        // Scheduled jobs pass their execution account. Embed exports can pass an anonymous account.
         overrideAccount?: AccountType,
         downloadAccessMode: Exclude<
             PersistentDownloadFileAccessMode,
@@ -1105,30 +1155,38 @@ export default class SchedulerTask {
                         dashboardUuid !== null &&
                         imageOptions?.withPdf === true &&
                         imageOptions?.pagePerTab === true;
-                    const unfurlImage = await this.unfurlService.unfurlImage({
-                        url: minimalRenderUrl.href,
-                        lightdashPage: pageType,
-                        imageId,
-                        authUserUuid: userUuid,
-                        withPdf: imagePagePerTabPdf
-                            ? false
-                            : imageOptions?.withPdf,
-                        gridWidth:
-                            isDashboardScheduler(scheduler) &&
-                            scheduler.customViewportWidth
-                                ? scheduler.customViewportWidth
-                                : undefined,
-                        context: ScreenshotContext.SCHEDULED_DELIVERY,
-                        contextId: jobId,
-                        selectedTabs,
-                        sendNowSchedulerDashboardFilters:
-                            exportOptions?.dashboardFilters,
-                        sendNowSchedulerFilters,
-                        sendNowSchedulerChartFilters,
-                        sendNowSchedulerParameters,
-                        sendNowSchedulerParameterControlValues,
-                        tileParameters,
-                    });
+                    const unfurlImage =
+                        (await this.getNativeChartDeliveryImage(
+                            scheduler,
+                            projectUuid,
+                            organizationUuid,
+                            imageId,
+                            overrideAccount,
+                        )) ??
+                        (await this.unfurlService.unfurlImage({
+                            url: minimalRenderUrl.href,
+                            lightdashPage: pageType,
+                            imageId,
+                            authUserUuid: userUuid,
+                            withPdf: imagePagePerTabPdf
+                                ? false
+                                : imageOptions?.withPdf,
+                            gridWidth:
+                                isDashboardScheduler(scheduler) &&
+                                scheduler.customViewportWidth
+                                    ? scheduler.customViewportWidth
+                                    : undefined,
+                            context: ScreenshotContext.SCHEDULED_DELIVERY,
+                            contextId: jobId,
+                            selectedTabs,
+                            sendNowSchedulerDashboardFilters:
+                                exportOptions?.dashboardFilters,
+                            sendNowSchedulerFilters,
+                            sendNowSchedulerChartFilters,
+                            sendNowSchedulerParameters,
+                            sendNowSchedulerParameterControlValues,
+                            tileParameters,
+                        }));
                     if (unfurlImage.imageUrl === undefined) {
                         throw new Error('Unable to unfurl image');
                     }
@@ -6163,6 +6221,7 @@ export default class SchedulerTask {
                             expiration,
                             undefined,
                             appCaptureManifest,
+                            account,
                         );
                         deliveryQueries ??= pageDeliveryQueries;
                         for (const channel of channels) {

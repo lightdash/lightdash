@@ -296,6 +296,8 @@ export enum FeatureFlags {
      * (Composer and merges) start as soon as those finish and read local copies.
      */
     FastDuckdbReferences = 'fast-duckdb-references',
+    /** Organization-scoped, off by default. Render eligible saved chart delivery images in the worker. */
+    NativeChartImageDeliveries = 'native-chart-image-deliveries',
 }
 
 export type FeatureFlag = {

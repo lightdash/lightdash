@@ -738,6 +738,23 @@ page is reloaded. The browser remembers the last answer and draws that layout
 while the flag loads, so the first load after a change starts in the old one. Phone-width windows and the chart editor opened from a
 dashboard keep the top navbar.
 
+## Native chart image deliveries
+
+`native-chart-image-deliveries` lets the scheduler draw eligible saved charts
+as PNGs. It applies to scheduled deliveries and Send Now for an organization.
+The worker checks the flag when generating the image. Console organization
+overrides take effect on the next render. The generic ENV lists take effect
+after a worker restart. The default is off, including in previews.
+
+The worker runs the published chart as the delivery's execution user, with its
+saved filters, parameters, palette and cache policy. Eligible Cartesian and pie
+charts use the same visualization package as the web app. Merge charts,
+incomplete-period styling, image resources, empty results and large plots
+(over 20,000 rows, 250,000 cells, 128 series or 500 pie slices) use the
+headless browser. So do delivery-specific filter or parameter overrides,
+alerts, PDF attachments, dashboards and data apps. Turning the flag off
+restores browser rendering for subsequent deliveries.
+
 ## Live source integrations
 
 Each live source integration (PostHog, HubSpot, GA4 and so on) can have its

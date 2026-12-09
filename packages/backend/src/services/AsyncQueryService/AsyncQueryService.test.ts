@@ -17939,6 +17939,50 @@ describe('AsyncQueryService', () => {
             tableConfig: { columnOrder: [] },
         };
 
+        it('executes a delivery image query from the same authorized chart and palette', async () => {
+            const chart = {
+                ...bigNumberChart,
+                resolvedColorPalette: { colors: ['#006699'] },
+            };
+            const get = vi.fn().mockResolvedValue(chart);
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                savedChartModel: { get } as unknown as SavedChartModel,
+            });
+            const execute = vi
+                .fn()
+                .mockResolvedValue({ queryUuid: 'query-id' });
+            service['executeViewableSavedChartQuery'] = execute;
+            const args = {
+                account: authorizedAccount,
+                projectUuid,
+                chartUuid: chart.uuid,
+                invalidateCache: true,
+            };
+            const canRender = vi.fn().mockReturnValue(true);
+            await expect(
+                service.executeSavedChartImageQuery(args, canRender),
+            ).resolves.toEqual({
+                execution: { queryUuid: 'query-id' },
+                palette: ['#006699'],
+            });
+            expect(get).toHaveBeenCalledOnce();
+            await expect(
+                service.executeSavedChartImageQuery(
+                    { ...args, projectUuid: 'another-project' },
+                    canRender,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(canRender).toHaveBeenCalledExactlyOnceWith(chart);
+            expect(execute).toHaveBeenCalledExactlyOnceWith(
+                {
+                    ...args,
+                    pivotResults: true,
+                    context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                },
+                chart,
+            );
+        });
+
         test.each([false, true])(
             'passes saved chart query and pivot layout by reference with bound=$bound',
             async (bound) => {

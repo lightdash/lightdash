@@ -80,6 +80,7 @@
         "@google-cloud/storage": "8.1.0",
         "@lightdash/common": "workspace:*",
         "@lightdash/formula": "workspace:*",
+        "@lightdash/visualization": "workspace:*",
         "@lightdash/warehouses": "workspace:*",
         "@modelcontextprotocol/sdk": "1.32.0",
         "@node-oauth/oauth2-server": "5.3.0",

@@ -42,8 +42,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsasl2-modules-gssapi-mit \
     unzip \
     git \
-    # Required by node-canvas prebuilt binaries for font rendering in chart images
-    fontconfig \
+    # Match the chart and fallback typefaces used in the headless browser
+    fontconfig fonts-inter fonts-liberation \
     # Required so headless chart screenshots can render CJK glyphs
     fonts-noto-cjk \
     && apt-get clean \
@@ -279,6 +279,7 @@ RUN --mount=type=secret,id=TURBO_TOKEN \
 # Build backend package
 FROM prod-builder AS build-backend
 COPY --from=build-common /usr/app/packages/common/ ./packages/common/
+COPY --from=build-visualization /usr/app/packages/visualization/ ./packages/visualization/
 COPY --from=build-formula /usr/app/packages/formula/ ./packages/formula/
 COPY --from=build-warehouses /usr/app/packages/warehouses/ ./packages/warehouses/
 COPY packages/backend/tsconfig.json ./packages/backend/
@@ -456,8 +457,8 @@ WORKDIR /usr/app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     build-essential \
-    # Required by node-canvas prebuilt binaries for font rendering in chart images
-    fontconfig \
+    # Match the chart and fallback typefaces used in the headless browser
+    fontconfig fonts-inter fonts-liberation \
     # Required so headless chart screenshots can render CJK glyphs
     fonts-noto-cjk \
     # Required so DuckDB httpfs can verify HTTPS object storage (Node carries its own trust store)

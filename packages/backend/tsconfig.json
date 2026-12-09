@@ -38,6 +38,9 @@
             "path": "../common/tsconfig.types.json"
         },
         {
+            "path": "../visualization/tsconfig.types.json"
+        },
+        {
             "path": "../warehouses/tsconfig.build.json"
         }
     ]

@@ -27,6 +27,8 @@ const PREVIEW_EXCLUDED_FEATURE_FLAGS: ReadonlySet<string> = new Set<string>([
     // Replaces the top navbar the E2E specs navigate through. Opt-in until
     // the sidebar has its own coverage.
     FeatureFlags.LeftNavigation,
+    // Opt in per org to compare native chart deliveries with the headless browser.
+    FeatureFlags.NativeChartImageDeliveries,
     // Derived from instance configuration: left to their config handler so a
     // preview never advertises a feature whose backend isn't configured.
     CommercialFeatureFlags.AiCopilot,

@@ -49,7 +49,9 @@ _Avoid_: unfurl for captures in general (`UnfurlService` performs them all)
 
 **Scheduled delivery**:
 Content sent on a schedule to email, Slack, Teams or Google Sheets. Image and
-PDF formats are **captures**.
+PDF formats normally use a **capture**. With the organization flag
+`native-chart-image-deliveries`, the scheduler can draw a saved chart's PNG
+directly from its query results. See [eligibility and rollout](../feature-flags.md#native-chart-image-deliveries).
 
 **Send now**:
 A **scheduled delivery** run once, immediately, from settings that are not
