@@ -12,6 +12,7 @@ import {
 import {
     getDeliveryErrorPolicy,
     SchedulerDeliveryError,
+    WAREHOUSE_OVERLOAD_PAUSE_REASON,
 } from './SchedulerDeliveryError';
 
 describe('getDeliveryErrorPolicy', () => {
@@ -79,6 +80,21 @@ describe('getDeliveryErrorPolicy', () => {
         [new Error(message), retry, missingTable],
         [new WarehouseQueryError(warning), retry, retry],
         [new Error(`${message} (additional detail)`), retry, retry],
+        [
+            new Error(
+                '(total) memory limit exceeded: would use 7.07 GiB, maximum: 7.07 GiB. OvercommitTracker decision: Query was selected to stop by OvercommitTracker.',
+            ),
+            retry,
+            {
+                type: 'pauseAfterRetries',
+                reason: WAREHOUSE_OVERLOAD_PAUSE_REASON,
+            },
+        ],
+        [
+            new Error('Memory limit (for query) exceeded: would use 10.00 GiB'),
+            retry,
+            retry,
+        ],
     ])('classifies %s at each stage', (error, preparation, sheetsUpload) => {
         expect(getDeliveryErrorPolicy('preparation', error)).toEqual(
             preparation,

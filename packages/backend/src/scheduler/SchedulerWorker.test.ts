@@ -9,6 +9,7 @@ import { getDailyDatesFromCron } from './SchedulerClient';
 import {
     SchedulerDeliveryError,
     SheetsFailureAction,
+    WAREHOUSE_OVERLOAD_PAUSE_REASON,
 } from './SchedulerDeliveryError';
 import { SchedulerWorker } from './SchedulerWorker';
 
@@ -412,6 +413,35 @@ describe('Google Sheets failures', () => {
         await expect(run(occurrence, 6)).resolves.toBeUndefined();
         expect(deliverSchedulerNotice).toHaveBeenCalledTimes(2);
         expect(worker.notifyGsheetsDeliveryFailure).toHaveBeenCalledTimes(3);
+    });
+
+    it('retries a warehouse overload, then pauses the sync on the final attempt', async () => {
+        const {
+            worker,
+            run,
+            deliverSchedulerNotice,
+            pauseScheduledSheetsForError,
+        } = setup();
+        const cause = new Error(
+            '(total) memory limit exceeded: would use 7.07 GiB, maximum: 7.07 GiB. OvercommitTracker decision: Query was selected to stop by OvercommitTracker.',
+        );
+        worker.rejectUpload(uploadFailure(cause));
+        const occurrence = '2026-11-20T05:00:00.000Z';
+
+        await expect(run(occurrence, 5)).rejects.toBe(cause);
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+
+        await expect(run(occurrence, 6)).resolves.toBeUndefined();
+        expect(pauseScheduledSheetsForError).toHaveBeenCalledExactlyOnceWith({
+            schedulerUuid: 'schedule',
+            projectUuid: 'project',
+            organizationUuid: 'org',
+            ownerUuid: 'owner',
+            scheduledTime: new Date(occurrence),
+            reason: WAREHOUSE_OVERLOAD_PAUSE_REASON,
+        });
+        expect(worker.notifyGsheetsDeliveryFailure).not.toHaveBeenCalled();
+        expect(deliverSchedulerNotice).not.toHaveBeenCalled();
     });
 
     it('pauses a recurring sync even when Google Drive is disabled and its owner cannot manage it interactively', async () => {
