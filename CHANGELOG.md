@@ -1,3 +1,13 @@
+## [3.552.3](https://github.com/lightdash/lightdash/compare/3.552.2...3.552.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** keep submitted values out of validation error responses ([#34434](https://github.com/lightdash/lightdash/issues/34434)) ([d7fac82](https://github.com/lightdash/lightdash/commit/d7fac82e8b2a381a4dd7059197f760a2d70fb3fb))
+* **live-sources:** cap vendor error text in every integration ([#34435](https://github.com/lightdash/lightdash/issues/34435)) ([cabb7b3](https://github.com/lightdash/lightdash/commit/cabb7b3f54ea70127972297e2dcbb52964fa7f12))
+* **live-sources:** cap vendor labels and descriptions from a scan ([#34436](https://github.com/lightdash/lightdash/issues/34436)) ([2f6b0a8](https://github.com/lightdash/lightdash/commit/2f6b0a89e22e3672ffcaf2c65b475037ed531768))
+* **live-sources:** stop a cancelled query's vendor calls ([#34437](https://github.com/lightdash/lightdash/issues/34437)) ([6390ef4](https://github.com/lightdash/lightdash/commit/6390ef449e7cea45c75c6723e935894305b6e914))
+
 ## [3.552.2](https://github.com/lightdash/lightdash/compare/3.552.1...3.552.2) (2026-12-09)
 
 
