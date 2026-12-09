@@ -1,3 +1,10 @@
+## [3.553.1](https://github.com/lightdash/lightdash/compare/3.553.0...3.553.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **scheduler:** pause Sheets syncs when the warehouse is overloaded ([#34440](https://github.com/lightdash/lightdash/issues/34440)) ([8b06286](https://github.com/lightdash/lightdash/commit/8b06286890104827dc8b211b680c0dbfd9b2784e))
+
 # [3.553.0](https://github.com/lightdash/lightdash/compare/3.552.3...3.553.0) (2026-12-09)
 
 
