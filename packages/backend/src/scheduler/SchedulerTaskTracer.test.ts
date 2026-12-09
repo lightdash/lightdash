@@ -208,12 +208,9 @@ describe('traceTasks — warehouse overload errors', () => {
         attempts: number,
         maxAttempts: number,
     ) => {
-        const query = vi.fn().mockResolvedValue({ rowCount: 1 });
         const helpers = makeHelpers();
         helpers.job.attempts = attempts;
         helpers.job.max_attempts = maxAttempts;
-        helpers.job.locked_by = 'worker-1';
-        helpers.withPgClient = vi.fn((cb) => cb({ query }));
         const tracedList = traceTasks({
             uploadGsheets: vi.fn().mockRejectedValue(error),
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -225,7 +222,6 @@ describe('traceTasks — warehouse overload errors', () => {
                 helpers,
             ),
         ).rejects.toBe(error);
-        return { query };
     };
 
     beforeEach(() => {
@@ -233,20 +229,15 @@ describe('traceTasks — warehouse overload errors', () => {
         Object.values(scopeMock).forEach((mock) => mock.mockClear());
     });
 
-    it('defers the retry and skips Sentry while retries remain', async () => {
-        const { query } = await runFailingGsheetsTask(overloadError, 2, 6);
+    it('skips Sentry while retries remain', async () => {
+        await runFailingGsheetsTask(overloadError, 2, 6);
 
-        expect(query).toHaveBeenCalledWith(
-            expect.stringContaining('UPDATE graphile_worker.jobs'),
-            ['job-1', expect.any(Number), 'worker-1'],
-        );
         expect(captureExceptionMock).not.toHaveBeenCalled();
     });
 
     it('reports the final attempt as a warning with a stable fingerprint', async () => {
-        const { query } = await runFailingGsheetsTask(overloadError, 6, 6);
+        await runFailingGsheetsTask(overloadError, 6, 6);
 
-        expect(query).not.toHaveBeenCalled();
         expect(captureExceptionMock).toHaveBeenCalledWith(overloadError);
         expect(scopeMock.setLevel).toHaveBeenCalledWith('warning');
         expect(scopeMock.setFingerprint).toHaveBeenCalledWith([
@@ -258,9 +249,8 @@ describe('traceTasks — warehouse overload errors', () => {
 
     it('reports other errors on every attempt, grouped by message', async () => {
         const error = new Error('Syntax error at position 4');
-        const { query } = await runFailingGsheetsTask(error, 1, 6);
+        await runFailingGsheetsTask(error, 1, 6);
 
-        expect(query).not.toHaveBeenCalled();
         expect(captureExceptionMock).toHaveBeenCalledWith(error);
         expect(scopeMock.setLevel).not.toHaveBeenCalled();
         expect(scopeMock.setFingerprint).toHaveBeenCalledWith([

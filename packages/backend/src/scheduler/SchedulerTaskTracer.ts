@@ -17,10 +17,7 @@ import {
 } from '../sentry/organizationNameResolver';
 import { continueTrace, traceSpan } from '../tracing/tracing';
 import { TypedTask, type TypedTaskList } from './types';
-import {
-    deferRetryAfterWarehouseOverload,
-    isWarehouseOverloadError,
-} from './WarehouseOverloadRetry';
+import { isWarehouseOverloadError } from './WarehouseOverloadError';
 
 const getTagsForTask: {
     [K in SchedulerTaskName]: (
@@ -622,12 +619,6 @@ export const traceTask = <T extends SchedulerTaskName>(
 
                                 const isWarehouseOverload =
                                     isWarehouseOverloadError(e);
-                                if (isWarehouseOverload) {
-                                    await deferRetryAfterWarehouseOverload(
-                                        helpers,
-                                        e,
-                                    );
-                                }
 
                                 // Only capture to Sentry if this is the final attempt or it's not a retryable error
                                 // ResultsExpiredError is expected (expired S3 cache) and should not go to Sentry
