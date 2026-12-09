@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import {
     assertMaxRows,
+    formatVendorDetail,
     type LiveColumn,
     type LiveRunArgs,
     type LiveRunResult,
@@ -113,7 +114,7 @@ export const runPostHogQuery = async ({
     }
     if (parsed.data.error) {
         throw new WarehouseQueryError(
-            `PostHog query failed: ${parsed.data.error}`,
+            `PostHog query failed: ${formatVendorDetail({ message: parsed.data.error })}`,
         );
     }
     const columns = toColumns(parsed.data.columns, parsed.data.types);

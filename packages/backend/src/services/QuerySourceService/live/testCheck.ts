@@ -61,7 +61,8 @@ export const getLiveSourceTestCheck = (
             facts: summary?.facts ?? [],
         };
     }
-    const error = getLiveHttpError(integration, response, apiSource);
+    // The setup test is run by someone who manages the source
+    const error = getLiveHttpError(integration, response, apiSource, 'admin');
     return {
         ok: false,
         summary: toFailureSummary(label, response.status, error),
