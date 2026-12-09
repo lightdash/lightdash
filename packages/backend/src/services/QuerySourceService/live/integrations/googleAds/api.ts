@@ -51,7 +51,7 @@ const GOOGLE_ADS_ACCESS_LEVEL_CODE =
     'AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION';
 
 export const GOOGLE_ADS_ACCESS_LEVEL_HINT =
-    "This server's Google Cloud project can only read Google Ads test accounts. Whoever runs this Lightdash server needs to apply for Explorer or Basic Google Ads API access for the Cloud project that owns its Google sign-in client.";
+    "This server's Google Cloud project can only read Google Ads test accounts. Whoever runs this server needs to apply for Explorer or Basic Google Ads API access for the Cloud project that owns its Google sign-in client.";
 
 export type GoogleAdsFailure = {
     status: string | undefined;

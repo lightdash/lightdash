@@ -148,7 +148,7 @@ describe('validateLqlStatement', () => {
 
         expect(() => validateLqlStatement(tree)).toThrow(
             new LqlUnknownShapeError(
-                'COLUMN_REF has a field "collation" Lightdash doesn\'t read ($.statements[0].node.select_list[0])',
+                'COLUMN_REF has a field "collation" that is not supported ($.statements[0].node.select_list[0])',
             ),
         );
     });

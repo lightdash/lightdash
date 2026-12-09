@@ -335,7 +335,7 @@ export class ApiSourceCallLimiter {
                     : 'limit reached';
                 throw refuse({
                     message: charge.isHeldByVendor
-                        ? `${label} asked Lightdash to slow down. ${resumes}`
+                        ? `${label} asked for fewer requests. ${resumes}`
                         : `${label} ${reached} (${formatCount(
                               used,
                           )}/${formatCount(bucket.capacity)} calls ${

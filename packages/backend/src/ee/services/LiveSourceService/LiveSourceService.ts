@@ -5382,7 +5382,7 @@ export class LiveSourceService extends BaseService {
                 : '';
         if (!isSalesforceInstanceOrigin(origin)) {
             throw new WarehouseConnectionError(
-                'Salesforce signed in without a My Domain URL Lightdash can call. Check the org has My Domain deployed.',
+                'Salesforce signed in without a My Domain URL the server can call. Check the org has My Domain deployed.',
             );
         }
         if (!grant.tokens.refreshToken) {

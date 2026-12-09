@@ -351,7 +351,7 @@ describe('compileMixpanelQuery', () => {
                 unit: 'week',
             });
             expect(() => retention.compile(cohorts('2026-11-02'))).toThrow(
-                /Shorten the cohort date range: Lightdash reads at most 52 weeks after start, and this range needs 53/,
+                /Shorten the cohort date range: a query reads at most 52 weeks after start, and this range needs 53/,
             );
         });
     });

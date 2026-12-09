@@ -252,7 +252,7 @@ export const scanSupabaseTables = async ({
     );
     if (Object.keys(tables).length === 0) {
         throw new ParameterError(
-            "Supabase lists no tables or views. Lightdash reads the Data API's default schema (normally public); check that it holds tables and is exposed in the project's Data API settings.",
+            "Supabase lists no tables or views. Tables are read from the Data API's default schema (normally public); check that it holds tables and is exposed in the project's Data API settings.",
         );
     }
     return { tables };

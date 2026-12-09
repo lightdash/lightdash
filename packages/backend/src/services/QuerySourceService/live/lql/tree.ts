@@ -212,7 +212,7 @@ const checkFields = (node: Json, path: string, checks: FieldChecks) => {
     const extra = Object.keys(node).find((key) => !Object.hasOwn(checks, key));
     if (extra !== undefined) {
         throw new LqlUnknownShapeError(
-            `${nodeName(node)} has a field "${extra}" Lightdash doesn't read (${path})`,
+            `${nodeName(node)} has a field "${extra}" that is not supported (${path})`,
         );
     }
     Object.entries(checks).forEach(([key, check]) => {

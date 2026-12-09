@@ -58,7 +58,7 @@ export const LINKEDIN_ADS_TABLES: LiveCatalogTable[] = [
             {
                 columns: ['campaign_group_id'],
                 with: ['campaign_id'],
-                reason: 'Lightdash reads one LinkedIn breakdown per query, so campaigns come without their campaign group. Remove Campaign group ID, or filter by it instead.',
+                reason: 'A query reads one LinkedIn breakdown, so campaigns come without their campaign group. Remove Campaign group ID, or filter by it instead.',
                 selectedOnly: true,
             },
         ],
