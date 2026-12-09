@@ -46,13 +46,17 @@ export const hubspotConnection: LiveConnection<ApiConnectorType.HUBSPOT> = {
     access: (_settings, explores) => ({
         rules: [
             ...HUBSPOT_OBJECTS.flatMap((object) => [
-                readRule('GET', getHubspotPropertiesPath(object)),
-                readRule('POST', getHubspotSearchPath(object)),
+                readRule('GET', getHubspotPropertiesPath(object), {
+                    exact: true,
+                }),
+                readRule('POST', getHubspotSearchPath(object), { exact: true }),
             ]),
             ...HUBSPOT_PIPELINE_OBJECTS.map((object) =>
-                readRule('GET', getHubspotPipelinesPath(object)),
+                readRule('GET', getHubspotPipelinesPath(object), {
+                    exact: true,
+                }),
             ),
-            readRule('GET', HUBSPOT_OWNERS_PATH),
+            readRule('GET', HUBSPOT_OWNERS_PATH, { exact: true }),
             readRule('GET', HUBSPOT_SCHEMAS_PATH, { exact: true }),
             // Each custom object the last Refresh found is searched by its id
             ...explores.flatMap(({ apiName }) =>

@@ -151,6 +151,15 @@ const connect = (settings: ExternalConnectionApiSource) => {
     return { send, source };
 };
 
+/** Integrations whose every request is to one fixed path. */
+const EXACT_ACCESS = new Set<ApiConnectorType>([
+    ApiConnectorType.GA4,
+    ApiConnectorType.GOOGLE_ADS,
+    ApiConnectorType.ATTIO,
+    ApiConnectorType.HUBSPOT,
+    ApiConnectorType.MIXPANEL,
+]);
+
 describe.each(Object.values(SAMPLE_SETTINGS))(
     'live integration $connector',
     (settings) => {
@@ -316,6 +325,26 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 expect(findAccessRule(rules, request)).toBeDefined();
             });
         });
+
+        test.runIf(EXACT_ACCESS.has(settings.connector))(
+            'reaches only the paths it reads, never one under them',
+            () => {
+                const { rules } = integration.connection.access(
+                    settings,
+                    integration.model.explores,
+                );
+                rules.forEach((rule) => {
+                    const path = rule.path.replace(/\{[^}]+\}/g, 'x');
+                    expect(findAccessRule(rules, { ...rule, path })).toBe(rule);
+                    expect(
+                        findAccessRule(rules, {
+                            ...rule,
+                            path: `${path}/anything`,
+                        }),
+                    ).toBeUndefined();
+                });
+            },
+        );
 
         test('states its access as read rules', () => {
             const { rules } = integration.connection.access(

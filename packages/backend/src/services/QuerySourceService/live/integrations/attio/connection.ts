@@ -19,10 +19,14 @@ export const attioConnection: LiveConnection<ApiConnectorType.ATTIO> = {
     access: (_settings, explores) => ({
         rules: [
             ...ATTIO_OBJECTS.flatMap((object) => [
-                readRule('GET', getAttioAttributesPath(object)),
-                readRule('POST', getAttioRecordsQueryPath(object)),
+                readRule('GET', getAttioAttributesPath(object), {
+                    exact: true,
+                }),
+                readRule('POST', getAttioRecordsQueryPath(object), {
+                    exact: true,
+                }),
             ]),
-            readRule('GET', ATTIO_WORKSPACE_MEMBERS_PATH),
+            readRule('GET', ATTIO_WORKSPACE_MEMBERS_PATH, { exact: true }),
             // A Refresh lists the custom objects, then reads each one's
             // attributes before any of them is an explore
             readRule('GET', ATTIO_OBJECTS_PATH, { exact: true }),

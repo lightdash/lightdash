@@ -16,8 +16,8 @@ export const ga4Connection: LiveConnection<ApiConnectorType.GA4> = {
     origins: [GA4_DATA_ORIGIN],
     access: ({ propertyId }) => ({
         rules: [
-            readRule('POST', getGa4ReportPath(propertyId)),
-            readRule('GET', getGa4MetadataPath(propertyId)),
+            readRule('POST', getGa4ReportPath(propertyId), { exact: true }),
+            readRule('GET', getGa4MetadataPath(propertyId), { exact: true }),
         ],
     }),
     checkAuth: (connection) => assertGoogleSignIn(LABEL, connection),
