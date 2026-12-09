@@ -23980,6 +23980,38 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         }
     }
 
+    // Unlinked Slack users run as the installer, who may have been deleted.
+    private async findSlackInstallerUuidOrNotify({
+        teamId,
+        organizationUuid,
+        slackUserId,
+        channelId,
+        threadTs,
+        client,
+    }: {
+        teamId: string;
+        organizationUuid: string;
+        slackUserId: string;
+        channelId: string;
+        threadTs: string | null;
+        client: WebClient;
+    }): Promise<string | null> {
+        const installerUuid =
+            await this.slackAuthenticationModel.findUserUuid(teamId);
+        if (installerUuid !== undefined) return installerUuid;
+        Logger.error(
+            'Slack agent cannot reply: the user who installed the Slack integration no longer exists. An organization admin needs to reinstall the Slack integration.',
+            { organizationUuid, teamId, channelId },
+        );
+        await client.chat.postEphemeral({
+            channel: channelId,
+            user: slackUserId,
+            ...(threadTs ? { thread_ts: threadTs } : {}),
+            text: 'Agents cannot reply in Slack right now because the user who installed the Slack integration no longer exists. Ask an organization admin to reinstall the Slack integration from the organization settings.',
+        });
+        return null;
+    }
+
     private async resolveSlackChannelServiceAccountActor({
         organizationUuid,
         teamId,
@@ -24108,8 +24140,21 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         let result:
             | 'oauth_not_required'
             | 'authenticated'
-            | 'identity_missing' = 'identity_missing';
+            | 'identity_missing'
+            | 'installer_missing' = 'identity_missing';
         let observedIdentity: OpenIdIdentity | null = null;
+        const findInstallerUuid = async () => {
+            const installerUuid = await this.findSlackInstallerUuidOrNotify({
+                teamId,
+                organizationUuid,
+                slackUserId: userId,
+                channelId,
+                threadTs: ephemeralThreadTs,
+                client,
+            });
+            if (installerUuid === null) result = 'installer_missing';
+            return installerUuid;
+        };
         try {
             const aiRequireOAuth = slackSettings?.aiRequireOAuth;
             const request = aiRequireOAuth
@@ -24119,10 +24164,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                   );
             if (request?.enforcementMode === 'off') {
                 result = 'oauth_not_required';
-                return {
-                    userUuid:
-                        await this.slackAuthenticationModel.getUserUuid(teamId),
-                };
+                const installerUuid = await findInstallerUuid();
+                return installerUuid === null
+                    ? null
+                    : { userUuid: installerUuid };
             }
 
             const openIdIdentity =
@@ -24134,8 +24179,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
 
             if (!openIdIdentity) {
                 if (request !== null) {
-                    const installerUuid =
-                        await this.slackAuthenticationModel.getUserUuid(teamId);
+                    const installerUuid = await findInstallerUuid();
+                    if (installerUuid === null) return null;
                     const installer =
                         await this.userModel.findSessionUserAndOrgByUuid(
                             installerUuid,
