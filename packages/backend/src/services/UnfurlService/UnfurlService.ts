@@ -1948,6 +1948,28 @@ export class UnfurlService extends BaseService {
             });
         });
 
+        // Only sockets the websocket route below never saw are reported here.
+        const logUnroutedWebSockets = (page: playwright.Page) => {
+            page.on('websocket', (webSocket) => {
+                if (!URL.canParse(webSocket.url())) {
+                    return;
+                }
+                const socketUrl = new URL(webSocket.url());
+                if (isInternalLightdashUrl(socketUrl)) {
+                    return;
+                }
+                validatePublicHttpUrl(socketUrl.toString(), {
+                    allowedProtocols: ['ws:', 'wss:'],
+                }).catch(() => {
+                    this.logger.warn(
+                        `Headless browser websocket opened to non-public origin: ${socketUrl.origin}`,
+                    );
+                });
+            });
+        };
+        browserContext.pages().forEach(logUnroutedWebSockets);
+        browserContext.on('page', logUnroutedWebSockets);
+
         await Promise.all([
             browserContext.route('**', async (route) => {
                 const requestUrl = new URL(route.request().url());
