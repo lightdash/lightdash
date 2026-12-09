@@ -728,20 +728,26 @@ instance also needs a work email to sign up.
 
 ## Capture access limit rollback
 
-`capture-access-limit-log-only` is off by default, in previews too. Off, a
-capture session is limited to read operations and refused everything else
-(see [docs/capture/CONTEXT.md](capture/CONTEXT.md)). On, it keeps its account's
-full rights and each operation the limit would refuse is logged as
-`access_refusal`. Starting another capture, MCP, credential minting, agent
-connections and approvals of agent connections or mobile sign-ins stay refused
-either way.
+`capture-access-limit-log-only` is off by default, in previews too. Off, the
+access limit restricts a capture session to read operations and refuses
+everything else. See [docs/capture/CONTEXT.md](capture/CONTEXT.md). On, a
+capture session keeps its account's full rights. The access limit logs each
+operation it would refuse as `access_refusal`.
 
-It resolves per organization with no handler: set an organization override in
-Console, or the instance default to cover every organization. A capture
-without an organization is always limited. Each request resolves the flag, so
-a Console change applies to the next request without a restart. Use it to
-unblock an organization while a missed operation is classified, then turn it
-off again.
+Either way, the access limit refuses these operations:
+
+- starting another capture
+- MCP requests
+- minting credentials or granting OAuth access
+- agent connections
+- approving agent connections or mobile sign-ins
+
+The flag resolves per organization with no handler. Set an organization
+override in Console, or set the instance default to cover every organization.
+A capture without an organization is always limited. Each request resolves the
+flag, so a Console change applies to the next request without a restart. Turn
+the flag on to unblock an organization while engineers classify the missed
+operation, then turn it off again.
 
 ## Left navigation
 
