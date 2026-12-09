@@ -19,6 +19,7 @@ import { URL } from 'url';
 import { buildJwtKeySet } from '../../../config/jwtKeySet';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
 import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 
 export const isGenericOidcPassportStrategyAvailableToUse =
@@ -167,7 +168,7 @@ export const genericOidcHandler =
                         inviteCode,
                         undefined,
                         {
-                            ip: req.ip,
+                            ip: getRequestClientAddress(req),
                             userAgent: req.get('user-agent'),
                         },
                         {

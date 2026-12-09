@@ -284,6 +284,73 @@ describe('request logging', () => {
         );
     });
 
+    describe('client address and load balancer trace', () => {
+        const originalTrustProxy = lightdashConfig.trustProxy;
+        const originalTrustProxyHops = lightdashConfig.trustProxyHops;
+
+        afterEach(() => {
+            lightdashConfig.trustProxy = originalTrustProxy;
+            lightdashConfig.trustProxyHops = originalTrustProxyHops;
+        });
+
+        const logRequest = (extraHeaders: Record<string, string>) => {
+            vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+            const logSpy = vi
+                .spyOn(winstonLogger, 'log')
+                .mockImplementation(() => winstonLogger);
+            lightdashConfig.mode = LightdashMode.DEFAULT;
+            lightdashConfig.trustProxy = true;
+            lightdashConfig.trustProxyHops = 2;
+            const request = createRequest();
+            Object.assign(request.headers, extraHeaders);
+            Object.assign(request, {
+                socket: { remoteAddress: '::ffff:35.191.12.34' },
+                get: request.header,
+            });
+            const response = createResponse();
+            expressWinstonPreResponseMiddleware(request, response, vi.fn());
+            expressWinstonMiddleware(request, response, vi.fn());
+            response.end();
+            return logSpy.mock.calls.map(([entry]) => entry);
+        };
+
+        it('adds both to the pre-response and completed request logs', () => {
+            const entries = logRequest({
+                'x-forwarded-for': '198.51.100.1, 203.0.113.7, 34.120.0.9',
+                'x-cloud-trace-context':
+                    '105445aa7843bc8bf206b12000100000/1;o=1',
+            });
+
+            expect(entries).toHaveLength(2);
+            entries.forEach((entry) =>
+                expect(entry).toEqual(
+                    expect.objectContaining({
+                        clientIp: '203.0.113.7',
+                        cloudTraceId: '105445aa7843bc8bf206b12000100000',
+                    }),
+                ),
+            );
+        });
+
+        it('never logs the raw headers or evaluates them as a template', () => {
+            const payload = '{{process.mainModule.require("child_process")}}';
+            const entries = logRequest({
+                'x-forwarded-for': `${payload}, 34.120.0.9`,
+                'x-cloud-trace-context': payload,
+            });
+
+            entries.forEach((entry) => {
+                expect(entry).toEqual(
+                    expect.objectContaining({ clientIp: '35.191.12.34' }),
+                );
+                expect(
+                    (entry as unknown as Record<string, unknown>).cloudTraceId,
+                ).toBeUndefined();
+                expect(JSON.stringify(entry)).not.toContain('process');
+            });
+        });
+    });
+
     it('percent-encodes braces in completed request log messages', () => {
         vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
         const logSpy = vi

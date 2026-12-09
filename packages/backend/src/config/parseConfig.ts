@@ -41,6 +41,7 @@ import * as ipaddr from 'ipaddr.js';
 import { type ClientAuthMethod } from 'openid-client';
 import { z } from 'zod';
 import { type S3AuthMode } from '../clients/Aws/S3BaseClient';
+import { MAX_TRUSTED_PROXY_HOPS } from '../utils/clientAddress';
 import { type AllowedPrivateHostCidrs } from '../utils/secureFetch/secureFetch';
 import { VERSION } from '../version';
 import {
@@ -111,6 +112,17 @@ export const getIntegerFromEnvironmentVariable = (
         );
     }
     return parsed;
+};
+
+const getTrustProxyHops = (): number | undefined => {
+    const hops = getIntegerFromEnvironmentVariable('TRUST_PROXY_HOPS');
+    if (hops === undefined) return undefined;
+    if (hops < 1 || hops > MAX_TRUSTED_PROXY_HOPS) {
+        throw new ParseError(
+            `TRUST_PROXY_HOPS must be between 1 and ${MAX_TRUSTED_PROXY_HOPS} but TRUST_PROXY_HOPS=${hops}`,
+        );
+    }
+    return hops;
 };
 
 // Timers above 2^31-1 ms fire immediately in Node.
@@ -1697,6 +1709,8 @@ export type LightdashConfig = {
     };
     cookiesMaxAgeHours?: number;
     trustProxy: boolean;
+    // Proxies in front of Lightdash that append to X-Forwarded-For, counting the one that connects to it.
+    trustProxyHops?: number;
     databaseConnectionUri?: string;
     smtp: SmtpConfig | undefined;
     postmark: PostmarkConfig;
@@ -3600,6 +3614,7 @@ export const parseConfig = (): LightdashConfig => {
             'COOKIES_MAX_AGE_HOURS',
         ),
         trustProxy: process.env.TRUST_PROXY === 'true',
+        trustProxyHops: getTrustProxyHops(),
         database: {
             connectionUri: process.env.PGCONNECTIONURI,
             maxConnections:

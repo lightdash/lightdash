@@ -62,6 +62,7 @@ import { serializeAccount, toSessionUser } from '../auth/account';
 import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import Logger from '../logging/logger';
 import { UserModel } from '../models/UserModel';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     allowOauthAuthentication,
@@ -476,7 +477,7 @@ export class UserController extends BaseController {
         await this.services
             .getUserService()
             .leaveOrganization(toSessionUser(req.account), {
-                ip: req.ip,
+                ip: getRequestClientAddress(req),
                 userAgent: req.get('user-agent'),
             });
 
@@ -851,7 +852,7 @@ export class UserController extends BaseController {
         const sessionUser = await this.services
             .getUserService()
             .loginWithEmailOtp(body.email, body.passcode, {
-                ip: req.ip,
+                ip: getRequestClientAddress(req),
                 userAgent: req.get('user-agent'),
             });
         return new Promise((resolve, reject) => {

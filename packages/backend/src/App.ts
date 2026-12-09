@@ -988,6 +988,7 @@ export default class App {
                 this.serviceRepository.getMobileAppService(),
                 this.lightdashConfig.mobileAppStores,
                 this.lightdashConfig.trustProxy,
+                this.lightdashConfig.trustProxyHops,
             ),
         );
 

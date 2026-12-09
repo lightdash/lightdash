@@ -195,7 +195,12 @@ export type MobileSignInRedemption = {
 type MobileSignInServiceArguments = {
     lightdashConfig: Pick<
         LightdashConfig,
-        'siteUrl' | 'smtp' | 'trustProxy' | 'mode' | 'lightdashSecret'
+        | 'siteUrl'
+        | 'smtp'
+        | 'trustProxy'
+        | 'trustProxyHops'
+        | 'mode'
+        | 'lightdashSecret'
     >;
     mobileSignInCodeModel: MobileSignInCodeModel;
     mobileAppLinkModel: Pick<
@@ -326,7 +331,11 @@ export class MobileSignInService extends BaseService {
     }
 
     getClientAddress(req: Pick<Request, 'socket' | 'get'>): string {
-        return getClientAddress(req, this.lightdashConfig.trustProxy);
+        return getClientAddress(
+            req,
+            this.lightdashConfig.trustProxy,
+            this.lightdashConfig.trustProxyHops,
+        );
     }
 
     private static refusalError(refusal: MobileSignInRefusal): ForbiddenError {

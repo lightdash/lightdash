@@ -4,7 +4,7 @@ import {
     ScimError,
     ServiceAccountScope,
 } from '@lightdash/common';
-import { RequestHandler } from 'express';
+import { RequestHandler, type Request } from 'express';
 import { fromServiceAccount } from '../../auth/account/account';
 import { requestContextFromExpress } from '../../auth/account/requestContext';
 import { buildAccountExistsWarning } from '../../auth/account/warnAccountExists';
@@ -14,6 +14,7 @@ import {
 } from '../../logging/auditLog';
 import Logger from '../../logging/logger';
 import { logAuditEvent } from '../../logging/winston';
+import { getRequestClientAddress } from '../../utils/requestClientAddress';
 import {
     isScimEnabled,
     SCIM_NOT_ENABLED_MESSAGE,
@@ -21,7 +22,7 @@ import {
 import { ServiceAccountService } from '../services/ServiceAccountService/ServiceAccountService';
 
 const logServiceAccountAuthFailure = (
-    req: { ip?: string; get: (h: string) => string | undefined },
+    req: Pick<Request, 'socket' | 'get'>,
     reason: string,
 ): void => {
     try {
@@ -30,7 +31,10 @@ const logServiceAccountAuthFailure = (
                 createUnknownAuthActor(),
                 'login',
                 { type: 'ServiceAccount', organizationUuid: 'unknown' },
-                { ip: req.ip, userAgent: req.get('user-agent') },
+                {
+                    ip: getRequestClientAddress(req),
+                    userAgent: req.get('user-agent'),
+                },
                 'denied',
                 reason,
             ),

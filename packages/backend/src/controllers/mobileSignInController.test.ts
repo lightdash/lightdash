@@ -21,7 +21,7 @@ const browserRequest = ({
             authType === 'session'
                 ? fromSession(sessionUser, 'session-0000-test')
                 : fromApiKey(sessionUser, 'ApiKey ldpat_0000test'),
-        ip: '203.0.113.7',
+        socket: { remoteAddress: '203.0.113.7' },
         get: (name: string) =>
             name.toLowerCase() === 'origin' ? origin : undefined,
     }) as unknown as express.Request;

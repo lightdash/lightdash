@@ -16,6 +16,7 @@ import { Strategy } from 'passport-strategy';
 import { URL } from 'url';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
 import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 import { getLoginHint } from '../utils';
 
@@ -273,7 +274,7 @@ export class OpenIDClientOktaStrategy extends Strategy {
                             inviteCode,
                             undefined,
                             {
-                                ip: req.ip,
+                                ip: getRequestClientAddress(req),
                                 userAgent: req.get('user-agent'),
                             },
                             {
