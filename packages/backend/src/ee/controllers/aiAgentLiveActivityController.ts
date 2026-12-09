@@ -20,7 +20,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -43,7 +43,7 @@ export class AiAgentLiveActivityController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentLiveActivityController.registerLiveActivity',
         ),
     ])
@@ -77,7 +77,7 @@ export class AiAgentLiveActivityController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentLiveActivityController.revokeLiveActivity',
         ),
     ])

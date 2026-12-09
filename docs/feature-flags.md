@@ -455,6 +455,7 @@ OAuth scope enforcement has no feature flag. Every OAuth bearer token is
 limited to its granted scopes on every request: `read` and `mcp:read` allow
 read operations, `write` and `mcp:write` also allow writes, and MCP tools
 need `mcp:read` or `mcp:write`. A token with no scopes has no access.
+Each refused operation logs `access_refusal` with `credential: 'oauth'`.
 Personal access tokens, sessions and service accounts keep their permissions.
 
 At grant issuance, an authorize request without a scope receives the scopes

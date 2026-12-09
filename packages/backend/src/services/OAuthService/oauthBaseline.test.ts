@@ -3,7 +3,7 @@ import OAuth2Server from '@node-oauth/oauth2-server';
 import knex from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
 import { createHash } from 'node:crypto';
-import { type OAuthScopeMode } from '../../auth/oauthScopes/mode';
+import { type Enforcement } from '../../auth/operationAccess/accessLimit';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import Logger from '../../logging/logger';
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
@@ -48,7 +48,7 @@ const codes = new Map<
 >();
 const modes = [null, 'log', 'enforce'] as const;
 
-const setScopeMode = async (mode: OAuthScopeMode | null) => {
+const setScopeMode = async (mode: Enforcement | null) => {
     flags.get.mockImplementation(async ({ featureFlagId }) => ({
         id: featureFlagId,
         enabled:
@@ -958,7 +958,7 @@ describe.each(modes)('scope issuance in %s flag state', (mode) => {
             service.resolveAuthorizationScope(client.id, ['foo'], recordUser),
         ).resolves.toBe(false);
         expect(warn).toHaveBeenCalledExactlyOnceWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({
                 clientId: client.id,
                 scopes: ['unknown'],

@@ -12,7 +12,7 @@ import {
 } from '@lightdash/common';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
 import { fromSession } from '../../auth/account';
-import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { ServiceAccountModel } from '../../ee/models/ServiceAccountModel';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
@@ -2224,7 +2224,8 @@ describe('managed space updates', () => {
                 projectUuid: 'project',
             }) as SessionUser;
             if (mode !== 'pat' && mode !== 'session')
-                user.ability = createOAuthScopedAbility(user.ability, {
+                user.ability = limitAbility(user.ability, {
+                    credential: 'oauth',
                     mode: 'enforce',
                     scopes: ['read', 'write'],
                     clientId: 'agent',
@@ -2322,7 +2323,8 @@ describe('space metadata updates after a human revocation', () => {
                 projectUuid: 'project',
             }) as SessionUser;
             if (mode !== 'pat' && mode !== 'session' && mode !== 'agent') {
-                user.ability = createOAuthScopedAbility(user.ability, {
+                user.ability = limitAbility(user.ability, {
+                    credential: 'oauth',
                     mode: 'enforce',
                     scopes: ['read', 'write'],
                     clientId: 'agent',

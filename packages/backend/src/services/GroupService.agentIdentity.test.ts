@@ -9,7 +9,7 @@ import {
 } from '@lightdash/common';
 import { fromSession, toSessionUser } from '../auth/account/account';
 import { defaultSessionUser } from '../auth/account/account.mock';
-import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../auth/operationAccess/accessLimit';
 import * as auditLogger from '../logging/winston';
 import { AgentCapabilityPolicyModel } from '../models/AgentCapabilityPolicyModel';
 import {
@@ -144,18 +144,16 @@ describe.each(['restricted', 'admission', 'people-only'] as const)(
             'refuses OAuth %s through legacy user entry points',
             async (operation) => {
                 const f = setup(mode);
-                f.account.user.ability = createOAuthScopedAbility(
-                    f.account.user.ability,
-                    {
-                        mode: 'log',
-                        scopes: ['read', 'write'],
-                        clientId: 'agent',
-                        getRequest: () => ({
-                            method: null,
-                            routeTemplate: null,
-                        }),
-                    },
-                );
+                f.account.user.ability = limitAbility(f.account.user.ability, {
+                    credential: 'oauth',
+                    mode: 'log',
+                    scopes: ['read', 'write'],
+                    clientId: 'agent',
+                    getRequest: () => ({
+                        method: null,
+                        routeTemplate: null,
+                    }),
+                });
                 await expect(f.operations[operation]()).rejects.toBeInstanceOf(
                     AiAccessRefusedError,
                 );

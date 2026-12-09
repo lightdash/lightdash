@@ -17,7 +17,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import {
     allowApiKeyAuthentication,
@@ -36,7 +36,7 @@ export class SnowflakeController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SnowflakeController.ssoIsAuthenticated'),
+        requireOperationAccess('SnowflakeController.ssoIsAuthenticated'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/sso/is-authenticated')

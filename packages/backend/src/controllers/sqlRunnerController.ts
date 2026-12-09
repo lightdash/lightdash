@@ -46,7 +46,7 @@ import {
 import express from 'express';
 import { getContextFromQueryOrHeader } from '../analytics/LightdashAnalytics';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { pipeS3BodyToResponse } from '../clients/Aws/s3Streams';
 import {
     allowApiKeyAuthentication,
@@ -338,7 +338,7 @@ export class SqlRunnerController extends BaseController {
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/sql-chart with the chart slug instead.',
         }),
-        requireOAuthScopeOperation('SqlRunnerController.getSavedSqlResultsJob'),
+        requireOperationAccess('SqlRunnerController.getSavedSqlResultsJob'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('saved/slug/{slug}/results-job')
@@ -382,7 +382,7 @@ export class SqlRunnerController extends BaseController {
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/sql-chart with savedSqlUuid instead.',
         }),
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'SqlRunnerController.getSavedSqlResultsJobByUuid',
         ),
     ])
@@ -788,7 +788,7 @@ export class SqlRunnerController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SqlRunnerController.getSqlChartSchedulers'),
+        requireOperationAccess('SqlRunnerController.getSqlChartSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/saved/{savedSqlUuid}/schedulers')

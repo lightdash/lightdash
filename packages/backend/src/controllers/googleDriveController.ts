@@ -22,7 +22,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { GdriveService } from '../services/GdriveService/GdriveService';
 import {
     allowApiKeyAuthentication,
@@ -43,7 +43,7 @@ export class GoogleDriveController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('GoogleDriveController.get'),
+        requireOperationAccess('GoogleDriveController.get'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/get-access-token')

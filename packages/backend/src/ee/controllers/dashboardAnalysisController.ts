@@ -24,7 +24,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -49,7 +49,7 @@ export class DashboardAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DashboardAnalysisController.detect'),
+        requireOperationAccess('DashboardAnalysisController.detect'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/detect')
@@ -82,7 +82,7 @@ export class DashboardAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DashboardAnalysisController.lookup'),
+        requireOperationAccess('DashboardAnalysisController.lookup'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/lookup')
@@ -115,7 +115,7 @@ export class DashboardAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DashboardAnalysisController.investigate'),
+        requireOperationAccess('DashboardAnalysisController.investigate'),
     ])
     @SuccessResponse('202', 'Accepted')
     @Post('/{analysisId}/investigate')
@@ -148,7 +148,7 @@ export class DashboardAnalysisController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DashboardAnalysisController.getAnalysis'),
+        requireOperationAccess('DashboardAnalysisController.getAnalysis'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{analysisId}')

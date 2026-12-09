@@ -35,13 +35,16 @@ import { buildAccount, defaultSessionUser } from '../account/account.mock';
 import {
     assertOAuthCredentialOperationAllowed,
     OAUTH_CREDENTIAL_OPERATIONS,
-} from './credentials';
-import { assertOAuthMcpToolAllowed, MCP_TOOL_SCOPE_MAP } from './mcpTools';
+} from '../oauthScopes/credentials';
 import {
-    assertOAuthScopeOperation,
-    OAUTH_UNCHECKED_OPERATIONS,
-    requireOAuthScopeOperation,
-} from './unchecked';
+    assertOAuthMcpToolAllowed,
+    MCP_TOOL_SCOPE_MAP,
+} from '../oauthScopes/mcpTools';
+import {
+    assertOperationAccess,
+    GUARDED_OPERATIONS,
+    requireOperationAccess,
+} from './guardedOperations';
 
 // Snapshots every access decision, one cell per decision with fresh accounts,
 // so a behaviour change shows up as a changed cell.
@@ -214,14 +217,14 @@ afterEach(() => vi.restoreAllMocks());
 
 test('guarded operations by account kind and scope', () => {
     const operations = Object.keys(
-        OAUTH_UNCHECKED_OPERATIONS,
-    ) as (keyof typeof OAUTH_UNCHECKED_OPERATIONS)[];
+        GUARDED_OPERATIONS,
+    ) as (keyof typeof GUARDED_OPERATIONS)[];
     const viaRoute = (
-        operation: keyof typeof OAUTH_UNCHECKED_OPERATIONS,
+        operation: keyof typeof GUARDED_OPERATIONS,
         account: Account | undefined,
     ) =>
         decide(() =>
-            requireOAuthScopeOperation(operation)(
+            requireOperationAccess(operation)(
                 { account } as never,
                 {} as never,
                 (error?: unknown) => {
@@ -237,10 +240,7 @@ test('guarded operations by account kind and scope', () => {
                 cells(ACTORS, (actor) => viaRoute(operation, actor.build())),
                 cells(REGISTERED_ACTORS, (actor) =>
                     decide(() =>
-                        assertOAuthScopeOperation(
-                            asSessionUser(actor),
-                            operation,
-                        ),
+                        assertOperationAccess(asSessionUser(actor), operation),
                     ),
                 ),
             ].join(' | '),

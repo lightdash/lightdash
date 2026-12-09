@@ -5,9 +5,10 @@ import {
     SessionUser,
 } from '@lightdash/common';
 import { RequestHandler } from 'express';
-import { getOAuthScopeContext } from './scopedAbility';
+import { getAccessLimit } from './accessLimit';
+import { type OperationAccess } from './classification';
 
-export const OAUTH_UNCHECKED_OPERATIONS = {
+export const GUARDED_OPERATIONS = {
     'ProjectCoderController.rebaseContentDraft': 'write',
     'ProjectCoderController.reopenContentDraft': 'write',
     'ExploreController.GetExplore': 'read',
@@ -310,23 +311,23 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'organizationRouter.setOnboardingSuccessDate': 'write',
     'UserController.getEmailVerificationStatus': 'read',
     'UserController.verifyEmailPasscode': 'write',
-} as const;
+} as const satisfies Record<string, OperationAccess>;
 
-export const assertOAuthScopeOperation = (
+export const assertOperationAccess = (
     actor: Account | SessionUser,
-    operation: keyof typeof OAUTH_UNCHECKED_OPERATIONS,
+    operation: keyof typeof GUARDED_OPERATIONS,
 ): void => {
     if (isAccount(actor) && actor.authentication.type !== 'oauth') return;
-    const context = getOAuthScopeContext(
+    const limit = getAccessLimit(
         isAccount(actor) ? actor.user.ability : actor.ability,
     );
-    if (context === null) return;
-    const classification = Object.hasOwn(OAUTH_UNCHECKED_OPERATIONS, operation)
-        ? OAUTH_UNCHECKED_OPERATIONS[operation]
+    if (limit === null) return;
+    const classification = Object.hasOwn(GUARDED_OPERATIONS, operation)
+        ? GUARDED_OPERATIONS[operation]
         : null;
     const allowed =
         classification !== null &&
-        context.scopes.some(
+        limit.scopes.some(
             (scope) =>
                 scope === 'write' ||
                 scope === 'mcp:write' ||
@@ -334,33 +335,33 @@ export const assertOAuthScopeOperation = (
                     (scope === 'read' || scope === 'mcp:read')),
         );
     if (allowed) return;
-    context.record(classification ?? 'unknown', operation, null);
-    if (context.mode === 'enforce') {
+    limit.record(classification ?? 'unknown', operation, null);
+    if (limit.mode === 'enforce') {
         throw new ForbiddenError('OAuth scope does not allow this operation');
     }
 };
 
-const scopeOperations = new WeakMap<
+const guardedOperations = new WeakMap<
     RequestHandler,
-    keyof typeof OAUTH_UNCHECKED_OPERATIONS
+    keyof typeof GUARDED_OPERATIONS
 >();
 
-export const getOAuthScopeOperation = (handler: RequestHandler) =>
-    scopeOperations.get(handler) ?? null;
+export const getGuardedOperation = (handler: RequestHandler) =>
+    guardedOperations.get(handler) ?? null;
 
-export const requireOAuthScopeOperation = (
-    operation: keyof typeof OAUTH_UNCHECKED_OPERATIONS,
+export const requireOperationAccess = (
+    operation: keyof typeof GUARDED_OPERATIONS,
 ): RequestHandler => {
     const handler: RequestHandler = (req, _res, next) => {
         try {
             if (req.account) {
-                assertOAuthScopeOperation(req.account, operation);
+                assertOperationAccess(req.account, operation);
             }
             next();
         } catch (error) {
             next(error);
         }
     };
-    scopeOperations.set(handler, operation);
+    guardedOperations.set(handler, operation);
     return handler;
 };

@@ -24,7 +24,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -156,7 +156,7 @@ export class CommentsController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('CommentsController.deleteComment'),
+        requireOperationAccess('CommentsController.deleteComment'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/dashboards/{dashboardUuid}/{commentId}')

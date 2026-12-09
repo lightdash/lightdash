@@ -15,7 +15,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -34,7 +34,7 @@ export class AiCreditController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiCreditController.getUsage'),
+        requireOperationAccess('AiCreditController.getUsage'),
     ])
     @SuccessResponse('200', 'Retrieved AI credit usage')
     @Get('/usage')
@@ -58,7 +58,7 @@ export class AiCreditController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiCreditController.getDailyUsage'),
+        requireOperationAccess('AiCreditController.getDailyUsage'),
     ])
     @SuccessResponse('200', 'Retrieved daily AI credit usage')
     @Get('/usage/daily')

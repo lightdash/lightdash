@@ -31,7 +31,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -56,7 +56,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.listSkills'),
+        requireOperationAccess('AiAgentSkillController.listSkills'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -85,7 +85,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.getSkillsAsCode'),
+        requireOperationAccess('AiAgentSkillController.getSkillsAsCode'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/code')
@@ -141,7 +141,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.validateSkill'),
+        requireOperationAccess('AiAgentSkillController.validateSkill'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/validate')
@@ -195,7 +195,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.getSkill'),
+        requireOperationAccess('AiAgentSkillController.getSkill'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{skillUuid}')
@@ -272,7 +272,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.listVersions'),
+        requireOperationAccess('AiAgentSkillController.listVersions'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{skillUuid}/versions')
@@ -299,7 +299,7 @@ export class AiAgentSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentSkillController.getVersion'),
+        requireOperationAccess('AiAgentSkillController.getVersion'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{skillUuid}/versions/{versionNumber}')

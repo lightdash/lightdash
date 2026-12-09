@@ -33,7 +33,7 @@ import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import Logger from '../logging/logger';
 import {
     allowApiKeyAuthentication,
@@ -54,7 +54,7 @@ export class SlackController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SlackController.get'),
+        requireOperationAccess('SlackController.get'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/channels')
@@ -97,7 +97,7 @@ export class SlackController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SlackController.getChannelById'),
+        requireOperationAccess('SlackController.getChannelById'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/channels/{channelId}')
@@ -125,7 +125,7 @@ export class SlackController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SlackController.updateCustomSettings'),
+        requireOperationAccess('SlackController.updateCustomSettings'),
     ])
     @SuccessResponse('200', 'Success')
     @Put('/custom-settings')

@@ -9,12 +9,12 @@ import {
     ProjectType,
 } from '@lightdash/common';
 import {
-    classifyOAuthOperation,
-    OAUTH_ACTIONS,
+    ALL_ACTIONS,
+    classifyOperationAccess,
     oauthScopeAllows,
-} from './scopeMap';
+} from './classification';
 
-describe('OAuth scope operation map', () => {
+describe('operation access classification', () => {
     it.each([
         [['read'], 'view', 'Project', true],
         [['read'], 'view', 'SystemAnalytics', true],
@@ -121,7 +121,7 @@ describe('OAuth scope operation map', () => {
                 ? rule.action
                 : [rule.action];
             const actions = ruleActions.includes('manage')
-                ? OAUTH_ACTIONS
+                ? ALL_ACTIONS
                 : ruleActions;
             const subjects = Array.isArray(rule.subject)
                 ? rule.subject
@@ -129,7 +129,7 @@ describe('OAuth scope operation map', () => {
             actions.forEach((action) =>
                 subjects.forEach((subjectType) => {
                     if (
-                        classifyOAuthOperation(
+                        classifyOperationAccess(
                             action,
                             subjectType as string,
                         ) === null

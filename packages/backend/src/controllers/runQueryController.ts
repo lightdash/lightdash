@@ -28,7 +28,7 @@ import {
 import express from 'express';
 import { getContextFromHeader } from '../analytics/LightdashAnalytics';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     deprecatedResultsRoute,
@@ -73,7 +73,7 @@ Migrate to the v2 async query flow: [Execute underlying data](https://docs.light
         allowApiKeyAuthentication,
         isAuthenticated,
         deprecatedResultsRoute,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'RunViewChartQueryController.postUnderlyingData',
         ),
     ])

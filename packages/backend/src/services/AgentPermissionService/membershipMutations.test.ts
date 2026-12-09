@@ -7,7 +7,7 @@ import {
 } from '@lightdash/common';
 import { fromApiKey, fromOauth } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
-import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import { GroupsService } from '../GroupService';
@@ -25,7 +25,8 @@ const setup = (mode: 'off' | 'unrestricted' | 'restricted', oauth: boolean) => {
         abilityRules: ability.rules,
     };
     if (oauth)
-        user.ability = createOAuthScopedAbility(ability, {
+        user.ability = limitAbility(ability, {
+            credential: 'oauth',
             mode: 'enforce',
             scopes: ['read', 'write'],
             clientId: 'agent',

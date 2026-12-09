@@ -18,7 +18,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     allowApiKeyAuthenticationIfPresent,
@@ -59,7 +59,7 @@ export class FeatureFlagController extends BaseController {
      */
     @Middlewares([
         allowApiKeyAuthenticationIfPresent,
-        requireOAuthScopeOperation('FeatureFlagController.getFeatureFlag'),
+        requireOperationAccess('FeatureFlagController.getFeatureFlag'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{featureFlagId}')
