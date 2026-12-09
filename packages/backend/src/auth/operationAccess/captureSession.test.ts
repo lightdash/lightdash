@@ -1,11 +1,13 @@
 import { Ability, subject } from '@casl/ability';
 import {
     FeatureFlags,
+    ForbiddenError,
     LightdashError,
     OrganizationMemberRole,
     type PossibleAbilities,
     type SessionUser,
 } from '@lightdash/common';
+import OAuth2Server from '@node-oauth/oauth2-server';
 import express, { type ErrorRequestHandler } from 'express';
 import expressSession from 'express-session';
 import { once } from 'node:events';
@@ -15,17 +17,23 @@ import { Passport } from 'passport';
 import { hasApprovalBrowserSession } from '../../controllers/authentication/agentConnectionApproval';
 import {
     allowApiKeyAuthentication,
+    allowApiKeyAuthenticationIfPresent,
+    allowOauthAuthentication,
     isAuthenticated,
 } from '../../controllers/authentication/middlewares';
 import Logger from '../../logging/logger';
 import { sessionAccountMiddleware } from '../../middlewares/accountMiddleware';
+import oauthRouter from '../../routers/oauthRouter';
+import { fromServiceAccount } from '../account/account';
 import { buildAccount } from '../account/account.mock';
+import { ACCESS_LIMIT_REFUSAL } from './accessLimit';
 import { createCaptureSessionMiddleware } from './captureSession';
 import { requireOperationAccess } from './guardedOperations';
 
 const ORG_UUID = 'org-uuid';
 const USER_UUID = 'user-uuid';
 const SA_UUID = 'sa-uuid';
+const SITE_ORIGIN = 'https://example.com';
 const ability = new Ability<PossibleAbilities>([
     { action: 'manage', subject: 'all' },
 ]);
@@ -53,7 +61,7 @@ const user: SessionUser = {
     abilityRules: ability.rules,
 };
 
-const startApp = async (logOnly: boolean) => {
+const startApp = async (logOnly: boolean, sessionUser = user) => {
     const featureFlagModel = {
         get: vi.fn(async () => ({
             id: FeatureFlags.CaptureAccessLimitLogOnly,
@@ -62,7 +70,7 @@ const startApp = async (logOnly: boolean) => {
     };
     const passport = new Passport();
     passport.serializeUser((_user, done) => done(null, USER_UUID));
-    passport.deserializeUser((_id, done) => done(null, user));
+    passport.deserializeUser((_id, done) => done(null, sessionUser));
     const app = express();
     app.use(express.json());
     app.use(
@@ -77,6 +85,14 @@ const startApp = async (logOnly: boolean) => {
     app.use(passport.session());
     app.use((req, _res, next) => {
         req.services = {
+            getOauthService: () => ({
+                authenticate: async () => {
+                    throw new OAuth2Server.UnauthorizedRequestError(
+                        'Missing OAuth token',
+                    );
+                },
+                getSiteUrl: () => SITE_ORIGIN,
+            }),
             getUserService: () => ({
                 getHeadlessServiceAccountSessionUser: async () => ({
                     ...user,
@@ -94,8 +110,10 @@ const startApp = async (logOnly: boolean) => {
                 userUuid: USER_UUID,
                 serviceAccountUuid: SA_UUID,
             };
-        req.login(user, { session: true, keepSessionInfo: true }, (err) =>
-            err ? next(err) : res.json({}),
+        req.login(
+            sessionUser,
+            { session: true, keepSessionInfo: true },
+            (err) => (err ? next(err) : res.json({})),
         );
     });
     app.use((req, _res, next) => {
@@ -107,19 +125,20 @@ const startApp = async (logOnly: boolean) => {
     app.use(createCaptureSessionMiddleware({ featureFlagModel }));
 
     const router = express.Router();
-    router.get(
-        '/:dashboardUuid',
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        (req, res) => {
+    for (const [path, authenticate] of [
+        ['/:dashboardUuid', allowApiKeyAuthentication],
+        ['/:dashboardUuid/optional-token', allowApiKeyAuthenticationIfPresent],
+        ['/:dashboardUuid/oauth-only', allowOauthAuthentication],
+    ] as const) {
+        router.get(path, authenticate, isAuthenticated, (req, res) => {
             const a = req.account!.user.ability;
             res.json({
                 type: req.account!.authentication.type,
                 view: a.can('view', subject('Dashboard', {})),
                 update: a.can('update', subject('Dashboard', {})),
             });
-        },
-    );
+        });
+    }
     router.post(
         '/:dashboardUuid/favorite',
         allowApiKeyAuthentication,
@@ -144,6 +163,7 @@ const startApp = async (logOnly: boolean) => {
         res.json({ browser: hasApprovalBrowserSession(req) }),
     );
     app.use('/api/v1/dashboards', router);
+    app.use('/api/v1/oauth', oauthRouter);
     const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
         res.status(
             error instanceof LightdashError ? error.statusCode : 500,
@@ -167,6 +187,7 @@ const startApp = async (logOnly: boolean) => {
                         method,
                         headers: {
                             'content-type': 'application/json',
+                            origin: SITE_ORIGIN,
                             ...(options.cookie && { cookie: options.cookie }),
                             ...(options.embed && { 'x-embed': '1' }),
                         },
@@ -176,15 +197,26 @@ const startApp = async (logOnly: boolean) => {
                         res.on('data', (chunk) => {
                             data += chunk;
                         });
-                        res.on('end', () =>
-                            resolve({
-                                status: res.statusCode ?? 0,
-                                body: data ? JSON.parse(data) : null,
-                                cookie: res.headers['set-cookie']?.[0]?.split(
-                                    ';',
-                                )[0],
-                            }),
-                        );
+                        res.on('end', () => {
+                            try {
+                                const isJson =
+                                    res.headers['content-type']?.includes(
+                                        'application/json',
+                                    );
+                                resolve({
+                                    status: res.statusCode ?? 0,
+                                    body:
+                                        data && isJson
+                                            ? JSON.parse(data)
+                                            : data || null,
+                                    cookie: res.headers[
+                                        'set-cookie'
+                                    ]?.[0]?.split(';')[0],
+                                });
+                            } catch (error) {
+                                reject(error);
+                            }
+                        });
                     },
                 );
                 req.on('error', reject);
@@ -281,6 +313,20 @@ describe.each([
     });
 });
 
+it.each(['optional-token', 'oauth-only'])(
+    'restores read access for capture sessions on %s routes',
+    async (path) => {
+        app = await startApp(false);
+        const cookie = await app.login({ capture: true });
+        expect(
+            await app.send('GET', `/api/v1/dashboards/d/${path}`, { cookie }),
+        ).toMatchObject({
+            status: 200,
+            body: { type: 'session', view: true, update: false },
+        });
+    },
+);
+
 describe('capture session in log mode', () => {
     let cookie: string;
     beforeEach(async () => {
@@ -325,6 +371,21 @@ describe('capture session in log mode', () => {
         });
     });
 
+    it.each(['GET', 'POST'])(
+        'refuses OAuth authorization via %s',
+        async (method) => {
+            expect(
+                await app.send(method, '/api/v1/oauth/authorize', {
+                    cookie,
+                    ...(method === 'POST' && { body: {} }),
+                }),
+            ).toMatchObject({
+                status: 403,
+                body: { message: ACCESS_LIMIT_REFUSAL },
+            });
+        },
+    );
+
     it('still cannot start another capture', async () => {
         expect(
             (await app.send('POST', '/api/v1/dashboards/d/export', { cookie }))
@@ -340,6 +401,49 @@ test('refuses a capture session sent with an embed token', async () => {
         (await app.send('GET', '/api/v1/dashboards/d', { cookie, embed: true }))
             .status,
     ).toBe(403);
+});
+
+test('enforces the capture limit when the session has no organization', async () => {
+    app = await startApp(true, { ...user, organizationUuid: undefined });
+    const cookie = await app.login({ capture: true });
+    expect(
+        (
+            await app.send('PATCH', '/api/v1/dashboards/d/session-only', {
+                cookie,
+            })
+        ).status,
+    ).toBe(401);
+    expect(app.featureFlagModel.get).not.toHaveBeenCalled();
+});
+
+test('refuses a capture mark for a different service account', async () => {
+    const serviceAccountUser = {
+        ...user,
+        serviceAccount: { uuid: SA_UUID, description: 'sa' },
+    };
+    const featureFlagModel = {
+        get: vi.fn().mockResolvedValue({
+            id: FeatureFlags.CaptureAccessLimitLogOnly,
+            enabled: false,
+        }),
+    };
+    const next = vi.fn();
+    await createCaptureSessionMiddleware({ featureFlagModel })(
+        {
+            user: serviceAccountUser,
+            account: fromServiceAccount(serviceAccountUser, ''),
+            session: {
+                captureExpiresAt: Date.now() + 60_000,
+                headlessServiceAccount: {
+                    userUuid: USER_UUID,
+                    serviceAccountUuid: 'different-service-account',
+                },
+            },
+        } as never,
+        { on: vi.fn() } as never,
+        next,
+    );
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ForbiddenError));
 });
 
 test('leaves other sessions untouched', async () => {
