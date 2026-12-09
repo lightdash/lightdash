@@ -732,8 +732,9 @@ instance also needs a work email to sign up.
 capture session is limited to read operations and refused everything else
 (see [docs/capture/CONTEXT.md](capture/CONTEXT.md)). On, it keeps its account's
 full rights and each operation the limit would refuse is logged as
-`access_refusal`; starting another capture, MCP, credential minting and agent
-connection management stay refused either way.
+`access_refusal`. Starting another capture, MCP, credential minting, agent
+connections and approvals of agent connections or mobile sign-ins stay refused
+either way.
 
 It resolves per organization with no handler: set an organization override in
 Console, or the instance default to cover every organization. A capture

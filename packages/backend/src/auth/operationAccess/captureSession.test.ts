@@ -12,6 +12,7 @@ import { once } from 'node:events';
 import { request, type Server } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { Passport } from 'passport';
+import { hasApprovalBrowserSession } from '../../controllers/authentication/agentConnectionApproval';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -141,6 +142,9 @@ const startApp = async (logOnly: boolean) => {
     );
     router.get('/:dashboardUuid/raw', (req, res) =>
         res.json({ user: req.user?.userUuid ?? null }),
+    );
+    app.get('/approval', (req, res) =>
+        res.json({ browser: hasApprovalBrowserSession(req) }),
     );
     app.use('/api/v1/dashboards', router);
     const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
@@ -345,6 +349,12 @@ describe('capture session in log mode', () => {
         });
     });
 
+    it('is still not a person who can approve', async () => {
+        expect((await app.send('GET', '/approval', { cookie })).body).toEqual({
+            browser: false,
+        });
+    });
+
     it('still cannot start another capture', async () => {
         expect(
             (await app.send('POST', '/api/v1/dashboards/d/export', { cookie }))
@@ -375,6 +385,9 @@ test('leaves other sessions untouched', async () => {
             })
         ).status,
     ).toBe(200);
+    expect((await app.send('GET', '/approval', { cookie })).body).toEqual({
+        browser: true,
+    });
     expect(app.featureFlagModel.get).not.toHaveBeenCalled();
     expect(refusals()).toEqual([]);
 });
