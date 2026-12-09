@@ -2507,6 +2507,60 @@ describe('UserService', () => {
                 resetLink.code,
             );
         });
+
+        const createResetService = (resetLink: PasswordResetLink) =>
+            createUserService(lightdashConfigMock, {
+                passwordResetLinkModel: {
+                    getByCode: vi.fn<PasswordResetLinkModel['getByCode']>(
+                        async () => resetLink,
+                    ),
+                    deleteByCode: vi.fn<PasswordResetLinkModel['deleteByCode']>(
+                        async () => undefined,
+                    ),
+                },
+            });
+        const validResetLink: PasswordResetLink = {
+            code: 'reset-code',
+            email: 'user@example.com',
+            expiresAt: new Date(Date.now() + 60_000),
+            url: 'https://example.com/reset-password/reset-code',
+            isExpired: false,
+        };
+
+        test('ends every session of the user once the password is set', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await service.resetPassword({
+                code: validResetLink.code,
+                newPassword: 'new-password1!',
+            });
+
+            expect(sessionModel.deleteAllByUserUuid).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+            );
+            expect(
+                userModel.upsertPassword.mock.invocationCallOrder[0],
+            ).toBeLessThan(
+                sessionModel.deleteAllByUserUuid.mock.invocationCallOrder[0],
+            );
+        });
+
+        test('leaves sessions alone when the link has expired', async () => {
+            const service = createResetService({
+                ...validResetLink,
+                isExpired: true,
+            });
+
+            await expect(
+                service.resetPassword({
+                    code: validResetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow(new NotFoundError('Password reset link expired'));
+            expect(sessionModel.deleteAllByUserUuid).not.toHaveBeenCalled();
+            expect(userModel.upsertPassword).not.toHaveBeenCalled();
+        });
     });
 
     describe('getLoginOptions email OTP', () => {

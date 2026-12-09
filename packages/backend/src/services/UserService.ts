@@ -2404,6 +2404,8 @@ export class UserService extends BaseService {
                 user.userUuid,
                 data.newPassword,
             );
+            // Whoever held a session before the reset must sign in again
+            await this.sessionModel.deleteAllByUserUuid(user.userUuid);
             await this.passwordResetLinkModel.deleteByCode(link.code);
             this.analytics.track({
                 userId: user.userUuid,
