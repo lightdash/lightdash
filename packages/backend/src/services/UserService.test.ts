@@ -38,7 +38,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
-import { createOAuthScopedAbility } from '../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../auth/operationAccess/accessLimit';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { LightdashConfig } from '../config/parseConfig';
@@ -194,6 +194,7 @@ const inviteLinkModel = {
 const emailClient = {
     sendInviteEmail: vi.fn(),
     sendOneTimePasscodeEmail: vi.fn(),
+    sendPasswordRecoveryEmail: vi.fn(),
 };
 
 const organizationModel = {
@@ -268,9 +269,11 @@ type UserServiceTestOverrides = {
         OrganizationAllowedEmailDomainsModel,
         'findAllowedEmailDomains'
     >;
-    passwordResetLinkModel?: Pick<
-        PasswordResetLinkModel,
-        'getByCode' | 'deleteByCode'
+    passwordResetLinkModel?: Partial<
+        Pick<
+            PasswordResetLinkModel,
+            'getByCode' | 'deleteByCode' | 'createWithinLimit'
+        >
     >;
     rolesModel?: Partial<
         Pick<
@@ -3979,6 +3982,86 @@ describe('UserService', () => {
         });
     });
 
+    describe('password reset email limit', () => {
+        const email = 'user@example.com';
+        const passwordResetLinkModel = {
+            getByCode: vi.fn(),
+            deleteByCode: vi.fn(),
+            createWithinLimit: vi.fn<
+                PasswordResetLinkModel['createWithinLimit']
+            >(async (code, expiresAt) => ({
+                code,
+                email,
+                expiresAt,
+                url: `https://test.lightdash.cloud/reset-password/${code}`,
+                isExpired: false,
+            })),
+        };
+        const service = createUserService(lightdashConfigMock, {
+            passwordResetLinkModel,
+        });
+
+        test('allows 3 reset links per address per hour', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+
+            await service.recoverPassword({ email });
+
+            expect(
+                passwordResetLinkModel.createWithinLimit,
+            ).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.any(Date),
+                email,
+                { maxLinks: 3, windowSeconds: 60 * 60 },
+            );
+            expect(emailClient.sendPasswordRecoveryEmail).toHaveBeenCalledTimes(
+                1,
+            );
+        });
+
+        test('sends nothing and gives the same response when the address is over the limit', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+            passwordResetLinkModel.createWithinLimit.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                service.recoverPassword({ email }),
+            ).resolves.toBeUndefined();
+            expect(
+                emailClient.sendPasswordRecoveryEmail,
+            ).not.toHaveBeenCalled();
+            expect(analyticsMock.track).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'password_reset_link.created',
+                }),
+            );
+        });
+
+        test('releases the link when the email fails to send', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+            const sendError = new Error('SMTP unavailable');
+            emailClient.sendPasswordRecoveryEmail.mockRejectedValueOnce(
+                sendError,
+            );
+
+            await expect(service.recoverPassword({ email })).rejects.toThrow(
+                sendError,
+            );
+            const [code] =
+                passwordResetLinkModel.createWithinLimit.mock.calls[0];
+            expect(passwordResetLinkModel.deleteByCode).toHaveBeenCalledWith(
+                code,
+            );
+        });
+    });
+
     describe('per-organization password policy enforcement', () => {
         type MatchingMethod = Awaited<
             ReturnType<OrganizationSsoModel['findEnabledMethodsForEmailDomain']>
@@ -5498,7 +5581,8 @@ describe('UserService', () => {
                     });
                 const actor = { ...sessionUser };
                 if (mode !== 'pat' && mode !== 'session')
-                    actor.ability = createOAuthScopedAbility(actor.ability, {
+                    actor.ability = limitAbility(actor.ability, {
+                        credential: 'oauth',
                         mode: 'enforce',
                         scopes: ['read', 'write'],
                         clientId: 'agent',
@@ -5569,7 +5653,8 @@ describe('UserService', () => {
                 });
                 const actor = {
                     ...sessionUser,
-                    ability: createOAuthScopedAbility(sessionUser.ability, {
+                    ability: limitAbility(sessionUser.ability, {
+                        credential: 'oauth',
                         mode: 'enforce',
                         scopes: ['read', 'write'],
                         clientId: 'agent',

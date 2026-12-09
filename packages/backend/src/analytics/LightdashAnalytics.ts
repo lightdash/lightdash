@@ -4610,6 +4610,12 @@ export type ContentDraftReopenedEvent = BaseTrack & {
     properties: ContentDraftProperties;
 };
 
+export type ContentDraftDiscardedEvent = BaseTrack & {
+    event: 'content_draft.discarded';
+    userId: string;
+    properties: ContentDraftProperties;
+};
+
 export type ContentDraftRebasedEvent = BaseTrack & {
     event: 'content_draft.rebased';
     userId: string;
@@ -5202,6 +5208,7 @@ type TypedEvent =
     | ContentDraftWrittenBackEvent
     | ContentDraftDismissedEvent
     | ContentDraftReopenedEvent
+    | ContentDraftDiscardedEvent
     | ContentDraftRebasedEvent
     | ContentAsCodeProposedEvent
     | ContentAsCodeWritebackFailedEvent

@@ -1811,6 +1811,37 @@ describe('EmbedService', () => {
             });
         });
 
+        test('carries the charts the latest dataApp version links', async () => {
+            const findApp = vi.fn(async () => ({ app_id: 'app-123' }));
+            const serviceWithApp = new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                appModel: {
+                    findApp,
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        consumer_data_references: {
+                            references: [
+                                { kind: 'savedChart', chartUuid: 'chart-1' },
+                                { kind: 'savedChart', chartUuid: 'chart-1' },
+                                { kind: 'savedChart', chartUuid: null },
+                                { kind: 'query' },
+                            ],
+                        },
+                    })),
+                },
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
+            const content = await serviceWithApp.getContentUuidFromJwt(
+                {
+                    content: { type: 'dataApp', appUuid: 'app-123' },
+                    exp: Date.now() / 1000 + 3600,
+                },
+                mockProjectUuid,
+            );
+
+            expect(findApp).toHaveBeenCalledWith('app-123', mockProjectUuid);
+            expect(content.chartUuids).toEqual(['chart-1']);
+        });
+
         test('resolves standalone metrics catalog content', async () => {
             const content = await service.getContentUuidFromJwt(
                 {

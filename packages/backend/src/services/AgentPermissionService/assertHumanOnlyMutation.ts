@@ -7,7 +7,7 @@ import {
     type MemberAbility,
 } from '@lightdash/common';
 import { type Knex } from 'knex';
-import { getOAuthScopeContext } from '../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../auth/operationAccess/accessLimit';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { agentExecutionContext } from '../AiAccessService/agentExecutionContext';
@@ -30,7 +30,7 @@ const getAgentPolicyForMutation = async ({
     if (
         !organizationUuid ||
         (!oauth &&
-            getOAuthScopeContext(ability) === null &&
+            getAccessLimit(ability)?.credential !== 'oauth' &&
             !agentExecutionContext.getStore())
     )
         return null;

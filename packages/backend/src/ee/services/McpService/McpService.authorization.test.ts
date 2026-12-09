@@ -13,7 +13,7 @@ import {
     isMcpToolAllowed,
     MCP_TOOL_SCOPE_MAP,
 } from '../../../auth/oauthScopes/mcpTools';
-import { getOAuthScopeContext } from '../../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../../auth/operationAccess/accessLimit';
 import {
     agentActionTestCases,
     withAgentActionScope,
@@ -22,8 +22,8 @@ import { recordAgentRefusal } from '../../../services/AiAccessService/logAgentCo
 import { McpService } from './McpService';
 import { makeMcpServerOptions } from './McpService.mock';
 
-vi.mock('../../../auth/oauthScopes/scopedAbility', () => ({
-    getOAuthScopeContext: vi.fn().mockReturnValue(null),
+vi.mock('../../../auth/operationAccess/accessLimit', () => ({
+    getAccessLimit: vi.fn().mockReturnValue(null),
 }));
 
 vi.mock('@sentry/node', () => ({
@@ -207,7 +207,7 @@ describe('McpService MCP scope authorization', () => {
 
 describe('MCP scoped tool catalogue', () => {
     afterEach(() => {
-        vi.mocked(getOAuthScopeContext).mockReset().mockReturnValue(null);
+        vi.mocked(getAccessLimit).mockReset().mockReturnValue(null);
     });
 
     const listTools = async () => {
@@ -269,7 +269,8 @@ describe('MCP scoped tool catalogue', () => {
             service['recordToolCall'] = vi.fn();
             const handler = vi.fn().mockResolvedValue({ content: [] });
             const record = vi.fn();
-            vi.mocked(getOAuthScopeContext).mockReturnValue({
+            vi.mocked(getAccessLimit).mockReturnValue({
+                credential: 'oauth',
                 mode,
                 clientId: 'client',
                 scopes: ['mcp:read'],
@@ -349,10 +350,16 @@ describe('MCP scoped tool catalogue', () => {
         async ({ mode, scopes, filtered }) => {
             const baseline = await listTools();
             const record = vi.fn();
-            vi.mocked(getOAuthScopeContext).mockReturnValue(
+            vi.mocked(getAccessLimit).mockReturnValue(
                 mode === null
                     ? null
-                    : { mode, clientId: 'client', scopes, record },
+                    : {
+                          credential: 'oauth',
+                          mode,
+                          clientId: 'client',
+                          scopes,
+                          record,
+                      },
             );
             const names = await listTools();
             expect(names).toEqual(
@@ -422,10 +429,16 @@ describe('MCP scoped tool catalogue', () => {
     ])(
         'reports the tools tools/list served with mode=$mode scopes=$scopes',
         async ({ mode, scopes }) => {
-            vi.mocked(getOAuthScopeContext).mockReturnValue(
+            vi.mocked(getAccessLimit).mockReturnValue(
                 mode === null
                     ? null
-                    : { mode, clientId: 'client', scopes, record: vi.fn() },
+                    : {
+                          credential: 'oauth',
+                          mode,
+                          clientId: 'client',
+                          scopes,
+                          record: vi.fn(),
+                      },
             );
             const { tools, servedToolNames } =
                 await listServedCatalogue(fullCatalogue);

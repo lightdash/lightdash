@@ -1,4 +1,4 @@
-export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
+export const CASL_CHECKED_ROUTES: readonly string[] = [
     'AgentPermissionController.deleteProjectPolicy',
     'AgentPermissionController.getPolicy',
     'AgentPermissionController.getProjectPolicies',

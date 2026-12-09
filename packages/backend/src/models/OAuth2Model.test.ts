@@ -644,21 +644,19 @@ describe('OAuth2Model.validateScope', () => {
             await expect(
                 model.validateScope(user, scopeClient, [scope]),
             ).resolves.toBe(false);
-            expect(warn).toHaveBeenCalledExactlyOnceWith(
-                'oauth_scope_refusal',
-                {
-                    mode: 'enforce',
-                    clientId: client.id,
-                    scopes: [scope],
-                    userUuid: 'user-uuid',
-                    organizationUuid: 'organization-uuid',
-                    method: null,
-                    routeTemplate: null,
-                    toolName: null,
-                    action: 'validateScope',
-                    subjectType: 'OAuthClient',
-                },
-            );
+            expect(warn).toHaveBeenCalledExactlyOnceWith('access_refusal', {
+                credential: 'oauth',
+                mode: 'enforce',
+                clientId: client.id,
+                scopes: [scope],
+                userUuid: 'user-uuid',
+                organizationUuid: 'organization-uuid',
+                method: null,
+                routeTemplate: null,
+                toolName: null,
+                action: 'validateScope',
+                subjectType: 'OAuthClient',
+            });
         },
     );
 
@@ -767,7 +765,7 @@ describe('OAuth2Model.validateScope', () => {
                 }),
             ).resolves.toBe(false);
             expect(warn).toHaveBeenCalledWith(
-                'oauth_scope_refusal',
+                'access_refusal',
                 expect.objectContaining({
                     action: 'validateScope',
                     scopes: [],
@@ -833,7 +831,7 @@ describe('OAuth2Model.validateScope', () => {
             ]),
         ).resolves.toBe(false);
         expect(warn).toHaveBeenCalledWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({ scopes: ['unknown', 'write'] }),
         );
     });
@@ -870,7 +868,7 @@ describe('OAuth2Model.validateScope', () => {
             ['write', 'https://example.test/?token=secret'],
         );
         expect(warn).toHaveBeenCalledWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({ scopes: ['write', 'unknown'] }),
         );
         const record = JSON.stringify(warn.mock.calls);
@@ -879,7 +877,7 @@ describe('OAuth2Model.validateScope', () => {
         expect(record).not.toContain('client-secret');
         expect(record).not.toContain('private');
         expect(warn).toHaveBeenCalledWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({
                 userUuid: 'user-uuid',
                 organizationUuid: 'organization-uuid',
@@ -898,12 +896,12 @@ describe('OAuth2Model.validateScope', () => {
         await model.validateScope(user, client, ['unknown']);
         expect(warn).toHaveBeenNthCalledWith(
             1,
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({ userUuid: 'known-user-uuid' }),
         );
         expect(warn).toHaveBeenNthCalledWith(
             2,
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({
                 userUuid: null,
                 organizationUuid: 'organization-uuid',

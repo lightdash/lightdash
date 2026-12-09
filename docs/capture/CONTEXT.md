@@ -88,19 +88,19 @@ _Avoid_: login token, session token
 **Operation access**:
 Whether an operation reads or writes. Every route and permission check is
 classified as one. A read may still record things, such as query history or
-view counts.
+view counts. Code: `OperationAccess` (`auth/operationAccess`).
 _Avoid_: scope (already means custom-role scopes, embed scopes and OAuth token
 scopes)
 
 **Access limit**:
 A narrowing of an account's rights to read **operation access**, or to none.
 An account without one has its full rights. A **capture session** has a read
-limit; an OAuth token derives its limit from its scopes.
+limit; an OAuth token derives its limit from its scopes. Code: `AccessLimit`.
 
 **Enforcement**:
 Whether an **access limit** refuses operations it does not allow (enforce) or
-only records them (log).
+only records them (log). Code: `Enforcement`.
 
 **Access refusal**:
 An operation an **access limit** did not allow, recorded under either
-**enforcement**.
+**enforcement**. Logged as `access_refusal`.

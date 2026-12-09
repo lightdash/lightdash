@@ -1,3 +1,59 @@
+## [3.553.9](https://github.com/lightdash/lightdash/compare/3.553.8...3.553.9) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** limit password reset emails to 3 per address per hour ([#34454](https://github.com/lightdash/lightdash/issues/34454)) ([0ae9b46](https://github.com/lightdash/lightdash/commit/0ae9b46d1a9eb2a6d538998b563d254235dbe1ee))
+
+## [3.553.8](https://github.com/lightdash/lightdash/compare/3.553.7...3.553.8) (2026-12-09)
+
+
+### Bug Fixes
+
+* **slack:** explain a missing Slack installer instead of failing silently ([#34461](https://github.com/lightdash/lightdash/issues/34461)) ([42adae4](https://github.com/lightdash/lightdash/commit/42adae4c1958bd9075ab3a728ef5edcf430b24ae))
+
+## [3.553.7](https://github.com/lightdash/lightdash/compare/3.553.6...3.553.7) (2026-12-09)
+
+
+### Bug Fixes
+
+* **content-as-code:** let authors discard a dismissed draft ([#34460](https://github.com/lightdash/lightdash/issues/34460)) ([3400a9f](https://github.com/lightdash/lightdash/commit/3400a9f091d17f2edd8f21f5e57c1c49359c5bd1))
+
+## [3.553.6](https://github.com/lightdash/lightdash/compare/3.553.5...3.553.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **embed:** run linked charts in embedded data apps ([#34458](https://github.com/lightdash/lightdash/issues/34458)) ([e6e4222](https://github.com/lightdash/lightdash/commit/e6e42225b8e15f07e893fc101dd6651a572fc18c)), closes [#34455](https://github.com/lightdash/lightdash/issues/34455)
+
+## [3.553.5](https://github.com/lightdash/lightdash/compare/3.553.4...3.553.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **embed:** let the embedded agent edit an existing dashboard ([#34453](https://github.com/lightdash/lightdash/issues/34453)) ([9af7506](https://github.com/lightdash/lightdash/commit/9af7506390f0fa1ef48e18ec422612217221cd12))
+
+## [3.553.4](https://github.com/lightdash/lightdash/compare/3.553.3...3.553.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **apps:** apply the org default theme for authors who cannot list themes ([#34379](https://github.com/lightdash/lightdash/issues/34379)) ([9e312c8](https://github.com/lightdash/lightdash/commit/9e312c84879cfdc0283c1d40eaf571fc70641bd3))
+
+## [3.553.3](https://github.com/lightdash/lightdash/compare/3.553.2...3.553.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **auth:** split read and write guards for email status and external fetch ([#34446](https://github.com/lightdash/lightdash/issues/34446)) ([1d0d3b6](https://github.com/lightdash/lightdash/commit/1d0d3b6b2a022b4227ee0866eac3a948404466b4))
+
+## [3.553.2](https://github.com/lightdash/lightdash/compare/3.553.1...3.553.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** each capture attempt gets its own short-lived session ([#34442](https://github.com/lightdash/lightdash/issues/34442)) ([d1a2556](https://github.com/lightdash/lightdash/commit/d1a2556d163f2a124426992f17e55ebe3ced4b49))
+
 ## [3.553.1](https://github.com/lightdash/lightdash/compare/3.553.0...3.553.1) (2026-12-09)
 
 

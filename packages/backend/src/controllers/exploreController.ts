@@ -31,7 +31,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -132,7 +132,7 @@ export class ExploreController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ExploreController.GetExplore'),
+        requireOperationAccess('ExploreController.GetExplore'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{exploreId}')
@@ -161,7 +161,7 @@ export class ExploreController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ExploreController.CompileQuery'),
+        requireOperationAccess('ExploreController.CompileQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{exploreId}/compileQuery')
@@ -201,7 +201,7 @@ export class ExploreController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ExploreController.CheckPreAggregate'),
+        requireOperationAccess('ExploreController.CheckPreAggregate'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{exploreId}/preAggregateCheck')
@@ -242,7 +242,7 @@ export class ExploreController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ExploreController.ValidateFormula'),
+        requireOperationAccess('ExploreController.ValidateFormula'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{exploreId}/validateFormula')

@@ -26,7 +26,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -47,7 +47,7 @@ export class OrganizationBrandController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationBrandController.getOrganizationBrand',
         ),
     ])
@@ -224,7 +224,7 @@ export class OrganizationBrandController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationBrandController.getOrganizationBrandLogo',
         ),
     ])

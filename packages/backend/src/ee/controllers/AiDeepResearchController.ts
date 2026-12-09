@@ -22,7 +22,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -42,7 +42,7 @@ export class AiDeepResearchController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiDeepResearchController.createRun'),
+        requireOperationAccess('AiDeepResearchController.createRun'),
     ])
     @Response<ApiErrorPayload>('409', 'Deep Research run already active')
     @SuccessResponse('202', 'Accepted')
@@ -160,7 +160,7 @@ export class AiDeepResearchController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiDeepResearchController.cancelRun'),
+        requireOperationAccess('AiDeepResearchController.cancelRun'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{aiDeepResearchRunUuid}/cancel')

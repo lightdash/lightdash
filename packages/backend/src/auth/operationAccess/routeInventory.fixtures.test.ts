@@ -28,7 +28,7 @@ it('inherits authentication from cross-file mounts, including nested default exp
 it('resolves imported middleware arrays through barrel exports in decorators and router calls', () => {
     const middleware = parseSource(
         'middleware.ts',
-        `export const auth = [allowApiKeyAuthentication, requireOAuthScopeOperation('write')];`,
+        `export const auth = [allowApiKeyAuthentication, requireOperationAccess('write')];`,
     );
     const barrel = parseSource(
         'index.ts',
@@ -96,7 +96,7 @@ it('retains authentication order across mounts and imported middleware arrays', 
     );
     const parent = parseSource(
         'parent.ts',
-        `import { child } from './child'; parent.use('/private', requireOAuthScopeOperation('write'), child);`,
+        `import { child } from './child'; parent.use('/private', requireOperationAccess('write'), child);`,
     );
     expect(collectOAuthRoutes(child, [child, parent])[0].invalidOrder).toBe(
         true,
@@ -126,7 +126,7 @@ it('requires every OAuth mount of a shared route to have a guard', () => {
     );
     const parent = parseSource(
         'parent.ts',
-        `import { child } from './child'; parent.use('/guarded', allowApiKeyAuthentication, requireOAuthScopeOperation('write'), child); parent.use('/unguarded', allowApiKeyAuthentication, child);`,
+        `import { child } from './child'; parent.use('/guarded', allowApiKeyAuthentication, requireOperationAccess('write'), child); parent.use('/unguarded', allowApiKeyAuthentication, child);`,
     );
     const routes = collectOAuthRoutes(child, [child, parent]);
     expect(routes).toHaveLength(1);

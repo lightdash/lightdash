@@ -22,7 +22,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
 
@@ -37,7 +37,7 @@ export class MetricsExplorerController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('MetricsExplorerController.runMetricTotal'),
+        requireOperationAccess('MetricsExplorerController.runMetricTotal'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{explore}/{metric}/runMetricTotal')
@@ -88,7 +88,7 @@ export class MetricsExplorerController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('MetricsExplorerController.runMetricSeries'),
+        requireOperationAccess('MetricsExplorerController.runMetricSeries'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{explore}/{metric}/runMetricSeries')
@@ -130,7 +130,7 @@ export class MetricsExplorerController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'MetricsExplorerController.compileMetricTotalQuery',
         ),
     ])

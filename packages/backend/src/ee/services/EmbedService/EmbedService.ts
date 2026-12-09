@@ -546,6 +546,27 @@ export class EmbedService extends BaseService {
         return chart;
     }
 
+    /** Saved charts linked by the latest ready version of a project's app. */
+    private async getDataAppLinkedChartUuids(
+        appUuid: string,
+        projectUuid: string,
+    ): Promise<string[]> {
+        const app = await this.appModel.findApp(appUuid, projectUuid);
+        if (!app) return [];
+        const latest = await this.appModel.getLatestReadyVersion(appUuid);
+        const references = latest?.consumer_data_references?.references ?? [];
+        return [
+            ...new Set(
+                references.flatMap((reference) =>
+                    reference.kind === 'savedChart' &&
+                    reference.chartUuid !== null
+                        ? [reference.chartUuid]
+                        : [],
+                ),
+            ),
+        ];
+    }
+
     /**
      * Extract content (dashboard, chart, or data app) from the JWT based on
      * its content type.
@@ -581,11 +602,14 @@ export class EmbedService extends BaseService {
             // Standalone data app embed: the JWT names the app directly and
             // self-authorizes it. The app's existence + project + ready version
             // are validated downstream in getEmbedAppPreviewToken (which has the
-            // app model); here we only carry the appUuid through.
+            // app model); here we carry the appUuid and its linked charts.
             return {
                 appUuid: decodedToken.content.appUuid,
                 dashboardUuid: undefined,
-                chartUuids: [],
+                chartUuids: await this.getDataAppLinkedChartUuids(
+                    decodedToken.content.appUuid,
+                    projectUuid,
+                ),
                 type: 'dataApp',
                 explores: [],
             };

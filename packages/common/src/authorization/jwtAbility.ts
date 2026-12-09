@@ -149,6 +149,17 @@ const dataAppAbilities: EmbeddedAbilityBuilder = ({
         projectUuid: embed.projectUuid,
     });
 
+    // Only the saved charts the app links, resolved when the token is read.
+    if (content.chartUuids.length > 0) {
+        can('view', 'SavedChart', {
+            access: {
+                $elemMatch: { chartUuid: { $in: content.chartUuids } },
+            },
+            organizationUuid: organization.organizationUuid,
+            projectUuid: embed.projectUuid,
+        });
+    }
+
     // Scope to the named app (defense in depth): the preview-token mint checks
     // view:DataApp with metadata.appUuid, so this grant authorizes ONLY this
     // app — a JWT for app A cannot pass the check for app B.

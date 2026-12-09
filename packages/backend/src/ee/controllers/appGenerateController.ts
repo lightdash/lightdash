@@ -75,7 +75,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -441,7 +441,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AppGenerateController.getChartDataAppVizRenderMetadata',
         ),
     ])
@@ -482,7 +482,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AppGenerateController.getChartDataAppVizPreviewToken',
         ),
     ])
@@ -830,7 +830,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppGenerateController.getApp'),
+        requireOperationAccess('AppGenerateController.getApp'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{appUuidOrSlug}')
@@ -1273,7 +1273,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppGenerateController.getPreviewToken'),
+        requireOperationAccess('AppGenerateController.getPreviewToken'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{appUuid}/versions/{version}/preview-token')
@@ -1354,7 +1354,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppGenerateController.importAppCode'),
+        requireOperationAccess('AppGenerateController.importAppCode'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/upload')
@@ -1530,7 +1530,7 @@ export class AppGenerateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppGenerateController.getAppSchedulers'),
+        requireOperationAccess('AppGenerateController.getAppSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{appUuid}/schedulers')

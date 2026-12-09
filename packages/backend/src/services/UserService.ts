@@ -113,7 +113,6 @@ import {
     requestOAuthRefreshWithDeadline,
     type OAuthRefreshCallback,
 } from '../auth/oauthRequestDeadline';
-import { assertOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfig as configuredLightdashConfig } from '../config/lightdashConfig';
 import { LightdashConfig } from '../config/parseConfig';
@@ -375,6 +374,10 @@ export class UserService extends BaseService {
     private readonly emailOneTimePasscodeMaxAttempts = 5;
 
     private readonly emailOneTimePasscodeResendIntervalSeconds = 60;
+
+    private readonly passwordResetLinkMaxPerWindow = 3;
+
+    private readonly passwordResetLinkWindowSeconds = 60 * 60;
 
     constructor({
         snowflakeAgentClientResolver,
@@ -2363,16 +2366,30 @@ export class UserService extends BaseService {
             }
             const code = nanoid(30);
             const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // expires in 1 day
-            const link = await this.passwordResetLinkModel.create(
+            const link = await this.passwordResetLinkModel.createWithinLimit(
                 code,
                 expiresAt,
                 data.email,
+                {
+                    maxLinks: this.passwordResetLinkMaxPerWindow,
+                    windowSeconds: this.passwordResetLinkWindowSeconds,
+                },
             );
+            // Over the limit: same response as a sent email, nothing sent
+            if (!link) {
+                return;
+            }
             this.analytics.track({
                 userId: user.userUuid,
                 event: 'password_reset_link.created',
             });
-            await this.emailClient.sendPasswordRecoveryEmail(link);
+            try {
+                await this.emailClient.sendPasswordRecoveryEmail(link);
+            } catch (e) {
+                // No email went out: a failed send must not use up the limit
+                await this.passwordResetLinkModel.deleteByCode(link.code);
+                throw e;
+            }
         }
     }
 
@@ -2828,7 +2845,6 @@ export class UserService extends BaseService {
     ): Promise<EmailStatusExpiring> {
         // Attempt to verify the passcode if it's provided
         if (passcode) {
-            assertOAuthScopeOperation(user, 'UserService.verifyEmail');
             const purpose = user.isSetupComplete
                 ? 'email_change'
                 : 'signup_verification';

@@ -1052,6 +1052,9 @@ export class ContentAsCodeWritebackService extends BaseService {
         if (!draft || draft.projectUuid !== projectUuid) {
             throw new ParameterError('Draft not found');
         }
+        if (draft.status === 'discarded') {
+            throw new ConflictError('This draft was discarded by its author');
+        }
         if (
             draft.contentType !== 'chart' &&
             draft.contentType !== 'dashboard'
@@ -1149,6 +1152,7 @@ export class ContentAsCodeWritebackService extends BaseService {
         if (!draft || draft.projectUuid !== projectUuid) {
             throw new ParameterError('Draft not found');
         }
+        if (draft.status === 'discarded') return;
         await this.contentDraftModel.update(draft.uuid, {
             status: 'dismissed',
         });
@@ -1359,6 +1363,46 @@ export class ContentAsCodeWritebackService extends BaseService {
             },
         });
         return { ...draft, status: 'open' };
+    }
+
+    // Discards every dismissed draft the author has on the content, so an
+    // older one does not resurface.
+    async discardDraft(
+        user: SessionUser,
+        projectUuid: string,
+        draftUuid: string,
+    ): Promise<void> {
+        await this.assertCanViewContentAsCode(user, projectUuid);
+        const draft = await this.contentDraftModel.get(draftUuid);
+        if (!draft || draft.projectUuid !== projectUuid) {
+            throw new ParameterError('Draft not found');
+        }
+        if (draft.authorUserUuid !== user.userUuid) {
+            throw new ForbiddenError();
+        }
+        if (draft.status === 'discarded') return;
+        if (draft.status !== 'dismissed') {
+            throw new ConflictError('Only dismissed drafts can be discarded');
+        }
+        await this.contentDraftModel.discardDismissedForContent(
+            projectUuid,
+            draft.contentType,
+            draft.contentUuid,
+            user.userUuid,
+        );
+        this.analytics.track({
+            event: 'content_draft.discarded',
+            userId: user.userUuid,
+            properties: {
+                projectId: projectUuid,
+                draftId: draft.uuid,
+                contentType:
+                    ContentAsCodeWritebackService.toWritebackContentType(
+                        draft.contentType,
+                    ),
+                contentId: draft.contentUuid,
+            },
+        });
     }
 
     // A merged-but-not-yet-deployed PR should read "merged, applies on the

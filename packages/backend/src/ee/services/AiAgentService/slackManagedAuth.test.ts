@@ -84,6 +84,7 @@ const setup = ({
         organizationUuid: 'org',
         projectUuid: 'second-project',
     });
+    const findUserUuid = vi.fn().mockResolvedValue('installer');
     const client = {
         chat: { postMessage, postEphemeral },
         conversations: { history, replies },
@@ -98,7 +99,7 @@ const setup = ({
         lightdashConfig: { siteUrl, ai: {} },
         agentPermissionService: permissions,
         slackAuthenticationModel: {
-            getUserUuid: vi.fn().mockResolvedValue('installer'),
+            findUserUuid,
             getOrganizationUuidFromTeamId: vi.fn().mockResolvedValue('org'),
             getInstallationFromOrganizationUuid: vi
                 .fn()
@@ -171,6 +172,7 @@ const setup = ({
         postEphemeral,
         findIdentityByOpenId,
         findIdentityByUserUuid,
+        findUserUuid,
         history,
         replies,
         getAgent,
@@ -277,6 +279,22 @@ test.each([{ enabled: false }, { managed: false }])(
         const h = setup({ ...options, linked: true });
         await expect(h.auth()).resolves.toEqual({ userUuid: 'installer' });
         expect(h.findIdentityByOpenId).not.toHaveBeenCalled();
+    },
+);
+
+test.each([{ enabled: false }, {}])(
+    'a deleted installer tells the sender to get Slack reinstalled: %j',
+    async (options) => {
+        const h = setup(options);
+        h.findUserUuid.mockResolvedValue(undefined);
+        await expect(h.auth('thread')).resolves.toBeNull();
+        expect(h.postEphemeral).toHaveBeenCalledExactlyOnceWith({
+            channel: 'channel',
+            user: 'sender',
+            thread_ts: 'thread',
+            text: expect.stringContaining('reinstall the Slack integration'),
+        });
+        expect(h.postMessage).not.toHaveBeenCalled();
     },
 );
 

@@ -32,6 +32,7 @@ import {
     current,
     type PayloadAction,
 } from '@reduxjs/toolkit';
+import { pick } from 'es-toolkit/compat';
 import { type QueryResultsProps } from '../../../hooks/useQueryResults';
 import { defaultState } from '../../../providers/Explorer/defaultState';
 import {
@@ -179,7 +180,20 @@ const explorerSlice = createSlice({
                 merge,
                 ...metadata
             } = action.payload;
-            state.savedChart = { ...state.savedChart, ...metadata };
+            // Version fields stay; metadata is replaced so keys the server
+            // dropped (e.g. a discarded draft) do not linger.
+            state.savedChart = {
+                ...metadata,
+                ...pick(state.savedChart, [
+                    'metricQuery',
+                    'chartConfig',
+                    'tableConfig',
+                    'pivotConfig',
+                    'parameters',
+                    'colorPaletteUuid',
+                    'merge',
+                ]),
+            };
         },
         setColorPaletteUuid: (state, action: PayloadAction<string | null>) => {
             state.unsavedColorPaletteUuid = action.payload;

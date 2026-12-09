@@ -293,7 +293,7 @@ it.each([false, true])(
             name: 'invalid_scope',
         });
         expect(Logger.warn).toHaveBeenCalledWith(
-            'oauth_scope_refusal',
+            'access_refusal',
             expect.objectContaining({ scopes: ['unknown'] }),
         );
         expect(JSON.stringify(vi.mocked(Logger.warn).mock.calls)).not.toContain(

@@ -27,7 +27,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -41,7 +41,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.listCredentials',
         ),
     ])
@@ -62,7 +62,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.createCredential',
         ),
     ])
@@ -92,7 +92,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.adoptLegacyCredential',
         ),
     ])
@@ -113,7 +113,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.updateCredential',
         ),
     ])
@@ -145,7 +145,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.replaceCredential',
         ),
     ])
@@ -170,7 +170,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.deleteCredential',
         ),
     ])
@@ -193,7 +193,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.setDefaultCredential',
         ),
     ])
@@ -216,7 +216,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.getProjectCredential',
         ),
     ])
@@ -239,7 +239,7 @@ export class AiProviderCredentialController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiProviderCredentialController.setProjectCredential',
         ),
     ])

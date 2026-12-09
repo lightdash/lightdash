@@ -1,14 +1,14 @@
 import path from 'node:path';
 import { AGENT_CONNECTION_OWNER_OPERATIONS } from '../agentConnectionGrants/operationContracts';
-import { OAUTH_CASL_CHECKED_ROUTES } from './caslCheckedRoutes';
-import { classifyOAuthOperation } from './scopeMap';
+import { CASL_CHECKED_ROUTES } from './caslCheckedRoutes';
+import { classifyOperationAccess } from './classification';
+import { GUARDED_OPERATIONS } from './guardedOperations';
 import {
     collectOAuthRoutes,
     collectOAuthRoutesFromSources,
     parseSource,
     sourceFiles,
 } from './testing/routeInventory';
-import { OAUTH_UNCHECKED_OPERATIONS } from './unchecked';
 
 const root = path.resolve(__dirname, '../..');
 const routes = collectOAuthRoutesFromSources([
@@ -29,7 +29,7 @@ it('requires a reviewed authorization boundary for every OAuth route', () => {
         routes
             .filter(
                 (route) =>
-                    !OAUTH_CASL_CHECKED_ROUTES.includes(route.id) &&
+                    !CASL_CHECKED_ROUTES.includes(route.id) &&
                     !AGENT_CONNECTION_OWNER_OPERATIONS.includes(route.id) &&
                     route.guards.length === 0,
             )
@@ -38,18 +38,14 @@ it('requires a reviewed authorization boundary for every OAuth route', () => {
 });
 it('rejects unknown or stale unchecked operations', () => {
     const used = new Set(routes.flatMap((route) => route.guards));
-    expect([...used].sort()).toEqual(
-        Object.keys(OAUTH_UNCHECKED_OPERATIONS).sort(),
-    );
+    expect([...used].sort()).toEqual(Object.keys(GUARDED_OPERATIONS).sort());
 });
 it('rejects stale or duplicate CASL route entries', () => {
     const ids = new Set(routes.map((route) => route.id));
-    expect(OAUTH_CASL_CHECKED_ROUTES.filter((id) => !ids.has(id))).toEqual([]);
-    expect(new Set(OAUTH_CASL_CHECKED_ROUTES).size).toBe(
-        OAUTH_CASL_CHECKED_ROUTES.length,
-    );
+    expect(CASL_CHECKED_ROUTES.filter((id) => !ids.has(id))).toEqual([]);
+    expect(new Set(CASL_CHECKED_ROUTES).size).toBe(CASL_CHECKED_ROUTES.length);
 });
-it('runs scope middleware after authentication', () => {
+it('runs guard middleware after authentication', () => {
     expect(
         routes.filter((route) => route.invalidOrder).map((route) => route.id),
     ).toEqual([]);
@@ -65,7 +61,7 @@ it('discovers multiline decorators, class middleware, aliases and Express arrays
             read() {}
             @Post('/write')
             @Middlewares([
-                requireOAuthScopeOperation('Controller.write'),
+                requireOperationAccess('Controller.write'),
             ])
             write() {}
         }
@@ -89,10 +85,10 @@ it('discovers multiline decorators, class middleware, aliases and Express arrays
         { id: 'router GET /two', guards: [], invalidOrder: false },
     ]);
 });
-it('detects scope middleware placed before authentication', () => {
+it('detects guard middleware placed before authentication', () => {
     const source = parseSource(
         'fixture.ts',
-        `router.get('/read', requireOAuthScopeOperation('read'), allowApiKeyAuthentication, handler);`,
+        `router.get('/read', requireOperationAccess('read'), allowApiKeyAuthentication, handler);`,
     );
     expect(collectOAuthRoutes(source)[0].invalidOrder).toBe(true);
 });
@@ -119,10 +115,10 @@ it('finds inline assertions and expands middleware arrays in execution order', (
     const source = parseSource(
         'fixture.ts',
         `
-        const middleware = [allowApiKeyAuthentication, requireOAuthScopeOperation('read')];
+        const middleware = [allowApiKeyAuthentication, requireOperationAccess('read')];
         router.get('/read', middleware, handler);
         router.post('/write', allowOauthAuthentication, (req) => {
-            assertOAuthScopeOperation(req.account, 'write');
+            assertOperationAccess(req.account, 'write');
         });
     `,
     );
@@ -144,7 +140,7 @@ it.each([
     ['oauthRouter GET /userinfo', 'read'],
 ] as const)('guards %s with its reviewed operation', (id, classification) => {
     expect(routes.find((route) => route.id === id)?.guards).toContain(id);
-    expect(OAUTH_UNCHECKED_OPERATIONS[id]).toBe(classification);
+    expect(GUARDED_OPERATIONS[id]).toBe(classification);
 });
 
 it('keeps route identities and authorization inventories unambiguous', () => {
@@ -154,7 +150,7 @@ it('keeps route identities and authorization inventories unambiguous', () => {
             .filter(
                 (route) =>
                     route.guards.length > 0 &&
-                    OAUTH_CASL_CHECKED_ROUTES.includes(route.id),
+                    CASL_CHECKED_ROUTES.includes(route.id),
             )
             .map((route) => route.id),
     ).toEqual([]);
@@ -198,21 +194,24 @@ it.each([
     'keeps the %s guard no stricter than its CASL boundary',
     (id, action, subject) => {
         expect(routes.find((route) => route.id === id)?.guards).toContain(id);
-        const classification = classifyOAuthOperation(action, subject);
+        const classification = classifyOperationAccess(action, subject);
         expect(classification).not.toBeNull();
         expect(
-            OAUTH_UNCHECKED_OPERATIONS[id] === 'read' ||
-                classification === 'write',
+            GUARDED_OPERATIONS[id] === 'read' || classification === 'write',
         ).toBe(true);
     },
 );
 
-it.each(['rebaseContentDraft', 'reopenContentDraft'] as const)(
+it.each([
+    'rebaseContentDraft',
+    'reopenContentDraft',
+    'discardContentDraft',
+] as const)(
     'requires write scope for the %s mutation behind a view-only CASL check',
     (method) => {
         const id = `ProjectCoderController.${method}` as const;
         expect(routes.find((route) => route.id === id)?.guards).toContain(id);
-        expect(OAUTH_UNCHECKED_OPERATIONS[id]).toBe('write');
+        expect(GUARDED_OPERATIONS[id]).toBe('write');
     },
 );
 

@@ -9879,7 +9879,8 @@ export class AsyncQueryService extends ProjectService {
         // An embedded AI agent previews saved charts from its write and source
         // spaces (chat chips, saved answers) as the write actor, the same gate
         // the dashboard tile path applies in checkDashboardChartQueryPermissions.
-        // Any other JWT still needs a chart token for this chart.
+        // Any other JWT needs a chart token for this chart, or a data app
+        // token whose app links it.
         const embedAiAgentWriteActor =
             isJwtUser(account) &&
             isAiAgentContent(account.authentication.data.content) &&
@@ -9891,7 +9892,10 @@ export class AsyncQueryService extends ProjectService {
         let access;
         let inheritsFromOrgOrProject;
         if (isJwtUser(account) && !embedAiAgentWriteActor) {
-            if (!ProjectService.isChartEmbed(account)) {
+            if (
+                !ProjectService.isChartEmbed(account) &&
+                account.access.content.type !== 'dataApp'
+            ) {
                 throw new ForbiddenError();
             }
             await this.permissionsService.checkEmbedPermissions(

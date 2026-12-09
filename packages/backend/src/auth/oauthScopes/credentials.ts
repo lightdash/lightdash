@@ -6,8 +6,8 @@ import {
 } from '@lightdash/common';
 import Logger from '../../logging/logger';
 import { DEFAULT_OAUTH_CLIENT_ID } from '../../models/OAuth2Model';
+import { getAccessLimit } from '../operationAccess/accessLimit';
 import { clientIdForOAuthRecord, scopesForOAuthRecord } from './mode';
-import { getOAuthScopeContext } from './scopedAbility';
 
 export const OAUTH_CREDENTIAL_OPERATIONS = {
     enqueueLearnSandboxCommand: ['create', 'LearnSandboxCredential'],
@@ -117,20 +117,20 @@ export const assertOAuthCredentialOperationAllowed = (
             'actor',
             'Personal access tokens created by CLI browser login cannot manage credentials',
         );
-    const context = getOAuthScopeContext(
+    const limit = getAccessLimit(
         isAccount(actor) ? actor.user.ability : actor.ability,
     );
     const oauth =
         isAccount(actor) && actor.authentication.type === 'oauth'
             ? actor.authentication
             : null;
-    if (context === null && oauth === null) return;
+    if (limit === null && oauth === null) return;
     Logger.warn('oauth_credential_mint_refused', {
         operation,
         clientId: clientIdForOAuthRecord(
-            oauth?.clientId ?? context?.clientId ?? null,
+            oauth?.clientId ?? limit?.clientId ?? null,
         ),
-        scopes: scopesForOAuthRecord(oauth?.scopes ?? context?.scopes ?? []),
+        scopes: scopesForOAuthRecord(oauth?.scopes ?? limit?.scopes ?? []),
         userUuid: isAccount(actor) ? actor.user.id : actor.userUuid,
         organizationUuid:
             (isAccount(actor)

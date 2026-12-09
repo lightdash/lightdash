@@ -18456,7 +18456,7 @@ describe('AsyncQueryService', () => {
                 admins: [],
                 directOnly: false,
             }));
-            const checkEmbedPermissions = vi.fn(async () => {
+            const checkEmbedPermissions = vi.fn(async (): Promise<void> => {
                 throw new ForbiddenError('Chart is not embedded');
             });
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
@@ -18618,6 +18618,64 @@ describe('AsyncQueryService', () => {
             await expect(
                 run(service, buildAiAgentAccount({ embedWriteUser: null })),
             ).rejects.toThrow(ForbiddenError);
+            expect(prepareSpy).not.toHaveBeenCalled();
+        });
+
+        const buildContentAccount = (type: 'dataApp' | 'dashboard') =>
+            ({
+                ...buildAccount({ accountType: 'jwt', userType: 'anonymous' }),
+                access: { content: { type, appUuid: 'app-uuid' } },
+                authentication: {
+                    type: 'jwt',
+                    data: { content: { type, appUuid: 'app-uuid' } },
+                },
+                user: {
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: ['view'] },
+                        { subject: 'SavedChart', action: ['view'] },
+                    ]),
+                },
+            }) as unknown as Account;
+
+        test('runs a chart linked by the embedded data app', async () => {
+            const { service, prepareSpy, checkEmbedPermissions } =
+                buildService();
+            checkEmbedPermissions.mockImplementation(async () => {});
+            (service as AnyType).spacePermissionService = {
+                getAllSpaceAccessContext: vi.fn(async () => ({
+                    inheritsFromOrgOrProject: true,
+                })),
+            };
+            const account = buildContentAccount('dataApp');
+
+            await run(service, account);
+
+            expect(checkEmbedPermissions).toHaveBeenCalledWith(
+                account,
+                chart.uuid,
+            );
+            expect(prepareSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ account }),
+            );
+        });
+
+        test('rejects a chart the embedded data app does not link', async () => {
+            const { service, prepareSpy } = buildService();
+
+            await expect(
+                run(service, buildContentAccount('dataApp')),
+            ).rejects.toThrow(ForbiddenError);
+            expect(prepareSpy).not.toHaveBeenCalled();
+        });
+
+        test('rejects a dashboard token before the chart check', async () => {
+            const { service, prepareSpy, checkEmbedPermissions } =
+                buildService();
+
+            await expect(
+                run(service, buildContentAccount('dashboard')),
+            ).rejects.toThrow(ForbiddenError);
+            expect(checkEmbedPermissions).not.toHaveBeenCalled();
             expect(prepareSpy).not.toHaveBeenCalled();
         });
 

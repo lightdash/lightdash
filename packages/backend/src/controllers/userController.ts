@@ -59,7 +59,10 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { serializeAccount, toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import {
+    assertOperationAccess,
+    requireOperationAccess,
+} from '../auth/operationAccess/guardedOperations';
 import Logger from '../logging/logger';
 import { UserModel } from '../models/UserModel';
 import { getRequestClientAddress } from '../utils/requestClientAddress';
@@ -84,7 +87,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.getAuthenticatedUser'),
+        requireOperationAccess('UserController.getAuthenticatedUser'),
     ])
     @Get('/')
     @OperationId('GetAuthenticatedUser')
@@ -203,7 +206,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserService.verifyEmail'),
+        requireOperationAccess('UserController.getEmailVerificationStatus'),
     ])
     @Get('/me/email/status')
     @OperationId('GetEmailVerificationStatus')
@@ -212,6 +215,12 @@ export class UserController extends BaseController {
         @Query() passcode?: string,
     ): Promise<ApiEmailStatusResponse> {
         assertRegisteredAccount(req.account);
+        if (passcode) {
+            assertOperationAccess(
+                req.account,
+                'UserController.verifyEmailPasscode',
+            );
+        }
         // Throws 404 error if not found
         const status = await this.services
             .getUserService()
@@ -231,7 +240,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.getUserOnboarding'),
+        requireOperationAccess('UserController.getUserOnboarding'),
     ])
     @Get('/onboarding')
     @OperationId('GetUserOnboarding')
@@ -258,7 +267,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.completeUserOnboardingTour'),
+        requireOperationAccess('UserController.completeUserOnboardingTour'),
     ])
     @Post('/onboarding')
     @OperationId('CompleteUserOnboardingTour')
@@ -286,7 +295,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.getUserLearnProgress'),
+        requireOperationAccess('UserController.getUserLearnProgress'),
     ])
     @Get('/learn-progress')
     @OperationId('GetUserLearnProgress')
@@ -313,7 +322,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.markUserLearnScopeStarted'),
+        requireOperationAccess('UserController.markUserLearnScopeStarted'),
     ])
     @Post('/learn-progress/{scope}/started')
     @OperationId('MarkUserLearnScopeStarted')
@@ -341,9 +350,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'UserController.markUserLearnScopeCompleted',
-        ),
+        requireOperationAccess('UserController.markUserLearnScopeCompleted'),
     ])
     @Post('/learn-progress/{scope}/completed')
     @OperationId('MarkUserLearnScopeCompleted')
@@ -372,7 +379,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.mergeUserLearnProgress'),
+        requireOperationAccess('UserController.mergeUserLearnProgress'),
     ])
     @Post('/learn-progress/merge')
     @OperationId('MergeUserLearnProgress')
@@ -399,9 +406,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'UserController.getOrganizationsUserCanJoin',
-        ),
+        requireOperationAccess('UserController.getOrganizationsUserCanJoin'),
     ])
     @Get('/me/allowedOrganizations')
     @OperationId('ListMyAvailableOrganizations')
@@ -430,7 +435,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserController.joinOrganization'),
+        requireOperationAccess('UserController.joinOrganization'),
     ])
     @Post('/me/joinOrganization/{organizationUuid}')
     @OperationId('JoinOrganization')
@@ -540,7 +545,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.getWarehouseCredentials'),
+        requireOperationAccess('UserController.getWarehouseCredentials'),
     ])
     @Get('/warehouseCredentials')
     @OperationId('getWarehouseCredentials')
@@ -566,7 +571,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserController.createWarehouseCredentials'),
+        requireOperationAccess('UserController.createWarehouseCredentials'),
     ])
     @Post('/warehouseCredentials')
     @OperationId('createWarehouseCredentials')
@@ -595,7 +600,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'UserController.startRedshiftAwsSsoWarehouseCredentials',
         ),
     ])
@@ -653,7 +658,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'UserController.completeRedshiftAwsSsoWarehouseCredentials',
         ),
     ])
@@ -734,7 +739,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserController.updateWarehouseCredentials'),
+        requireOperationAccess('UserController.updateWarehouseCredentials'),
     ])
     @Patch('/warehouseCredentials/{uuid}')
     @OperationId('updateWarehouseCredentials')
@@ -768,7 +773,7 @@ export class UserController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserController.deleteWarehouseCredentials'),
+        requireOperationAccess('UserController.deleteWarehouseCredentials'),
     ])
     @Delete('/warehouseCredentials/{uuid}')
     @OperationId('deleteWarehouseCredentials')
@@ -995,7 +1000,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserController.getAccount'),
+        requireOperationAccess('UserController.getAccount'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/account')

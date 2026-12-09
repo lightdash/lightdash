@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -18,7 +18,7 @@ export const chartRegistryAssetRouter = express.Router();
 chartRegistryAssetRouter.get(
     '/assets',
     allowApiKeyAuthentication,
-    requireOAuthScopeOperation('chartRegistryAssetRouter GET /assets'),
+    requireOperationAccess('chartRegistryAssetRouter GET /assets'),
     isAuthenticated,
     async (req, res, next) => {
         try {

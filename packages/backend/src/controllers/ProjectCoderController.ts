@@ -88,7 +88,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { BaseController } from './baseController';
 import {
     CODE_READ_MIDDLEWARES,
@@ -487,7 +487,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.rebaseContentDraft'),
+        requireOperationAccess('ProjectCoderController.rebaseContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/rebase')
@@ -562,7 +562,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.reopenContentDraft'),
+        requireOperationAccess('ProjectCoderController.reopenContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/reopen')
@@ -578,6 +578,31 @@ export class ProjectCoderController extends BaseController {
             .getContentAsCodeWritebackService()
             .reopenDraft(toSessionUser(req.account), projectUuid, draftUuid);
         return codeSuccess(toDraftSummary(draft));
+    }
+
+    /**
+     * Discard the caller's dismissed drafts for the same content
+     * @summary Discard content draft
+     */
+    @Tags('Projects')
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        requireOperationAccess('ProjectCoderController.discardContentDraft'),
+    ])
+    @SuccessResponse('200', 'Success')
+    @Post('/code/drafts/{draftUuid}/discard')
+    @OperationId('discardContentDraft')
+    async discardContentDraft(
+        @Path() projectUuid: string,
+        @Path() draftUuid: string,
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        await this.services
+            .getContentAsCodeWritebackService()
+            .discardDraft(toSessionUser(req.account), projectUuid, draftUuid);
+        return { status: 'ok', results: undefined };
     }
 
     /**

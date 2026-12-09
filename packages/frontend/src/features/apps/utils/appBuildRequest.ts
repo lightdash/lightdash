@@ -23,7 +23,26 @@ export type AppBuildRequest = {
     externalConnections: AppExternalConnectionReference[] | undefined;
     spaceUuid: string | undefined;
     modelRequest: DataAppModelSelection['modelRequest'];
-    designUuid: string | null;
+    /** `undefined` leaves the theme to the backend, which applies the
+     *  organization default; `null` asks for no theme. */
+    designUuid: string | null | undefined;
+};
+
+/** The theme a first build asks for. Only a choice the author could see is
+ *  sent: their own pick, or the default from a theme list that loaded. With
+ *  no list (still loading, or a role that cannot view themes) the field is
+ *  left out so the backend applies the organization default. */
+export const resolveNewAppDesignUuid = ({
+    pickedThemeUuid,
+    hasLoadedThemes,
+    orgDefaultThemeUuid,
+}: {
+    pickedThemeUuid: string | null | undefined;
+    hasLoadedThemes: boolean;
+    orgDefaultThemeUuid: string | null;
+}): string | null | undefined => {
+    if (pickedThemeUuid !== undefined) return pickedThemeUuid;
+    return hasLoadedThemes ? orgDefaultThemeUuid : undefined;
 };
 
 export const toAppClarifyParams = (

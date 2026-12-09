@@ -34,16 +34,16 @@ import {
     oauthMcpResource,
 } from '../../auth/oauthScopes/oauthResources';
 import { type OAuthTokenBinding } from '../../auth/oauthScopes/oauthTokenBinding';
-import {
-    getOAuthRouteResource,
-    resolveOAuthRouteOperation,
-} from '../../auth/oauthScopes/routeOperation';
-import { OAuthScopePolicy } from '../../auth/oauthScopes/scopedAbility';
 import { OAuthBearerRefusalError } from '../../auth/oauthScopes/security';
+import { AccessLimitPolicy } from '../../auth/operationAccess/accessLimit';
 import {
-    assertOAuthScopeOperation,
-    OAUTH_UNCHECKED_OPERATIONS,
-} from '../../auth/oauthScopes/unchecked';
+    assertOperationAccess,
+    GUARDED_OPERATIONS,
+} from '../../auth/operationAccess/guardedOperations';
+import {
+    getRouteResource,
+    resolveRouteOperation,
+} from '../../auth/operationAccess/routeOperation';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import Logger from '../../logging/logger';
@@ -100,7 +100,7 @@ const hasWrongOAuthAudience = (
     );
 };
 
-const getOAuthScopePolicy = (req: Request): OAuthScopePolicy => ({
+const getOAuthAccessLimitPolicy = (req: Request): AccessLimitPolicy => ({
     mode: 'enforce',
     getRequest: () => {
         const route = req.route as { path: unknown } | undefined;
@@ -122,7 +122,7 @@ const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
     )
         return;
     assertRegisteredAccount(account);
-    const operation = resolveOAuthRouteOperation(req);
+    const operation = resolveRouteOperation(req);
     const grantProjectUuids =
         account.authentication.agentConnectionGrant && !isMcpRequest(req)
             ? await req.services
@@ -135,13 +135,12 @@ const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
         getGrantOperationContract(operation)?.kind === 'connection_lifecycle'
     )
         return;
-    const scopeOperation =
-        operation !== null &&
-        Object.hasOwn(OAUTH_UNCHECKED_OPERATIONS, operation)
-            ? (operation as keyof typeof OAUTH_UNCHECKED_OPERATIONS)
+    const guardedOperation =
+        operation !== null && Object.hasOwn(GUARDED_OPERATIONS, operation)
+            ? (operation as keyof typeof GUARDED_OPERATIONS)
             : null;
-    if (grantProjectUuids !== null && scopeOperation !== null)
-        assertOAuthScopeOperation(account, scopeOperation);
+    if (grantProjectUuids !== null && guardedOperation !== null)
+        assertOperationAccess(account, guardedOperation);
     // Personal CLI logins skip REST agent admission like PATs; OAuth scopes
     // and human-only guards still apply. MCP requires its own scopes and policy.
     if (
@@ -149,8 +148,8 @@ const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
             AGENT_CLIENT_IDS[AgentActorSurface.CLI] &&
         account.authentication.agentConnectionGrant === null
     ) {
-        if (scopeOperation !== null)
-            assertOAuthScopeOperation(account, scopeOperation);
+        if (guardedOperation !== null)
+            assertOperationAccess(account, guardedOperation);
         return;
     }
     if (isMcpRequest(req)) return;
@@ -173,8 +172,8 @@ const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
         });
         return;
     }
-    if (grantProjectUuids === null && scopeOperation !== null)
-        assertOAuthScopeOperation(account, scopeOperation);
+    if (grantProjectUuids === null && guardedOperation !== null)
+        assertOperationAccess(account, guardedOperation);
     if (grantProjectUuids !== null) {
         await Promise.all(
             (grantProjectUuids.length === 0 ? [null] : grantProjectUuids).map(
@@ -200,7 +199,7 @@ const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
             ? req.params.projectUuid
             : null;
     if (projectUuid === null && operation !== null) {
-        const resource = getOAuthRouteResource(req);
+        const resource = getRouteResource(req);
         if (resource)
             projectUuid = await service.resolveResourceProjectUuid(resource);
     }
@@ -260,7 +259,7 @@ const continueOAuthAuthentication = async (
             scopes: [...account.authentication.scopes],
             operation: {
                 kind: 'rest',
-                key: resolveOAuthRouteOperation(req) ?? 'unknown',
+                key: resolveRouteOperation(req) ?? 'unknown',
             },
         },
     });
@@ -410,11 +409,11 @@ export const allowOauthAuthentication: RequestHandler = (req, res, next) => {
                                 : await req.services
                                       .getAgentConnectionGrantService()
                                       .authenticate(token, user);
-                        const scopePolicy = getOAuthScopePolicy(req);
+                        const limitPolicy = getOAuthAccessLimitPolicy(req);
                         req.account = fromOauth(
                             user,
                             token,
-                            scopePolicy,
+                            limitPolicy,
                             grant,
                         );
                         const requestContext = requestContextFromExpress(req);
@@ -565,11 +564,11 @@ export const allowApiKeyAuthentication: RequestHandler = (req, res, next) => {
                                 : await req.services
                                       .getAgentConnectionGrantService()
                                       .authenticate(token, user);
-                        const scopePolicy = getOAuthScopePolicy(req);
+                        const limitPolicy = getOAuthAccessLimitPolicy(req);
                         req.account = fromOauth(
                             user,
                             token,
-                            scopePolicy,
+                            limitPolicy,
                             grant,
                         );
                         const requestContext = requestContextFromExpress(req);

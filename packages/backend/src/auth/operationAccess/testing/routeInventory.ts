@@ -304,8 +304,8 @@ const createCollector = (sources: ts.SourceFile[]) => {
         if (
             ts.isCallExpression(node) &&
             ![
-                'requireOAuthScopeOperation',
-                'assertOAuthScopeOperation',
+                'requireOperationAccess',
+                'assertOperationAccess',
                 'Router',
                 'express',
             ].includes(nameOf(node))
@@ -355,8 +355,8 @@ const createCollector = (sources: ts.SourceFile[]) => {
             ts.isCallExpression(node) &&
             ts.isIdentifier(node.expression) &&
             ![
-                'requireOAuthScopeOperation',
-                'assertOAuthScopeOperation',
+                'requireOperationAccess',
+                'assertOperationAccess',
                 'Router',
                 'express',
             ].includes(nameOf(node)) &&
@@ -383,15 +383,14 @@ const createCollector = (sources: ts.SourceFile[]) => {
         descendants(node)
             .filter(ts.isCallExpression)
             .filter((call) =>
-                [
-                    'requireOAuthScopeOperation',
-                    'assertOAuthScopeOperation',
-                ].includes(nameOf(call)),
+                ['requireOperationAccess', 'assertOperationAccess'].includes(
+                    nameOf(call),
+                ),
             )
             .map((call) => {
                 const argument =
                     call.arguments[
-                        nameOf(call) === 'assertOAuthScopeOperation' ? 1 : 0
+                        nameOf(call) === 'assertOperationAccess' ? 1 : 0
                     ];
                 if (!argument || !ts.isStringLiteral(argument))
                     throw new Error(

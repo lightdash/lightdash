@@ -26,15 +26,15 @@ import {
 import { makeMcpServerOptions } from '../../ee/services/McpService/McpService.mock';
 import { evaluate } from '../../services/AgentPermissionService/AgentPermissionService';
 import { AGENT_CONNECTION_OWNER_OPERATIONS } from '../agentConnectionGrants/operationContracts';
-import { OAUTH_CASL_CHECKED_ROUTES } from '../oauthScopes/caslCheckedRoutes';
 import { MCP_TOOL_SCOPE_MAP } from '../oauthScopes/mcpTools';
+import { CASL_CHECKED_ROUTES } from '../operationAccess/caslCheckedRoutes';
+import { GUARDED_OPERATIONS } from '../operationAccess/guardedOperations';
 import {
     collectOAuthRoutesFromSources,
     descendants,
     parseSource,
     sourceFiles,
-} from '../oauthScopes/testing/routeInventory';
-import { OAUTH_UNCHECKED_OPERATIONS } from '../oauthScopes/unchecked';
+} from '../operationAccess/testing/routeInventory';
 import {
     AGENT_TOOL_CAPABILITIES,
     AGENT_TOOL_EFFECT_CAPABILITIES,
@@ -102,9 +102,9 @@ it('covers the exact OAuth REST route and guard inventory without stale entries'
 
 it('keeps the reviewed route inventories tied to current sources', () => {
     const ids = new Set(routes.map(({ id }) => id));
-    expect(OAUTH_CASL_CHECKED_ROUTES.filter((id) => !ids.has(id))).toEqual([]);
+    expect(CASL_CHECKED_ROUTES.filter((id) => !ids.has(id))).toEqual([]);
     expect(sortedUnique(routes.flatMap(({ guards }) => guards))).toEqual(
-        Object.keys(OAUTH_UNCHECKED_OPERATIONS).sort(),
+        Object.keys(GUARDED_OPERATIONS).sort(),
     );
 });
 

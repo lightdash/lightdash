@@ -5,7 +5,6 @@ import {
     SlackSettings,
 } from '@lightdash/common';
 import { Installation, InstallationQuery } from '@slack/bolt';
-import { isNil } from 'es-toolkit/compat';
 import { Knex } from 'knex';
 import {
     DbSlackAuthTokens,
@@ -131,7 +130,8 @@ export class SlackAuthenticationModel {
         return row.organization_uuid;
     }
 
-    async getUserUuid(teamId: string) {
+    // Undefined when the user who installed the integration has been deleted.
+    async findUserUuid(teamId: string): Promise<string | undefined> {
         const [row] = await this.database(SlackAuthTokensTableName)
             .leftJoin(
                 'users',
@@ -140,10 +140,17 @@ export class SlackAuthenticationModel {
             )
             .select<(DbSlackAuthTokens & DbUser)[]>('*')
             .where('slack_team_id', teamId);
-        if (isNil(row?.user_uuid)) {
-            throw new NotFoundError(`Could not find user uuid id ${teamId}`);
+        return row?.user_uuid ?? undefined;
+    }
+
+    async getUserUuid(teamId: string) {
+        const userUuid = await this.findUserUuid(teamId);
+        if (userUuid === undefined) {
+            throw new NotFoundError(
+                `The user who installed the Slack integration for team id ${teamId} no longer exists. An organization admin needs to reinstall the Slack integration from the organization settings.`,
+            );
         }
-        return row.user_uuid;
+        return userUuid;
     }
 
     async getInstallationFromOrganizationUuid(

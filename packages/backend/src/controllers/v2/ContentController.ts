@@ -38,7 +38,7 @@ import {
     getEmbedContentListingSpaceUuids,
     toSessionUser,
 } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { ContentArgs } from '../../models/ContentModel/ContentModelTypes';
 import {
     allowApiKeyAuthentication,
@@ -58,7 +58,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ContentController.listContent'),
+        requireOperationAccess('ContentController.listContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -137,7 +137,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.moveContent'),
+        requireOperationAccess('ContentController.moveContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/move')
@@ -175,7 +175,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.bulkMoveContent'),
+        requireOperationAccess('ContentController.bulkMoveContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/bulk-action/:projectUuid/move')
@@ -214,7 +214,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.deleteContent'),
+        requireOperationAccess('ContentController.deleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/delete')
@@ -248,7 +248,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.bulkDeleteContent'),
+        requireOperationAccess('ContentController.bulkDeleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/bulk-action/:projectUuid/delete')
@@ -325,7 +325,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.restoreContent'),
+        requireOperationAccess('ContentController.restoreContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/restore')
@@ -351,9 +351,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
-            'ContentController.permanentlyDeleteContent',
-        ),
+        requireOperationAccess('ContentController.permanentlyDeleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/:projectUuid/permanent')

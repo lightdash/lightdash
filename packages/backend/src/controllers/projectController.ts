@@ -136,7 +136,7 @@ import { pipeline } from 'stream/promises';
 import { getContextFromHeader } from '../analytics/LightdashAnalytics';
 import { toSessionUser } from '../auth/account';
 import { assertAgentConnectionGrantOperation } from '../auth/agentConnectionGrants/evaluateGrant';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import type { DbTagUpdate } from '../database/entities/tags';
 import Logger from '../logging/logger';
 import { parseResultsCacheStatsDays } from '../services/ResultsCacheStats/resultsCacheStats';
@@ -631,7 +631,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ProjectController.CompileMergeQuery'),
+        requireOperationAccess('ProjectController.CompileMergeQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{projectUuid}/mergeQuery/compile')
@@ -677,7 +677,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ProjectController.RunMergeQuery'),
+        requireOperationAccess('ProjectController.RunMergeQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{projectUuid}/mergeQuery/run')
@@ -897,7 +897,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'ProjectController.updateUserWarehouseCredentialsPreference',
         ),
     ])
@@ -1195,7 +1195,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ProjectController.getDashboards'),
+        requireOperationAccess('ProjectController.getDashboards'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{projectUuid}/dashboards')
@@ -1237,7 +1237,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ProjectController.createDashboard'),
+        requireOperationAccess('ProjectController.createDashboard'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('{projectUuid}/dashboards')
@@ -1327,7 +1327,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ProjectController.updateDashboards'),
+        requireOperationAccess('ProjectController.updateDashboards'),
     ])
     @SuccessResponse('200', 'Updated')
     @Patch('{projectUuid}/dashboards')
@@ -1358,7 +1358,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ProjectController.createPreview'),
+        requireOperationAccess('ProjectController.createPreview'),
     ])
     @SuccessResponse('200', 'Created')
     @Post('{projectUuid}/createPreview')
@@ -1818,7 +1818,7 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ProjectController.updateSchedulerSettings'),
+        requireOperationAccess('ProjectController.updateSchedulerSettings'),
     ])
     @SuccessResponse('200', 'Updated')
     @Patch('{projectUuid}/schedulerSettings')

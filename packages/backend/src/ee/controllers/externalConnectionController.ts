@@ -56,7 +56,10 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import {
+    assertOperationAccess,
+    requireOperationAccess,
+} from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -891,9 +894,7 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'ExternalConnectionController.externalFetch',
-        ),
+        requireOperationAccess('ExternalConnectionController.externalFetch'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('apps/{appUuid}/external-fetch')
@@ -906,6 +907,12 @@ export class ExternalConnectionController extends BaseController {
     ): Promise<ApiExternalFetchResponse> {
         if (!req.account) {
             throw new ForbiddenError('Account is required');
+        }
+        if ((body.method ?? 'GET') !== 'GET') {
+            assertOperationAccess(
+                req.account,
+                'ExternalConnectionController.externalFetchNonGet',
+            );
         }
         this.setStatus(200);
         const results = await this.getService().proxyFetch(
@@ -1185,7 +1192,7 @@ export class OrgLiveIntegrationsController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrgLiveIntegrationsController.getEnabledLiveIntegrations',
         ),
     ])

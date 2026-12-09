@@ -425,6 +425,26 @@ describe('explorerSlice saved chart metadata', () => {
         expect(result.unsavedColorPaletteUuid).toBe('staged-palette');
     });
 
+    it('drops metadata the server no longer returns', () => {
+        const withChart = explorerReducer(
+            undefined,
+            explorerActions.setSavedChart({
+                ...savedChart,
+                dismissedDraftUuid: 'draft-uuid',
+            }),
+        );
+
+        const result = explorerReducer(
+            withChart,
+            explorerActions.setSavedChartMetadata(savedChart),
+        );
+
+        expect(result.savedChart?.dismissedDraftUuid).toBeUndefined();
+        expect(result.savedChart?.metricQuery).toEqual({
+            metrics: ['orders_count'],
+        });
+    });
+
     it('ignores metadata for a session with no saved chart', () => {
         const result = explorerReducer(
             undefined,

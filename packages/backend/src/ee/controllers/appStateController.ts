@@ -26,7 +26,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -52,7 +52,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppStateController.getAppState'),
+        requireOperationAccess('AppStateController.getAppState'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -83,7 +83,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppStateController.getAdminOverview'),
+        requireOperationAccess('AppStateController.getAdminOverview'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/admin')
@@ -113,7 +113,7 @@ export class AppStateController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AppStateController.setUserState'),
+        requireOperationAccess('AppStateController.setUserState'),
     ])
     @SuccessResponse('200', 'Success')
     @Put('/user/{key}')
@@ -147,7 +147,7 @@ export class AppStateController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AppStateController.deleteUserState'),
+        requireOperationAccess('AppStateController.deleteUserState'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/user/{key}')
@@ -181,7 +181,7 @@ export class AppStateController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AppStateController.setSharedState'),
+        requireOperationAccess('AppStateController.setSharedState'),
     ])
     @SuccessResponse('200', 'Success')
     @Put('/shared/{key}')
@@ -215,7 +215,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppStateController.deleteSharedState'),
+        requireOperationAccess('AppStateController.deleteSharedState'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/shared/{key}')
@@ -246,7 +246,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AppStateController.getSharedHistory'),
+        requireOperationAccess('AppStateController.getSharedHistory'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/shared/{key}/history')

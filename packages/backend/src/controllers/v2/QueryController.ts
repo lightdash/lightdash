@@ -73,7 +73,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { getContextFromHeader } from '../../analytics/LightdashAnalytics';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { pipeS3BodyToResponse } from '../../clients/Aws/s3Streams';
 import { compressResultsPage } from '../../middlewares/responseCompression/responseCompression';
 import {
@@ -169,7 +169,7 @@ export class QueryController extends BaseController {
         compressResultsPage,
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.getAsyncQueryResults'),
+        requireOperationAccess('QueryController.getAsyncQueryResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{queryUuid}')
@@ -213,7 +213,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.cancelAsyncQuery'),
+        requireOperationAccess('QueryController.cancelAsyncQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{queryUuid}/cancel')
@@ -281,7 +281,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.executeAsyncMergeQuery'),
+        requireOperationAccess('QueryController.executeAsyncMergeQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/merge-query')
@@ -319,9 +319,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QueryController.executeAsyncSavedMergeQuery',
-        ),
+        requireOperationAccess('QueryController.executeAsyncSavedMergeQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/saved-merge-query')
@@ -358,9 +356,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QueryController.executeAsyncComposeMergeQuery',
-        ),
+        requireOperationAccess('QueryController.executeAsyncComposeMergeQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/compose-merge-query')
@@ -398,7 +394,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.executeAsyncMetricQuery'),
+        requireOperationAccess('QueryController.executeAsyncMetricQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/metric-query')
@@ -514,9 +510,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QueryController.executeAsyncFieldValueSearch',
-        ),
+        requireOperationAccess('QueryController.executeAsyncFieldValueSearch'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/field-values')
@@ -559,9 +553,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QueryController.executeAsyncSavedChartQuery',
-        ),
+        requireOperationAccess('QueryController.executeAsyncSavedChartQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/chart')
@@ -576,12 +568,13 @@ export class QueryController extends BaseController {
 
         const context = body.context ?? getContextFromHeader(req);
 
-        // Embedded AI agents preview saved charts from their write space; the
-        // service checks that space and the write actor's access.
+        // Embedded AI agents preview saved charts from their write space and
+        // data apps run the charts they link; the service checks both.
         if (
             isJwtUser(req.account!) &&
             req.account!.access.content.type !== 'chart' &&
-            req.account!.access.content.type !== 'aiAgent'
+            req.account!.access.content.type !== 'aiAgent' &&
+            req.account!.access.content.type !== 'dataApp'
         ) {
             throw new ForbiddenError('Feature not available for this JWT');
         }
@@ -619,7 +612,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'QueryController.executeAsyncDashboardChartQuery',
         ),
     ])
@@ -671,7 +664,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'QueryController.executeAsyncUnderlyingDataQuery',
         ),
     ])
@@ -902,7 +895,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'QueryController.executeAsyncDashboardSqlChartQuery',
         ),
     ])
@@ -1008,7 +1001,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.getResultsStream'),
+        requireOperationAccess('QueryController.getResultsStream'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{queryUuid}/results')
@@ -1049,7 +1042,7 @@ export class QueryController extends BaseController {
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/schedule-download instead.',
         }),
-        requireOAuthScopeOperation('QueryController.downloadResults'),
+        requireOperationAccess('QueryController.downloadResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{queryUuid}/download')
@@ -1104,7 +1097,7 @@ export class QueryController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('QueryController.scheduleDownloadResults'),
+        requireOperationAccess('QueryController.scheduleDownloadResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{queryUuid}/schedule-download')

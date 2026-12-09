@@ -35,7 +35,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -54,7 +54,7 @@ export class SpaceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'SpaceController.getSpaceServiceAccountCandidates',
         ),
     ])
@@ -113,7 +113,7 @@ export class SpaceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SpaceController.getSpace'),
+        requireOperationAccess('SpaceController.getSpace'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{spaceUuid}')
@@ -144,7 +144,7 @@ export class SpaceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SpaceController.getSpaceAccessList'),
+        requireOperationAccess('SpaceController.getSpaceAccessList'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{spaceUuid}/access')
@@ -194,7 +194,7 @@ export class SpaceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('SpaceController.getDeleteImpact'),
+        requireOperationAccess('SpaceController.getDeleteImpact'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('{spaceUuid}/delete-impact')
@@ -257,7 +257,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.deleteSpace'),
+        requireOperationAccess('SpaceController.deleteSpace'),
     ])
     @SuccessResponse('204', 'Deleted')
     @Delete('{spaceUuid}')
@@ -290,7 +290,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.updateSpace'),
+        requireOperationAccess('SpaceController.updateSpace'),
     ])
     @SuccessResponse('200', 'Updated')
     @Patch('{spaceUuid}')
@@ -325,7 +325,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.addSpaceUserAccess'),
+        requireOperationAccess('SpaceController.addSpaceUserAccess'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{spaceUuid}/share')
@@ -365,7 +365,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.revokeSpaceAccessForUser'),
+        requireOperationAccess('SpaceController.revokeSpaceAccessForUser'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('{spaceUuid}/share/{userUuid}')
@@ -405,7 +405,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.addSpaceGroupAccess'),
+        requireOperationAccess('SpaceController.addSpaceGroupAccess'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('{spaceUuid}/group/share')
@@ -445,7 +445,7 @@ export class SpaceController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('SpaceController.revokeGroupSpaceAccess'),
+        requireOperationAccess('SpaceController.revokeGroupSpaceAccess'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('{spaceUuid}/group/share/{groupUuid}')
