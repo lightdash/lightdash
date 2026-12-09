@@ -7079,12 +7079,15 @@ export class CoderService extends BaseService {
                 projectUuid, // We use the same projectUuid for both promoted and upstream
             );
 
-        PromoteService.checkPromoteDashboardPermissions(
-            auditedAbility,
-            user.organizationUuid!,
-            promotedDashboard,
-            upstreamDashboard,
-        );
+        // Agent surfaces write in place on the update access checked above
+        if (authorization === 'content_as_code') {
+            PromoteService.checkPromoteDashboardPermissions(
+                auditedAbility,
+                user.organizationUuid!,
+                promotedDashboard,
+                upstreamDashboard,
+            );
+        }
         // After the access checks, so saved tile counts are not revealed
         assertDashboardWithinLimits(
             { tiles: tilesWithUuids, tabs: tabsWithUuids },

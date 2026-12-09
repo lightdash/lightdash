@@ -1110,6 +1110,48 @@ const registerContentAccessTests = (
         });
     });
 
+    const dashboardUpdateOnlyRules: RawRuleOf<Ability<PossibleAbilities>>[] = [
+        {
+            subject: 'Dashboard',
+            action: 'update',
+            conditions: { projectUuid: PROJECT_UUID },
+        },
+    ];
+
+    it('lets agent surfaces update dashboards on space access alone', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+
+        await expect(
+            service.upsertDashboard(
+                makeUser(dashboardUpdateOnlyRules),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+                { authorization: 'space_access' },
+            ),
+        ).resolves.toMatchObject({
+            dashboards: [{ action: PromotionAction.UPDATE }],
+        });
+    });
+
+    it('still requires promote access for dashboard uploads', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+
+        await expect(
+            service.upsertDashboard(
+                makeUser([
+                    { subject: 'ContentAsCode', action: 'create' },
+                    ...dashboardUpdateOnlyRules,
+                ]),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+            ),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
     it('keeps the saved dimension filter ids of the dashboard it overwrites', async () => {
         const service = buildService();
         const target = { fieldId: 'orders_status', tableName: 'orders' };
