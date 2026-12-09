@@ -140,12 +140,7 @@ export class SlackAuthenticationModel {
             )
             .select<(DbSlackAuthTokens & DbUser)[]>('*')
             .where('slack_team_id', teamId);
-        if (row === undefined) {
-            throw new NotFoundError(
-                `Could not find an installation for team id ${teamId}`,
-            );
-        }
-        return row.user_uuid ?? undefined;
+        return row?.user_uuid ?? undefined;
     }
 
     async getUserUuid(teamId: string) {
