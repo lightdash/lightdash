@@ -4,6 +4,7 @@ import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
 import Logger from '../logging/logger';
+import { markHeadlessRenderSession } from '../middlewares/headlessRenderSession';
 import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserPrecondition';
 
 export const headlessBrowserRouter: Router = express.Router({
@@ -41,7 +42,10 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
             serviceAccountUser ??
             (await userService.getSessionByUserUuid(userUuid));
 
-        const sendLoginResponse = () => {
+        // Workers from before the render key don't ask for one and can't send it
+        const bindRenderKey = req.body?.bindRenderKey === true;
+
+        const sendLoginResponse = (renderKey: string | null) => {
             const internalHost = new URL(
                 lightdashConfig.headlessBrowser.internalLightdashHost,
             );
@@ -79,6 +83,7 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
                 status: 'ok',
                 results: {
                     userUuid: sessionUser.userUuid,
+                    ...(renderKey === null ? {} : { renderKey }),
                 },
             });
         };
@@ -92,15 +97,15 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
                 return;
             }
 
-            if (!serviceAccountUser) {
-                sendLoginResponse();
-                return;
+            const renderKey = bindRenderKey
+                ? markHeadlessRenderSession(req)
+                : null;
+            if (serviceAccountUser) {
+                req.session.headlessServiceAccount = {
+                    userUuid: serviceAccountUser.userUuid,
+                    serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
+                };
             }
-
-            req.session.headlessServiceAccount = {
-                userUuid: serviceAccountUser.userUuid,
-                serviceAccountUuid: serviceAccountUser.serviceAccount.uuid,
-            };
             req.session.save((saveErr) => {
                 if (saveErr) {
                     Logger.error(
@@ -109,7 +114,7 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
                     next(saveErr);
                     return;
                 }
-                sendLoginResponse();
+                sendLoginResponse(renderKey);
             });
         });
     } catch (e) {

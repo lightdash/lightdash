@@ -70,6 +70,10 @@ vi.mock('playwright', () => {
     };
 });
 
+const fetchMock = vi.hoisted(() => vi.fn());
+
+vi.mock('node-fetch', () => ({ default: fetchMock }));
+
 vi.mock('../../utils/ssrfProtection', () => ({
     validatePublicHttpUrl: ssrfMocks.validatePublicHttpUrl,
 }));
@@ -231,9 +235,10 @@ describe('UnfurlService', () => {
             },
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-            'connect.sid=session-value; Path=/; HttpOnly',
-        );
+        vi.spyOn(service as any, 'getUserCookie').mockResolvedValue({
+            cookie: 'connect.sid=session-value; Path=/; HttpOnly',
+            renderKey: 'render-key',
+        });
         return { service, browser, page };
     };
 
@@ -539,6 +544,60 @@ describe('UnfurlService', () => {
             ).rejects.toBeInstanceOf(HeadlessBrowserDisabledError);
             expect(createLoginGrant).not.toHaveBeenCalled();
             expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('browser sign-in', () => {
+        const signIn = async (loginResults: Record<string, string>) => {
+            const service = createService();
+            Object.assign(service, {
+                headlessBrowserLoginGrantModel: {
+                    createLoginGrant: vi.fn().mockResolvedValue('grant'),
+                },
+            });
+            fetchMock.mockResolvedValue(
+                new Response(
+                    JSON.stringify({ status: 'ok', results: loginResults }),
+                    {
+                        status: 200,
+                        headers: { 'set-cookie': 'connect.sid=session-value' },
+                    },
+                ),
+            );
+            const session = await (
+                service as unknown as {
+                    getUserCookie: (userUuid: string) => Promise<unknown>;
+                }
+            ).getUserCookie('user-uuid');
+            return { session, request: fetchMock.mock.calls[0] };
+        };
+
+        it('asks the API to bind the session to a render key', async () => {
+            const { session, request } = await signIn({
+                userUuid: 'user-uuid',
+                renderKey: 'render-key',
+            });
+
+            expect(request[0]).toBe(
+                'http://headless-browser:8080/api/v1/headless-browser/login',
+            );
+            expect(JSON.parse(String(request[1]?.body))).toEqual({
+                token: 'grant',
+                bindRenderKey: true,
+            });
+            expect(session).toEqual({
+                cookie: 'connect.sid=session-value',
+                renderKey: 'render-key',
+            });
+        });
+
+        it('still signs in against an older API that returns no render key', async () => {
+            const { session } = await signIn({ userUuid: 'user-uuid' });
+
+            expect(session).toEqual({
+                cookie: 'connect.sid=session-value',
+                renderKey: null,
+            });
         });
     });
 
@@ -921,9 +980,10 @@ describe('UnfurlService', () => {
                 },
             });
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-                'connect.sid=session-value; Path=/; HttpOnly',
-            );
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue({
+                cookie: 'connect.sid=session-value; Path=/; HttpOnly',
+                renderKey: 'render-key',
+            });
             return { service, browser, page };
         };
 
@@ -1059,9 +1119,10 @@ describe('UnfurlService', () => {
 
         beforeEach(() => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-                'mock-cookie',
-            );
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue({
+                cookie: 'mock-cookie',
+                renderKey: 'render-key',
+            });
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             vi.spyOn(service as any, 'saveScreenshot').mockResolvedValue({
                 imageBuffer,
@@ -1863,9 +1924,10 @@ describe('UnfurlService', () => {
                 },
             });
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-                'connect.sid=session-value; Path=/; HttpOnly',
-            );
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue({
+                cookie: 'connect.sid=session-value; Path=/; HttpOnly',
+                renderKey: 'render-key',
+            });
             return { service, browser, page };
         };
 
@@ -1990,6 +2052,7 @@ describe('UnfurlService', () => {
                     [LightdashRequestMethodHeader]:
                         RequestMethod.HEADLESS_BROWSER,
                     'Lightdash-Headless-Browser-Context': 'export_dashboard',
+                    'Lightdash-Headless-Browser-Key': 'render-key',
                     'Lightdash-Headless-Browser-Context-Id': 'undefined',
                 },
             });
@@ -2067,6 +2130,31 @@ describe('UnfurlService', () => {
                     'Lightdash-Headless-Browser-Context-Id': 'job-1',
                 }),
             });
+        });
+
+        it('sends no render key when an older API returned none', async () => {
+            const { service, page } = setup();
+            page.evaluate.mockResolvedValue(validManifest);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue({
+                cookie: 'connect.sid=session-value; Path=/; HttpOnly',
+                renderKey: null,
+            });
+
+            await service.captureAppDeliveryManifest({
+                url: APP_URL,
+                authUserUuid: 'user-uuid-1',
+            });
+
+            const handler = getRequestRouteHandler(page);
+            const route = createMockRoute(
+                'http://headless-browser:8080/api/v1/health',
+            );
+            await handler(route as unknown as Route);
+
+            expect(route.continue.mock.calls[0][0].headers).not.toHaveProperty(
+                'Lightdash-Headless-Browser-Key',
+            );
         });
 
         it.each([

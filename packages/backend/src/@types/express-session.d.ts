@@ -76,6 +76,10 @@ declare module 'express-session' {
             userUuid: string;
             serviceAccountUuid: string;
         };
+        headlessRender?: {
+            keyHash: string;
+            expiresAt: number;
+        };
         impersonation?: {
             adminUserUuid: string;
             adminName: string;

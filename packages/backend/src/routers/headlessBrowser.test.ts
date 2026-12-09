@@ -17,7 +17,12 @@ import { Passport } from 'passport';
 import { lightdashConfig } from '../config/lightdashConfig';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
+import Logger from '../logging/logger';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
+import {
+    HEADLESS_RENDER_SESSION_TTL_MS,
+    HeadlessRenderKeyHeader,
+} from '../middlewares/headlessRenderSession';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
 import { UserService } from '../services/UserService';
 import { headlessBrowserRouter } from './headlessBrowser';
@@ -244,11 +249,18 @@ type Response = {
     cookie: string | undefined;
 };
 
+// The render key each login returned, sent with its cookie the way a render does
+const renderKeys = new Map<string, string>();
+
 const send = (
     origin: string,
     method: 'GET' | 'POST',
     path: string,
-    { body, cookie }: { body?: unknown; cookie?: string } = {},
+    {
+        body,
+        cookie,
+        renderKey = cookie ? renderKeys.get(cookie) : undefined,
+    }: { body?: unknown; cookie?: string; renderKey?: string | null } = {},
 ): Promise<Response> =>
     new Promise((resolve, reject) => {
         const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -260,6 +272,9 @@ const send = (
                     accept: 'application/json',
                     ...(payload ? { 'content-type': 'application/json' } : {}),
                     ...(cookie ? { cookie } : {}),
+                    ...(renderKey
+                        ? { [HeadlessRenderKeyHeader]: renderKey }
+                        : {}),
                 },
             },
             (res) => {
@@ -312,13 +327,20 @@ describe('POST /api/v1/headless-browser/login', () => {
             origin,
             'POST',
             '/api/v1/headless-browser/login',
-            { body: { token: fixture.grantLogin(userUuid) } },
+            {
+                body: {
+                    token: fixture.grantLogin(userUuid),
+                    bindRenderKey: true,
+                },
+            },
         );
         expect(response.status).toBe(200);
         expect(response.body).toEqual({
             status: 'ok',
-            results: { userUuid },
+            results: { userUuid, renderKey: expect.any(String) },
         });
+        const { renderKey } = response.body.results as { renderKey: string };
+        renderKeys.set(response.cookie!, renderKey);
         return response.cookie;
     };
 
@@ -423,6 +445,108 @@ describe('POST /api/v1/headless-browser/login', () => {
         const probe = await send(origin, 'GET', '/api/v1/probe', { cookie });
         expect(probe.status).toBe(403);
         expect(probe.body.name).toBe('DeactivatedAccountError');
+    });
+
+    it('refuses the cookie replayed without the render key and keeps the render working', async () => {
+        const cookie = await login(OTHER_UUID);
+
+        const replay = await send(origin, 'GET', '/api/v1/probe', {
+            cookie,
+            renderKey: null,
+        });
+        expect(replay.status).toBe(401);
+        const wrongKey = await send(origin, 'GET', '/api/v1/probe', {
+            cookie,
+            renderKey: 'not-the-key',
+        });
+        expect(wrongKey.status).toBe(401);
+
+        const render = await send(origin, 'GET', '/api/v1/probe', { cookie });
+        expect(render.status).toBe(200);
+        expect(render.body.userUuid).toBe(OTHER_UUID);
+    });
+
+    it('logs who replayed the cookie, from where, and why it was refused', async () => {
+        const cookie = await login(OTHER_UUID);
+        const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => Logger);
+        try {
+            await send(origin, 'GET', '/api/v1/probe', {
+                cookie,
+                renderKey: null,
+            });
+            await send(origin, 'GET', '/api/v1/probe', {
+                cookie,
+                renderKey: 'not-the-key',
+            });
+            await send(origin, 'GET', '/api/v1/probe', { cookie });
+
+            expect(warn.mock.calls).toEqual([
+                [
+                    'Headless render session refused: missing_key',
+                    expect.objectContaining({
+                        reason: 'missing_key',
+                        userUuid: OTHER_UUID,
+                        organizationUuid: ORG_UUID,
+                        method: 'GET',
+                        path: '/api/v1/probe',
+                        ip: expect.any(String),
+                    }),
+                ],
+                [
+                    'Headless render session refused: wrong_key',
+                    expect.objectContaining({ reason: 'wrong_key' }),
+                ],
+            ]);
+            expect(JSON.stringify(warn.mock.calls)).not.toContain(
+                'not-the-key',
+            );
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('leaves the session unbound for a worker that does not ask for a render key', async () => {
+        const response = await send(
+            origin,
+            'POST',
+            '/api/v1/headless-browser/login',
+            { body: { token: fixture.grantLogin(OTHER_UUID) } },
+        );
+        expect(response.body).toEqual({
+            status: 'ok',
+            results: { userUuid: OTHER_UUID },
+        });
+
+        const probe = await send(origin, 'GET', '/api/v1/probe', {
+            cookie: response.cookie,
+        });
+        expect(probe.status).toBe(200);
+    });
+
+    it('expires the session after a fixed lifetime however often it is used', async () => {
+        const cookie = await login(OTHER_UUID);
+        const now = Date.now();
+        const dateNow = vi.spyOn(Date, 'now');
+        try {
+            dateNow.mockReturnValue(
+                now + HEADLESS_RENDER_SESSION_TTL_MS - 1000,
+            );
+            const used = await send(origin, 'GET', '/api/v1/probe', { cookie });
+            expect(used.status).toBe(200);
+
+            dateNow.mockReturnValue(now + HEADLESS_RENDER_SESSION_TTL_MS);
+            const expired = await send(origin, 'GET', '/api/v1/probe', {
+                cookie,
+            });
+            expect(expired.status).toBe(401);
+        } finally {
+            dateNow.mockRestore();
+        }
+        const afterDestroy = await send(origin, 'GET', '/api/v1/probe', {
+            cookie,
+            renderKey: null,
+        });
+        expect(afterDestroy.status).toBe(401);
     });
 
     it('still refuses a deactivated human and destroys the session', async () => {

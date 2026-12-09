@@ -8,6 +8,7 @@ import * as Account from '../../auth/account';
 import { requestContextFromExpress } from '../../auth/account/requestContext';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import Logger from '../../logging/logger';
+import { headlessRenderSessionMiddleware } from '../headlessRenderSession';
 
 const attachSessionAccount = (req: Request) => {
     if (!req.user) return;
@@ -63,15 +64,7 @@ const attachHeadlessServiceAccount = async (
     req.user.requestContext = requestContext;
 };
 
-/**
- * Middleware to attach the account to the request.
- * This is used to centralize identity across the application.
- */
-export function sessionAccountMiddleware(
-    req: Request,
-    res: Response,
-    next: NextFunction,
-) {
+function attachAccount(req: Request, res: Response, next: NextFunction) {
     // This means we already have a session user with an account. Usually when an admin previews an embedding.
     if (req.user && req.account) {
         Logger.warn(
@@ -97,4 +90,23 @@ export function sessionAccountMiddleware(
 
     attachSessionAccount(req);
     next();
+}
+
+/**
+ * Middleware to attach the account to the request.
+ * This is used to centralize identity across the application.
+ */
+export function sessionAccountMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    // A render session without its key never becomes an account
+    headlessRenderSessionMiddleware(req, res, (err?: unknown) => {
+        if (err) {
+            next(err);
+            return;
+        }
+        attachAccount(req, res, next);
+    });
 }

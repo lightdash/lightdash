@@ -77,6 +77,7 @@ import {
 import { LightdashConfig } from '../../config/parseConfig';
 import { slackErrorHandler } from '../../errors';
 import Logger from '../../logging/logger';
+import { HeadlessRenderKeyHeader } from '../../middlewares/headlessRenderSession';
 import { AppModel } from '../../models/AppModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { DocumentModel } from '../../models/DocumentModel';
@@ -386,7 +387,7 @@ type EmbedDashboardExportArgs = {
 };
 
 type HeadlessBrowserAuth =
-    | { type: 'cookie'; cookie: string }
+    | { type: 'cookie'; cookie: string; renderKey: string | null }
     | { type: 'embedToken'; embedToken: string };
 
 export type ParsedUrl = {
@@ -851,13 +852,13 @@ export class UnfurlService extends BaseService {
         imageUrl?: string;
         pdfFile?: { source: string; fileName: string };
     }> {
-        const cookie = await this.getUserCookie(authUserUuid);
+        const renderSession = await this.getUserCookie(authUserUuid);
         const details = await this.unfurlDetails(url, selectedTabs);
 
         const screenshotParams = {
             authUserUuid,
             imageId,
-            auth: { type: 'cookie' as const, cookie },
+            auth: { type: 'cookie' as const, ...renderSession },
             url,
             lightdashPage,
             chartType: details?.chartType,
@@ -1036,7 +1037,7 @@ export class UnfurlService extends BaseService {
                     pagedUrl.searchParams.set('exportPagedTabs', 'true');
                 }
 
-                const cookie = await this.getUserCookie(authUserUuid);
+                const renderSession = await this.getUserCookie(authUserUuid);
 
                 // Derive the readiness tile sets locally from the dashboard
                 // record instead of unfurlDetails — unfurlDetails runs
@@ -1055,7 +1056,7 @@ export class UnfurlService extends BaseService {
                 const result = await this.saveScreenshot({
                     authUserUuid,
                     imageId,
-                    auth: { type: 'cookie', cookie },
+                    auth: { type: 'cookie', ...renderSession },
                     url: pagedUrl.href,
                     lightdashPage: LightdashPage.DASHBOARD,
                     organizationUuid: dashboard.organizationUuid,
@@ -1448,10 +1449,10 @@ export class UnfurlService extends BaseService {
             user,
             projectUuid,
         );
-        const cookie = await this.getUserCookie(user.userUuid);
+        const renderSession = await this.getUserCookie(user.userUuid);
         const result = await this.saveScreenshot({
             imageId: `chart-image_${snakeCaseName(chart.name)}_${useNanoid()}`,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'cookie', ...renderSession },
             url: minimalUrl,
             lightdashPage: LightdashPage.CHART,
             chartType: chart.chartConfig.type,
@@ -1526,7 +1527,7 @@ export class UnfurlService extends BaseService {
             minimalUrl,
         });
 
-        const cookie = await this.getUserCookie(user.userUuid);
+        const renderSession = await this.getUserCookie(user.userUuid);
         const imageId = `ai-artifact-image_${snakeCaseName(
             artifact.title ?? 'chart',
         )}_${useNanoid()}`;
@@ -1534,7 +1535,7 @@ export class UnfurlService extends BaseService {
         const result = await this.saveScreenshot({
             authUserUuid: user.userUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'cookie', ...renderSession },
             url: minimalUrl,
             lightdashPage: LightdashPage.AI_ARTIFACT,
             organizationUuid: user.organizationUuid,
@@ -1666,11 +1667,11 @@ export class UnfurlService extends BaseService {
             minimalUrl,
         });
 
-        const cookie = await this.getUserCookie(authUserUuid);
+        const renderSession = await this.getUserCookie(authUserUuid);
         const result = await this.saveScreenshot({
             authUserUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'cookie', ...renderSession },
             url: minimalUrl,
             lightdashPage: LightdashPage.APP,
             organizationUuid,
@@ -1726,12 +1727,12 @@ export class UnfurlService extends BaseService {
             versionUuid,
         });
 
-        const cookie = await this.getUserCookie(authUserUuid);
+        const renderSession = await this.getUserCookie(authUserUuid);
         const imageId = `document-pdf_${snakeCaseName(documentName)}_${useNanoid()}`;
         const result = await this.saveScreenshot({
             authUserUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'cookie', ...renderSession },
             url: minimalPage.href,
             lightdashPage: LightdashPage.DOCUMENT,
             organizationUuid,
@@ -1867,10 +1868,12 @@ export class UnfurlService extends BaseService {
         browserContext,
         context,
         contextId,
+        renderKey,
     }: {
         browserContext: playwright.BrowserContext;
         context: ScreenshotContext;
         contextId?: unknown;
+        renderKey: string | null;
     }): Promise<void> {
         const internalLightdashUrl = new URL(
             this.lightdashConfig.headlessBrowser.internalLightdashHost,
@@ -2008,6 +2011,9 @@ export class UnfurlService extends BaseService {
                                 'Lightdash-Headless-Browser-Context-Id': String(
                                     contextId ?? 'undefined',
                                 ),
+                                ...(renderKey === null
+                                    ? {}
+                                    : { [HeadlessRenderKeyHeader]: renderKey }),
                             },
                         });
                     } catch {
@@ -2283,6 +2289,8 @@ export class UnfurlService extends BaseService {
                         browserContext: page.context(),
                         context,
                         contextId,
+                        renderKey:
+                            auth.type === 'cookie' ? auth.renderKey : null,
                     });
 
                     // Polyfill crypto.randomUUID (needed for Loom iframes)
@@ -3435,7 +3443,7 @@ export class UnfurlService extends BaseService {
                 `Can't capture app delivery queries if HEADLESS_BROWSER_HOST env variable is not defined`,
             );
         }
-        const cookie = await this.getUserCookie(authUserUuid);
+        const { cookie, renderKey } = await this.getUserCookie(authUserUuid);
 
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
@@ -3472,6 +3480,7 @@ export class UnfurlService extends BaseService {
                 browserContext: page.context(),
                 context: ScreenshotContext.SCHEDULED_DELIVERY,
                 contextId,
+                renderKey,
             });
 
             const cookieMatch = cookie.match(/connect\.sid=([^;]+)/);
@@ -3562,7 +3571,7 @@ export class UnfurlService extends BaseService {
         const exportUrl = new URL(minimalUrl);
         exportUrl.searchParams.set('exportMode', 'pdf');
 
-        const cookie = await this.getUserCookie(authUserUuid);
+        const { cookie, renderKey } = await this.getUserCookie(authUserUuid);
 
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
@@ -3599,6 +3608,7 @@ export class UnfurlService extends BaseService {
                 browserContext: page.context(),
                 context: ScreenshotContext.SCHEDULED_DELIVERY,
                 contextId,
+                renderKey,
             });
 
             const cookieMatch = cookie.match(/connect\.sid=([^;]+)/);
@@ -3927,7 +3937,9 @@ export class UnfurlService extends BaseService {
         };
     }
 
-    private async getUserCookie(userUuid: string): Promise<string> {
+    private async getUserCookie(
+        userUuid: string,
+    ): Promise<{ cookie: string; renderKey: string | null }> {
         assertHeadlessBrowserEnabled(this.lightdashConfig);
         this.logger.debug(`Getting cookie for user ${userUuid}`);
         const token =
@@ -3945,27 +3957,26 @@ export class UnfurlService extends BaseService {
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ token }),
+            body: JSON.stringify({ token, bindRenderKey: true }),
         });
         if (response.status !== 200) {
             throw new AuthorizationError(
                 `Unable to get cookie for user ${userUuid}: ${await response.text()}`,
             );
         }
-        const header = response.headers.get('set-cookie');
-        if (header === null) {
-            const loginBody = (await response.json()) as Partial<{
-                status: string;
-                results: SessionUser;
-            }>;
+        const cookie = response.headers.get('set-cookie');
+        const loginBody = (await response.json()) as {
+            results?: { renderKey?: string };
+        };
+        // An API from before the render key returns none: the session is unbound
+        const renderKey = loginBody.results?.renderKey ?? null;
+        if (cookie === null) {
             throw new AuthorizationError(
-                `Cannot sign in user before taking screenshot:\n${
-                    loginBody.results?.userUuid ?? ''
-                }`,
+                `Cannot sign in user ${userUuid} before taking screenshot`,
             );
         }
         this.logger.debug(`Successfully got cookie for user ${userUuid}`);
-        return header;
+        return { cookie, renderKey };
     }
 
     private async sendUnfurl(
