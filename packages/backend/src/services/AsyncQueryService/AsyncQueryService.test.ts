@@ -2280,6 +2280,126 @@ describe('AsyncQueryService', () => {
         });
     });
 
+    describe('a live query cancelled while it runs', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const setup = () => {
+            let status = QueryHistoryStatus.PENDING;
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                queryHistoryModel: {
+                    getByQueryUuid: vi.fn(async () => ({ status })),
+                    updateStatusToError: vi.fn(),
+                    update: vi.fn(),
+                } as unknown as QueryHistoryModel,
+            } as never);
+            const source = {
+                integration: { connector: 'posthog', label: 'PostHog' },
+                cache: sharedLiveCache,
+                usage: () => ({
+                    apiCalls: 2,
+                    responseBytes: 0,
+                    providerStatus: 200,
+                }),
+                cancel: vi.fn(),
+                logCall: vi.fn(async () => undefined),
+            };
+            return {
+                service,
+                source,
+                cancel: () => {
+                    status = QueryHistoryStatus.CANCELLED;
+                },
+            };
+        };
+
+        test('stops the source once the query is marked cancelled', async () => {
+            vi.useFakeTimers();
+            const { service, source, cancel } = setup();
+            const watch = (service as AnyType).cancelLiveSourceWithQuery(
+                'api-uuid',
+                source,
+            );
+
+            await vi.advanceTimersByTimeAsync(3_000);
+            expect(source.cancel).not.toHaveBeenCalled();
+            expect(watch.isCancelled()).toBe(false);
+
+            cancel();
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(source.cancel).toHaveBeenCalledTimes(1);
+            expect(watch.isCancelled()).toBe(true);
+
+            // It reads the row no more once it has stopped the source
+            const reads = vi.mocked(service.queryHistoryModel.getByQueryUuid)
+                .mock.calls.length;
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(
+                service.queryHistoryModel.getByQueryUuid,
+            ).toHaveBeenCalledTimes(reads);
+        });
+
+        test('stops reading the row when the query finishes', async () => {
+            vi.useFakeTimers();
+            const { service, source } = setup();
+            const watch = (service as AnyType).cancelLiveSourceWithQuery(
+                'api-uuid',
+                source,
+            );
+            watch.stop();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(
+                service.queryHistoryModel.getByQueryUuid,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('records the calls it made and leaves the query cancelled, not failed', async () => {
+            vi.useFakeTimers();
+            const { service, source, cancel } = setup();
+            // The integration's next call is refused once the source stops
+            (service as AnyType).executeLiveRequest = vi.fn(
+                () =>
+                    new Promise((_resolve, reject) => {
+                        source.cancel.mockImplementation(() =>
+                            reject(new Error('The query was cancelled')),
+                        );
+                    }),
+            );
+
+            const run = (service as AnyType).runLiveQuery({
+                account: sessionAccount,
+                queryUuid: 'api-uuid',
+                projectUuid,
+                organizationUuid: 'org-uuid',
+                source,
+                payload: { kind: 'query', query: 'select 1' },
+                limit: 500,
+                cacheKey: 'cache-key',
+                context: QueryExecutionContext.EXPLORE,
+                queryCreatedAt: new Date(),
+                fields: null,
+                exploreName: null,
+                toResult: vi.fn(),
+            });
+            cancel();
+            await vi.advanceTimersByTimeAsync(1_000);
+            await run;
+
+            expect(source.logCall).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    queryUuid: 'api-uuid',
+                    outcome: 'cancelled',
+                    errorCode: null,
+                }),
+            );
+            expect(
+                service.queryHistoryModel.updateStatusToError,
+            ).not.toHaveBeenCalled();
+            expect(service.queryHistoryModel.update).not.toHaveBeenCalled();
+        });
+    });
+
     describe('live source result sharing', () => {
         const setup = ({
             latest,

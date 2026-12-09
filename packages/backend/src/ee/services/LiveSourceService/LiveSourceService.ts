@@ -95,6 +95,7 @@ import type { UserAttributesModel } from '../../../models/UserAttributesModel';
 import type PrometheusMetrics from '../../../prometheus/PrometheusMetrics';
 import { BaseService } from '../../../services/BaseService';
 import {
+    assertLiveQueryRunning,
     createLiveRuntime,
     readLiveRateLimit,
     type LiveCallUsage,
@@ -4433,9 +4434,13 @@ export class LiveSourceService extends BaseService {
             isPerQuery,
             rateLimitDeadlineMs,
         }: { isPerQuery: boolean; rateLimitDeadlineMs: number },
-    ): Pick<MeteredLiveSource, 'integration' | 'settings' | 'runtime'> & {
+    ): Pick<
+        MeteredLiveSource,
+        'integration' | 'settings' | 'runtime' | 'cancel'
+    > & {
         usage: LiveCallUsage;
     } {
+        const cancellation = new AbortController();
         const { apiSource } = storedConnection;
         if (storedConnection.kind !== 'live_source' || !apiSource) {
             throw new ParameterError(
@@ -4522,7 +4527,12 @@ export class LiveSourceService extends BaseService {
                     LiveSourceService.getRateLimitTarget(connection, apiSource),
                     request.path,
                 ),
-                () => sendOnce(request),
+                () => {
+                    // A call that waited for the rate limit is not sent
+                    // once its query is cancelled
+                    assertLiveQueryRunning(cancellation.signal);
+                    return sendOnce(request);
+                },
                 {
                     deadlineMs: rateLimitDeadlineMs,
                     onLimitReached: (reached) =>
@@ -4545,8 +4555,14 @@ export class LiveSourceService extends BaseService {
         return {
             integration,
             settings: apiSource,
-            runtime: createLiveRuntime(integration, apiSource, send),
+            runtime: createLiveRuntime(
+                integration,
+                apiSource,
+                send,
+                cancellation.signal,
+            ),
             usage,
+            cancel: () => cancellation.abort(),
         };
     }
 

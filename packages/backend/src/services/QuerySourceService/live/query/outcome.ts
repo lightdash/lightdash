@@ -26,12 +26,22 @@ export const LIVE_QUERY_OUTCOMES = [
     'timeout',
     'upstream_error',
     'internal_error',
+    'cancelled',
 ] as const;
 
 export type LiveQueryOutcome = (typeof LIVE_QUERY_OUTCOMES)[number];
 
+/** The query was cancelled while it ran, so it made no further calls. */
+export class LiveQueryCancelledError extends Error {
+    constructor() {
+        super('The query was cancelled');
+        this.name = 'LiveQueryCancelledError';
+    }
+}
+
 /** Buckets a failed api query by cause, from the errors connectors throw. */
 export const getLiveQueryOutcome = (error: unknown): LiveQueryOutcome => {
+    if (error instanceof LiveQueryCancelledError) return 'cancelled';
     if (error instanceof ParameterError) return 'invalid_request';
     if (error instanceof WarehouseQueryError) return 'query_error';
     if (error instanceof WarehouseConnectionError) return 'connection_error';
@@ -47,6 +57,9 @@ export const getLiveSourceQueryErrorCode = (
 ): LiveSourceInternalErrorCode | LiveSourceUpstreamErrorCode | null => {
     switch (outcome) {
         case 'ok':
+            return null;
+        // Stopped by its user, not a failure
+        case 'cancelled':
             return null;
         // Our own validation rejected the request before it was sent
         case 'invalid_request':
