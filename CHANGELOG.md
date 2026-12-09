@@ -1,3 +1,10 @@
+## [3.553.4](https://github.com/lightdash/lightdash/compare/3.553.3...3.553.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **apps:** apply the org default theme for authors who cannot list themes ([#34379](https://github.com/lightdash/lightdash/issues/34379)) ([9e312c8](https://github.com/lightdash/lightdash/commit/9e312c84879cfdc0283c1d40eaf571fc70641bd3))
+
 ## [3.553.3](https://github.com/lightdash/lightdash/compare/3.553.2...3.553.3) (2026-12-09)
 
 
