@@ -1970,6 +1970,29 @@ export class UnfurlService extends BaseService {
         browserContext.pages().forEach(logUnroutedWebSockets);
         browserContext.on('page', logUnroutedWebSockets);
 
+        // A render only ever loads pages on the instance; a top-frame
+        // navigation to any other origin means something drove the page away.
+        const logTopFrameNavigationAway = (page: playwright.Page) => {
+            page.on('framenavigated', (frame) => {
+                if (frame !== page.mainFrame() || !URL.canParse(frame.url())) {
+                    return;
+                }
+                const frameUrl = new URL(frame.url());
+                if (
+                    (frameUrl.protocol !== 'http:' &&
+                        frameUrl.protocol !== 'https:') ||
+                    isInternalLightdashUrl(frameUrl)
+                ) {
+                    return;
+                }
+                this.logger.warn(
+                    `Headless browser top frame navigated away from the instance: ${frameUrl.origin}`,
+                );
+            });
+        };
+        browserContext.pages().forEach(logTopFrameNavigationAway);
+        browserContext.on('page', logTopFrameNavigationAway);
+
         await Promise.all([
             browserContext.route('**', async (route) => {
                 const requestUrl = new URL(route.request().url());
