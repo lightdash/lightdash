@@ -199,6 +199,7 @@ import {
     spaceContextsByUuid,
     type SpacePermissionService,
 } from '../SpaceService/SpacePermissionService';
+import { assertCanMutateVerifiedContent } from '../verifiedContentGuards';
 import {
     getChartContentAsCodePermissionChecks,
     type ChartAsCodeSqlItems,
@@ -5407,6 +5408,14 @@ export class CoderService extends BaseService {
             metadata: { savedChartUuid: chart.uuid },
             errorMessage: `You don't have access to update chart "${slug}"`,
         });
+        if (authorization === 'space_access') {
+            await this.assertCanMutateVerifiedContent(
+                user,
+                ContentType.CHART,
+                chart.uuid,
+                project,
+            );
+        }
 
         if (!canUploadAnyContent) {
             CoderService.handleContentAsCodeSqlPermissionChecks({
@@ -6338,6 +6347,27 @@ export class CoderService extends BaseService {
         }
     }
 
+    private async assertCanMutateVerifiedContent(
+        user: SessionUser,
+        contentType: ContentType,
+        contentUuid: string,
+        project: Pick<Project, 'projectUuid' | 'organizationUuid'>,
+    ): Promise<void> {
+        await assertCanMutateVerifiedContent(
+            {
+                contentVerificationModel: this.contentVerificationModel,
+                ability: this.createAuditedAbility(user),
+                user,
+            },
+            {
+                contentType,
+                contentUuid,
+                projectUuid: project.projectUuid,
+                organizationUuid: project.organizationUuid,
+            },
+        );
+    }
+
     private async assertDashboardUpdateAccess({
         userUuid,
         auditedAbility,
@@ -7086,6 +7116,13 @@ export class CoderService extends BaseService {
                 user.organizationUuid!,
                 promotedDashboard,
                 upstreamDashboard,
+            );
+        } else {
+            await this.assertCanMutateVerifiedContent(
+                user,
+                ContentType.DASHBOARD,
+                dashboard.uuid,
+                project,
             );
         }
         // After the access checks, so saved tile counts are not revealed
