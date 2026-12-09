@@ -68,6 +68,8 @@ type Props = {
     dashboard: Dashboard | undefined;
     /** Chart deliveries only: the chart whose saved filters can be adjusted. */
     savedChart?: SavedChart;
+    /** Set only for chart deliveries on installations using native images without a headless browser. */
+    nativeChartImageAvailable?: boolean;
     /** Chart deliveries opened from the chart page: the explorer's fields. */
     itemsMap?: ItemsMap;
     /** Chart deliveries only: whether this user may replace the chart's saved filters. */
@@ -92,6 +94,7 @@ type Props = {
 export const SchedulerDataFormatSection: FC<Props> = ({
     dashboard,
     savedChart,
+    nativeChartImageAvailable,
     itemsMap,
     canAdjustChartFilters = true,
     chartFiltersWithUnmetRequirements = [],
@@ -111,7 +114,8 @@ export const SchedulerDataFormatSection: FC<Props> = ({
     const health = useHealth();
     const projectUuid = useProjectUuid();
     const isResultsCacheEnabled = useIsResultsCacheEnabled(projectUuid);
-    const isImageDisabled = !health.data?.hasHeadlessBrowser;
+    const browserUnavailable = !health.data?.hasHeadlessBrowser;
+    const isImageDisabled = browserUnavailable && !nativeChartImageAvailable;
     // Null/undefined = unknown, which keeps PDF available.
     const appQuery = useGetApp(projectUuid, appUuid);
     const isAppPdfExportMissing =
@@ -119,10 +123,9 @@ export const SchedulerDataFormatSection: FC<Props> = ({
         appQuery.data?.pages[0]?.latestReadyVersionHasPdfExport === false;
     const isDashboard = dashboard !== undefined;
     const parameterControls = useDeliveryParameterControls();
-    // Chart images are rendered by the headless browser. Table charts always
-    // export their rows, so a table chart delivery has nothing to choose.
+    // Images inside XLSX files still use the headless browser.
     const canExportChartsAsImages =
-        !isImageDisabled &&
+        !browserUnavailable &&
         (isDashboard ||
             (savedChart !== undefined &&
                 savedChart.chartConfig.type !== ChartType.TABLE));
@@ -182,7 +185,7 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                                     label: 'PDF',
                                     value: SchedulerFormat.PDF,
                                     disabled:
-                                        isImageDisabled ||
+                                        browserUnavailable ||
                                         isAppPdfExportMissing ||
                                         (form.values.msTeamsTargets?.length ??
                                             0) > 0 ||
@@ -233,7 +236,7 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                                     label: 'PDF',
                                     value: SchedulerFormat.PDF,
                                     disabled:
-                                        isImageDisabled ||
+                                        browserUnavailable ||
                                         (form.values.msTeamsTargets?.length ??
                                             0) > 0 ||
                                         (form.values.googleChatTargets
@@ -272,6 +275,9 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                             headless browser{' '}
                         </Anchor>
                         to send images
+                        {nativeChartImageAvailable === false
+                            ? ' with these settings'
+                            : ''}
                     </Text>
                 )}
 
@@ -312,6 +318,15 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                     <Checkbox
                         size="xs"
                         label="Also include image as PDF attachment"
+                        disabled={
+                            nativeChartImageAvailable !== undefined &&
+                            !form.values.options.withPdf
+                        }
+                        description={
+                            nativeChartImageAvailable !== undefined
+                                ? 'PDF attachments require a headless browser'
+                                : undefined
+                        }
                         {...form.getInputProps('options.withPdf', {
                             type: 'checkbox',
                         })}

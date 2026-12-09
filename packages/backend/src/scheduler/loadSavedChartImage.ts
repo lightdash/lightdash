@@ -3,12 +3,13 @@ import {
     QueryHistoryStatus,
     UnexpectedServerError,
     type Account,
+    type Filters,
+    type ParametersValuesMap,
     type ResultRow,
 } from '@lightdash/common';
 import type { AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
 import type { PollingOptions } from '../services/AsyncQueryService/types';
 import {
-    isRenderableSavedChartConfig,
     MAX_SAVED_CHART_PNG_CELLS,
     MAX_SAVED_CHART_PNG_ROWS,
     type SavedChartPngInput,
@@ -21,10 +22,12 @@ type ChartImageQueries = Pick<
     | 'getAsyncQueryResults'
 >;
 
-export type SavedChartImageRequest = {
+type SavedChartImageRequest = {
     account: Account;
     projectUuid: string;
     chartUuid: string;
+    schedulerFilters: Filters | undefined;
+    parameters: ParametersValuesMap | undefined;
     useCachedResults: boolean;
     pollingOptions: PollingOptions;
 };
@@ -34,16 +37,14 @@ export async function loadSavedChartImage(
     request: SavedChartImageRequest,
 ): Promise<SavedChartPngInput | null> {
     const { account, projectUuid, chartUuid } = request;
-    const source = await asyncQueries.executeSavedChartImageQuery(
-        {
-            account,
-            projectUuid,
-            chartUuid,
-            invalidateCache: !request.useCachedResults,
-        },
-        (chart) =>
-            !chart.merge && isRenderableSavedChartConfig(chart.chartConfig),
-    );
+    const source = await asyncQueries.executeSavedChartImageQuery({
+        account,
+        projectUuid,
+        chartUuid,
+        invalidateCache: !request.useCachedResults,
+        schedulerFilters: request.schedulerFilters,
+        parameters: request.parameters,
+    });
     if (!source) return null;
 
     const { execution, palette } = source;

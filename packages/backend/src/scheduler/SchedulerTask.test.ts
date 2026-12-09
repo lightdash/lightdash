@@ -7641,8 +7641,6 @@ describe('scheduler useCachedResults', () => {
 
     it.each([
         { options: { withPdf: true } },
-        { filters: {} },
-        { parameters: {} },
         { thresholds: [{ fieldId: 'orders_count' }] },
     ])('keeps the existing capture for %j', async (overrides) => {
         const get = vi.fn();

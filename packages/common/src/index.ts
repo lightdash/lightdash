@@ -477,6 +477,7 @@ export * from './utils/loadLightdashProjectConfig';
 export * from './utils/lightdashSqlVariables';
 export * from './utils/metricViewDefinition';
 export * from './utils/metricsExplorer';
+export * from './utils/nativeChartImage';
 export * from './utils/normalizeCellRawForFilter';
 export * from './utils/oauth';
 export * from './utils/organization';

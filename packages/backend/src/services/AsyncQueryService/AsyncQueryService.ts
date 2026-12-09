@@ -76,6 +76,7 @@ import {
     getMetricOverridesWithPopInheritance,
     getMetrics,
     getMetricsWithValidParameters,
+    getNativeChartImageQueryMode,
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
     getSubtotalDimensionGroups,
@@ -9959,24 +9960,66 @@ export class AsyncQueryService extends ProjectService {
         return savedChart;
     }
 
-    async executeSavedChartImageQuery(
-        args: Pick<
-            ExecuteAsyncSavedChartQueryArgs,
-            'account' | 'projectUuid' | 'chartUuid' | 'invalidateCache'
-        >,
-        canRender: (chart: SavedChartDAO) => boolean,
-    ) {
+    async executeSavedChartImageQuery({
+        schedulerFilters,
+        parameters,
+        ...args
+    }: Pick<
+        ExecuteAsyncSavedChartQueryArgs,
+        | 'account'
+        | 'projectUuid'
+        | 'chartUuid'
+        | 'invalidateCache'
+        | 'schedulerFilters'
+        | 'parameters'
+    >) {
         const chart = await this.getViewableSavedChart(args);
-        if (!canRender(chart)) return null;
-        const execution = await this.executeViewableSavedChartQuery(
-            {
-                ...args,
-                context: QueryExecutionContext.SCHEDULED_DELIVERY,
-                pivotResults: true,
-            },
+        const mode = getNativeChartImageQueryMode(
             chart,
+            schedulerFilters,
+            parameters,
         );
-        return { execution, palette: chart.resolvedColorPalette.colors };
+        if (!mode) return null;
+
+        const palette = chart.resolvedColorPalette.colors;
+        if (mode === 'saved') {
+            const execution = await this.executeViewableSavedChartQuery(
+                {
+                    ...args,
+                    context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                    pivotResults: true,
+                },
+                chart,
+            );
+            return { execution, palette };
+        }
+
+        // MinimalSavedExplorer uses the normal Explore authority for an explicit empty filter.
+        const execution = await this.executeAsyncMetricQuery({
+            account: args.account,
+            projectUuid: args.projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            invalidateCache: args.invalidateCache,
+            usePreAggregateCache: true,
+            parameters: {},
+            metricQuery: {
+                ...omit(chart.metricQuery, ['metadata']),
+                exploreName: chart.tableName,
+                pivotDimensions: chart.pivotConfig?.columns,
+                timezone: chart.metricQuery.timezone ?? undefined,
+            },
+        });
+        return {
+            execution: {
+                ...execution,
+                chartVisualization: {
+                    chartConfig: chart.chartConfig,
+                    pivotConfig: chart.pivotConfig,
+                    tableConfig: chart.tableConfig,
+                },
+            },
+            palette,
+        };
     }
 
     async executeAsyncSavedChartQuery(

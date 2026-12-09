@@ -1,9 +1,11 @@
 import {
+    ChartType,
     SchedulerFormat,
     XlsxExportContent,
     type AppScheduler,
     type Dashboard,
     type DashboardFilterRule,
+    type SavedChart,
     type SchedulerAndTargets,
 } from '@lightdash/common';
 import { screen } from '@testing-library/react';
@@ -68,6 +70,10 @@ vi.mock('../SchedulerFormFiltersTab', () => ({
             {filtersWithUnmetRequirements.map((filter) => filter.id).join(',')}
         </div>
     ),
+}));
+
+vi.mock('../SchedulerFormChartFilterOverridesTab', () => ({
+    SchedulerFormChartFilterOverridesTab: () => null,
 }));
 
 vi.mock('../SchedulerFormParametersTab', () => ({
@@ -519,6 +525,61 @@ describe('SchedulerDataFormatSection - cached results', () => {
         renderSection({ isApp: false, appUuid: undefined });
 
         expect(screen.queryByRole('switch', { name })).not.toBeInTheDocument();
+    });
+});
+
+describe('SchedulerDataFormatSection - native chart images', () => {
+    afterEach(() => {
+        health.hasHeadlessBrowser = true;
+    });
+
+    it('offers standalone images and keeps PDF and XLSX images on their browser prerequisites', async () => {
+        health.hasHeadlessBrowser = false;
+        renderSection(
+            {
+                isApp: false,
+                appUuid: undefined,
+                nativeChartImageAvailable: true,
+                savedChart: {
+                    chartConfig: { type: ChartType.CARTESIAN },
+                } as SavedChart,
+            },
+            { ...DEFAULT_VALUES, format: SchedulerFormat.IMAGE },
+        );
+        expect(screen.getByRole('radio', { name: 'Image' })).toBeEnabled();
+        expect(screen.getByRole('radio', { name: 'PDF' })).toBeDisabled();
+        expect(
+            screen.getByRole('checkbox', {
+                name: /Also include image as PDF attachment/,
+            }),
+        ).toBeDisabled();
+        await userEvent.click(screen.getByRole('radio', { name: '.xlsx' }));
+        expect(
+            screen.queryByRole('radio', { name: 'As images' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('allows an existing PDF attachment to be removed explicitly', async () => {
+        health.hasHeadlessBrowser = false;
+        renderSection(
+            {
+                isApp: false,
+                appUuid: undefined,
+                nativeChartImageAvailable: true,
+            },
+            {
+                ...DEFAULT_VALUES,
+                format: SchedulerFormat.IMAGE,
+                options: { ...DEFAULT_VALUES.options, withPdf: true },
+            },
+        );
+        const pdf = screen.getByRole('checkbox', {
+            name: /Also include image as PDF attachment/,
+        });
+        expect(pdf).toBeChecked();
+        await userEvent.click(pdf);
+        expect(pdf).not.toBeChecked();
+        expect(pdf).toBeDisabled();
     });
 });
 

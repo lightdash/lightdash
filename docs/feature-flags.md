@@ -748,12 +748,20 @@ after a worker restart. The default is off, including in previews.
 
 The worker runs the published chart as the delivery's execution user, with its
 saved filters, parameters, palette and cache policy. Eligible Cartesian and pie
-charts use the same visualization package as the web app. Merge charts,
-incomplete-period styling, image resources, empty results and large plots
+charts use the same visualization package as the web app. Opening the delivery
+form can add an empty filter to an unfiltered chart. With no saved parameter
+values or pivot columns, the worker runs it through the same Explore permission
+check as the form. Image is available for eligible charts even on an instance
+without a configured headless browser.
+
+Merge charts, image resources (including hatched bars for an unfinished
+period), empty results and large plots
 (over 20,000 rows, 250,000 cells, 128 series or 500 pie slices) use the
-headless browser. So do delivery-specific filter or parameter overrides,
-alerts, PDF attachments, dashboards and data apps. Turning the flag off
-restores browser rendering for subsequent deliveries.
+headless browser. So do other delivery-specific filter or parameter overrides,
+alerts, PDF attachments, dashboards and data apps. The worker discovers
+result-size limits and image resources after running the query. These
+deliveries need a configured browser to finish. Turning the flag off restores
+browser rendering for subsequent deliveries.
 
 ## Live source integrations
 

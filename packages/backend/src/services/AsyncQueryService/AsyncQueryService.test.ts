@@ -17942,6 +17942,7 @@ describe('AsyncQueryService', () => {
         it('executes a delivery image query from the same authorized chart and palette', async () => {
             const chart = {
                 ...bigNumberChart,
+                chartConfig: { type: ChartType.PIE },
                 resolvedColorPalette: { colors: ['#006699'] },
             };
             const get = vi.fn().mockResolvedValue(chart);
@@ -17958,21 +17959,19 @@ describe('AsyncQueryService', () => {
                 chartUuid: chart.uuid,
                 invalidateCache: true,
             };
-            const canRender = vi.fn().mockReturnValue(true);
             await expect(
-                service.executeSavedChartImageQuery(args, canRender),
+                service.executeSavedChartImageQuery(args),
             ).resolves.toEqual({
                 execution: { queryUuid: 'query-id' },
                 palette: ['#006699'],
             });
             expect(get).toHaveBeenCalledOnce();
             await expect(
-                service.executeSavedChartImageQuery(
-                    { ...args, projectUuid: 'another-project' },
-                    canRender,
-                ),
+                service.executeSavedChartImageQuery({
+                    ...args,
+                    projectUuid: 'another-project',
+                }),
             ).rejects.toThrow(ForbiddenError);
-            expect(canRender).toHaveBeenCalledExactlyOnceWith(chart);
             expect(execute).toHaveBeenCalledExactlyOnceWith(
                 {
                     ...args,
@@ -17981,6 +17980,48 @@ describe('AsyncQueryService', () => {
                 },
                 chart,
             );
+        });
+
+        it('runs an explicitly empty chart filter under the actor’s Explore authorization', async () => {
+            const chart = {
+                ...bigNumberChart,
+                chartConfig: { type: ChartType.PIE },
+                metricQuery: {
+                    ...metricQueryMock,
+                    filters: {},
+                    timezone: 'project_timezone',
+                },
+                pivotConfig: undefined,
+                resolvedColorPalette: { colors: [] },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                savedChartModel: {
+                    get: vi.fn().mockResolvedValue(chart),
+                } as unknown as SavedChartModel,
+            });
+            const runExplore = vi.spyOn(service, 'executeAsyncMetricQuery');
+            await expect(
+                service.executeSavedChartImageQuery({
+                    account: authorizedAccount,
+                    projectUuid,
+                    chartUuid: chart.uuid,
+                    invalidateCache: true,
+                    schedulerFilters: {},
+                }),
+            ).rejects.toThrow(ForbiddenError);
+            expect(runExplore).toHaveBeenCalledExactlyOnceWith({
+                account: authorizedAccount,
+                projectUuid,
+                context: QueryExecutionContext.EXPLORE,
+                invalidateCache: true,
+                usePreAggregateCache: true,
+                parameters: {},
+                metricQuery: {
+                    ...chart.metricQuery,
+                    exploreName: chart.tableName,
+                    pivotDimensions: undefined,
+                },
+            });
         });
 
         test.each([false, true])(

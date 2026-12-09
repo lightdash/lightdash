@@ -125,6 +125,7 @@ export const SchedulerModalCreateOrEdit: FC<Props> = ({
         isLoadingSendNow,
         isMutating,
         savedSchedulerData,
+        nativeChartImage,
         handleSubmit,
         handleSendNow,
         confirmText,
@@ -183,7 +184,8 @@ export const SchedulerModalCreateOrEdit: FC<Props> = ({
     const hasUnmetFilterRequirements =
         requiredFiltersWithoutValues.length > 0 ||
         chartRequiredFiltersWithoutValues.length > 0;
-    const canSendNow = hasRecipient && !hasUnmetFilterRequirements;
+    const canSendNow =
+        hasRecipient && !hasUnmetFilterRequirements && !nativeChartImage?.error;
 
     // Name why the submit is blocked instead of failing silently on submit —
     // the offending field may live in a section the user isn't looking at.
@@ -195,9 +197,8 @@ export const SchedulerModalCreateOrEdit: FC<Props> = ({
             ? hasOnlyUnmetGroupRequirements
                 ? 'Set a value for at least one filter in each requirement group'
                 : 'Some required filters are missing values'
-            : !form.isValid()
-              ? 'Complete the required fields'
-              : null;
+            : (nativeChartImage?.error ??
+              (!form.isValid() ? 'Complete the required fields' : null));
 
     const subtitle = [
         resourceName ?? dashboard?.name,
@@ -223,6 +224,9 @@ export const SchedulerModalCreateOrEdit: FC<Props> = ({
                     <SchedulerDataFormatSection
                         dashboard={dashboard}
                         savedChart={savedChart}
+                        nativeChartImageAvailable={
+                            nativeChartImage?.canSelectImage
+                        }
                         itemsMap={itemsMap}
                         canAdjustChartFilters={canAdjustChartFilters}
                         chartFiltersWithUnmetRequirements={

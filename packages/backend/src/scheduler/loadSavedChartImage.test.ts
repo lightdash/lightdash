@@ -19,6 +19,8 @@ const request = {
     account: sessionAccount,
     projectUuid: 'project',
     chartUuid: 'chart',
+    schedulerFilters: undefined,
+    parameters: undefined,
     useCachedResults: false,
     pollingOptions: { timeoutMs: 2000 },
 };
@@ -101,15 +103,14 @@ describe('loadSavedChartImage', () => {
                 projectUuid: 'project',
                 queryUuid: 'query',
             };
-            expect(service.executeSavedChartImageQuery).toHaveBeenCalledWith(
-                {
-                    account: sessionAccount,
-                    projectUuid: 'project',
-                    chartUuid: 'chart',
-                    invalidateCache: !useCachedResults,
-                },
-                expect.any(Function),
-            );
+            expect(service.executeSavedChartImageQuery).toHaveBeenCalledWith({
+                account: sessionAccount,
+                projectUuid: 'project',
+                chartUuid: 'chart',
+                invalidateCache: !useCachedResults,
+                schedulerFilters: undefined,
+                parameters: undefined,
+            });
             expect(service.pollForQueryCompletion).toHaveBeenCalledWith({
                 ...query,
                 timeoutMs: 2000,

@@ -3,13 +3,14 @@ import {
     ChartType,
     DimensionType,
     FieldType,
+    isNativeChartImageConfig,
     MetricType,
+    TimeFrames,
     type ChartConfig,
 } from '@lightdash/common';
 import { createCanvas, loadImage } from 'canvas';
 import { describe, expect, it } from 'vitest';
 import {
-    isRenderableSavedChartConfig,
     MAX_SAVED_CHART_PNG_ROWS,
     renderSavedChartPng,
     type SavedChartPngInput,
@@ -18,7 +19,11 @@ import {
 const cartesian: ChartConfig = {
     type: ChartType.CARTESIAN,
     config: {
-        layout: { xField: 'type', yField: ['count'] },
+        layout: {
+            xField: 'type',
+            yField: ['count'],
+            showIncompletePeriod: true,
+        },
         eChartsConfig: {},
     },
 };
@@ -130,7 +135,34 @@ describe('renderSavedChartPng', () => {
         };
         expect(
             renderSavedChartPng({ ...input, chart: { chartConfig } }),
-        ).toBeUndefined();
+        ).toBeNull();
+    });
+
+    it('uses the browser when a bar in the current month needs a hatch pattern', () => {
+        const month = `${new Date().toISOString().slice(0, 7)}-01`;
+        expect(
+            renderSavedChartPng({
+                ...input,
+                data: {
+                    fields: {
+                        ...input.data.fields,
+                        type: {
+                            fieldType: FieldType.DIMENSION,
+                            type: DimensionType.DATE,
+                            label: 'Month',
+                            timeInterval: TimeFrames.MONTH,
+                        },
+                    },
+                    rows: [
+                        {
+                            type: { value: { raw: month, formatted: month } },
+                            count: { value: { raw: 3, formatted: '3' } },
+                        },
+                    ],
+                    timezone: 'UTC',
+                },
+            }),
+        ).toBeNull();
     });
 
     it('declines empty results, large results and unsupported chart configurations', () => {
@@ -139,7 +171,7 @@ describe('renderSavedChartPng', () => {
                 ...input,
                 data: { ...input.data, rows: [] },
             }),
-        ).toBeUndefined();
+        ).toBeNull();
         expect(
             renderSavedChartPng({
                 ...input,
@@ -150,18 +182,7 @@ describe('renderSavedChartPng', () => {
                     ),
                 },
             }),
-        ).toBeUndefined();
-        expect(isRenderableSavedChartConfig({ type: ChartType.TABLE })).toBe(
-            false,
-        );
-        expect(
-            isRenderableSavedChartConfig({
-                type: ChartType.CARTESIAN,
-                config: {
-                    layout: { showIncompletePeriod: true },
-                    eChartsConfig: {},
-                },
-            }),
-        ).toBe(false);
+        ).toBeNull();
+        expect(isNativeChartImageConfig({ type: ChartType.TABLE })).toBe(false);
     });
 });

@@ -1,6 +1,5 @@
 import {
-    ChartType,
-    type ChartConfig,
+    isNativeChartImageConfig,
     type ParametersValuesMap,
 } from '@lightdash/common';
 import {
@@ -44,14 +43,6 @@ echarts.setPlatformAPI({
     },
 });
 
-export function isRenderableSavedChartConfig(config: ChartConfig): boolean {
-    return (
-        config.type === ChartType.PIE ||
-        (config.type === ChartType.CARTESIAN &&
-            !config.config?.layout?.showIncompletePeriod)
-    );
-}
-
 export type SavedChartPngInput = {
     chart: ChartView;
     data: ChartData;
@@ -64,15 +55,15 @@ export function renderSavedChartPng({
     data,
     palette,
     parameters,
-}: SavedChartPngInput): Buffer | undefined {
+}: SavedChartPngInput): Buffer | null {
     if (
-        !isRenderableSavedChartConfig(chart.chartConfig) ||
+        !isNativeChartImageConfig(chart.chartConfig) ||
         data.rows.length === 0 ||
         data.rows.length > MAX_SAVED_CHART_PNG_ROWS ||
         data.rows.reduce((cells, row) => cells + Object.keys(row).length, 0) >
             MAX_SAVED_CHART_PNG_CELLS
     ) {
-        return undefined;
+        return null;
     }
     const result = renderChart(chart, data, {
         theme,
@@ -85,7 +76,7 @@ export function renderSavedChartPng({
             return Math.round(measure.measureText(text).width);
         },
     });
-    if (result.kind !== 'echarts' || !result.option.series) return undefined;
+    if (result.kind !== 'echarts' || !result.option.series) return null;
 
     const series = Array.isArray(result.option.series)
         ? result.option.series
@@ -100,7 +91,7 @@ export function renderSavedChartPng({
                 (entry.data?.length ?? 0) > MAX_PIE_SLICES,
         )
     )
-        return undefined;
+        return null;
 
     const canvas = createCanvas(plot.width, plot.height);
     const instance = echarts.init(
@@ -125,7 +116,7 @@ export function renderSavedChartPng({
                 .getDisplayList(true)
                 .some((element) => element.type === 'image')
         ) {
-            return undefined;
+            return null;
         }
         drawing.refreshImmediately();
         const page = createCanvas(width, height);
@@ -135,7 +126,7 @@ export function renderSavedChartPng({
         context.drawImage(canvas, inset, inset);
         return page.toBuffer('image/png');
     } catch (error) {
-        if (error === unsupportedImage) return undefined;
+        if (error === unsupportedImage) return null;
         throw error;
     } finally {
         instance.dispose();

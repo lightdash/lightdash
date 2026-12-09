@@ -1,10 +1,12 @@
 import {
+    ChartType,
     FilterOperator,
+    SchedulerFormat,
     type Dashboard,
     type DashboardFilterRule,
 } from '@lightdash/common';
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type UseSchedulerFormModalProps } from './useSchedulerFormModal';
 import { useSchedulerFormModal } from './useSchedulerFormModal';
 
@@ -12,6 +14,9 @@ const mocks = vi.hoisted(() => ({
     sendNow: vi.fn(),
     track: vi.fn(),
     resetCreate: vi.fn(),
+    nativeImages: false,
+    headlessBrowser: true,
+    chart: false,
 }));
 
 const tab1Filter: DashboardFilterRule = {
@@ -52,7 +57,22 @@ vi.mock('../../../hooks/dashboard/useDashboard', () => ({
 }));
 
 vi.mock('../../../hooks/useSavedQuery', () => ({
-    useSavedQuery: vi.fn(() => ({ data: undefined })),
+    useSavedQuery: vi.fn(() => ({
+        data: mocks.chart
+            ? {
+                  chartConfig: { type: ChartType.CARTESIAN },
+                  metricQuery: { filters: {} },
+                  parameters: {},
+              }
+            : undefined,
+    })),
+}));
+
+vi.mock('../../../hooks/health/useHealth', () => ({
+    default: () => ({ data: { hasHeadlessBrowser: mocks.headlessBrowser } }),
+}));
+vi.mock('../../../hooks/useServerOrClientFeatureFlag', () => ({
+    useServerFeatureFlag: () => ({ data: { enabled: mocks.nativeImages } }),
 }));
 
 vi.mock('../../../hooks/toaster/useToaster', () => ({
@@ -153,5 +173,98 @@ describe('useSchedulerFormModal tab-scoped requirements', () => {
         expect(result.current.form.errors.dashboardFilters).toBe(
             'Required filters must have values',
         );
+    });
+});
+
+describe('native chart images', () => {
+    afterEach(() => {
+        mocks.chart = false;
+        mocks.nativeImages = false;
+        mocks.headlessBrowser = true;
+    });
+
+    it('accepts the untouched draft and preserves explicit options that require the browser', async () => {
+        mocks.sendNow.mockClear();
+        mocks.chart = true;
+        mocks.nativeImages = true;
+        mocks.headlessBrowser = false;
+        const mutateAsync = vi
+            .fn()
+            .mockResolvedValue({ schedulerUuid: 'delivery' });
+        const { result } = renderHook(() =>
+            useSchedulerFormModal({
+                schedulerUuid: undefined,
+                resourceUuid: 'chart-uuid',
+                isChart: true,
+                createMutation: {
+                    mutateAsync,
+                    reset: vi.fn(),
+                } as unknown as UseSchedulerFormModalProps['createMutation'],
+                onBack: vi.fn(),
+                initialFormValues: {
+                    name: 'Chart',
+                    format: SchedulerFormat.IMAGE,
+                    chartFilters: {},
+                    emailTargets: ['test@example.com'],
+                },
+            }),
+        );
+        expect(result.current.nativeChartImage).toEqual({
+            canSelectImage: true,
+            error: null,
+        });
+        expect(result.current.form.isValid()).toBe(true);
+        const submit = () =>
+            result.current.form.onSubmit((values) =>
+                result.current.handleSubmit(values),
+            )();
+        await act(async () => {
+            submit();
+        });
+        expect(mutateAsync).toHaveBeenLastCalledWith({
+            resourceUuid: 'chart-uuid',
+            data: expect.objectContaining({
+                format: SchedulerFormat.IMAGE,
+                filters: {},
+                parameters: undefined,
+            }),
+        });
+        act(() => result.current.handleSendNow());
+        expect(mocks.sendNow).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                savedChartUuid: 'chart-uuid',
+                filters: {},
+                parameters: undefined,
+            }),
+        );
+
+        act(() => result.current.form.setFieldValue('options.withPdf', true));
+        expect(result.current.form.isValid()).toBe(false);
+        act(() => result.current.handleSendNow());
+        await act(async () => {
+            submit();
+        });
+        expect(mutateAsync).toHaveBeenCalledTimes(1);
+        expect(result.current.form.values.options.withPdf).toBe(true);
+        expect(mocks.sendNow).toHaveBeenCalledTimes(1);
+
+        act(() => {
+            result.current.form.setFieldValue('options.withPdf', false);
+            result.current.form.setFieldValue('parameters', {
+                currency: 'EUR',
+            });
+        });
+        expect(result.current.nativeChartImage?.canSelectImage).toBe(false);
+        expect(result.current.form.isValid()).toBe(false);
+        act(() => result.current.handleSendNow());
+        expect(mocks.sendNow).toHaveBeenCalledTimes(1);
+        expect(result.current.form.values.parameters).toEqual({
+            currency: 'EUR',
+        });
+
+        act(() =>
+            result.current.form.setFieldValue('format', SchedulerFormat.CSV),
+        );
+        expect(result.current.form.isValid()).toBe(true);
     });
 });

@@ -955,9 +955,6 @@ export default class SchedulerTask {
         if (
             !isChartScheduler(scheduler) ||
             scheduler.thresholds?.length ||
-            // Even empty overrides run the browser's edited Explore query.
-            scheduler.filters ||
-            scheduler.parameters ||
             (isSchedulerImageOptions(scheduler.options) &&
                 scheduler.options.withPdf)
         ) {
@@ -977,6 +974,8 @@ export default class SchedulerTask {
             account,
             projectUuid,
             chartUuid: scheduler.savedChartUuid,
+            schedulerFilters: scheduler.filters,
+            parameters: scheduler.parameters,
             useCachedResults: scheduler.useCachedResults === true,
             pollingOptions: this.schedulerPollingOptions,
         });
@@ -6221,7 +6220,10 @@ export default class SchedulerTask {
                             expiration,
                             undefined,
                             appCaptureManifest,
-                            account,
+                            scheduler.format === SchedulerFormat.IMAGE &&
+                                isChartScheduler(scheduler)
+                                ? account
+                                : undefined,
                         );
                         deliveryQueries ??= pageDeliveryQueries;
                         for (const channel of channels) {

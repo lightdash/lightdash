@@ -1,5 +1,7 @@
 import {
+    FeatureFlags,
     getMetricsFromItemsMap,
+    getNativeChartImageQueryMode,
     getTableCalculationsFromItemsMap,
     isNumericItem,
     SchedulerFormat,
@@ -16,10 +18,12 @@ import { type UseMutationResult } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useAiAgentButtonVisibility } from '../../../ee/features/aiCopilot/hooks/useAiAgentsButtonVisibility';
 import { useDashboardQuery } from '../../../hooks/dashboard/useDashboard';
+import useHealth from '../../../hooks/health/useHealth';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useUser from '../../../hooks/user/useUser';
 import { useSavedQuery } from '../../../hooks/useSavedQuery';
+import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
 import { isInvalidCronExpression } from '../../../utils/fieldValidators';
@@ -158,6 +162,42 @@ export const useSchedulerFormModal = ({
         projectUuid,
     });
 
+    const health = useHealth();
+    const browserlessChart =
+        isChartResource &&
+        !isThresholdAlert &&
+        health.data?.hasHeadlessBrowser === false;
+    const { data: nativeImages } = useServerFeatureFlag(
+        FeatureFlags.NativeChartImageDeliveries,
+        {
+            enabled: browserlessChart,
+        },
+    );
+    const nativeChart =
+        browserlessChart && nativeImages?.enabled ? savedChart : undefined;
+    const getNativeImageAvailability = useCallback(
+        (values: SchedulerFormValues) => {
+            if (!nativeChart) return undefined;
+            const canSelectImage =
+                !values.thresholds?.length &&
+                getNativeChartImageQueryMode(
+                    nativeChart,
+                    values.chartFilters,
+                    values.parameters,
+                ) !== null;
+            let error: string | null = null;
+            if (values.format === SchedulerFormat.IMAGE) {
+                if (!canSelectImage)
+                    error =
+                        'Sending this chart as an image with these settings requires a headless browser';
+                else if (values.options.withPdf)
+                    error = 'PDF attachments require a headless browser';
+            }
+            return { canSelectImage, error };
+        },
+        [nativeChart],
+    );
+
     const isDashboardTabsAvailable =
         dashboard?.tabs !== undefined && dashboard.tabs.length > 1;
 
@@ -185,6 +225,8 @@ export const useSchedulerFormModal = ({
             name: (value) => {
                 return value.length > 0 ? null : 'Name is required';
             },
+            format: (_format, values) =>
+                getNativeImageAvailability(values)?.error ?? null,
             options: {
                 customLimit: (value, values) => {
                     return values.options.limit === Limit.CUSTOM &&
@@ -252,6 +294,7 @@ export const useSchedulerFormModal = ({
             filterableTiles,
             isChartResource,
             savedChart?.metricQuery.filters,
+            getNativeImageAvailability,
         ],
     );
 
@@ -557,6 +600,7 @@ export const useSchedulerFormModal = ({
         isMutating,
         savedSchedulerData: isEditMode ? scheduler.data : undefined,
         formResource,
+        nativeChartImage: getNativeImageAvailability(form.values),
         handleSubmit,
         handleSendNow,
         confirmText,
