@@ -2001,6 +2001,13 @@ export class UserModel {
             : undefined;
     }
 
+    async getSessionVersion(userUuid: string): Promise<number | undefined> {
+        const user = await this.database(UserTableName)
+            .where('user_uuid', userUuid)
+            .first('session_version');
+        return user?.session_version;
+    }
+
     async upsertPassword(userUuid: string, password: string): Promise<void> {
         if (!validatePassword(password)) {
             throw new ParameterError("Password doesn't meet requirements");

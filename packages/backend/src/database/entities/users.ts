@@ -15,6 +15,8 @@ export type DbUser = {
     // embed users, AI agents, etc. Used only to filter these rows out of
     // human-facing surfaces (org member listings, SCIM, search, login).
     is_internal: boolean;
+    // Sessions stamped with an older value are refused
+    session_version: number;
     timezone: string | null;
     avatar_gradient: string | null;
     how_did_you_hear_about_us: string | null;

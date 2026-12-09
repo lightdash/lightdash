@@ -1173,12 +1173,19 @@ export default class App {
 
         passport.serializeUser((user, done) => {
             // On login (user changes), user.userUuid is written to the session store in the `sess.passport.data` field
-            done(null, {
-                id: user.userUuid,
-                organization: user.organizationUuid,
-                // Start of the session, for the per-org maximum session length
-                loginAt: Date.now(),
-            });
+            userService
+                .getSessionVersion(user.userUuid)
+                .then((sessionVersion) =>
+                    done(null, {
+                        id: user.userUuid,
+                        organization: user.organizationUuid,
+                        // Start of the session, for the per-org maximum session length
+                        loginAt: Date.now(),
+                        // Lets every session of the user be ended at once
+                        sessionVersion,
+                    }),
+                )
+                .catch(done);
 
             // Fire-and-forget: run once-per-login setup tasks
             void userService.onLogin(user).catch((err) => {
@@ -1194,6 +1201,7 @@ export default class App {
                     id: string;
                     organization: string;
                     loginAt?: number;
+                    sessionVersion?: number;
                 },
                 done: (err: unknown, user?: Express.User | false) => void,
             ) => {

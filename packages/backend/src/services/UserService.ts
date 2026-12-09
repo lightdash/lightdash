@@ -3318,6 +3318,34 @@ export class UserService extends BaseService {
         }
     }
 
+    // The version to stamp on a session at sign-in.
+    async getSessionVersion(userUuid: string): Promise<number> {
+        const version = await this.userModel.getSessionVersion(userUuid);
+        if (version === undefined) {
+            throw new InvalidUser(`Cannot find user with uuid ${userUuid}`);
+        }
+        return version;
+    }
+
+    // Read on every request, never cached: a revoked session must stay
+    // revoked even if a late save writes its row back to the store.
+    private async assertSessionVersionIsCurrent(passportUser: {
+        id: string;
+        sessionVersion?: number;
+    }): Promise<void> {
+        const current = await this.userModel.getSessionVersion(passportUser.id);
+        // Sessions from before versions existed count as version 0
+        if (
+            current !== undefined &&
+            (passportUser.sessionVersion ?? 0) !== current
+        ) {
+            this.logger.info(
+                `Session for user ${passportUser.id} was ended after it was created`,
+            );
+            throw new InvalidUser('Your session has ended. Sign in again.');
+        }
+    }
+
     /**
      * Resolves the session user, handling impersonation if active.
      * When impersonation is active, validates that the admin still has
@@ -3326,7 +3354,12 @@ export class UserService extends BaseService {
      * session is no longer valid.
      */
     async resolveSessionUser(
-        passportUser: { id: string; organization: string; loginAt?: number },
+        passportUser: {
+            id: string;
+            organization: string;
+            loginAt?: number;
+            sessionVersion?: number;
+        },
         impersonation:
             | {
                   adminUserUuid: string;
@@ -3341,6 +3374,7 @@ export class UserService extends BaseService {
         clearImpersonation: () => void,
     ): Promise<SessionUser> {
         await this.assertSessionWithinMaxLifetime(passportUser);
+        await this.assertSessionVersionIsCurrent(passportUser);
         const requestUser = await this.findSessionUser(passportUser);
 
         if (!impersonation) {

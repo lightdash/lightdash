@@ -106,6 +106,7 @@ const userModel = {
         cacheHit: false,
     })),
     invalidateSessionUserCache: vi.fn(),
+    getSessionVersion: vi.fn<UserModel['getSessionVersion']>(async () => 0),
     createUser: vi.fn<UserModel['createUser']>(async () => sessionUser),
     activateUser: vi.fn(async () => sessionUser),
     activateUserWithoutPassword: vi.fn(async () => sessionUser),
@@ -7333,5 +7334,79 @@ describe('UserService.resolveSessionUser maximum session length', () => {
             resolve(service, 'org-unlicensed', Date.now() - 1000 * HOUR_MS),
         ).resolves.toBeDefined();
         expect(settingsGet.mock.calls.length).toBe(callsBefore);
+    });
+});
+
+describe('UserService.resolveSessionUser session version', () => {
+    const getSessionVersion =
+        userModel.getSessionVersion as import('vitest').Mock;
+
+    const resolve = (sessionVersion?: number) =>
+        createUserService(lightdashConfigMock).resolveSessionUser(
+            {
+                id: sessionUser.userUuid,
+                organization: 'org-session-version',
+                sessionVersion,
+            },
+            undefined,
+            vi.fn(),
+        );
+
+    test('keeps a session stamped with the current version', async () => {
+        getSessionVersion.mockResolvedValueOnce(3);
+
+        await expect(resolve(3)).resolves.toBeDefined();
+    });
+
+    test('ends a session stamped with an older version', async () => {
+        getSessionVersion.mockResolvedValueOnce(3);
+
+        await expect(resolve(2)).rejects.toThrow(InvalidUser);
+    });
+
+    test('keeps an unstamped session until the version first changes', async () => {
+        getSessionVersion.mockResolvedValueOnce(0);
+
+        await expect(resolve()).resolves.toBeDefined();
+    });
+
+    test('ends an unstamped session once the version has changed', async () => {
+        getSessionVersion.mockResolvedValueOnce(1);
+
+        await expect(resolve()).rejects.toThrow(InvalidUser);
+    });
+
+    test('reads the version from the database, not the session user cache', async () => {
+        getSessionVersion.mockClear();
+        getSessionVersion.mockResolvedValueOnce(0);
+
+        await resolve(0);
+
+        expect(getSessionVersion).toHaveBeenCalledWith(sessionUser.userUuid);
+    });
+});
+
+describe('UserService.getSessionVersion', () => {
+    const getSessionVersion =
+        userModel.getSessionVersion as import('vitest').Mock;
+
+    test('returns the version to stamp on a new session', async () => {
+        getSessionVersion.mockResolvedValueOnce(4);
+
+        await expect(
+            createUserService(lightdashConfigMock).getSessionVersion(
+                sessionUser.userUuid,
+            ),
+        ).resolves.toBe(4);
+    });
+
+    test('refuses to start a session for a user that no longer exists', async () => {
+        getSessionVersion.mockResolvedValueOnce(undefined);
+
+        await expect(
+            createUserService(lightdashConfigMock).getSessionVersion(
+                sessionUser.userUuid,
+            ),
+        ).rejects.toThrow(InvalidUser);
     });
 });
