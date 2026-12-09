@@ -86,8 +86,9 @@ export const PasswordRecoveryForm: FC = () => {
                         Check your inbox!
                     </Title>
                     <Text ta="left" mb="lg" c="dimmed">
-                        We have emailed you instructions about how to reset your
-                        password. Haven’t received anything yet?
+                        If an account exists for this email, we have sent
+                        instructions to reset your password. Haven’t received
+                        anything yet?
                     </Text>
 
                     <List size="sm" spacing="xs">

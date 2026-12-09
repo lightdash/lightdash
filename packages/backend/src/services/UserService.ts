@@ -2383,7 +2383,13 @@ export class UserService extends BaseService {
                 userId: user.userUuid,
                 event: 'password_reset_link.created',
             });
-            await this.emailClient.sendPasswordRecoveryEmail(link);
+            try {
+                await this.emailClient.sendPasswordRecoveryEmail(link);
+            } catch (e) {
+                // No email went out: a failed send must not use up the limit
+                await this.passwordResetLinkModel.deleteByCode(link.code);
+                throw e;
+            }
         }
     }
 

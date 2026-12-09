@@ -4041,6 +4041,25 @@ describe('UserService', () => {
                 }),
             );
         });
+
+        test('releases the link when the email fails to send', async () => {
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                sessionUser,
+            );
+            const sendError = new Error('SMTP unavailable');
+            emailClient.sendPasswordRecoveryEmail.mockRejectedValueOnce(
+                sendError,
+            );
+
+            await expect(service.recoverPassword({ email })).rejects.toThrow(
+                sendError,
+            );
+            const [code] =
+                passwordResetLinkModel.createWithinLimit.mock.calls[0];
+            expect(passwordResetLinkModel.deleteByCode).toHaveBeenCalledWith(
+                code,
+            );
+        });
     });
 
     describe('per-organization password policy enforcement', () => {
