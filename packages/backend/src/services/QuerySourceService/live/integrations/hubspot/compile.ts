@@ -389,10 +389,13 @@ export const compileHubspotQuery = ({
     explore,
     metricQuery,
     today,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     today: string;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
 }): LiveCompiledRequest => {
     const apiSource = getLiveExplore(explore);
     const definitionName = getLiveDefinitionName(explore);
@@ -437,7 +440,8 @@ export const compileHubspotQuery = ({
     }
 
     if (metricQuery.metrics.length > 0) {
-        // The shared check only knows the declared fields, not scanned ones
+        // Count reaches the vendor only alone: split, the local step
+        // counts the records
         if (metricQuery.dimensions.length > 0) {
             throw new ParameterError(HUBSPOT_COUNT_REASON);
         }
@@ -472,6 +476,8 @@ export const compileHubspotQuery = ({
             };
         }),
         filters,
+        // Combined in the local step, so every record is needed
+        ...(readsEveryRow ? { readsAll: true } : {}),
         ...(sort && !sortsLabel
             ? {
                   sort: {

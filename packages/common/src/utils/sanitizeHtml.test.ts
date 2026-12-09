@@ -1,5 +1,7 @@
 import {
     HTML_SANITIZE_DEFAULT_RULES,
+    HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES,
+    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
     HTML_SANITIZE_MARKDOWN_TILE_RULES,
     sanitizeHtml,
 } from './sanitizeHtml';
@@ -325,6 +327,60 @@ describe('sanitizeHtml', () => {
                 '<h1>Weekly report</h1><p>Hello <strong>team</strong>, see <a href="https://example.com/dashboard">the dashboard</a>.</p><ul><li>First item</li><li>Second item</li></ul>';
             expect(sanitizeHtml(input, HTML_SANITIZE_DEFAULT_RULES)).toEqual(
                 input,
+            );
+        });
+    });
+
+    describe('markdown tile display rules', () => {
+        const sandbox =
+            'sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"';
+
+        test('frames are sandboxed and keep src, dimensions and name', () => {
+            expect(
+                sanitizeHtml(
+                    '<iframe src="https://www.youtube.com/embed/abc123" width="560" height="315" name="yt"></iframe>',
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                ),
+            ).toEqual(
+                `<iframe src="https://www.youtube.com/embed/abc123" width="560" height="315" name="yt" ${sandbox}></iframe>`,
+            );
+        });
+
+        test('a sandbox value in the content is replaced', () => {
+            expect(
+                sanitizeHtml(
+                    '<iframe src="https://example.com/embed" sandbox="allow-top-navigation"></iframe>',
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                ),
+            ).toEqual(
+                `<iframe src="https://example.com/embed" ${sandbox}></iframe>`,
+            );
+        });
+
+        test('srcdoc, event handlers and script urls are still removed', () => {
+            expect(
+                sanitizeHtml(
+                    '<iframe src="javascript:alert(1)" srcdoc="<p>x</p>" onload="alert(1)"></iframe>',
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                ),
+            ).toEqual(`<iframe ${sandbox}></iframe>`);
+        });
+
+        test('stored content is not given a sandbox attribute', () => {
+            const input = '<iframe src="https://example.com/embed"></iframe>';
+            expect(
+                sanitizeHtml(input, HTML_SANITIZE_MARKDOWN_TILE_RULES),
+            ).toEqual(input);
+        });
+
+        test('export rules leave frames out and keep the rest', () => {
+            expect(
+                sanitizeHtml(
+                    '<p>Keep this</p><iframe src="https://example.com/embed">fallback</iframe><img src="https://example.com/logo.png" />',
+                    HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES,
+                ),
+            ).toEqual(
+                '<p>Keep this</p><img src="https://example.com/logo.png" />',
             );
         });
     });

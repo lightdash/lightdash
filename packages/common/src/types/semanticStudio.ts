@@ -31,7 +31,14 @@ export type SemanticLayerStatus = {
 
 export type ApiSemanticLayerStatusResponse = ApiSuccess<SemanticLayerStatus>;
 
-export type SemanticLayerChangeSource = 'draft' | 'undo';
+/** What made a change set: a published draft, an undo, or a live source model changed outside a draft (an edit, a `lightdash upload`, a reset to the integration's model, or the move from the Fields page). */
+export type SemanticLayerChangeSource =
+    | 'draft'
+    | 'undo'
+    | 'edit'
+    | 'as_code'
+    | 'reset'
+    | 'backfill';
 
 /** One change to a model's YAML. */
 export type SemanticLayerModelChange = {

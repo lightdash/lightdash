@@ -35,6 +35,7 @@ import {
     type SavedChart,
     type Series,
     type Explore,
+    fromLiveResultNoticesMetadata,
 } from '@lightdash/common';
 import {
     Box,
@@ -135,7 +136,7 @@ import {
 import { openDemoBookCallPrompt } from '../../features/demoMode/openDemoBookCallPrompt';
 import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import { ExportToGoogleSheet } from '../../features/export';
-import { LiveResultNoticesOnTile } from '../../features/externalConnections/liveSources/LiveResultNotices';
+import { LiveResultNoticesOnTile } from '../../features/liveSources/LiveResultNotices';
 import {
     applyDashboardFiltersToMergedChart,
     getExploreFromHereUrl,
@@ -1369,7 +1370,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                 <DateZoomNotAppliedOnTile />
                             ) : null}
                             <LiveResultNoticesOnTile
-                                notices={metadata?.liveResultNotices}
+                                notices={fromLiveResultNoticesMetadata(
+                                    metadata,
+                                )}
                             />
                         </>
                     }

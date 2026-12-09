@@ -20,6 +20,7 @@ import useHealth from '../../../hooks/health/useHealth';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useFlashMessages } from '../../../hooks/useFlashMessages';
 import {
+    useCreateOpenIdLinkIntentMutation,
     useDeleteOpenIdentityMutation,
     useOpenIdentities,
 } from '../../../hooks/user/useOpenIdentity';
@@ -59,6 +60,7 @@ const SocialLoginsPanel: FC = () => {
     const { data: health } = useHealth();
     const { data: userSocialLogins } = useOpenIdentities();
     const deleteMutation = useDeleteOpenIdentityMutation();
+    const linkIntentMutation = useCreateOpenIdLinkIntentMutation();
     const { showToastError } = useToaster();
     const flashMessages = useFlashMessages();
 
@@ -121,6 +123,16 @@ const SocialLoginsPanel: FC = () => {
                                     size="xs"
                                     providerName={issuerType}
                                     intent="add"
+                                    loading={
+                                        linkIntentMutation.isLoading &&
+                                        linkIntentMutation.variables ===
+                                            issuerType
+                                    }
+                                    beforeNavigate={() =>
+                                        linkIntentMutation.mutateAsync(
+                                            issuerType,
+                                        )
+                                    }
                                 />
                             </Group>
                         </Stack>

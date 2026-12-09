@@ -41,7 +41,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import type { DocumentChangeContext } from '../services/DocumentService/DocumentService';
 import {
     allowApiKeyAuthentication,
@@ -68,7 +68,7 @@ export class DocumentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DocumentController.executeChartQuery'),
+        requireOperationAccess('DocumentController.executeChartQuery'),
     ])
     async executeChartQuery(
         @Request() req: express.Request,
@@ -134,7 +134,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.verify'),
+        requireOperationAccess('DocumentController.verify'),
     ])
     async verify(
         @Request() req: express.Request,
@@ -160,7 +160,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.unverify'),
+        requireOperationAccess('DocumentController.unverify'),
     ])
     async unverify(
         @Request() req: express.Request,
@@ -201,7 +201,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.duplicate'),
+        requireOperationAccess('DocumentController.duplicate'),
     ])
     async duplicate(
         @Request() req: express.Request,
@@ -229,7 +229,7 @@ export class DocumentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DocumentController.exportPdf'),
+        requireOperationAccess('DocumentController.exportPdf'),
     ])
     async exportPdf(
         @Request() req: express.Request,
@@ -281,7 +281,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.promote'),
+        requireOperationAccess('DocumentController.promote'),
     ])
     async promote(
         @Request() req: express.Request,
@@ -304,7 +304,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.updateMetadata'),
+        requireOperationAccess('DocumentController.updateMetadata'),
     ])
     async updateMetadata(
         @Request() req: express.Request,
@@ -329,7 +329,7 @@ export class DocumentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('DocumentController.updateContent'),
+        requireOperationAccess('DocumentController.updateContent'),
     ])
     async updateContent(
         @Request() req: express.Request,
@@ -399,7 +399,7 @@ export class DocumentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('DocumentController.list'),
+        requireOperationAccess('DocumentController.list'),
     ])
     async list(
         @Request() req: express.Request,

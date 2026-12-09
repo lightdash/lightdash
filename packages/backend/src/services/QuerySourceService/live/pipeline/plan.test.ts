@@ -1,10 +1,10 @@
 import {
+    ApiConnectorType,
     BinType,
     CustomDimensionType,
     FilterOperator,
     getItemMap,
     GroupValueMatchType,
-    HYDRA_DEFAULT_SOURCE,
     ParameterError,
     QuerySourceType,
     UnexpectedServerError,
@@ -12,26 +12,45 @@ import {
     type MetricQuery,
 } from '@lightdash/common';
 import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
-import { hydraIntegration } from '../integrations/hydra';
-import { HYDRA_MAX_QUERY_ROWS } from '../integrations/hydra/run';
+import { googleAdsIntegration } from '../integrations/googleAds';
+import { GOOGLE_ADS_MAX_QUERY_ROWS } from '../integrations/googleAds/run';
 import { connectLiveSource } from '../liveSource.mock';
-import { composeLiveFetches } from './pipeline';
+import { runLiveLocalStepOnFetches } from './pipeline';
 import { getSingleLiveFetch, planLiveQuery } from './plan';
 
 const CONNECTION_UUID = '9b0c3f6e-0d0a-4c55-9a26-5e6d4b7c2a11';
 const NOW = new Date('2026-11-23T12:00:00Z');
 
-const [EVENTS] = buildLiveExplores({
+const GOOGLE_ADS_SOURCE = {
+    connector: ApiConnectorType.GOOGLE_ADS,
+    customerId: '1234567890',
+    loginCustomerId: null,
+} as const;
+
+const [ADS] = buildLiveExplores({
     connectionUuid: CONNECTION_UUID,
-    sourceName: 'hydra',
-    name: 'Hydra',
-    apiSource: HYDRA_DEFAULT_SOURCE,
+    sourceName: 'google_ads',
+    name: 'Google Ads',
+    apiSource: GOOGLE_ADS_SOURCE,
 });
 
+// Clicks per campaign, as Google Ads' search returns them
+const CAMPAIGN_CLICKS = {
+    status: 200,
+    headers: {},
+    body: {
+        results: [
+            { campaign: { name: 'Brand' }, metrics: { clicks: '40' } },
+            { campaign: { name: 'Search' }, metrics: { clicks: '12' } },
+            { campaign: { name: 'Display' }, metrics: { clicks: '7' } },
+        ],
+    },
+};
+
 const metricQuery: MetricQuery = {
-    exploreName: EVENTS.name,
-    dimensions: [`${EVENTS.name}_event_type`],
-    metrics: [`${EVENTS.name}_event_count`],
+    exploreName: ADS.name,
+    dimensions: [`${ADS.name}_device`],
+    metrics: [`${ADS.name}_clicks`],
     filters: {},
     sorts: [],
     limit: 100,
@@ -39,15 +58,15 @@ const metricQuery: MetricQuery = {
 };
 
 describe('planLiveQuery', () => {
-    it('plans one vendor fetch of the compiled request and a pass-through composer step', () => {
+    it('plans one vendor fetch of the compiled request and a pass-through local step', () => {
         const pipeline = planLiveQuery({
-            explore: EVENTS,
+            explore: ADS,
             metricQuery,
             timezone: 'UTC',
             now: NOW,
         });
         const compiled = compileLiveMetricQuery({
-            explore: EVENTS,
+            explore: ADS,
             metricQuery,
             timezone: 'UTC',
             now: NOW,
@@ -58,7 +77,7 @@ describe('planLiveQuery', () => {
                     query: {
                         sourceType: QuerySourceType.API,
                         nodeId: 'vendor',
-                        title: EVENTS.label,
+                        title: ADS.label,
                         connectionUuid: CONNECTION_UUID,
                         payload: { kind: 'query', query: compiled.query },
                         limit: compiled.requestLimit,
@@ -67,9 +86,9 @@ describe('planLiveQuery', () => {
                     needsEveryRow: false,
                 },
             ],
-            compose: {
+            local: {
                 kind: 'pass_through',
-                nodeId: 'composer',
+                nodeId: 'local',
                 reads: 'vendor',
             },
         });
@@ -78,7 +97,7 @@ describe('planLiveQuery', () => {
 
     it('runs only plans of one fetch', () => {
         const pipeline = planLiveQuery({
-            explore: EVENTS,
+            explore: ADS,
             metricQuery,
             timezone: 'UTC',
             now: NOW,
@@ -93,20 +112,20 @@ describe('planLiveQuery', () => {
 });
 
 describe("planLiveQuery with bins the vendor can't group by", () => {
-    const field = (name: string) => `${EVENTS.name}_${name}`;
+    const field = (name: string) => `${ADS.name}_${name}`;
     const region: CustomBinDimension = {
         id: 'region',
         name: 'Region',
-        table: EVENTS.baseTable,
+        table: ADS.baseTable,
         type: CustomDimensionType.BIN,
-        dimensionId: field('country'),
+        dimensionId: field('campaign_name'),
         binType: BinType.CUSTOM_GROUP,
         customGroups: [
             {
-                name: 'Americas',
+                name: 'Core',
                 values: [
-                    { matchType: GroupValueMatchType.EXACT, value: 'US' },
-                    { matchType: GroupValueMatchType.EXACT, value: 'BR' },
+                    { matchType: GroupValueMatchType.EXACT, value: 'Brand' },
+                    { matchType: GroupValueMatchType.EXACT, value: 'Search' },
                 ],
             },
         ],
@@ -114,14 +133,14 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
     const binned = (overrides: Partial<MetricQuery> = {}): MetricQuery => ({
         ...metricQuery,
         dimensions: ['region'],
-        metrics: [field('event_count'), field('revenue')],
+        metrics: [field('clicks'), field('cost')],
         sorts: [{ fieldId: 'region', descending: false }],
         customDimensions: [region],
         ...overrides,
     });
     const plan = (query: MetricQuery) =>
         planLiveQuery({
-            explore: EVENTS,
+            explore: ADS,
             metricQuery: query,
             timezone: 'UTC',
             now: NOW,
@@ -133,27 +152,27 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
         expect(fetch.needsEveryRow).toBe(true);
         expect(fetch.compiled).toEqual(
             compileLiveMetricQuery({
-                explore: EVENTS,
+                explore: ADS,
                 metricQuery: {
                     ...binned(),
-                    dimensions: [field('country')],
+                    dimensions: [field('campaign_name')],
                     customDimensions: [],
                     sorts: [],
-                    limit: HYDRA_MAX_QUERY_ROWS,
+                    limit: GOOGLE_ADS_MAX_QUERY_ROWS,
                 },
                 timezone: 'UTC',
                 now: NOW,
             }),
         );
-        expect(pipeline.compose).toEqual({
+        expect(pipeline.local).toEqual({
             kind: 'regroup',
-            nodeId: 'composer',
+            nodeId: 'local',
             reads: 'vendor',
             groupBy: ['region'],
             bins: [region],
             metrics: [
-                { fieldId: field('event_count'), combine: 'sum' },
-                { fieldId: field('revenue'), combine: 'sum' },
+                { fieldId: field('clicks'), combine: 'sum' },
+                { fieldId: field('cost'), combine: 'sum' },
             ],
             sorts: [{ fieldId: 'region', descending: false }],
             limit: 100,
@@ -163,31 +182,29 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
     it("passes the query through when its bin isn't selected", () => {
         const pipeline = plan(
             binned({
-                dimensions: [field('country')],
-                metrics: [field('unique_users')],
+                dimensions: [field('campaign_name')],
+                metrics: [field('average_cpm')],
                 sorts: [],
             }),
         );
-        expect(pipeline.compose.kind).toBe('pass_through');
+        expect(pipeline.local.kind).toBe('pass_through');
     });
 
     it("refuses a metric that can't be combined across the binned dimension", () => {
-        expect(() =>
-            plan(binned({ metrics: [field('unique_users')] })),
-        ).toThrow(
-            "Unique users can't be combined across Country; use a built-in grain.",
+        expect(() => plan(binned({ metrics: [field('average_cpm')] }))).toThrow(
+            "Average CPM can't be combined across Campaign name; use a built-in grain.",
         );
     });
 
     it("keeps the vendor's values when the binned dimension is selected too", () => {
         const pipeline = plan(
             binned({
-                dimensions: [field('country'), 'region'],
-                metrics: [field('unique_users')],
+                dimensions: [field('campaign_name'), 'region'],
+                metrics: [field('average_cpm')],
             }),
         );
-        expect(pipeline.compose).toMatchObject({
-            metrics: [{ fieldId: field('unique_users'), combine: 'only' }],
+        expect(pipeline.local).toMatchObject({
+            metrics: [{ fieldId: field('average_cpm'), combine: 'only' }],
         });
     });
 
@@ -201,7 +218,7 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
                             and: [
                                 {
                                     id: 'rule',
-                                    target: { fieldId: field('event_count') },
+                                    target: { fieldId: field('clicks') },
                                     operator: FilterOperator.GREATER_THAN,
                                     values: [1],
                                 },
@@ -215,15 +232,15 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
 
     it("totals the vendor's rows per bin", async () => {
         const source = connectLiveSource(
-            hydraIntegration,
-            HYDRA_DEFAULT_SOURCE,
-            vi.fn(),
+            googleAdsIntegration,
+            GOOGLE_ADS_SOURCE,
+            vi.fn().mockResolvedValue(CAMPAIGN_CLICKS),
         );
-        const fields = getItemMap(EVENTS);
+        const fields = getItemMap(ADS);
         const run = async (query: MetricQuery) => {
             const pipeline = plan(query);
             const fetch = getSingleLiveFetch(pipeline);
-            return composeLiveFetches({
+            return runLiveLocalStepOnFetches({
                 pipeline,
                 resultsByNodeId: {
                     vendor: await source.run({
@@ -232,38 +249,35 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
                     }),
                 },
                 fields,
-                label: 'Hydra',
-                maxRows: HYDRA_MAX_QUERY_ROWS,
+                label: 'Google Ads',
+                maxRows: GOOGLE_ADS_MAX_QUERY_ROWS,
             });
         };
-        const byCountry = await run({
+        const byCampaign = await run({
             ...metricQuery,
-            dimensions: [field('country')],
-            metrics: [field('event_count')],
-            limit: HYDRA_MAX_QUERY_ROWS,
+            dimensions: [field('campaign_name')],
+            metrics: [field('clicks')],
+            limit: GOOGLE_ADS_MAX_QUERY_ROWS,
         });
-        const isAmericas = (country: unknown) =>
-            country === 'US' || country === 'BR';
+        const isCore = (campaign: unknown) =>
+            campaign === 'Brand' || campaign === 'Search';
         const total = (rows: Record<string, unknown>[]) =>
-            rows.reduce(
-                (sum, row) => sum + Number(row[field('event_count')]),
-                0,
-            );
-        const result = await run(binned({ metrics: [field('event_count')] }));
+            rows.reduce((sum, row) => sum + Number(row[field('clicks')]), 0);
+        const result = await run(binned({ metrics: [field('clicks')] }));
         expect(result.rows).toEqual([
             {
-                region: 'Americas',
-                [field('event_count')]: total(
-                    byCountry.rows.filter((row) =>
-                        isAmericas(row[field('country')]),
+                region: 'Core',
+                [field('clicks')]: total(
+                    byCampaign.rows.filter((row) =>
+                        isCore(row[field('campaign_name')]),
                     ),
                 ),
             },
             {
                 region: 'Other',
-                [field('event_count')]: total(
-                    byCountry.rows.filter(
-                        (row) => !isAmericas(row[field('country')]),
+                [field('clicks')]: total(
+                    byCampaign.rows.filter(
+                        (row) => !isCore(row[field('campaign_name')]),
                     ),
                 ),
             },

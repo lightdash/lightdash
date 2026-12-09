@@ -1,7 +1,5 @@
 import Logger from '../../logging/logger';
 
-export type OAuthScopeMode = 'log' | 'enforce';
-
 export const OAUTH_SCOPES = ['read', 'write', 'mcp:read', 'mcp:write'] as const;
 
 export const isKnownOAuthScope = (scope: string): boolean =>

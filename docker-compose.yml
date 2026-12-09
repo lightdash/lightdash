@@ -54,6 +54,7 @@ services:
             - LIGHTDASH_MAX_PAYLOAD=${LIGHTDASH_MAX_PAYLOAD:-5mb}
             - HEADLESS_BROWSER_HOST=headless-browser
             - HEADLESS_BROWSER_PORT=3000
+            - HEADLESS_BROWSER_TOKEN=${HEADLESS_BROWSER_TOKEN}
             - USE_SECURE_BROWSER=${USE_SECURE_BROWSER}
             - RUDDERSTACK_WRITE_KEY=${RUDDERSTACK_WRITE_KEY}
             - RUDDERSTACK_DATA_PLANE_URL=${RUDDERSTACK_DATA_PLANE_URL}
@@ -141,6 +142,8 @@ services:
         build:
             dockerfile: docker/Dockerfile.headless-browser
         restart: always
+        environment:
+            - TOKEN=${HEADLESS_BROWSER_TOKEN}
 
 volumes:
     db-data:

@@ -7,8 +7,8 @@ export type LiveQueryResult = {
     columns: LiveColumn[];
     rows: Record<string, unknown>[];
     /**
-     * True when the API had rows past the ones read. A query sorted on our
-     * side is refused then, see assertLiveResultComplete.
+     * True when the API had rows past the ones read. A query the local
+     * step sorts or filters is refused then, see `toLiveFetchRows`.
      */
     hasMoreRows: boolean;
     /** Bytes the API reports reading, or null when it doesn't report them. */

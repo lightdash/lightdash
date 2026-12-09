@@ -102,6 +102,21 @@ export const CIPHERTEXT_REGISTRY: CiphertextRegistryEntry[] = [
         column: 'encrypted_linear_client_secret',
     },
     {
+        table: 'jira_app_installations',
+        primaryKeyColumn: 'jira_app_installation_uuid',
+        column: 'encrypted_oauth_client_secret',
+    },
+    {
+        table: 'jira_app_installations',
+        primaryKeyColumn: 'jira_app_installation_uuid',
+        column: 'encrypted_access_token',
+    },
+    {
+        table: 'jira_app_installations',
+        primaryKeyColumn: 'jira_app_installation_uuid',
+        column: 'encrypted_refresh_token',
+    },
+    {
         table: 'git_user_credentials',
         primaryKeyColumn: 'git_user_credential_uuid',
         column: 'encrypted_auth_token',
@@ -167,8 +182,54 @@ export const CIPHERTEXT_REGISTRY: CiphertextRegistryEntry[] = [
         column: 'encrypted_payload',
     },
     {
+        table: 'external_source_credentials',
+        primaryKeyColumn: 'external_source_uuid',
+        column: 'encrypted_refresh_token',
+    },
+    {
         table: 'dbt_cloud_integrations',
         primaryKeyColumn: 'project_id',
         column: 'service_token',
+    },
+];
+
+export type NonSecretBinaryColumn = {
+    table: string;
+    column: string;
+    reason: string;
+};
+
+// Every other bytea column in the schema. registry.integration.test.ts fails
+// when a bytea column is in neither list, so new ciphertext can't go unregistered.
+export const NON_SECRET_BINARY_COLUMNS: NonSecretBinaryColumn[] = [
+    {
+        table: 'agent_connection_approval_requests',
+        column: 'csrf_hash',
+        reason: 'unkeyed sha256 digest',
+    },
+    {
+        table: 'agent_connection_approval_requests',
+        column: 'review_session_hash',
+        reason: 'unkeyed sha256 digest',
+    },
+    {
+        table: 'organization_brand_logo_files',
+        column: 'data',
+        reason: 'image bytes',
+    },
+    {
+        table: 'project_merged_manifests',
+        column: 'manifest',
+        reason: 'gzipped dbt manifest',
+    },
+    {
+        table: 'user_avatars',
+        column: 'image',
+        reason: 'image bytes',
+    },
+    {
+        table: 'warehouse_connection_manifests',
+        column: 'manifest',
+        reason: 'gzipped dbt manifest',
     },
 ];

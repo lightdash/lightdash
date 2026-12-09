@@ -1,5 +1,5 @@
 import { ApiConnectorType, DimensionType } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
+import { SENTRY_ISSUES_EXPLORE } from '../integrations/sentry/models';
 import { getLiveBaseLayer } from './build';
 import { type LiveExploreDefinition } from './definition';
 import {
@@ -53,9 +53,9 @@ describe('field edits of several explores', () => {
 
 describe('fields in use', () => {
     const definition: LiveExploreDefinition = {
-        ...HYDRA_USERS_EXPLORE,
+        ...SENTRY_ISSUES_EXPLORE,
         dimensions: [
-            ...HYDRA_USERS_EXPLORE.dimensions,
+            ...SENTRY_ISSUES_EXPLORE.dimensions,
             {
                 name: 'internal_id',
                 apiName: 'internal_id',
@@ -74,9 +74,10 @@ describe('fields in use', () => {
         ],
     };
     const declaredNames = new Set(
-        [...HYDRA_USERS_EXPLORE.dimensions, ...HYDRA_USERS_EXPLORE.metrics].map(
-            ({ name }) => name,
-        ),
+        [
+            ...SENTRY_ISSUES_EXPLORE.dimensions,
+            ...SENTRY_ISSUES_EXPLORE.metrics,
+        ].map(({ name }) => name),
     );
     const inUse = (edits: LiveSourceFieldEdits) =>
         Object.fromEntries(
@@ -101,6 +102,43 @@ describe('fields in use', () => {
                 region: { inUse: false, lastEdit: null },
             }),
         ).toEqual({ internal_id: true, region: false });
+    });
+});
+
+describe('field source', () => {
+    it('names the catalog column a field reads, never the vendor key', () => {
+        const columns = Object.fromEntries(
+            listLiveSourceFields({
+                definition: {
+                    ...SENTRY_ISSUES_EXPLORE,
+                    dimensions: [
+                        {
+                            name: 'url',
+                            apiName: 'properties.$current_url',
+                            column: 'properties_current_url',
+                            label: 'URL',
+                            type: DimensionType.STRING,
+                            filterOperators: [],
+                        },
+                        {
+                            name: 'channel',
+                            apiName: 'sessionDefaultChannelGroup',
+                            label: 'Channel',
+                            type: DimensionType.STRING,
+                            filterOperators: [],
+                        },
+                    ],
+                    metrics: [],
+                },
+                declaredNames: new Set(),
+                edits: {},
+                usageByFieldName: {},
+            }).map(({ name, column }) => [name, column]),
+        );
+        expect(columns).toEqual({
+            url: 'properties_current_url',
+            channel: 'session_default_channel_group',
+        });
     });
 });
 

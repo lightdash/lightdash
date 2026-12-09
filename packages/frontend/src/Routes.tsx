@@ -14,6 +14,7 @@ import UserCompletionModal from './components/UserCompletionModal';
 import LegacyAppPreviewRedirect from './features/apps/LegacyAppPreviewRedirect';
 import LegacyChartTypesRedirect from './features/chartTypes/LegacyChartTypesRedirect';
 import { loadLazyRouteDefault } from './features/chunkErrorHandler';
+import { DemoProjectPicker } from './features/demoMode/DemoProjectPicker';
 import { MetricCatalogView } from './features/metricsCatalog/types';
 import { TrackPage } from './providers/Tracking/TrackingProvider';
 import { PageName } from './types/Events';
@@ -830,6 +831,7 @@ const APP_ROUTES: RouteObject[] = [
         path: '/projects',
         element: (
             <AppRoute>
+                <DemoProjectPicker />
                 <Outlet />
             </AppRoute>
         ),

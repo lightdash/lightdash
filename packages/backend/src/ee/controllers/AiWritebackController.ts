@@ -33,7 +33,7 @@ import {
 import express from 'express';
 import { z } from 'zod';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -77,7 +77,7 @@ export class AiWritebackController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiWritebackController.runAiWriteback'),
+        requireOperationAccess('AiWritebackController.runAiWriteback'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/')

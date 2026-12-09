@@ -39,6 +39,9 @@ import {
     type ApiLiveSourceAsCodeListResponse,
     type ApiLiveSourceAsCodeUpsertRequest,
     type ApiLiveSourceAsCodeUpsertResponse,
+    type ApiLiveSourceModelAsCodeUpsertRequest,
+    type ApiLiveSourceModelAsCodeUpsertResponse,
+    type ApiLiveSourceModelsAsCodeResponse,
     type ApiScheduledDeliveryAsCodeListResponse,
     type ApiScheduledDeliveryAsCodeUpsertResponse,
     type ApiSpaceAsCodeListResponse,
@@ -85,7 +88,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { BaseController } from './baseController';
 import {
     CODE_READ_MIDDLEWARES,
@@ -126,6 +129,9 @@ type ExternalConnectionCoder = {
         secret?: string,
         force?: boolean,
     ): Promise<ApiExternalConnectionAsCodeUpsertResponse['results']>;
+};
+
+type LiveSourceCoder = {
     downloadLiveSources(
         account: RegisteredAccount,
         projectUuid: string,
@@ -139,6 +145,19 @@ type ExternalConnectionCoder = {
         liveSource: LiveSourceAsCode,
         force?: boolean,
     ): Promise<ApiLiveSourceAsCodeUpsertResponse['results']>;
+    downloadLiveSourceModels(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+    ): Promise<ApiLiveSourceModelsAsCodeResponse['results']>;
+    upsertLiveSourceModel(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+        model: string,
+        yaml: string,
+        baseVersion?: number,
+    ): Promise<ApiLiveSourceModelAsCodeUpsertResponse['results']>;
 };
 
 type HomepageCoder = {
@@ -468,7 +487,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.rebaseContentDraft'),
+        requireOperationAccess('ProjectCoderController.rebaseContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/rebase')
@@ -543,7 +562,7 @@ export class ProjectCoderController extends BaseController {
     @Tags('Projects')
     @Middlewares([
         ...CODE_WRITE_MIDDLEWARES,
-        requireOAuthScopeOperation('ProjectCoderController.reopenContentDraft'),
+        requireOperationAccess('ProjectCoderController.reopenContentDraft'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/code/drafts/{draftUuid}/reopen')
@@ -559,6 +578,31 @@ export class ProjectCoderController extends BaseController {
             .getContentAsCodeWritebackService()
             .reopenDraft(toSessionUser(req.account), projectUuid, draftUuid);
         return codeSuccess(toDraftSummary(draft));
+    }
+
+    /**
+     * Discard the caller's dismissed drafts for the same content
+     * @summary Discard content draft
+     */
+    @Tags('Projects')
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        requireOperationAccess('ProjectCoderController.discardContentDraft'),
+    ])
+    @SuccessResponse('200', 'Success')
+    @Post('/code/drafts/{draftUuid}/discard')
+    @OperationId('discardContentDraft')
+    async discardContentDraft(
+        @Path() projectUuid: string,
+        @Path() draftUuid: string,
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        await this.services
+            .getContentAsCodeWritebackService()
+            .discardDraft(toSessionUser(req.account), projectUuid, draftUuid);
+        return { status: 'ok', results: undefined };
     }
 
     /**
@@ -987,8 +1031,33 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .downloadLiveSources(req.account, projectUuid, slugs, offset),
+        );
+    }
+
+    /**
+     * Get a live source's model files, one per explore in use: the YAML
+     * saved for it, or the generated YAML while nothing is saved.
+     * Enterprise only; requires the manage LiveSource permission.
+     * @summary List a live source's model files as code
+     */
+    @Tags('Projects')
+    @Middlewares(CODE_READ_MIDDLEWARES)
+    @SuccessResponse('200', 'Success')
+    @Get('/code/liveSources/{slug}/models')
+    @OperationId('getCodeLiveSourceModels')
+    async getLiveSourceModelsAsCode(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() slug: string,
+    ): Promise<ApiLiveSourceModelsAsCodeResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return codeSuccess(
+            await this.services
+                .getLiveSourceCoderService<LiveSourceCoder>()
+                .downloadLiveSourceModels(req.account, projectUuid, slug),
         );
     }
 
@@ -1420,13 +1489,48 @@ export class ProjectCoderController extends BaseController {
         this.setStatus(200);
         return codeSuccess(
             await this.services
-                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .getLiveSourceCoderService<LiveSourceCoder>()
                 .upsertLiveSource(
                     req.account,
                     projectUuid,
                     slug,
                     body.liveSource,
                     force,
+                ),
+        );
+    }
+
+    /**
+     * Store one model file of a live source, checked against its catalog
+     * and recorded in its history as code. A file that matches the current
+     * one changes nothing, so there is no force. Enterprise only; requires the manage LiveSource
+     * permission.
+     * @summary Upsert a live source's model file as code
+     */
+    @Tags('Projects')
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
+    @SuccessResponse('200', 'Success')
+    @Post('/code/liveSources/{slug}/models/{model}')
+    @OperationId('upsertCodeLiveSourceModel')
+    async upsertLiveSourceModelAsCode(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() slug: string,
+        @Path() model: string,
+        @Body() body: ApiLiveSourceModelAsCodeUpsertRequest,
+    ): Promise<ApiLiveSourceModelAsCodeUpsertResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return codeSuccess(
+            await this.services
+                .getLiveSourceCoderService<LiveSourceCoder>()
+                .upsertLiveSourceModel(
+                    req.account,
+                    projectUuid,
+                    slug,
+                    model,
+                    body.yaml,
+                    body.baseVersion,
                 ),
         );
     }

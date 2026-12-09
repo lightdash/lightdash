@@ -5,10 +5,10 @@ import { useLocalStorage } from 'react-use';
 import { useChartTypesEnabled } from '../../../../../features/chartTypes/hooks/useChartTypesEnabled';
 import { useDataAppVisualizations } from '../../../../../features/chartTypes/hooks/useDataAppVisualizations';
 import { useRegistryChartTypes } from '../../../../../features/chartTypes/hooks/useRegistryChartTypes';
-import { useExternalConnections } from '../../../../../features/externalConnections/hooks/useExternalConnections';
-import { useLiveSourcesAvailability } from '../../../../../features/externalConnections/hooks/useLiveSourcesAvailability';
-import { useEnabledLiveSources } from '../../../../../features/externalConnections/liveSources/enabledLiveSources';
 import { useExternalSources } from '../../../../../features/externalSources/hooks/useExternalSources';
+import { useEnabledLiveSources } from '../../../../../features/liveSources/enabledLiveSources';
+import { useLiveSources } from '../../../../../features/liveSources/hooks/useLiveSources';
+import { useLiveSourcesAvailability } from '../../../../../features/liveSources/hooks/useLiveSourcesAvailability';
 import { getSemanticStudioUrl } from '../../../../../features/semanticStudio/urls';
 import { useOrganizationBrand } from '../../../../../hooks/organization/useOrganizationBrand';
 import { useInfiniteContent } from '../../../../../hooks/useContent';
@@ -42,7 +42,7 @@ export const useSetupGuide = (
     // These hooks take no enabled option; an undefined project keeps them idle
     const gatedProjectUuid =
         isEligible && health.data?.license?.valid ? projectUuid : undefined;
-    const connections = useExternalConnections(
+    const connections = useLiveSources(
         liveSources.isAvailable ? gatedProjectUuid : undefined,
     );
     const sources = useExternalSources(gatedProjectUuid);
@@ -97,9 +97,7 @@ export const useSetupGuide = (
     const semanticExplores = (explores.data ?? []).filter(
         isSemanticLayerExplore,
     );
-    const liveConnections = (connections.data ?? []).filter(
-        ({ kind }) => kind === 'live_source',
-    );
+    const liveConnections = connections.data ?? [];
     const semanticStudioUrl = getSemanticStudioUrl(projectUuid, { ref: null });
     const sections = buildSetupGuide({
         projectUuid,

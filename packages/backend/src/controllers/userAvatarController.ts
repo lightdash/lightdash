@@ -20,7 +20,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -58,7 +58,7 @@ export class UserAvatarController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserAvatarController.updateMyAvatar'),
+        requireOperationAccess('UserAvatarController.updateMyAvatar'),
     ])
     @SuccessResponse('200', 'Success')
     @Put('/')
@@ -92,7 +92,7 @@ export class UserAvatarController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('UserAvatarController.deleteMyAvatar'),
+        requireOperationAccess('UserAvatarController.deleteMyAvatar'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/')
@@ -118,7 +118,7 @@ export class UsersAvatarController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UsersAvatarController.getUserAvatar'),
+        requireOperationAccess('UsersAvatarController.getUserAvatar'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{userUuid}/avatar/{contentHash}')

@@ -18,7 +18,7 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -42,9 +42,7 @@ export class AiAgentScopedSkillController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentScopedSkillController.listAgentSkills',
-        ),
+        requireOperationAccess('AiAgentScopedSkillController.listAgentSkills'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')

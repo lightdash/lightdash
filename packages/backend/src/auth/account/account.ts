@@ -32,9 +32,9 @@ import {
     UserAccessControls,
 } from '@lightdash/common';
 import {
-    createOAuthScopedAbility,
-    OAuthScopePolicy,
-} from '../oauthScopes/scopedAbility';
+    AccessLimitPolicy,
+    limitAbility,
+} from '../operationAccess/accessLimit';
 
 /**
  * Creates an ID for the external user. We prefix the ID to prevent hijacking a real user ID.
@@ -383,15 +383,16 @@ export const fromOauth = (
         scope?: string[];
         client: { id: string };
     },
-    scopePolicy: OAuthScopePolicy | null = null,
+    limitPolicy: AccessLimitPolicy | null = null,
     agentConnectionGrant: OAuthAgentConnectionGrant | null = null,
 ): OauthAccount => {
     const [organization, user] = extractOrganizationFromUser(sessionUser);
     const ability =
-        scopePolicy === null
+        limitPolicy === null
             ? user.ability
-            : createOAuthScopedAbility(user.ability, {
-                  ...scopePolicy,
+            : limitAbility(user.ability, {
+                  ...limitPolicy,
+                  credential: 'oauth',
                   clientId: token.client.id,
                   scopes: token.scope ?? [],
                   user: {
@@ -413,7 +414,7 @@ export const fromOauth = (
             ...user,
             ability,
             abilityRules:
-                scopePolicy === null ? user.abilityRules : ability.rules,
+                limitPolicy === null ? user.abilityRules : ability.rules,
             type: 'registered',
             id: user.userUuid,
         },

@@ -19,6 +19,7 @@ import {
     CustomDimensionType,
     CustomFormatType,
     CustomSqlQueryForbiddenError,
+    DashboardTileTypes,
     DatabricksAuthenticationType,
     DatabricksTokenError,
     DateGranularity,
@@ -266,6 +267,7 @@ import { CatalogService } from '../CatalogService/CatalogService';
 import { DeployService } from '../DeployService';
 import { PermissionsService } from '../PermissionsService/PermissionsService';
 import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
+import { buildFixtureExplores } from '../QuerySourceService/live/liveExplores.fixtures';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { UserService } from '../UserService';
 import { buildAiServiceAccountCredentials } from '../WarehouseClientFactory/aiServiceAccountCredentialResolvers';
@@ -376,6 +378,9 @@ vi.mock('worker_threads', async () => {
 });
 
 vi.mock('@lightdash/warehouses', async (importOriginal) => ({
+    assertDucklakeEnabled: (
+        await importOriginal<typeof import('@lightdash/warehouses')>()
+    ).assertDucklakeEnabled,
     canConnectToPostgresDatabaseName: (
         await importOriginal<typeof import('@lightdash/warehouses')>()
     ).canConnectToPostgresDatabaseName,
@@ -1217,6 +1222,121 @@ describe('ProjectService', () => {
             );
         },
     );
+
+    describe('live source explores never run as warehouse SQL', () => {
+        const liveExplore = {
+            ...validExplore,
+            type: ExploreType.API_SOURCE,
+            label: 'Charges',
+        };
+        const setup = () => {
+            const configured = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            );
+            const withWarehouseClient = vi.spyOn(
+                configured.warehouseClientFactory,
+                'withWarehouseClient',
+            );
+            return { configured, withWarehouseClient };
+        };
+
+        it('refuses a legacy metric query', async () => {
+            const { configured, withWarehouseClient } = setup();
+            await expect(
+                configured.runMetricQuery({
+                    account,
+                    projectUuid,
+                    metricQuery: metricQueryMock,
+                    exploreName: liveExplore.name,
+                    explore: liveExplore,
+                    csvLimit: undefined,
+                    context: QueryExecutionContext.EXPLORE,
+                    queryTags: {},
+                    chartUuid: undefined,
+                }),
+            ).rejects.toThrow(
+                new ParameterError(
+                    '"Charges" is a live source; its queries run on its integration, not as SQL.',
+                ),
+            );
+            expect(withWarehouseClient).not.toHaveBeenCalled();
+        });
+
+        it('refuses a legacy field value search', async () => {
+            const { configured, withWarehouseClient } = setup();
+            vi.spyOn(
+                configured,
+                '_getFieldValuesMetricQuery',
+            ).mockResolvedValue({
+                metricQuery: metricQueryMock,
+                explore: liveExplore,
+                field: Object.values(
+                    liveExplore.tables[liveExplore.baseTable].dimensions,
+                )[0],
+                labelFieldId: undefined,
+                staticResults: undefined,
+            } as never);
+            await expect(
+                configured.searchFieldUniqueValues(
+                    fromSession({
+                        ...user,
+                        organizationUuid: projectSummary.organizationUuid,
+                    }),
+                    projectUuid,
+                    'a',
+                    'a_dim1',
+                    'test',
+                    10,
+                    undefined,
+                    false,
+                ),
+            ).rejects.toThrow(ParameterError);
+            expect(withWarehouseClient).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('getLiveSqlTables', () => {
+        test('refuses a user who cannot use the SQL runner', async () => {
+            const findExplores = vi.spyOn(service, 'findExplores');
+            await expect(
+                service.getLiveSqlTables(viewerAccount, projectUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(findExplores).not.toHaveBeenCalled();
+            findExplores.mockRestore();
+        });
+
+        test('lists only the live explores the user may read', async () => {
+            const [performance] = await buildFixtureExplores('Search Console');
+            (
+                projectModel.getAllExploreSummaries as import('vitest').Mock
+            ).mockImplementationOnce(async () => [
+                {
+                    name: performance.name,
+                    apiSourceIntegration: 'search_console',
+                },
+                { name: 'denied_live', apiSourceIntegration: 'search_console' },
+                { name: 'orders' },
+            ]);
+            // User attributes deny `denied_live`, which findExplores omits
+            const findExplores = vi
+                .spyOn(service, 'findExplores')
+                .mockResolvedValueOnce({ [performance.name]: performance });
+
+            const tables = await service.getLiveSqlTables(
+                developerAccount,
+                projectUuid,
+            );
+
+            expect(findExplores).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    exploreNames: [performance.name, 'denied_live'],
+                    omitDeniedExplores: true,
+                }),
+            );
+            expect(tables.map(({ name }) => name)).toEqual([performance.name]);
+            findExplores.mockRestore();
+        });
+    });
 
     describe('synchronous AI slot cache isolation', () => {
         test.each([
@@ -5800,6 +5920,111 @@ describe('ProjectService', () => {
             ).rejects.toThrow(
                 'Analytics connections can only be provisioned internally',
             );
+            expect(
+                projectModel.getWarehouseClientFromCredentials,
+            ).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('BigQuery application default credentials', () => {
+        const warehouseConnection = {
+            type: WarehouseTypes.BIGQUERY as const,
+            authenticationType: BigqueryAuthenticationType.ADC,
+            keyfileContents: {},
+            project: 'any-project',
+            dataset: 'any_dataset',
+            location: undefined,
+            timeoutSeconds: undefined,
+            priority: undefined,
+            retries: undefined,
+            maximumBytesBilled: undefined,
+            accessUrl: 'https://bigquery.example.test',
+        };
+        const creationUser: SessionUser = {
+            ...user,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'Project', action: ['view', 'create'] },
+            ]),
+            organizationUuid: projectWithSensitiveFields.organizationUuid,
+            organizationName: 'Organization',
+            organizationCreatedAt: new Date(),
+        };
+        const createProjectData = {
+            name: 'ADC project',
+            type: ProjectType.DEFAULT,
+            dbtConnection: { type: DbtProjectType.NONE as const },
+            dbtVersion: projectWithSensitiveFields.dbtVersion,
+            warehouseConnection,
+        };
+        const adcDisabledError =
+            'Bigquery ADC authentication is not enabled in the configuration';
+
+        beforeEach(() => {
+            vi.clearAllMocks();
+        });
+
+        test('rejects unsaved connection tests before building a client', async () => {
+            await expect(
+                service.testWarehouseConnection(
+                    developerAccount as RegisteredAccount,
+                    projectUuid,
+                    warehouseConnection,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(
+                projectModel.getWarehouseClientFromCredentials,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects scheduled creation before creating a job', async () => {
+            await expect(
+                service.scheduleCreate(
+                    creationUser,
+                    createProjectData,
+                    RequestMethod.WEB_APP,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(jobModel.create).not.toHaveBeenCalled();
+            expect(
+                schedulerClient.createProjectWithCompile,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects creation without compile before persistence', async () => {
+            await expect(
+                service.createWithoutCompile(
+                    creationUser,
+                    createProjectData,
+                    RequestMethod.WEB_APP,
+                ),
+            ).rejects.toThrow(adcDisabledError);
+            expect(
+                projectModel.createWithOptionalCredentials,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('rejects extra connection writes', () => {
+            expect(() =>
+                service.assertCanWriteWarehouseConnection(
+                    developerAccount,
+                    {
+                        organizationUuid:
+                            projectWithSensitiveFields.organizationUuid,
+                        provisioningSource: null,
+                    },
+                    { warehouseConnection },
+                ),
+            ).toThrow(adcDisabledError);
+        });
+
+        test('rejects tests of extra connections before building a client', async () => {
+            await expect(
+                service.testWarehouseConnectionCredentialsForSave(
+                    developerAccount as RegisteredAccount,
+                    projectWithSensitiveFields.organizationUuid,
+                    warehouseConnection,
+                ),
+            ).rejects.toThrow(adcDisabledError);
             expect(
                 projectModel.getWarehouseClientFromCredentials,
             ).not.toHaveBeenCalled();
@@ -21592,6 +21817,120 @@ describe('dashboard available filters', () => {
             'tile-plain': [0],
         });
     });
+
+    describe('tiles from another project', () => {
+        const orgViewerAccount = {
+            ...account,
+            user: {
+                ...account.user,
+                ability: new Ability<PossibleAbilities>([
+                    {
+                        subject: 'Project',
+                        action: 'view',
+                        conditions: {
+                            organizationUuid:
+                                account.organization.organizationUuid,
+                        },
+                    },
+                    {
+                        subject: 'SavedChart',
+                        action: 'view',
+                        conditions: {
+                            organizationUuid:
+                                account.organization.organizationUuid,
+                        },
+                    },
+                ]),
+            },
+        } as typeof account;
+        const foreignChart = {
+            uuid: 'foreign-chart',
+            name: 'Foreign chart',
+            tableName: validExplore.name,
+            exploreNames: [validExplore.name],
+            projectUuid: 'foreign-project',
+            spaceUuid: 'foreign-space',
+            dashboardUuid: null,
+            mergeSources: null,
+            customSqlDimensions: [],
+        };
+        beforeEach(() => {
+            vi.mocked(projectModel.findExploresFromCache).mockClear();
+        });
+        const getService = () =>
+            getMockedProjectService(lightdashConfigWithGoogleOAuthMock, {
+                spacePermissionService: {
+                    resolveAccessBatch: vi.fn().mockResolvedValue([
+                        {
+                            target: {
+                                type: 'chart',
+                                chartUuid: foreignChart.uuid,
+                            },
+                            context: {
+                                organizationUuid: 'foreign-organization',
+                                projectUuid: foreignChart.projectUuid,
+                                inheritsFromOrgOrProject: true,
+                                access: [],
+                            },
+                        },
+                    ]),
+                } as unknown as SpacePermissionService,
+            });
+
+        test('rejects a foreign saved chart sent with an authorized composer tile', async () => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce([
+                foreignChart,
+            ]);
+            const service = getService();
+
+            await expect(
+                service.getAvailableFiltersForSavedQueries(
+                    orgViewerAccount,
+                    [
+                        {
+                            savedChartUuid: foreignChart.uuid,
+                            tileUuid: 'foreign-tile',
+                        },
+                        {
+                            tileType: DashboardTileTypes.COMPOSER_CHART,
+                            composerChartUuid: 'composer-chart',
+                            tileUuid: 'composer-tile',
+                        },
+                    ],
+                    [
+                        {
+                            uuid: 'composer-chart',
+                            projectUuid: projectSummary.projectUuid,
+                            exploreNames: [validExplore.name],
+                        },
+                    ],
+                ),
+            ).rejects.toThrow(ParameterError);
+            expect(projectModel.findExploresFromCache).not.toHaveBeenCalled();
+        });
+
+        test("checks explore access against the chart project's own organization", async () => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce([
+                foreignChart,
+            ]);
+            projectModel.getSummary.mockResolvedValueOnce({
+                ...projectSummary,
+                projectUuid: foreignChart.projectUuid,
+                organizationUuid: 'foreign-organization',
+            });
+            const service = getService();
+
+            await expect(
+                service.getAvailableFiltersForSavedQueries(orgViewerAccount, [
+                    {
+                        savedChartUuid: foreignChart.uuid,
+                        tileUuid: 'foreign-tile',
+                    },
+                ]),
+            ).rejects.toThrow(ForbiddenError);
+            expect(projectModel.findExploresFromCache).not.toHaveBeenCalled();
+        });
+    });
 });
 
 describe('dashboard available filters hidden fields', () => {
@@ -24783,6 +25122,10 @@ describe('compile adapter connection credentials', () => {
         const realWarehouses = await vi.importActual<
             typeof import('@lightdash/warehouses')
         >('@lightdash/warehouses');
+        vi.spyOn(
+            realWarehouses.ducklakeKillSwitch,
+            'assertEnabled',
+        ).mockImplementation(() => undefined);
         vi.spyOn(
             projectModel as unknown as ProjectModel,
             'getWarehouseClientFromCredentials',

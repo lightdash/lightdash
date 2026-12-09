@@ -49,12 +49,43 @@ notifyManager.setNotifyFunction((callback) => {
     callback();
 });
 
-// Libraries (e.g. Mantine focus trap) schedule 0ms timers on
-// mount/unmount that touch `document`; flush them before jsdom teardown.
+// `window.setTimeout` is Node's, so env teardown doesn't clear its timers.
+type Timer = ReturnType<typeof setTimeout>;
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const pendingTimers = new Set<Timer>();
+globalThis.setTimeout = Object.assign(
+    (
+        callback: (...args: unknown[]) => void,
+        ms?: number,
+        ...args: unknown[]
+    ) => {
+        const timer = realSetTimeout(
+            (...callbackArgs: unknown[]) => {
+                pendingTimers.delete(timer);
+                callback(...callbackArgs);
+            },
+            ms,
+            ...args,
+        );
+        pendingTimers.add(timer);
+        return timer;
+    },
+    realSetTimeout,
+) as typeof setTimeout;
+globalThis.clearTimeout = ((timer) => {
+    if (timer) pendingTimers.delete(timer as Timer);
+    realClearTimeout(timer);
+}) as typeof clearTimeout;
+
+// Flush 0ms timers that touch `document` (e.g. Mantine focus trap), then
+// cancel longer ones (e.g. virtualizer scroll debounce) before teardown.
 afterAll(async () => {
     await new Promise((resolve) => {
-        setTimeout(resolve, 0);
+        realSetTimeout(resolve, 0);
     });
+    pendingTimers.forEach((timer) => realClearTimeout(timer));
+    pendingTimers.clear();
 });
 
 beforeEach(() => {

@@ -16,7 +16,11 @@ import {
     SALESFORCE_NUMBER_FILTERS,
     SALESFORCE_TEXT_FILTERS,
 } from './catalog';
-import { compileSalesforceQuery } from './compile';
+import {
+    compileSalesforceQuery,
+    getSalesforceTotalField,
+    salesforceExpresses,
+} from './compile';
 import { runSalesforceQuery } from './run';
 import { salesforceRequestSchema, type SalesforceRequest } from './soql';
 
@@ -25,14 +29,20 @@ export const salesforceQuery: LiveQuery<
     SalesforceRequest
 > = {
     request: salesforceRequestSchema,
-    compile: ({ explore, metricQuery, now }) =>
+    compile: ({ explore, metricQuery, now, listsRecords }) =>
         compileSalesforceQuery({
             explore,
             metricQuery,
             today: getIsoDateInTimeZone(now, 'UTC'),
+            listsRecords,
         }),
     run: runSalesforceQuery,
     toError: toSalesforceError,
+    // SOQL answers what it can say; the local step computes the rest
+    totalsRecords: {
+        expresses: salesforceExpresses,
+        reads: getSalesforceTotalField,
+    },
     // SOQL takes any AND/OR tree in WHERE and HAVING. Dates group by UTC
     // calendar periods.
     capabilities: {
@@ -87,5 +97,16 @@ export const salesforceQuery: LiveQuery<
             },
         ],
         note: "The org's daily API allowance is shared with its other apps.",
+    },
+    // SOQL's: `=` and LIKE ignore case, so Salesforce explores declare
+    // case-insensitive filters; NULLs sort first, so the compile writes
+    // NULLS LAST; there is no division and no week grain
+    semantics: {
+        stringEquality: 'case_insensitive',
+        divisionByZero: null,
+        integerDivision: null,
+        countDistinct: 'exact',
+        weekStart: null,
+        nullOrder: { ascending: 'first', descending: 'first' },
     },
 };

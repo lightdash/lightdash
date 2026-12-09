@@ -48,6 +48,9 @@ export default function mockHealthResponse(
         headway: {
             enabled: false,
         },
+        demo: {
+            projectPickerProjectUuids: [],
+        },
         siteUrl: 'http://localhost:3000',
         staticIp: '',
         signupUrl: undefined,

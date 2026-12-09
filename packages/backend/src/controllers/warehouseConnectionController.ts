@@ -30,7 +30,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -209,7 +209,7 @@ export class WarehouseConnectionController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'WarehouseConnectionController.updateWarehouseConnectionUserCredentials',
         ),
     ])

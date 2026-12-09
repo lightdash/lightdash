@@ -2723,22 +2723,44 @@ describe('GoogleDriveClient', () => {
                 );
         });
 
-        test('writes into an existing tab whose name differs only in case', async () => {
+        test('writes and formats dates in an existing tab whose name differs only in case', async () => {
             const fake = new GoogleSheetsFake([
+                { title: 'Summary' },
                 { title: 'revenue', rows: makeRows(10, 'old') },
             ]);
             useFake(fake);
-            const rows = makeRows(20);
+            const rows = [['Order date'], [45000]];
+            const { sheetId } = fake.sheet('revenue');
+            const numberFormat = {
+                type: 'DATE',
+                pattern: 'yyyy-mm-dd',
+            } as const;
 
             await makeClient().appendCsvToSheet(
                 'refresh-token',
                 'file-id',
                 rows,
                 'Revenue',
+                [{ columnIndex: 0, numberFormat, rowCount: 1, startRow: 2 }],
             );
 
-            expect(fake.sheets.map((s) => s.title)).toEqual(['revenue']);
+            expect(fake.sheets.map((s) => s.title)).toEqual([
+                'Summary',
+                'revenue',
+            ]);
             expect(fake.tabValues('revenue')).toEqual(rows);
+            expect(fake.sheet('revenue').numberFormats).toEqual([
+                {
+                    range: {
+                        sheetId,
+                        startRowIndex: 1,
+                        endRowIndex: 2,
+                        startColumnIndex: 0,
+                        endColumnIndex: 1,
+                    },
+                    numberFormat,
+                },
+            ]);
         });
 
         test('writes to the first visible tab when no tab name is set', async () => {

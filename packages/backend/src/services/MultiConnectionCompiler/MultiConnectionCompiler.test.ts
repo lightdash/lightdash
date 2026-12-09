@@ -19,6 +19,7 @@ import {
 } from '@lightdash/common';
 import {
     DuckdbWarehouseClient,
+    ducklakeKillSwitch,
     ListedDatabasesPostgresWarehouseClient,
     SshTunnel,
     warehouseClientFromCredentials,
@@ -638,6 +639,12 @@ describe('Snowflake extra compile credentials', () => {
 });
 
 describe('DuckLake extra compile credentials', () => {
+    beforeEach(() => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
+    });
+
     afterEach(() => vi.restoreAllMocks());
 
     it('passes original DuckLake credentials to an extra source manifest fetch', async () => {
@@ -657,7 +664,15 @@ describe('DuckLake extra compile credentials', () => {
         };
         const projectModel = {
             getWarehouseClientFromCredentials: vi.fn(
-                warehouseClientFromCredentials,
+                (
+                    ...[warehouseCredentials, options]: Parameters<
+                        typeof warehouseClientFromCredentials
+                    >
+                ) =>
+                    warehouseClientFromCredentials(warehouseCredentials, {
+                        ...options,
+                        allowDucklakeServerFiles: true,
+                    }),
             ),
         };
         const factory = new WarehouseClientFactory({

@@ -28,12 +28,12 @@ import MantineModal from '../../components/common/MantineModal';
 import {
     useLiveSourceFields,
     useUpdateLiveSourceExplores,
-} from '../externalConnections/hooks/useLiveSourceFields';
+} from '../liveSources/hooks/useLiveSourceFields';
 import {
     EditableSettingsCard,
     SettingsRow,
-} from '../externalConnections/liveSources/LiveSourceSettingsRows';
-import { LiveSourceSwitchOffModal } from '../externalConnections/liveSources/LiveSourceSwitchOffModal';
+} from '../liveSources/LiveSourceSettingsRows';
+import { LiveSourceSwitchOffModal } from '../liveSources/LiveSourceSwitchOffModal';
 import { summaryOf } from './model';
 
 type LiveSourceParams = { projectUuid: string; connectionUuid: string };

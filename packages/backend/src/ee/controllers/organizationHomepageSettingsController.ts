@@ -18,7 +18,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -38,7 +38,7 @@ export class OrganizationHomepageSettingsController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrganizationHomepageSettingsController.getSettings',
         ),
     ])

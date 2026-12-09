@@ -8,7 +8,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { buildAccount } from '../../auth/account/account.mock';
-import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
+import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import {
     agentExecutionContext,
@@ -65,18 +65,16 @@ describe.each(['restricted', 'admission', 'people-only'] as const)(
             const f = setup();
             if (actor === 'oauth') f.context.oauth = true;
             if (actor === 'scoped-ability')
-                f.context.ability = createOAuthScopedAbility(
-                    f.context.ability,
-                    {
-                        mode: 'log',
-                        scopes: ['read', 'write'],
-                        clientId: 'agent',
-                        getRequest: () => ({
-                            method: null,
-                            routeTemplate: null,
-                        }),
-                    },
-                );
+                f.context.ability = limitAbility(f.context.ability, {
+                    credential: 'oauth',
+                    mode: 'log',
+                    scopes: ['read', 'write'],
+                    clientId: 'agent',
+                    getRequest: () => ({
+                        method: null,
+                        routeTemplate: null,
+                    }),
+                });
             const mutate = () => assertHumanAgentPolicyMutation(f.context);
             const result =
                 actor === 'agent' || actor === 'agent-connection'

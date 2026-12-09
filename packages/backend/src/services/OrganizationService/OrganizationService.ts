@@ -54,6 +54,7 @@ import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../../models/RolesModel';
 import { UserModel } from '../../models/UserModel';
 import { wrapSentryTransaction } from '../../utils';
+import { canCreateFirstOrganization } from '../../utils/firstOrganizationAdmin';
 import {
     getOrganizationSystemRoleScopes,
     validateOrganizationScopesCanBeGranted,
@@ -716,10 +717,22 @@ export class OrganizationService extends BaseService {
         user: SessionUser,
         data: CreateOrganization,
     ): Promise<void> {
-        if (
+        if (!(await this.organizationModel.hasOrgs())) {
+            const mustVerifyEmail =
+                this.lightdashConfig.auth.firstAdminEmail !== undefined &&
+                this.lightdashConfig.smtp !== undefined &&
+                user.isEmailVerified !== true;
+            if (
+                !canCreateFirstOrganization(this.lightdashConfig, user.email) ||
+                mustVerifyEmail
+            ) {
+                throw new ForbiddenError(
+                    'Only the administrator this instance was set up for can create its organization. Ask an existing admin for an invite link.',
+                );
+            }
+        } else if (
             !this.lightdashConfig.allowMultiOrgs &&
-            (await this.userModel.hasUsers()) &&
-            (await this.organizationModel.hasOrgs())
+            (await this.userModel.hasUsers())
         ) {
             throw new ForbiddenError(
                 'Cannot register user in a new organization. Ask an existing admin for an invite link.',

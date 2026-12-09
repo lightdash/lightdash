@@ -41,6 +41,7 @@ import * as ipaddr from 'ipaddr.js';
 import { type ClientAuthMethod } from 'openid-client';
 import { z } from 'zod';
 import { type S3AuthMode } from '../clients/Aws/S3BaseClient';
+import { MAX_TRUSTED_PROXY_HOPS } from '../utils/clientAddress';
 import { type AllowedPrivateHostCidrs } from '../utils/secureFetch/secureFetch';
 import { VERSION } from '../version';
 import {
@@ -113,6 +114,17 @@ export const getIntegerFromEnvironmentVariable = (
     return parsed;
 };
 
+const getTrustProxyHops = (): number | undefined => {
+    const hops = getIntegerFromEnvironmentVariable('TRUST_PROXY_HOPS');
+    if (hops === undefined) return undefined;
+    if (hops < 1 || hops > MAX_TRUSTED_PROXY_HOPS) {
+        throw new ParseError(
+            `TRUST_PROXY_HOPS must be between 1 and ${MAX_TRUSTED_PROXY_HOPS} but TRUST_PROXY_HOPS=${hops}`,
+        );
+    }
+    return hops;
+};
+
 // Timers above 2^31-1 ms fire immediately in Node.
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -129,6 +141,12 @@ export const getPositiveIntegerFromEnvironmentVariable = (
     }
     return value;
 };
+
+// One capture attempt: page load (150s) + grid, ready and capture waits (up to
+// the screenshot timeout each), floored at 15 minutes.
+const getDefaultCaptureSessionMaxAgeMs = (
+    screenshotTimeoutMs: number,
+): number => Math.max(15 * 60_000, 150_000 + 3 * (screenshotTimeoutMs || 0));
 
 const getNonNegativeIntegerFromEnvironmentVariable = (
     name: string,
@@ -1697,11 +1715,17 @@ export type LightdashConfig = {
     };
     cookiesMaxAgeHours?: number;
     trustProxy: boolean;
+    // Proxies in front of Lightdash that append to X-Forwarded-For, counting the one that connects to it.
+    trustProxyHops?: number;
     databaseConnectionUri?: string;
     smtp: SmtpConfig | undefined;
     postmark: PostmarkConfig;
     rudder: RudderConfig;
     mode: LightdashMode;
+    demo: {
+        /** Projects the demo's project picker offers, in display order */
+        projectPickerProjectUuids: string[];
+    };
     mobile: HealthState['mobile'];
     mobilePushNotifications: MobilePushNotificationsConfig;
     mobileAppAssociation: MobileAppAssociationConfig;
@@ -2088,6 +2112,10 @@ export type LightdashConfig = {
         garbageCollectionBatchSize: number;
     };
     warehouseClient: {
+        /** DuckLake may use a catalog file or data path on this server. */
+        allowDucklakeServerFiles: boolean;
+        /** DuckLake storage without stored keys may use this server's cloud identity. */
+        allowDucklakeAmbientCredentials: boolean;
         releaseSshTunnelOnScopeExit: boolean;
         resolveCompileCredentials: boolean;
         resolveDbtCloudPreviewCredentials: boolean;
@@ -2144,12 +2172,16 @@ export type HeadlessBrowserConfig = {
     internalLightdashHost: string;
     internalLightdashHostIgnoreHttpsErrors: boolean;
     browserEndpoint: string;
+    // Sent when connecting to the browser; carries its access token when one is set
+    connectHeaders: Record<string, string>;
     maxScreenshotRetries: number;
     retryBaseDelayMs: number;
     // How long to wait for page content (tiles/charts) to be ready before
     // screenshotting. The browser container's own session timeout (browserless
     // TIMEOUT env) must be >= this value or it becomes the binding limit.
     screenshotTimeoutMs: number;
+    // Fixed lifetime of a capture session; one is minted per capture attempt
+    captureSessionMaxAgeMs: number;
 };
 export type S3Config = {
     region: string;
@@ -2653,6 +2685,7 @@ type AuthDatabricksConfig = {
 
 export type AuthConfig = {
     disablePasswordAuthentication: boolean;
+    firstAdminEmail: string | undefined;
     mobileLogin: {
         enabled: boolean;
     };
@@ -3292,6 +3325,10 @@ export const parseConfig = (): LightdashConfig => {
     const browserEndpoint = useSecureBrowser
         ? `${browserProtocol}://${process.env.HEADLESS_BROWSER_HOST}`
         : `${browserProtocol}://${process.env.HEADLESS_BROWSER_HOST}:${process.env.HEADLESS_BROWSER_PORT}`;
+    const headlessScreenshotTimeoutMs = parseInt(
+        process.env.HEADLESS_BROWSER_SCREENSHOT_TIMEOUT_MS || '180000',
+        10,
+    );
 
     if (iframeEmbeddingEnabled && !secureCookies) {
         throw new ParameterError(
@@ -3589,6 +3626,7 @@ export const parseConfig = (): LightdashConfig => {
             'COOKIES_MAX_AGE_HOURS',
         ),
         trustProxy: process.env.TRUST_PROXY === 'true',
+        trustProxyHops: getTrustProxyHops(),
         database: {
             connectionUri: process.env.PGCONNECTIONURI,
             maxConnections:
@@ -3626,6 +3664,9 @@ export const parseConfig = (): LightdashConfig => {
             },
             disablePasswordAuthentication:
                 process.env.AUTH_DISABLE_PASSWORD_AUTHENTICATION === 'true',
+            firstAdminEmail:
+                process.env.AUTH_FIRST_ADMIN_EMAIL?.trim().toLowerCase() ||
+                undefined,
             enableGroupSync: process.env.AUTH_ENABLE_GROUP_SYNC === 'true',
             enableOidcLinking: process.env.AUTH_ENABLE_OIDC_LINKING === 'true',
             enableOidcToEmailLinking:
@@ -3769,6 +3810,11 @@ export const parseConfig = (): LightdashConfig => {
         },
         headway: {
             enabled: process.env.HEADWAY_ENABLED !== 'false',
+        },
+        demo: {
+            projectPickerProjectUuids: getArrayFromCommaSeparatedList(
+                'DEMO_PROJECT_PICKER_PROJECT_UUIDS',
+            ),
         },
         carto: {
             apiKey: process.env.CARTO_API_KEY?.trim() || null,
@@ -3928,17 +3974,24 @@ export const parseConfig = (): LightdashConfig => {
                 process.env.INTERNAL_LIGHTDASH_HOST_IGNORE_HTTPS_ERRORS ===
                 'true',
             browserEndpoint,
+            connectHeaders: process.env.HEADLESS_BROWSER_TOKEN
+                ? {
+                      Authorization: `Bearer ${process.env.HEADLESS_BROWSER_TOKEN}`,
+                  }
+                : {},
             maxScreenshotRetries: parseInt(
                 process.env.HEADLESS_BROWSER_MAX_SCREENSHOT_RETRIES || '5',
                 10,
             ),
-            screenshotTimeoutMs: parseInt(
-                process.env.HEADLESS_BROWSER_SCREENSHOT_TIMEOUT_MS || '180000',
-                10,
-            ),
+            screenshotTimeoutMs: headlessScreenshotTimeoutMs,
             retryBaseDelayMs: parseInt(
                 process.env.HEADLESS_BROWSER_RETRY_BASE_DELAY_MS || '3000',
                 10,
+            ),
+            captureSessionMaxAgeMs: getPositiveIntegerFromEnvironmentVariable(
+                'HEADLESS_BROWSER_CAPTURE_SESSION_MAX_AGE_MS',
+                getDefaultCaptureSessionMaxAgeMs(headlessScreenshotTimeoutMs),
+                24 * 60 * 60 * 1000,
             ),
         },
         s3: parseBaseS3Config(),
@@ -4376,6 +4429,10 @@ export const parseConfig = (): LightdashConfig => {
                 ) ?? 100,
         },
         warehouseClient: {
+            allowDucklakeServerFiles:
+                process.env.DUCKLAKE_SERVER_FILES_ENABLED === 'true',
+            allowDucklakeAmbientCredentials:
+                process.env.DUCKLAKE_AMBIENT_CREDENTIALS_ENABLED === 'true',
             releaseSshTunnelOnScopeExit:
                 process.env.SSH_TUNNEL_SCOPED_RELEASE_ENABLED !== 'false',
             resolveCompileCredentials:

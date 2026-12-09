@@ -845,6 +845,31 @@ type DemoBookCallEvent = {
     };
 };
 
+/** Public demo only: the project picker a visitor sees on first landing. */
+type DemoProjectPickerEvent =
+    | {
+          name: EventName.DEMO_PROJECT_PICKER_SHOWN;
+          properties: {
+              /** The cards shown, in display order */
+              projectUuids: string[];
+              path: string;
+          };
+      }
+    | {
+          name: EventName.DEMO_PROJECT_PICKER_CLICKED;
+          properties: {
+              projectUuid: string;
+              /** 1 for the first card */
+              position: number;
+              path: string;
+          };
+      }
+    | {
+          /** Closed without choosing a project */
+          name: EventName.DEMO_PROJECT_PICKER_CLOSED;
+          properties: { path: string };
+      };
+
 type ThemeToggledEvent = {
     name: EventName.THEME_TOGGLED;
     properties: {
@@ -1576,6 +1601,7 @@ export type EventData =
     | ChartTypeForkModalOpenedEvent
     | ThemeToggledEvent
     | DemoBookCallEvent
+    | DemoProjectPickerEvent
     | DashboardUiVersionToggledEvent
     | TableCalculationSaveEvent
     | FormulaTableCalculationAiGenerateClickedEvent

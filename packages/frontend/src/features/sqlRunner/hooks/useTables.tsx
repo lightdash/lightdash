@@ -65,10 +65,17 @@ export const useRefreshTables = ({
         () => refreshTables(lightdashApi, { projectUuid }),
         {
             onSuccess: async () => {
-                await queryClient.invalidateQueries([
-                    'sqlRunner',
-                    'tables',
-                    projectUuid,
+                await Promise.all([
+                    queryClient.invalidateQueries([
+                        'sqlRunner',
+                        'tables',
+                        projectUuid,
+                    ]),
+                    queryClient.invalidateQueries([
+                        'sqlRunner',
+                        'liveTables',
+                        projectUuid,
+                    ]),
                 ]);
             },
         },

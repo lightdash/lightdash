@@ -7,6 +7,7 @@ import {
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
+    formatVendorDetail,
     toLiveHttpError,
     withVendorDetail,
     type LiveHttpResponse,
@@ -50,7 +51,9 @@ export const toPostHogError = (
     { projectId }: PostHogSettings,
 ): Error => {
     const parsed = errorSchema.safeParse(response.body);
-    const detail = parsed.success ? parsed.data.detail : undefined;
+    const detail = parsed.success
+        ? formatVendorDetail({ message: parsed.data.detail }) || undefined
+        : undefined;
     switch (response.status) {
         case 400: {
             // Positions point into the wrapped query; shift them back to the caller's.

@@ -5,7 +5,7 @@ import {
     WarehouseQueryError,
 } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import { formatVendorDetail, type LiveHttpResponse } from '../../sdk';
 
 const errorSchema = z.object({
     message: z.string().optional(),
@@ -16,21 +16,20 @@ const errorSchema = z.object({
 
 const readMessage = (body: unknown) => {
     const parsed = errorSchema.safeParse(body);
-    if (!parsed.success) {
-        return typeof body === 'string' ? body.slice(0, 300) : '';
-    }
-    return (
-        [
-            parsed.data.message,
-            ...(parsed.data.errors ?? []).map((error) =>
-                typeof error === 'string' ? error : error.message,
-            ),
-        ]
-            .filter(Boolean)
-            .join(': ')
-            // Our sentence goes on after it
-            .replace(/[.!\s]+$/, '')
-    );
+    const message = parsed.success
+        ? [
+              parsed.data.message,
+              ...(parsed.data.errors ?? []).map((error) =>
+                  typeof error === 'string' ? error : error.message,
+              ),
+          ]
+              .filter(Boolean)
+              .join(': ')
+        : body;
+    return typeof message === 'string'
+        ? // Our sentence goes on after it
+          formatVendorDetail({ message }).replace(/[.!\s]+$/, '')
+        : '';
 };
 
 /** The token's role can't read this; a Refresh skips what it can't list. */

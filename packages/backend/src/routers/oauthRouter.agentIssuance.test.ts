@@ -9,7 +9,7 @@ import {
     collectOAuthRoutesFromSources,
     parseSource,
     sourceFiles,
-} from '../auth/oauthScopes/testing/routeInventory';
+} from '../auth/operationAccess/testing/routeInventory';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { RegisterRoutes } from '../generated/routes';
 import { AgentConnectionGrantModel } from '../models/AgentConnectionGrantModel';
@@ -96,6 +96,10 @@ it('registered authorize and token handlers cannot issue an agent connection wit
                 'content-type': 'application/x-www-form-urlencoded',
                 'transfer-encoding': 'chunked',
             },
+            get: (name: string) =>
+                name.toLowerCase() === 'origin'
+                    ? new URL(service.getSiteUrl()).origin
+                    : undefined,
             query: attemptedBinding,
             body,
             user: { userId: 42, userUuid: 'user', organizationUuid: 'org' },

@@ -80,6 +80,7 @@ import { SHARED_SIGN_IN_RECONNECTED } from '../../../hooks/useReconnectSharedSig
 import { WAREHOUSE_CREDENTIALS_CONNECTED } from '../../../hooks/userWarehouseCredentials/warehouseCredentialsError';
 import useApp from '../../../providers/App/useApp';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
+import { LiveResultNotices } from '../../liveSources/LiveResultNotices';
 import { Parameters, useParameters } from '../../parameters';
 import { DEFAULT_SQL_LIMIT } from '../constants';
 import { useRunQueryOnLoad } from '../hooks/useRunQueryOnLoad';
@@ -251,6 +252,9 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
         (state) => state.sqlRunner.queryIsLoading,
     );
     const queryError = useAppSelector((state) => state.sqlRunner.queryError);
+    const liveResultNotices = useAppSelector(
+        (state) => state.sqlRunner.sqlLiveResultNotices,
+    );
     const queryErrorProjectUuid = useAppSelector(
         (state) => state.sqlRunner.queryErrorProjectUuid,
     );
@@ -1232,6 +1236,11 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                     ) : (
                                         !queryError && <EmptyResultsHints />
                                     ))}
+                                {queryResults?.results && (
+                                    <LiveResultNotices
+                                        notices={liveResultNotices}
+                                    />
+                                )}
                                 {queryResults?.results && resultsRunner && (
                                     <Box
                                         className={styles.previousResults}

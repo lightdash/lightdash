@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import {
     NOT_ON_LIVE_SOURCES,
     useIsRefusedOnLiveSource,
-} from '../../../features/externalConnections/liveSources/apiSourceExplore';
+} from '../../../features/liveSources/apiSourceExplore';
 import {
     selectTableColumnProperties,
     selectTableEditor,

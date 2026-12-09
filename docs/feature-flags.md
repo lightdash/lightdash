@@ -455,6 +455,7 @@ OAuth scope enforcement has no feature flag. Every OAuth bearer token is
 limited to its granted scopes on every request: `read` and `mcp:read` allow
 read operations, `write` and `mcp:write` also allow writes, and MCP tools
 need `mcp:read` or `mcp:write`. A token with no scopes has no access.
+Each refused operation logs `access_refusal` with `credential: 'oauth'`.
 Personal access tokens, sessions and service accounts keep their permissions.
 
 At grant issuance, an authorize request without a scope receives the scopes
@@ -707,6 +708,24 @@ login with `AUTH_GOOGLE_INCLUDE_BIGQUERY_SCOPE` does not request it, because the
 organization is unknown at login. Disabling the flag stops new requests for the
 scope; it does not revoke tokens already granted.
 
+## Block personal email sign-up
+
+`block-personal-email-signup` is on by default in Lightdash Cloud (when
+`LIGHTDASH_CLOUD_INSTANCE` is set) and off when self-hosted and in previews. A
+stored Console instance default wins over that fallback, so Console can still
+turn it off per Cloud instance. When on, creating a new account without an invite fails for public email provider
+domains. This covers password, email-only, and first SSO sign-up. The check
+runs `isPublicEmailProviderDomain` in `UserService.registerUser`, the only path
+that creates a self-serve account. It does not affect existing users or invite
+acceptance.
+
+The check runs before a user exists, so the resolver evaluates the flag with
+no user or organization scope. Only the generic ENV lists, the Console
+instance default in `default_enabled` and the Cloud fallback apply. The resolver ignores user and
+organization overrides. A Console change applies to the next sign-up attempt
+without a restart. With the flag on, the first admin of a new self-hosted
+instance also needs a work email to sign up.
+
 ## Left navigation
 
 `left-navigation` is off by default. When on, the top navbar is replaced by a
@@ -723,8 +742,8 @@ dashboard keep the top navbar.
 ## Live source integrations
 
 Each live source integration (PostHog, HubSpot, GA4 and so on) can have its
-own flag that turns it on or off for every organization or for one. Hydra
-(`live-source-hydra`) declares one; every other integration is always on.
+own flag that turns it on or off for every organization or for one. None
+declares one today, so every integration is always on.
 
 To put an integration behind a flag, for example Attio:
 

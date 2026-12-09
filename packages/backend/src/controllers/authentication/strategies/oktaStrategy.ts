@@ -16,6 +16,8 @@ import { Strategy } from 'passport-strategy';
 import { URL } from 'url';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
+import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 import { getLoginHint } from '../utils';
 
 const getIssuerHint = (req: Request) =>
@@ -225,6 +227,10 @@ export class OpenIDClientOktaStrategy extends Strategy {
             try {
                 const { inviteCode } = req.session.oauth || {};
                 req.session.oauth = {};
+                const linkIntentConfirmed = consumeOpenIdLinkIntent(
+                    req,
+                    OpenIdIdentityIssuerType.OKTA,
+                );
 
                 const openIdUser = createOpenIdUserFromUserInfo(
                     userInfo,
@@ -268,10 +274,15 @@ export class OpenIDClientOktaStrategy extends Strategy {
                             inviteCode,
                             undefined,
                             {
-                                ip: req.ip,
+                                ip: getRequestClientAddress(req),
                                 userAgent: req.get('user-agent'),
                             },
-                            { emailVerified: userInfo.email_verified },
+                            {
+                                emailVerified: userInfo.email_verified,
+                                linkIntentConfirmed,
+                                ssoOrganizationUuid:
+                                    organizationUuid ?? undefined,
+                            },
                         );
                     return this.success(user);
                 }

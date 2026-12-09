@@ -322,6 +322,7 @@ function makeRuntimeContext(
     return {
         user,
         account,
+        isEmbedActor: false,
         organizationUuid,
         projectUuid,
         source: 'ai_agent',
@@ -10220,6 +10221,9 @@ describe.each(agentActionTestCases)(
                     dashboardModel: model,
                     promoteService,
                     agentActionLogModel: { insert },
+                    contentVerificationModel: {
+                        getByContent: vi.fn().mockResolvedValue(null),
+                    },
                 } as unknown as ConstructorParameters<typeof CoderService>[0]);
                 Object.assign(coderService, {
                     resolveSyncEnabled: vi.fn().mockResolvedValue(false),
@@ -11727,6 +11731,51 @@ describe('AiAgentToolsService in a thread bound to a chart', () => {
             await deliver(service, 'chart', boundChart.slug);
 
             expect(createChartScheduler).toHaveBeenCalled();
+        });
+
+        it('rejects an embed actor before touching the scheduler', async () => {
+            const { service, createChartScheduler, createDashboardScheduler } =
+                deliveryService();
+            const runtime = service.createRuntime({
+                ...boundContext(),
+                isEmbedActor: true,
+            });
+
+            await expect(
+                runtime.createScheduledDelivery({
+                    resourceType: 'chart',
+                    resourceUuidOrSlug: boundChart.slug,
+                    scheduler: {} as never,
+                    aiAugmentationPrompt: null,
+                }),
+            ).rejects.toThrow(
+                'Scheduled deliveries cannot be created from an embedded AI agent thread.',
+            );
+
+            expect(createChartScheduler).not.toHaveBeenCalled();
+            expect(createDashboardScheduler).not.toHaveBeenCalled();
+        });
+
+        it('rejects an anonymous account for a non-embed actor', async () => {
+            const { service, createChartScheduler } = deliveryService();
+            const runtime = service.createRuntime({
+                ...boundContext(),
+                account: {
+                    ...account,
+                    user: { id: 'external', type: 'external' },
+                } as unknown as Account,
+            });
+
+            await expect(
+                runtime.createScheduledDelivery({
+                    resourceType: 'chart',
+                    resourceUuidOrSlug: boundChart.slug,
+                    scheduler: {} as never,
+                    aiAugmentationPrompt: null,
+                }),
+            ).rejects.toThrow('Account is not a registered user');
+
+            expect(createChartScheduler).not.toHaveBeenCalled();
         });
 
         it('rejects other charts and any dashboard', async () => {

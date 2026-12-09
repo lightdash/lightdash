@@ -39,7 +39,6 @@ export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
     // Pulse reloads once a day; calls share a low per-project limit with the key's other uses
     [ApiConnectorType.STATSIG]: DEFAULT_CACHE_TTL_SECONDS,
     // Like every other source, so cache tests see the default window
-    [ApiConnectorType.HYDRA]: DEFAULT_CACHE_TTL_SECONDS,
 };
 
 /** 0 makes every query call the integration. */

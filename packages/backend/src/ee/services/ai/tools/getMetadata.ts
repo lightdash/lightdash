@@ -16,6 +16,12 @@ import {
     type ToolGetMetadataArgs,
 } from '@lightdash/common';
 import { tool } from 'ai';
+import {
+    getLiveSqlLimits,
+    isReportsLiveExplore,
+    isSqlLiveExplore,
+    LIVE_SQL_SCHEMA,
+} from '../../../../services/QuerySourceService/live/sqlRunner';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import type { ExecuteStructuredToolResult } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -155,6 +161,15 @@ const toWarehouseTableName = (sqlTable: string): string | null => {
 const getWarehouseTables = (explore: Explore) =>
     [explore.baseTable, ...explore.joinedTables.map((join) => join.table)].map(
         (table) => {
+            if (explore.apiSource) {
+                // A live source has no warehouse table; SQL reads a SQL or Records one, joins included, as live.<explore>
+                return {
+                    table,
+                    warehouseTable: isSqlLiveExplore(explore)
+                        ? `${LIVE_SQL_SCHEMA}.${explore.name}`
+                        : null,
+                };
+            }
             const sqlTable = explore.tables[table]?.sqlTable;
             return {
                 table,
@@ -166,6 +181,10 @@ const getWarehouseTables = (explore: Explore) =>
     );
 
 const CUSTOM_SQL_SOURCE = 'custom SQL source';
+const LIVE_SOURCE_WITHOUT_SQL =
+    'live source without SQL, query it as a metric query';
+const LIVE_SQL_HINT = `DuckDB SQL whose columns are this table's field ids. The SELECT reading it runs as a live query when it only selects fields and metrics, filters, groups and sorts; CTEs, subqueries, window functions, CASE and arithmetic run in DuckDB over its rows. A SELECT without totals is one row per record, grouped only by GROUP BY or DISTINCT, and SELECT * is every column without metrics. Read it once, joined with nothing but its own CTEs`;
+const LIVE_REPORTS_SQL_HINT = `a Reports table: one SELECT of its field ids as columns FROM this one table, with no CTEs, subqueries or window functions; GROUP BY sets the grain the vendor reports at, and a bare column is the vendor's value at that grain; SUM aggregates only additive columns; MIN, MAX, COUNT(*), AVG, COUNT(DISTINCT) and SELECT * refuse`;
 
 const renderExplore = (
     explore: Explore,
@@ -183,14 +202,32 @@ const renderExplore = (
     const [base, ...joined] = getWarehouseTables(explore);
     lines.push(
         `  base table: ${base.table}`,
-        `  warehouse table: ${base.warehouseTable ?? `none (${CUSTOM_SQL_SOURCE})`}`,
+        `  warehouse table: ${
+            base.warehouseTable ??
+            `none (${explore.apiSource ? LIVE_SOURCE_WITHOUT_SQL : CUSTOM_SQL_SOURCE})`
+        }`,
     );
+    if (explore.apiSource && base.warehouseTable) {
+        lines.push(
+            `  live SQL: ${
+                isReportsLiveExplore(explore)
+                    ? LIVE_REPORTS_SQL_HINT
+                    : LIVE_SQL_HINT
+            }`,
+            ...getLiveSqlLimits(explore).map((line) => `  live SQL ${line}`),
+        );
+    }
     if (joined.length > 0) {
         lines.push(
             `  joined tables (usable in queries, grep with exploreName="${explore.name}" to list their fields): ${joined
                 .map(
                     ({ table, warehouseTable }) =>
-                        `${table} (${warehouseTable ?? CUSTOM_SQL_SOURCE})`,
+                        `${table} (${
+                            warehouseTable ??
+                            (explore.apiSource
+                                ? LIVE_SOURCE_WITHOUT_SQL
+                                : CUSTOM_SQL_SOURCE)
+                        })`,
                 )
                 .join(', ')}`,
         );

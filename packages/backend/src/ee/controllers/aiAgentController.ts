@@ -108,7 +108,7 @@ import {
 import express from 'express';
 import { Readable } from 'stream';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     devModeOnly,
@@ -139,7 +139,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.listAgents'),
+        requireOperationAccess('AiAgentController.listAgents'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -246,7 +246,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.setUserDefaultAgent'),
+        requireOperationAccess('AiAgentController.setUserDefaultAgent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/preferences')
@@ -272,9 +272,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.deleteUserAgentPreferences',
-        ),
+        requireOperationAccess('AiAgentController.deleteUserAgentPreferences'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/preferences')
@@ -423,9 +421,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.getGithubMcpAvailability',
-        ),
+        requireOperationAccess('AiAgentController.getGithubMcpAvailability'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/mcpServers/github/availability')
@@ -601,7 +597,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.listProjectThreads'),
+        requireOperationAccess('AiAgentController.listProjectThreads'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/threads')
@@ -642,9 +638,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.getAgentThreadLiveStatuses',
-        ),
+        requireOperationAccess('AiAgentController.getAgentThreadLiveStatuses'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/threads/live-statuses')
@@ -674,7 +668,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getAgent'),
+        requireOperationAccess('AiAgentController.getAgent'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}')
@@ -713,7 +707,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.listAgentMcpServers'),
+        requireOperationAccess('AiAgentController.listAgentMcpServers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/mcpServers')
@@ -790,7 +784,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getModelOptions'),
+        requireOperationAccess('AiAgentController.getModelOptions'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/models')
@@ -830,7 +824,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getAgentSuggestions'),
+        requireOperationAccess('AiAgentController.getAgentSuggestions'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/suggestions')
@@ -1040,7 +1034,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.listAgentThreads'),
+        requireOperationAccess('AiAgentController.listAgentThreads'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/threads')
@@ -1079,7 +1073,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getAgentThread'),
+        requireOperationAccess('AiAgentController.getAgentThread'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/threads/{threadUuid}')
@@ -1239,9 +1233,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.getAgentThreadPullRequest',
-        ),
+        requireOperationAccess('AiAgentController.getAgentThreadPullRequest'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/threads/{threadUuid}/pull-request')
@@ -1273,9 +1265,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.listAgentThreadWorkstreams',
-        ),
+        requireOperationAccess('AiAgentController.listAgentThreadWorkstreams'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/threads/{threadUuid}/pull-requests')
@@ -1301,7 +1291,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.createAgentThread'),
+        requireOperationAccess('AiAgentController.createAgentThread'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads')
@@ -1347,9 +1337,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.createAgentThreadMessage',
-        ),
+        requireOperationAccess('AiAgentController.createAgentThreadMessage'),
     ])
     @Response<ApiErrorPayload>(
         '400',
@@ -1488,9 +1476,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.streamAgentThreadResponse',
-        ),
+        requireOperationAccess('AiAgentController.streamAgentThreadResponse'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads/{threadUuid}/stream')
@@ -1539,9 +1525,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.interruptAgentThreadMessage',
-        ),
+        requireOperationAccess('AiAgentController.interruptAgentThreadMessage'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads/{threadUuid}/messages/{messageUuid}/interrupt')
@@ -1567,7 +1551,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.createAgentThreadMessageSteer',
         ),
     ])
@@ -1603,9 +1587,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.generateAgentThreadResponse',
-        ),
+        requireOperationAccess('AiAgentController.generateAgentThreadResponse'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads/{threadUuid}/generate')
@@ -1640,9 +1622,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.generateAgentThreadTitle',
-        ),
+        requireOperationAccess('AiAgentController.generateAgentThreadTitle'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads/{threadUuid}/generate-title')
@@ -1675,7 +1655,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.cloneAgentThread'),
+        requireOperationAccess('AiAgentController.cloneAgentThread'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/threads/{threadUuid}/clone/{promptUuid}')
@@ -1708,7 +1688,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.updateAgentThreadMessageSavedQuery',
         ),
     ])
@@ -1765,9 +1745,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentController.getAgentThreadComposerNodes',
-        ),
+        requireOperationAccess('AiAgentController.getAgentThreadComposerNodes'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/threads/{threadUuid}/nodes')
@@ -1811,7 +1789,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.getAgentThreadNodeCitationPipeline',
         ),
     ])
@@ -1861,7 +1839,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.getAgentThreadNodeCitationVizQuery',
         ),
     ])
@@ -1913,7 +1891,7 @@ export class AiAgentController extends BaseController {
         compressResultsPage,
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.getAgentThreadNodeCitationQueryResults',
         ),
     ])
@@ -1957,7 +1935,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.updatePromptFeedback'),
+        requireOperationAccess('AiAgentController.updatePromptFeedback'),
     ])
     @SuccessResponse('200', 'Success')
     @Patch('/{agentUuid}/threads/{threadUuid}/messages/{messageUuid}/feedback')
@@ -2007,7 +1985,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.getAgentExploreAccessSummary',
         ),
     ])
@@ -2035,7 +2013,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getArtifact'),
+        requireOperationAccess('AiAgentController.getArtifact'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/artifacts/{artifactUuid}')
@@ -2076,7 +2054,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getArtifactVersion'),
+        requireOperationAccess('AiAgentController.getArtifactVersion'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/artifacts/{artifactUuid}/versions/{versionUuid}')
@@ -2122,7 +2100,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getArtifactVizQuery'),
+        requireOperationAccess('AiAgentController.getArtifactVizQuery'),
     ])
     @SuccessResponse('200', 'Success')
     @Get(
@@ -2179,7 +2157,7 @@ export class AiAgentController extends BaseController {
         compressResultsPage,
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getArtifactQueryResults'),
+        requireOperationAccess('AiAgentController.getArtifactQueryResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Get(
@@ -2222,9 +2200,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
-            'AiAgentController.createAiAgentThreadShare',
-        ),
+        requireOperationAccess('AiAgentController.createAiAgentThreadShare'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('/{agentUuid}/threads/{threadUuid}/shares')
@@ -2332,7 +2308,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.updateArtifactVersionSavedDashboard',
         ),
     ])
@@ -2371,7 +2347,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.updateArtifactVersionSavedSql',
         ),
     ])
@@ -2410,7 +2386,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.updateArtifactVersionSavedComposerChart',
         ),
     ])
@@ -2450,7 +2426,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'AiAgentController.updateArtifactVersionVizConfig',
         ),
     ])
@@ -2491,7 +2467,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentController.createEvaluation'),
+        requireOperationAccess('AiAgentController.createEvaluation'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('/{agentUuid}/evaluations')
@@ -2522,7 +2498,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentController.runEvaluation'),
+        requireOperationAccess('AiAgentController.runEvaluation'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/evaluations/{evalUuid}/run')
@@ -2552,7 +2528,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getEvaluations'),
+        requireOperationAccess('AiAgentController.getEvaluations'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/evaluations')
@@ -2580,7 +2556,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getEvaluation'),
+        requireOperationAccess('AiAgentController.getEvaluation'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/evaluations/{evalUuid}')
@@ -2610,7 +2586,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getEvaluationRuns'),
+        requireOperationAccess('AiAgentController.getEvaluationRuns'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/evaluations/{evalUuid}/runs')
@@ -2651,7 +2627,7 @@ export class AiAgentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('AiAgentController.getEvaluationRunResults'),
+        requireOperationAccess('AiAgentController.getEvaluationRunResults'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{agentUuid}/evaluations/{evalUuid}/runs/{runUuid}')
@@ -2684,7 +2660,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentController.updateEvaluation'),
+        requireOperationAccess('AiAgentController.updateEvaluation'),
     ])
     @SuccessResponse('200', 'Success')
     @Patch('/{agentUuid}/evaluations/{evalUuid}')
@@ -2718,7 +2694,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentController.appendToEvaluation'),
+        requireOperationAccess('AiAgentController.appendToEvaluation'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{agentUuid}/evaluations/{evalUuid}/append')
@@ -2751,7 +2727,7 @@ export class AiAgentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiAgentController.deleteEvaluation'),
+        requireOperationAccess('AiAgentController.deleteEvaluation'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/{agentUuid}/evaluations/{evalUuid}')

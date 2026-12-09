@@ -3,7 +3,7 @@ import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { type LightdashSecrets } from '../../config/parseConfig';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
 import { deriveTokenHashSalt, hashWithSecret } from '../../utils/hash';
-import { CIPHERTEXT_REGISTRY } from './registry';
+import { CIPHERTEXT_REGISTRY, NON_SECRET_BINARY_COLUMNS } from './registry';
 import {
     classifyTokenHashes,
     rotateQueuedCreateProjectJobs,
@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe('ciphertext registry', () => {
-    test('contains the full 29-field inventory', () => {
+    test('contains the full 36-field inventory', () => {
         expect(
             CIPHERTEXT_REGISTRY.map((e) => `${e.table}.${e.column}`),
         ).toEqual([
@@ -71,6 +71,9 @@ describe('ciphertext registry', () => {
             'linear_app_installations.encrypted_access_token',
             'linear_app_installations.encrypted_refresh_token',
             'linear_app_installations.encrypted_linear_client_secret',
+            'jira_app_installations.encrypted_oauth_client_secret',
+            'jira_app_installations.encrypted_access_token',
+            'jira_app_installations.encrypted_refresh_token',
             'git_user_credentials.encrypted_auth_token',
             'git_user_credentials.encrypted_refresh_token',
             'user_oauth_grants.encrypted_refresh_token',
@@ -84,9 +87,89 @@ describe('ciphertext registry', () => {
             'ai_organization_settings.encrypted_provider_api_keys',
             'ai_organization_provider_credential.encrypted_config',
             'external_connection_secrets.encrypted_payload',
+            'external_source_credentials.encrypted_refresh_token',
             'dbt_cloud_integrations.service_token',
         ]);
     });
+
+    test('has no duplicate entries and no overlap with the non-secret list', () => {
+        const registered = CIPHERTEXT_REGISTRY.map(
+            (e) => `${e.table}.${e.column}`,
+        );
+        expect(new Set(registered).size).toEqual(registered.length);
+        expect(
+            NON_SECRET_BINARY_COLUMNS.filter((e) =>
+                registered.includes(`${e.table}.${e.column}`),
+            ),
+        ).toEqual([]);
+    });
+
+    test.each([
+        ['jira_app_installations', 'jira_app_installation_uuid', 3],
+        ['external_source_credentials', 'external_source_uuid', 1],
+    ])(
+        'execute re-encrypts every %s column with a compare-and-swap',
+        async (table, primaryKeyColumn, columnCount) => {
+            const columns = CIPHERTEXT_REGISTRY.filter(
+                (e) => e.table === table,
+            );
+            expect(columns).toHaveLength(columnCount);
+            expect(
+                columns.every((e) => e.primaryKeyColumn === primaryKeyColumn),
+            ).toBe(true);
+            const fallbackCiphertexts = columns.map((e) =>
+                oldOnly.encrypt(`${e.column}-plaintext`),
+            );
+            tracker.on.any(/information_schema/).response(TABLE_PRESENT);
+            columns.forEach((e, index) => {
+                tracker.on
+                    .select(new RegExp(`"${e.column}" is not null`))
+                    .response([
+                        {
+                            [primaryKeyColumn]: 'row-1',
+                            [e.column]: fallbackCiphertexts[index],
+                        },
+                    ]);
+            });
+            tracker.on.update(table).response(1);
+
+            const results = await rotateRegisteredCiphertext(context, {
+                execute: true,
+                batchSize: 500,
+                tables: [table],
+            });
+
+            expect(results).toHaveLength(columnCount);
+            results.forEach((result) => {
+                expect(result).toMatchObject({
+                    table,
+                    fallback: 1,
+                    reEncrypted: 1,
+                    unreadablePrimaryKeys: [],
+                });
+            });
+            expect(tracker.history.update).toHaveLength(columnCount);
+            tracker.history.update.forEach((update) => {
+                const column = columns.find((e) =>
+                    update.sql.includes(`set "${e.column}" =`),
+                );
+                expect(column).toBeDefined();
+                const original = fallbackCiphertexts[columns.indexOf(column!)];
+                expect(update.bindings).toContain('row-1');
+                expect(
+                    update.bindings.some(
+                        (b) => Buffer.isBuffer(b) && b.equals(original),
+                    ),
+                ).toBe(true);
+                const rewritten = update.bindings.find(
+                    (b) => Buffer.isBuffer(b) && !b.equals(original),
+                ) as Buffer;
+                expect(
+                    encryptionFor(secrets('new secret')).decrypt(rewritten),
+                ).toEqual(`${column!.column}-plaintext`);
+            });
+        },
+    );
 });
 
 describe('rotateRegisteredCiphertext', () => {
@@ -493,6 +576,89 @@ describe('classifyTokenHashes', () => {
     });
 });
 
+describe('classifyTokenHashes pending fallback tokens', () => {
+    test('lists fallback tokens with owner, last use and expiry', async () => {
+        const fallbackHash = await hashWithSecret('token', 'old secret');
+        const lastUsedAt = new Date('2026-11-01T00:00:00Z');
+        const future = new Date(Date.now() + 86_400_000);
+        tracker.on.any(/information_schema/).response(TABLE_PRESENT);
+        tracker.on.select('personal_access_tokens').response([
+            {
+                personal_access_token_uuid: 'pat-1',
+                token_hash: fallbackHash,
+                description: 'ci token',
+                last_used_at: lastUsedAt,
+                expires_at: future,
+                owner_user_uuid: 'user-1',
+            },
+            {
+                personal_access_token_uuid: 'pat-2',
+                token_hash: await hashWithSecret('other', 'new secret'),
+                description: 'already re-keyed',
+                last_used_at: null,
+                expires_at: null,
+                owner_user_uuid: 'user-1',
+            },
+        ]);
+        tracker.on.select('service_accounts').response([]);
+
+        const [patResult] = await classifyTokenHashes(context, {
+            batchSize: 500,
+        });
+
+        expect(patResult.pendingFallback).toEqual([
+            {
+                primaryKey: 'pat-1',
+                fallbackIndex: 0,
+                description: 'ci token',
+                ownerUserUuid: 'user-1',
+                lastUsedAt,
+                expiresAt: future,
+                expired: false,
+            },
+        ]);
+        const patSelect = tracker.history.select.find((query) =>
+            query.sql.includes('personal_access_tokens'),
+        );
+        expect(patSelect?.sql).toContain(
+            'WHERE users.user_id = personal_access_tokens.created_by_user_id',
+        );
+    });
+
+    test('expired fallback tokens are reported but do not block removal', async () => {
+        tracker.on.any(/information_schema/).response(TABLE_PRESENT);
+        tracker.on.any(/graphile_worker\.jobs/).response({ rows: [] });
+        tracker.on.select('user_oauth_grants').response([]);
+        tracker.on.select('personal_access_tokens').response([]);
+        tracker.on.select('service_accounts').response([
+            {
+                service_account_uuid: 'sa-1',
+                token_hash: await hashWithSecret('token', 'old secret'),
+                description: 'expired',
+                last_used_at: null,
+                expires_at: new Date('2020-01-01T00:00:00Z'),
+                owner_user_uuid: null,
+            },
+        ]);
+
+        const report = await runSecretRotation(context, {
+            execute: false,
+            batchSize: 500,
+            tables: ['user_oauth_grants'],
+        });
+
+        const serviceAccounts = report.tokenHashes.find(
+            (r) => r.table === 'service_accounts',
+        );
+        expect(serviceAccounts?.fallback).toEqual([1]);
+        expect(serviceAccounts?.pendingFallback[0]).toMatchObject({
+            primaryKey: 'sa-1',
+            expired: true,
+        });
+        expect(report.blockers).toEqual([]);
+    });
+});
+
 describe('runSecretRotation blockers', () => {
     test('reports blockers for pending fallback state', async () => {
         tracker.on.any(/information_schema/).response(TABLE_PRESENT);
@@ -519,7 +685,7 @@ describe('runSecretRotation blockers', () => {
         expect(report.hasUnreadableValues).toBe(false);
         expect(report.blockers).toEqual([
             '1 registered ciphertext value(s) still require a fallback secret',
-            '1 token hash(es) still derive from a fallback secret; reissue or revoke the credentials before removing the fallback',
+            '1 unexpired token hash(es) still derive from a fallback secret; each re-keys on its next use, otherwise reissue or revoke it before removing the fallback',
         ]);
     });
 

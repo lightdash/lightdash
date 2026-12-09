@@ -20,7 +20,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -49,7 +49,7 @@ export class AiThreadFileController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiThreadFileController.upload'),
+        requireOperationAccess('AiThreadFileController.upload'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('/')
@@ -81,7 +81,7 @@ export class AiThreadFileController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiThreadFileController.uploadImage'),
+        requireOperationAccess('AiThreadFileController.uploadImage'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('/images')
@@ -109,7 +109,7 @@ export class AiThreadFileController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('AiThreadFileController.delete'),
+        requireOperationAccess('AiThreadFileController.delete'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/{fileUuid}')

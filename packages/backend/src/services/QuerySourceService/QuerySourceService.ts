@@ -12,6 +12,7 @@ import {
     QueryExecutionContext,
     QueryHistoryStatus,
     QuerySourceType,
+    toLiveResultNoticesMetadata,
     UnexpectedServerError,
     type Account,
     type ApiExecuteSourceQueriesResults,
@@ -89,6 +90,8 @@ type ValidatedQuery = {
 };
 
 const MAX_STATUS_QUERY_UUIDS = 50;
+const NATIVE_QUERY_ADMIN_ONLY_MESSAGE =
+    'Native queries on live sources bypass Lightdash permissions, so only project admins can run them. Query the live source through its explore instead.';
 const NODE_ID_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
 const UUID_PATTERN =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -256,10 +259,16 @@ export class QuerySourceService extends BaseService {
      * Running a source query needs the same ability as running a query from
      * the explorer: interactive viewers and up. Each source's submitQuery
      * additionally applies the checks of the execution path it wraps.
+     *
+     * A native query (an api node's raw vendor query, such as HogQL or SOQL)
+     * runs as the live source's integration user, with no explore access,
+     * field access or user attribute filters, so only project admins may
+     * send one.
      */
     private async throwIfCannotRunQueries(
         account: Account,
         projectUuid: string,
+        queries: SourceQuery[],
     ): Promise<void> {
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
@@ -271,6 +280,17 @@ export class QuerySourceService extends BaseService {
             )
         ) {
             throw new ForbiddenError();
+        }
+        if (
+            queries.some(
+                ({ sourceType }) => sourceType === QuerySourceType.API,
+            ) &&
+            ability.cannot(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError(NATIVE_QUERY_ADMIN_ONLY_MESSAGE);
         }
     }
 
@@ -470,7 +490,7 @@ export class QuerySourceService extends BaseService {
         aiAttribution: SourceQueryAiAttribution | null;
     }): Promise<ApiExecuteSourceQueriesResults> {
         await this.throwIfComposeSqlRunnerDisabled(account);
-        await this.throwIfCannotRunQueries(account, projectUuid);
+        await this.throwIfCannotRunQueries(account, projectUuid, queries);
 
         const submitted = await this.submitQueries({
             account,
@@ -780,9 +800,10 @@ export class QuerySourceService extends BaseService {
                         queryHistory.status === QueryHistoryStatus.READY
                             ? queryHistory.columns
                             : null,
-                    ...(queryHistory.status === QueryHistoryStatus.READY &&
-                    queryHistory.liveResultNotices
-                        ? { liveResultNotices: queryHistory.liveResultNotices }
+                    ...(queryHistory.status === QueryHistoryStatus.READY
+                        ? toLiveResultNoticesMetadata(
+                              queryHistory.liveResultNotices,
+                          )
                         : {}),
                 };
                 return status;

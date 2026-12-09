@@ -6,6 +6,12 @@ const startSpanMock = vi.fn();
 const continueTraceMock = vi.fn();
 const setTagsMock = vi.fn();
 const setUserMock = vi.fn();
+const captureExceptionMock = vi.fn();
+const scopeMock = {
+    setFingerprint: vi.fn(),
+    setLevel: vi.fn(),
+    setTag: vi.fn(),
+};
 vi.mock('@sentry/node', async () => {
     const actual =
         await vi.importActual<typeof import('@sentry/node')>('@sentry/node');
@@ -18,10 +24,8 @@ vi.mock('@sentry/node', async () => {
         setUser: (...args: unknown[]) => setUserMock(...args),
         setTags: (...args: unknown[]) => setTagsMock(...args),
         addBreadcrumb: vi.fn(),
-        captureException: vi.fn(),
-        withScope: (
-            cb: (s: { setFingerprint: import('vitest').Mock }) => void,
-        ) => cb({ setFingerprint: vi.fn() }),
+        captureException: (...args: unknown[]) => captureExceptionMock(...args),
+        withScope: (cb: (s: typeof scopeMock) => void) => cb(scopeMock),
     };
 });
 
@@ -191,5 +195,69 @@ describe('traceTasks — wraps every task in the Sentry trace wrapper', () => {
         expect(setTagsMock.mock.calls[0][0]).not.toHaveProperty(
             'organization.name',
         );
+    });
+});
+
+describe('traceTasks — warehouse overload errors', () => {
+    const overloadError = new Error(
+        '(total) memory limit exceeded: would use 7.07 GiB (attempt to allocate chunk of 8.64 KiB), current RSS: 7.08 GiB, maximum: 7.07 GiB. OvercommitTracker decision: Query was selected to stop by OvercommitTracker.',
+    );
+
+    const runFailingGsheetsTask = async (
+        error: Error,
+        attempts: number,
+        maxAttempts: number,
+    ) => {
+        const helpers = makeHelpers();
+        helpers.job.attempts = attempts;
+        helpers.job.max_attempts = maxAttempts;
+        const tracedList = traceTasks({
+            uploadGsheets: vi.fn().mockRejectedValue(error),
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any);
+        await expect(
+            tracedList.uploadGsheets!(
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                { organizationUuid: 'org-1' } as any,
+                helpers,
+            ),
+        ).rejects.toBe(error);
+    };
+
+    beforeEach(() => {
+        captureExceptionMock.mockClear();
+        Object.values(scopeMock).forEach((mock) => mock.mockClear());
+    });
+
+    it('skips Sentry while retries remain', async () => {
+        await runFailingGsheetsTask(overloadError, 2, 6);
+
+        expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it('reports the final attempt as a warning with a stable fingerprint', async () => {
+        await runFailingGsheetsTask(overloadError, 6, 6);
+
+        expect(captureExceptionMock).toHaveBeenCalledWith(overloadError);
+        expect(scopeMock.setLevel).toHaveBeenCalledWith('warning');
+        expect(scopeMock.setFingerprint).toHaveBeenCalledWith([
+            'scheduler_worker',
+            'uploadGsheets',
+            'warehouse_overloaded',
+        ]);
+    });
+
+    it('reports other errors on every attempt, grouped by message', async () => {
+        const error = new Error('Syntax error at position 4');
+        await runFailingGsheetsTask(error, 1, 6);
+
+        expect(captureExceptionMock).toHaveBeenCalledWith(error);
+        expect(scopeMock.setLevel).not.toHaveBeenCalled();
+        expect(scopeMock.setFingerprint).toHaveBeenCalledWith([
+            'scheduler_worker',
+            'uploadGsheets',
+            'Error',
+            'Syntax error at position 4',
+        ]);
     });
 });

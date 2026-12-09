@@ -10,6 +10,7 @@ import {
     type QuerySourceSchemaTable,
     type RegisteredAccount,
     type SourceQuery,
+    type UserAttributeValueMap,
 } from '@lightdash/common';
 import type { AsyncQueryService } from '../../AsyncQueryService/AsyncQueryService';
 import type { MeteredLiveSource } from '../live/calls';
@@ -27,6 +28,8 @@ export type LiveSourceResolver = (
     projectUuid: string,
     connectionUuid: string,
     context: QueryExecutionContext,
+    // The attributes the query's explore was filtered with
+    userAttributes?: UserAttributeValueMap,
 ) => Promise<MeteredLiveSource>;
 
 /** Schema tables of the connections the caller may query, from their last scans. */
@@ -48,9 +51,9 @@ type ApiQuerySourceArguments = {
 export class ApiQuerySource implements QuerySourceClient {
     readonly definition: QuerySourceDefinition = {
         sourceType: QuerySourceType.API,
-        label: 'Live source',
+        label: 'Live source (native, bypasses Lightdash permissions)',
         description:
-            'A query sent live to an external API when the pipeline runs, through one of the project\'s API connections named by connectionUuid. A PostHog connection takes {"kind": "query", "query": "<HogQL>"}: HogQL is ClickHouse SQL over PostHog tables such as events, persons and sessions. Name every column with AS using letters, digits and underscores. Results are capped at limit rows and PostHog stops queries after 10 seconds. Api queries read no other results; join them with a referencing duckdb query.',
+            'Project admins only. A native query bypasses Lightdash permissions: explore access, field access and user attribute filters do not apply, so it reads whatever the live source\'s integration user can. A query sent live to an external API when the pipeline runs, through one of the project\'s API connections named by connectionUuid. A PostHog connection takes {"kind": "query", "query": "<HogQL>"}: HogQL is ClickHouse SQL over PostHog tables such as events, persons and sessions. Name every column with AS using letters, digits and underscores. Results are capped at limit rows and PostHog stops queries after 10 seconds. Api queries read no other results; join them with a referencing duckdb query.',
     };
 
     readonly supportsPivot = false;

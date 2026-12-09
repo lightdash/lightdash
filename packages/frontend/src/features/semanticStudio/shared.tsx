@@ -16,11 +16,11 @@ import { TableIcon } from '../../components/common/ContentIcons';
 import MantineIcon from '../../components/common/MantineIcon';
 import dbtLogo from '../../components/ProjectConnection/ProjectConnectFlow/Assets/dbt.svg';
 import { WarehouseTypeLabels } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
+import googleSheetsLogo from '../../svgs/google-sheets.svg';
 import {
     getLiveSource,
     getLiveSourceIconClass,
-} from '../../features/externalConnections/liveSources/liveSourceCatalog';
-import googleSheetsLogo from '../../svgs/google-sheets.svg';
+} from '../liveSources/liveSourceCatalog';
 import { KindTypeIcon } from './KindTypeIcon';
 import {
     getExplore,

@@ -326,6 +326,29 @@ describe('FeatureFlagModel', () => {
         });
     });
 
+    describe('block-personal-email-signup defaults on in Cloud', () => {
+        const args = { featureFlagId: FeatureFlags.BlockPersonalEmailSignup };
+        it.each([
+            ['Cloud', 'app', true],
+            ['self-hosted', undefined, false],
+        ])('without a stored flag: %s', async (_, instance, enabled) => {
+            await expect(
+                buildModel(
+                    { lightdashCloudInstance: instance },
+                    buildFakeDatabase({}),
+                ).get(args),
+            ).resolves.toEqual({ id: args.featureFlagId, enabled });
+        });
+        it('a stored default turns it off in Cloud', async () => {
+            await expect(
+                buildModel(
+                    { lightdashCloudInstance: 'app' },
+                    buildFakeDatabase({ flag: { default_enabled: false } }),
+                ).get(args),
+            ).resolves.toEqual({ id: args.featureFlagId, enabled: false });
+        });
+    });
+
     describe('env var override', () => {
         it('returns enabled for any flag listed in LIGHTDASH_ENABLE_FEATURE_FLAGS', async () => {
             const model = buildModel({

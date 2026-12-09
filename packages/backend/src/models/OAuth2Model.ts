@@ -1146,7 +1146,8 @@ export class OAuth2Model implements AuthorizationCodeModel {
         scopes: readonly string[],
         user: OAuthRecordUser,
     ): void {
-        Logger.warn('oauth_scope_refusal', {
+        Logger.warn('access_refusal', {
+            credential: 'oauth',
             mode: 'enforce',
             clientId: clientIdForOAuthRecord(client.id),
             scopes: scopesForOAuthRecord(scopes),

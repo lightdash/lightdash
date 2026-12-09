@@ -22,9 +22,9 @@ import {
 } from '../../ee/features/aiCopilot/hooks/chatEndpoints';
 import { useProject } from '../../hooks/useProject';
 import useApp from '../../providers/App/useApp';
-import { useExternalConnections } from '../externalConnections/hooks/useExternalConnections';
-import { useLiveSourcesAvailability } from '../externalConnections/hooks/useLiveSourcesAvailability';
 import { useExternalSources } from '../externalSources/hooks/useExternalSources';
+import { useLiveSources } from '../liveSources/hooks/useLiveSources';
+import { useLiveSourcesAvailability } from '../liveSources/hooks/useLiveSourcesAvailability';
 import {
     canListLiveSources,
     canOpenProjectSettings,
@@ -137,7 +137,7 @@ const SemanticStudio: FC = () => {
     const externalSources = useExternalSources(
         permissions?.files ? projectUuid : undefined,
     );
-    const liveConnections = useExternalConnections(
+    const liveConnections = useLiveSources(
         isLiveSourcesEnabled &&
             ability &&
             organizationUuid &&

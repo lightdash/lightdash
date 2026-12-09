@@ -15,8 +15,8 @@ describe('local file DuckDB sessions', () => {
         const other = path.join(directory, 'other.jsonl');
         await fs.writeFile(allowed, '{"amount":2}\n');
         await fs.writeFile(other, '{"amount":9}\n');
-        allowedSql = `SELECT amount FROM read_ndjson('${allowed.replaceAll("'", "''")}')`;
-        otherSql = `SELECT amount FROM read_ndjson('${other}')`;
+        allowedSql = `SELECT amount FROM read_json('${allowed.replaceAll("'", "''")}', format = 'newline_delimited')`;
+        otherSql = `SELECT amount FROM read_json('${other}', format = 'newline_delimited')`;
         client = DuckdbWarehouseClient.createForLocalFiles([allowed], {
             resourceLimits: { memoryLimit: '128MB', threads: 1 },
         });
@@ -46,9 +46,14 @@ describe('local file DuckDB sessions', () => {
         ['another local file', () => otherSql],
         [
             'the network',
-            () => "SELECT * FROM read_ndjson('http://127.0.0.1:9/a')",
+            () =>
+                "SELECT * FROM read_json('http://127.0.0.1:9/a', format = 'newline_delimited')",
         ],
-        ['object storage', () => "SELECT * FROM read_ndjson('s3://bucket/a')"],
+        [
+            'object storage',
+            () =>
+                "SELECT * FROM read_json('s3://bucket/a', format = 'newline_delimited')",
+        ],
     ])('refuses to read %s', async (_name, getSql) => {
         await expect(client.runQuery(getSql())).rejects.toThrow(
             /disabled by configuration/,

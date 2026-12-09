@@ -9,14 +9,14 @@ import {
 } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { type FC } from 'react';
-import { useLiveSourcesAvailability } from '../../../features/externalConnections/hooks/useLiveSourcesAvailability';
 import {
     describeLiveSources,
     shortLiveSourceLabel,
     useEnabledLiveSources,
-} from '../../../features/externalConnections/liveSources/enabledLiveSources';
-import { isGoogleConnector } from '../../../features/externalConnections/liveSources/googleConnection';
-import { type AvailableLiveSource } from '../../../features/externalConnections/liveSources/liveSourceCatalog';
+} from '../../../features/liveSources/enabledLiveSources';
+import { isGoogleConnector } from '../../../features/liveSources/googleConnection';
+import { useLiveSourcesAvailability } from '../../../features/liveSources/hooks/useLiveSourcesAvailability';
+import { type AvailableLiveSource } from '../../../features/liveSources/liveSourceCatalog';
 import useApp from '../../../providers/App/useApp';
 import MantineIcon from '../../common/MantineIcon';
 import { NextUpCard } from '../../common/OnboardingVisuals';

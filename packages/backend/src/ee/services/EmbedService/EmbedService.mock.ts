@@ -119,7 +119,9 @@ export const EmbedServiceArgumentsMock: ConstructorParameters<
     analytics: {} as LightdashAnalytics,
     encryptionUtil: {} as EncryptionUtil,
     embedModel: embedModelMock,
-    appModel: {} as AppModel,
+    appModel: {
+        findApp: vi.fn(async () => undefined),
+    } as unknown as AppModel,
     dashboardModel: {} as DashboardModel,
     savedChartModel: {} as SavedChartModel,
     savedSqlModel: {} as SavedSqlModel,

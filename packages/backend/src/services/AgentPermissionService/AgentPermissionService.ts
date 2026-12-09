@@ -22,7 +22,7 @@ import {
 } from '@lightdash/common';
 import { getRequiredAgentCapabilities } from '../../auth/agentPermissions/capabilityMap';
 import { HUMAN_ONLY_WHEN_RESTRICTED } from '../../auth/agentPermissions/humanOnlyWhenRestricted';
-import { getOAuthScopeContext } from '../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../auth/operationAccess/accessLimit';
 import { type AgentActionLogModel } from '../../models/AgentActionLogModel';
 import {
     type AgentCapabilityPolicyModel,
@@ -762,7 +762,7 @@ export class AgentPermissionService extends BaseService {
         if (
             (account.authentication.type !== 'session' &&
                 account.authentication.type !== 'pat') ||
-            getOAuthScopeContext(account.user.ability) !== null ||
+            getAccessLimit(account.user.ability) !== null ||
             agentExecutionContext.getStore()
         ) {
             throw new ForbiddenError(

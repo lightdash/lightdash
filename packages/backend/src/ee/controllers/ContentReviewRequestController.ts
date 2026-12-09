@@ -35,7 +35,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -85,9 +85,7 @@ export class ContentReviewRequestController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
-            'ContentReviewRequestController.updateSettings',
-        ),
+        requireOperationAccess('ContentReviewRequestController.updateSettings'),
     ])
     @SuccessResponse('200', 'Success')
     @Patch('/settings')
@@ -158,9 +156,7 @@ export class ContentReviewRequestController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'ContentReviewRequestController.compareSimilar',
-        ),
+        requireOperationAccess('ContentReviewRequestController.compareSimilar'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/similar')
@@ -246,7 +242,7 @@ export class ContentReviewRequestController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentReviewRequestController.submit'),
+        requireOperationAccess('ContentReviewRequestController.submit'),
     ])
     @SuccessResponse('201', 'Created')
     @Post('/')
@@ -300,7 +296,7 @@ export class ContentReviewRequestController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentReviewRequestController.approve'),
+        requireOperationAccess('ContentReviewRequestController.approve'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{requestUuid}/approve')
@@ -331,7 +327,7 @@ export class ContentReviewRequestController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentReviewRequestController.reject'),
+        requireOperationAccess('ContentReviewRequestController.reject'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{requestUuid}/reject')
@@ -362,7 +358,7 @@ export class ContentReviewRequestController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentReviewRequestController.cancel'),
+        requireOperationAccess('ContentReviewRequestController.cancel'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/{requestUuid}/cancel')

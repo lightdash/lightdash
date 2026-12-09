@@ -1,4 +1,9 @@
-import { DimensionType, WarehouseTypes } from '@lightdash/common';
+import {
+    ApiConnectorType,
+    DimensionType,
+    WarehouseTypes,
+    type LiveSqlTable,
+} from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import type { WarehouseTableFieldWithContext } from '../../hooks/useTableFields';
 import type { SqlCatalog } from '../sqlCompletionScope';
@@ -38,6 +43,33 @@ const fields = [
     field('revenue', 'total', DimensionType.NUMBER, 'gold'),
 ];
 
+const liveTables: LiveSqlTable[] = [
+    {
+        name: 'search_console_performance',
+        label: 'Search Console performance',
+        description: null,
+        integration: ApiConnectorType.SEARCH_CONSOLE,
+        columns: [
+            {
+                fieldId: 'search_console_performance_clicks',
+                name: 'clicks',
+                label: 'Clicks',
+                kind: 'metric',
+                type: 'sum',
+                description: null,
+            },
+            {
+                fieldId: 'search_console_performance_query',
+                name: 'query',
+                label: 'Query',
+                kind: 'dimension',
+                type: DimensionType.STRING,
+                description: 'The search query',
+            },
+        ],
+    },
+];
+
 const run = (
     sqlWithCursor: string,
     {
@@ -45,11 +77,13 @@ const run = (
         triggerCharacter = null,
         settings,
         activeTable = null,
+        live = [],
     }: {
         quoteChar?: string;
         triggerCharacter?: string | null;
         settings?: SqlSuggestionData['settings'];
         activeTable?: SqlSuggestionData['activeTable'];
+        live?: LiveSqlTable[];
     } = {},
 ) => {
     const offset = sqlWithCursor.indexOf('|');
@@ -71,6 +105,7 @@ const run = (
             functions: getSqlFunctions(undefined),
             settings,
             activeTable,
+            liveTables: live,
         },
     });
     // Monaco shows items by sortText for an empty prefix
@@ -502,6 +537,65 @@ describe('parameters', () => {
             true,
         );
         expect(run('|').kinds.has('parameter')).toBe(false);
+    });
+});
+
+describe('live tables', () => {
+    it('offers live tables and the live schema after FROM, unquoted', () => {
+        const { find, apply } = run('SELECT * FROM |', { live: liveTables });
+        const table = find('search_console_performance');
+        expect(table.description).toBe('live · Google Search Console');
+        expect(apply(table)).toBe(
+            'SELECT * FROM live.search_console_performance',
+        );
+        const schema = find('live', 'live sources');
+        expect(apply(schema)).toBe('SELECT * FROM live.');
+        expect(schema.triggersSuggest).toBe(true);
+    });
+
+    it('scopes `live.` to live table names', () => {
+        const { labels, find, apply } = run('SELECT * FROM live.se|', {
+            live: liveTables,
+        });
+        expect(labels).toEqual(['search_console_performance']);
+        expect(apply(find('search_console_performance'))).toBe(
+            'SELECT * FROM live.search_console_performance',
+        );
+    });
+
+    it('offers no live schema or tables without live sources', () => {
+        expect(run('SELECT * FROM |').labels).not.toContain('live');
+        expect(run('SELECT * FROM live.|').labels).toEqual([]);
+    });
+
+    it('suggests a live table’s columns by plain name and field id', () => {
+        const { items } = run('SELECT | FROM live.search_console_performance', {
+            live: liveTables,
+        });
+        const columns = items
+            .filter((item) => item.kind === 'column')
+            .map((item) => item.insertText);
+        expect(columns.slice(0, 4)).toEqual([
+            'clicks',
+            'query',
+            'search_console_performance_clicks',
+            'search_console_performance_query',
+        ]);
+    });
+
+    it('inserts live columns unquoted where the warehouse quotes', () => {
+        const { find, apply } = run(
+            'SELECT s.cl| FROM live.search_console_performance AS s',
+            {
+                live: liveTables,
+                settings: withQuotedDatabasePrefix(
+                    inferSqlEditorPreferences('', '`', WarehouseTypes.BIGQUERY),
+                ),
+            },
+        );
+        expect(apply(find('clicks'))).toBe(
+            'SELECT s.clicks FROM live.search_console_performance AS s',
+        );
     });
 });
 

@@ -1,5 +1,7 @@
 import {
-    HTML_SANITIZE_MARKDOWN_TILE_RULES,
+    EMBED_MINIMAL_SEARCH_PARAM,
+    HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES,
+    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
     MARKDOWN_TILE_CLASS,
     sanitizeHtml,
     type DashboardMarkdownTile,
@@ -17,6 +19,7 @@ import {
 } from '../../features/dashboard/store';
 import { appendNewTilesToBottom } from '../../hooks/dashboard/useDashboard';
 import useDashboardStorage from '../../hooks/dashboard/useDashboardStorage';
+import { isCaptureRender } from '../../hooks/resultsFirstPage';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import MantineIcon from '../common/MantineIcon';
 import styles from './DashboardMarkdownTile.module.css';
@@ -38,10 +41,23 @@ const MarkdownTile: FC<Props> = (props) => {
             uuid,
         },
         isEditMode,
+        minimal,
     } = props;
+    const isExport =
+        minimal === true ||
+        isCaptureRender() ||
+        new URLSearchParams(window.location.search).get(
+            EMBED_MINIMAL_SEARCH_PARAM,
+        ) === 'true';
     const sanitizedContent = useMemo(
-        () => sanitizeHtml(content, HTML_SANITIZE_MARKDOWN_TILE_RULES),
-        [content],
+        () =>
+            sanitizeHtml(
+                content,
+                isExport
+                    ? HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES
+                    : HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+            ),
+        [content, isExport],
     );
 
     const [isCommentsMenuOpen, setIsCommentsMenuOpen] = useState(false);

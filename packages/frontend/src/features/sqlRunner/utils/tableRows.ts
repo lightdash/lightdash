@@ -1,6 +1,9 @@
 import {
     assertUnreachable,
+    getLiveIntegrationCatalogEntry,
     WarehouseTableType,
+    type ApiConnectorType,
+    type LiveSqlTable,
     type PartitionColumn,
 } from '@lightdash/common';
 import Fuse from 'fuse.js';
@@ -57,6 +60,20 @@ export type TableRow =
           partitionColumn: PartitionColumn | undefined;
           tableType: WarehouseTableType | undefined;
           depth: number;
+      }
+    | {
+          type: 'liveSource';
+          id: string;
+          integration: ApiConnectorType;
+          label: string;
+          isExpanded: boolean;
+          tableCount: number;
+      }
+    | {
+          type: 'liveTable';
+          id: string;
+          table: string;
+          label: string;
       };
 
 export type TableTypeFilter = 'tables' | 'views';
@@ -288,5 +305,111 @@ export const buildRecentRows = (
         { type: 'section', id: RECENT_SECTION_ID, label: 'Recent' },
         ...rows,
         { type: 'section', id: ALL_SCHEMAS_SECTION_ID, label: 'All schemas' },
+    ];
+};
+
+export const LIVE_SOURCES_SECTION_ID = 'section:live-sources';
+
+const liveSourceRowId = (integration: ApiConnectorType) =>
+    `live:${integration}`;
+
+// A live table matches by its name or label; an integration whose name matches keeps every table
+const filterLiveTables = (
+    tables: LiveSqlTable[],
+    integrationLabel: string,
+    search: string,
+): LiveSqlTable[] => {
+    if (!search || plainMatch(integrationLabel, search.trim())) return tables;
+    const names = new Set(
+        searchTableNames(
+            tables.map(({ name }) => name),
+            search,
+        ),
+    );
+    return tables.filter(
+        ({ name, label }) => names.has(name) || plainMatch(label, search),
+    );
+};
+
+/**
+ * The Live sources section: one node per integration, holding the tables
+ * SQL reads as `live.<table>`, then the section the warehouse schemas
+ * follow under.
+ */
+export const buildLiveRows = (
+    liveTables: LiveSqlTable[],
+    search: string,
+    isExpanded: (rowId: string, tables: LiveSqlTable[]) => boolean,
+): TableRow[] => {
+    const byIntegration = new Map<ApiConnectorType, LiveSqlTable[]>();
+    liveTables.forEach((table) =>
+        byIntegration.set(table.integration, [
+            ...(byIntegration.get(table.integration) ?? []),
+            table,
+        ]),
+    );
+    const sources = [...byIntegration.entries()]
+        .map(([integration, tables]) => {
+            const { label } = getLiveIntegrationCatalogEntry(integration);
+            return {
+                integration,
+                label,
+                tables: filterLiveTables(tables, label, search),
+            };
+        })
+        .filter(({ tables }) => tables.length > 0)
+        .sort((a, b) => a.label.localeCompare(b.label));
+    if (sources.length === 0) return [];
+    return [
+        {
+            type: 'section',
+            id: LIVE_SOURCES_SECTION_ID,
+            label: 'Live sources',
+        },
+        ...sources.flatMap(({ integration, label, tables }): TableRow[] => {
+            const id = liveSourceRowId(integration);
+            const expanded = isExpanded(id, tables);
+            const header: TableRow = {
+                type: 'liveSource',
+                id,
+                integration,
+                label,
+                isExpanded: expanded,
+                tableCount: tables.length,
+            };
+            if (!expanded) return [header];
+            return [
+                header,
+                ...tables.map((table): TableRow => ({
+                    type: 'liveTable',
+                    id: `liveTable:${table.name}`,
+                    table: table.name,
+                    label: table.label,
+                })),
+            ];
+        }),
+    ];
+};
+
+/** Recent tables, then live sources, then the warehouse schemas under their own section. */
+export const joinSidebarRows = (
+    recentRows: TableRow[],
+    liveRows: TableRow[],
+    schemaRows: TableRow[],
+): TableRow[] => {
+    if (liveRows.length === 0) return [...recentRows, ...schemaRows];
+    return [
+        ...recentRows.filter(({ id }) => id !== ALL_SCHEMAS_SECTION_ID),
+        ...liveRows,
+        ...(schemaRows.length > 0
+            ? [
+                  {
+                      type: 'section',
+                      id: ALL_SCHEMAS_SECTION_ID,
+                      label: 'All schemas',
+                  } satisfies TableRow,
+              ]
+            : []),
+        ...schemaRows,
     ];
 };

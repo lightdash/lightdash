@@ -26,7 +26,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { getContextFromHeader } from '../../analytics/LightdashAnalytics';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication, isAuthenticated } from '../authentication';
 import { BaseController } from '../baseController';
 
@@ -68,9 +68,7 @@ export class QuerySourceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QuerySourceController.scanQuerySourceSchema',
-        ),
+        requireOperationAccess('QuerySourceController.scanQuerySourceSchema'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/{sourceType}/schema')
@@ -151,9 +149,7 @@ export class QuerySourceController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'QuerySourceController.getSourceQueryStatus',
-        ),
+        requireOperationAccess('QuerySourceController.getSourceQueryStatus'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/queries/status')

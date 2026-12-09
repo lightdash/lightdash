@@ -753,7 +753,7 @@ import { createWritebackAgentDeliveryGuard } from '../AiWritebackService/writeba
 import { type WritebackPreviewService } from '../AiWritebackService/WritebackPreviewService';
 import type { AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import { resolveRenderableDataAppVizVersion } from '../AppGenerateService/dataAppVizRender';
-import { type ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
+import { type LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { type MobilePushNotificationService } from '../MobilePushNotificationService/MobilePushNotificationService';
 import { ProjectContextService } from '../ProjectContextService/ProjectContextService';
 import { createReviewRemediationAgentWorkGuard } from '../reviewRemediationAgentWork';
@@ -1127,10 +1127,7 @@ type AiAgentServiceDependencies = {
     analytics: LightdashAnalytics;
     asyncQueryService: AsyncQueryService;
     querySourceService: Pick<QuerySourceService, 'submitQueries'>;
-    externalConnectionService: Pick<
-        ExternalConnectionService,
-        'listLiveSourcesForExplores'
-    >;
+    liveSourceService: Pick<LiveSourceService, 'listLiveSourcesForExplores'>;
     queryHistoryModel: Pick<QueryHistoryModel, 'pollForQueryCompletion'>;
     catalogService: CatalogService;
     catalogModel: CatalogModel;
@@ -1462,7 +1459,7 @@ export class AiAgentService extends BaseService {
         'submitQueries'
     >;
 
-    private readonly externalConnectionService: AiAgentServiceDependencies['externalConnectionService'];
+    private readonly liveSourceService: AiAgentServiceDependencies['liveSourceService'];
 
     private readonly queryHistoryModel: Pick<
         QueryHistoryModel,
@@ -2311,7 +2308,7 @@ export class AiAgentService extends BaseService {
         this.analytics = dependencies.analytics;
         this.asyncQueryService = dependencies.asyncQueryService;
         this.querySourceService = dependencies.querySourceService;
-        this.externalConnectionService = dependencies.externalConnectionService;
+        this.liveSourceService = dependencies.liveSourceService;
         this.queryHistoryModel = dependencies.queryHistoryModel;
         this.catalogService = dependencies.catalogService;
         this.catalogModel = dependencies.catalogModel;
@@ -12704,7 +12701,7 @@ export class AiAgentService extends BaseService {
         agentTags: string[] | null,
     ): Promise<AgentLiveSource[]> {
         const connections = (
-            await this.externalConnectionService.listLiveSourcesForExplores(
+            await this.liveSourceService.listLiveSourcesForExplores(
                 fromSession(user),
                 projectUuid,
             )
@@ -15117,6 +15114,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         const toolsRuntime = this.aiAgentToolsService.createRuntime({
             user,
             account: fromSession(user),
+            isEmbedActor: options?.runtimeOptions !== undefined,
             organizationUuid,
             projectUuid,
             source: 'ai_agent',
@@ -17045,10 +17043,12 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         user,
         prompt,
         agent,
+        isEmbedActor,
     }: {
         user: SessionUser;
         prompt: AiWebAppPrompt;
         agent: AiAgent;
+        isEmbedActor: boolean;
     }): Promise<DocumentTurnContext | null> {
         const [documentSlug, promptContext] = await Promise.all([
             this.aiAgentModel.findThreadDocumentSlug(prompt.threadUuid),
@@ -17073,6 +17073,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         const runtime = this.aiAgentToolsService.createRuntime({
             user,
             account: fromSession(user),
+            isEmbedActor,
             organizationUuid: prompt.organizationUuid,
             projectUuid: prompt.projectUuid,
             source: 'ai_agent',
@@ -17581,6 +17582,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                               user,
                               prompt,
                               agent: agentSettings,
+                              isEmbedActor:
+                                  options.runtimeOptions !== undefined,
                           }).catch(() => null)
                         : null,
                 ]);
@@ -17924,6 +17927,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     : false;
                 const canCreateScheduledDeliveries =
                     hasTrustedPromptUserIdentity &&
+                    options.runtimeOptions === undefined &&
                     this.createAuditedAbility(user).can(
                         'create',
                         subject('ScheduledDeliveries', {
@@ -18246,6 +18250,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         : [false, false];
                 const enableGenerateDataApp =
                     canUseContentWriteTools &&
+                    options.runtimeOptions === undefined &&
                     (await this.aiAgentToolsService.canGenerateDataApp({
                         user,
                         projectUuid: promptProject.projectUuid,
@@ -23975,6 +23980,38 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         }
     }
 
+    // Unlinked Slack users run as the installer, who may have been deleted.
+    private async findSlackInstallerUuidOrNotify({
+        teamId,
+        organizationUuid,
+        slackUserId,
+        channelId,
+        threadTs,
+        client,
+    }: {
+        teamId: string;
+        organizationUuid: string;
+        slackUserId: string;
+        channelId: string;
+        threadTs: string | null;
+        client: WebClient;
+    }): Promise<string | null> {
+        const installerUuid =
+            await this.slackAuthenticationModel.findUserUuid(teamId);
+        if (installerUuid !== undefined) return installerUuid;
+        Logger.error(
+            'Slack agent cannot reply: the user who installed the Slack integration no longer exists. An organization admin needs to reinstall the Slack integration.',
+            { organizationUuid, teamId, channelId },
+        );
+        await client.chat.postEphemeral({
+            channel: channelId,
+            user: slackUserId,
+            ...(threadTs ? { thread_ts: threadTs } : {}),
+            text: 'Agents cannot reply in Slack right now because the user who installed the Slack integration no longer exists. Ask an organization admin to reinstall the Slack integration from the organization settings.',
+        });
+        return null;
+    }
+
     private async resolveSlackChannelServiceAccountActor({
         organizationUuid,
         teamId,
@@ -24103,8 +24140,21 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         let result:
             | 'oauth_not_required'
             | 'authenticated'
-            | 'identity_missing' = 'identity_missing';
+            | 'identity_missing'
+            | 'installer_missing' = 'identity_missing';
         let observedIdentity: OpenIdIdentity | null = null;
+        const findInstallerUuid = async () => {
+            const installerUuid = await this.findSlackInstallerUuidOrNotify({
+                teamId,
+                organizationUuid,
+                slackUserId: userId,
+                channelId,
+                threadTs: ephemeralThreadTs,
+                client,
+            });
+            if (installerUuid === null) result = 'installer_missing';
+            return installerUuid;
+        };
         try {
             const aiRequireOAuth = slackSettings?.aiRequireOAuth;
             const request = aiRequireOAuth
@@ -24114,10 +24164,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                   );
             if (request?.enforcementMode === 'off') {
                 result = 'oauth_not_required';
-                return {
-                    userUuid:
-                        await this.slackAuthenticationModel.getUserUuid(teamId),
-                };
+                const installerUuid = await findInstallerUuid();
+                return installerUuid === null
+                    ? null
+                    : { userUuid: installerUuid };
             }
 
             const openIdIdentity =
@@ -24129,8 +24179,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
 
             if (!openIdIdentity) {
                 if (request !== null) {
-                    const installerUuid =
-                        await this.slackAuthenticationModel.getUserUuid(teamId);
+                    const installerUuid = await findInstallerUuid();
+                    if (installerUuid === null) return null;
                     const installer =
                         await this.userModel.findSessionUserAndOrgByUuid(
                             installerUuid,

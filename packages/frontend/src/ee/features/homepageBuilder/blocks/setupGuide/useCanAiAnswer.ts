@@ -1,5 +1,5 @@
-import { useExternalConnections } from '../../../../../features/externalConnections/hooks/useExternalConnections';
-import { useLiveSourcesAvailability } from '../../../../../features/externalConnections/hooks/useLiveSourcesAvailability';
+import { useLiveSources } from '../../../../../features/liveSources/hooks/useLiveSources';
+import { useLiveSourcesAvailability } from '../../../../../features/liveSources/hooks/useLiveSourcesAvailability';
 import { type RecommendedActionsState } from '../useRecommendedActions';
 
 // Live sources compile into explores, so AI can answer before a warehouse
@@ -8,13 +8,11 @@ export const useCanAiAnswer = (
     actions: RecommendedActionsState,
 ) => {
     const { isAvailable } = useLiveSourcesAvailability();
-    const connections = useExternalConnections(
-        isAvailable ? projectUuid : undefined,
-    );
+    const connections = useLiveSources(isAvailable ? projectUuid : undefined);
     return {
         isLoading: connections.isInitialLoading,
         canAnswer:
             actions.statuses['connect-warehouse'].isComplete ||
-            (connections.data ?? []).some(({ kind }) => kind === 'live_source'),
+            (connections.data ?? []).length > 0,
     };
 };

@@ -23,7 +23,7 @@ import { IncomingMessage } from 'http';
 import { validate as isValidUuid } from 'uuid';
 import { z } from 'zod';
 import { assertOAuthMcpToolAllowed } from '../auth/oauthScopes/mcpTools';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication } from '../controllers/authentication';
 import { unauthorisedInDemo } from '../controllers/authentication/middlewares';
 import {
@@ -340,7 +340,7 @@ mcpRouter.all(
     unauthorisedInDemo,
     aliasMcpBearerPersonalAccessToken,
     authenticateOnlyWithCredentials,
-    requireOAuthScopeOperation('mcpRouter.handle'),
+    requireOperationAccess('mcpRouter.handle'),
     returnHeaderIfUnauthenticated,
     async (req, res) => {
         try {

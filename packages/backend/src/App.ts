@@ -18,6 +18,7 @@ import {
 import { MotherduckInstanceCache } from '@lightdash/warehouses';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
+import { ValidateError } from '@tsoa/runtime';
 import flash from 'connect-flash';
 import cors from 'cors';
 import { EventEmitter } from 'events';
@@ -88,6 +89,7 @@ import {
     requestExecutionContextMiddleware,
 } from './logging/winston';
 import { sessionAccountMiddleware } from './middlewares/accountMiddleware';
+import { captureSessionExpiryMiddleware } from './middlewares/captureSessionExpiry';
 import { createDemoModeWriteGuard } from './middlewares/demoModeWriteGuard/demoModeWriteGuard';
 import { jwtAuthMiddleware } from './middlewares/jwtAuthMiddleware';
 import {
@@ -845,6 +847,7 @@ export default class App {
                 ),
             ),
         );
+        expressApp.use(captureSessionExpiryMiddleware);
         expressApp.use(flash());
         expressApp.use(passport.initialize());
         expressApp.use(passport.session());
@@ -987,6 +990,7 @@ export default class App {
                 this.serviceRepository.getMobileAppService(),
                 this.lightdashConfig.mobileAppStores,
                 this.lightdashConfig.trustProxy,
+                this.lightdashConfig.trustProxyHops,
             ),
         );
 
@@ -1052,9 +1056,14 @@ export default class App {
                         : null,
                 );
                 const errorResponse = errorHandler(error);
+                // A validation error holds the submitted values, which can
+                // be credentials: it is logged below without them
                 if (
                     error instanceof UnexpectedServerError ||
-                    !(error instanceof LightdashError)
+                    !(
+                        error instanceof LightdashError ||
+                        error instanceof ValidateError
+                    )
                 ) {
                     // This intentionally uses console vs. winston because of problems from some error/JSON payloads.
                     console.error(error);

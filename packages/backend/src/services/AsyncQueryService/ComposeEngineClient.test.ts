@@ -9,7 +9,6 @@ import {
     COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
     COMPOSE_ENGINE_MISSING_RESULTS_STORAGE_MESSAGE,
     ComposeEngineClient,
-    EXTERNAL_SOURCES_QUERY_INSTANCE_CACHE_KEY,
 } from './ComposeEngineClient';
 
 // An OSS instance: results storage only, no pre-aggregate bucket
@@ -57,7 +56,7 @@ const resultsSession = {
     secretKey: 'results-secret-key',
     forcePathStyle: false,
     useSsl: true,
-    caCertFile: CA_BUNDLE,
+    scope: ['s3://results-bucket/'],
 };
 
 const preAggregateSession = {
@@ -95,25 +94,8 @@ describe('ComposeEngineClient', () => {
                     preAggregates: { ...ossConfig.preAggregates, s3 },
                 },
             });
-            client.createExecutionWarehouseClient({ storage, scope: null });
-            expect(createDuckdbWarehouseClient).toHaveBeenLastCalledWith(
-                expect.objectContaining({
-                    s3Config: expect.objectContaining({
-                        authMode: 'gcp_oauth',
-                        getAccessToken: expect.any(Function),
-                        scope:
-                            storage === 'results'
-                                ? ['s3://storage-bucket/']
-                                : ['s3://storage-bucket/external-sources/'],
-                    }),
-                }),
-            );
             const object = 's3://storage-bucket/result.jsonl';
-            client.createExecutionWarehouseClient(
-                storage === 'results'
-                    ? { storage, scope: [object] }
-                    : { storage, scope: object },
-            );
+            client.createExecutionWarehouseClient({ storage, scope: [object] });
             expect(createDuckdbWarehouseClient).toHaveBeenLastCalledWith(
                 expect.objectContaining({
                     s3Config: expect.objectContaining({
@@ -174,44 +156,6 @@ describe('ComposeEngineClient', () => {
         );
     });
 
-    test('an external-source locator gets the pre-aggregate bucket session, shared with managed pre-aggregates', () => {
-        const createDuckdbWarehouseClient = vi.fn(() => warehouseClientMock);
-        const client = new ComposeEngineClient({
-            resolveCaCertFile,
-            lightdashConfig: withPreAggregateBucket,
-            createDuckdbWarehouseClient,
-        });
-
-        const first = client.createExecutionWarehouseClient({
-            storage: 'externalSources',
-            scope: null,
-        });
-        const second = client.createExecutionWarehouseClient({
-            storage: 'externalSources',
-            scope: null,
-        });
-        const results = client.createExecutionWarehouseClient({
-            storage: 'results',
-            scope: null,
-        });
-
-        expect(second).toBe(first);
-        expect(createDuckdbWarehouseClient).toHaveBeenCalledTimes(2);
-        expect(createDuckdbWarehouseClient).toHaveBeenNthCalledWith(1, {
-            s3Config: {
-                ...preAggregateSession,
-                scope: ['s3://preagg-bucket/external-sources/'],
-            },
-            sharedResourceLimits: undefined,
-            instanceCacheKey: EXTERNAL_SOURCES_QUERY_INSTANCE_CACHE_KEY,
-        });
-        expect(createDuckdbWarehouseClient).toHaveBeenNthCalledWith(
-            2,
-            expect.objectContaining({ s3Config: resultsSession }),
-        );
-        expect(results).toBe(warehouseClientMock);
-    });
-
     test('a scoped external-source session uses the pre-aggregate bucket session and is never cached', () => {
         const createDuckdbWarehouseClient = vi.fn(() => warehouseClientMock);
         const client = new ComposeEngineClient({
@@ -223,11 +167,11 @@ describe('ComposeEngineClient', () => {
 
         client.createExecutionWarehouseClient({
             storage: 'externalSources',
-            scope,
+            scope: [scope],
         });
         client.createExecutionWarehouseClient({
             storage: 'externalSources',
-            scope,
+            scope: [scope],
         });
 
         expect(createDuckdbWarehouseClient).toHaveBeenCalledTimes(2);
@@ -322,6 +266,7 @@ describe('ComposeEngineClient', () => {
             { type: 'duckdb_s3', s3Config: resultsSession },
             expect.objectContaining({
                 instanceCacheKey: COMPOSE_ENGINE_INSTANCE_CACHE_KEY,
+                objectStorageOnly: true,
                 enableQueryProfiling: true,
             }),
         );
@@ -388,19 +333,13 @@ describe('ComposeEngineClient', () => {
         expect(() =>
             client.createExecutionWarehouseClient({
                 storage: 'externalSources',
-                scope: null,
+                scope: ['s3://bucket/file.parquet'],
             }),
         ).toThrow(
             new MissingConfigError(
                 COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
             ),
         );
-        expect(() =>
-            client.createExecutionWarehouseClient({
-                storage: 'externalSources',
-                scope: 's3://bucket/file.parquet',
-            }),
-        ).toThrow(MissingConfigError);
         expect(createDuckdbWarehouseClient).not.toHaveBeenCalled();
     });
 
@@ -423,6 +362,32 @@ describe('ComposeEngineClient', () => {
         expect(createDuckdbWarehouseClient).not.toHaveBeenCalled();
     });
 
+    test('external sources are read with the configured CA bundle', () => {
+        const createDuckdbWarehouseClient = vi.fn(() => warehouseClientMock);
+        const client = new ComposeEngineClient({
+            resolveCaCertFile,
+            lightdashConfig: {
+                ...ossConfig,
+                preAggregates: {
+                    ...ossConfig.preAggregates,
+                    s3: ossConfig.results.s3,
+                },
+            },
+            createDuckdbWarehouseClient,
+        });
+
+        client.createExecutionWarehouseClient({
+            storage: 'externalSources',
+            scope: ['s3://results-bucket/file.parquet'],
+        });
+
+        expect(createDuckdbWarehouseClient).toHaveBeenCalledWith(
+            expect.objectContaining({
+                s3Config: expect.objectContaining({ caCertFile: CA_BUNDLE }),
+            }),
+        );
+    });
+
     test('a plain HTTP session needs no CA bundle', () => {
         const createDuckdbWarehouseClient = vi.fn(() => warehouseClientMock);
         const client = new ComposeEngineClient({
@@ -433,7 +398,7 @@ describe('ComposeEngineClient', () => {
 
         client.createExecutionWarehouseClient({
             storage: 'externalSources',
-            scope: null,
+            scope: ['s3://preagg-bucket/file.parquet'],
         });
 
         expect(createDuckdbWarehouseClient).toHaveBeenCalledWith(

@@ -25,6 +25,8 @@ import {
     ApiImportAppCodeResponse,
     ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceAsCodeUpsertResponse,
+    ApiLiveSourceModelAsCodeUpsertResponse,
+    ApiLiveSourceModelsAsCodeResponse,
     ApiScheduledDeliveryAsCodeListResponse,
     ApiScheduledDeliveryAsCodeUpsertResponse,
     ApiSpaceSummaryListResponse,
@@ -48,6 +50,7 @@ import {
     GoogleSheetsSyncAsCode,
     LightdashError,
     LiveSourceAsCode,
+    LiveSourceModelAsCode,
     normalizeContentAsCodePath,
     ParameterError,
     Project,
@@ -210,7 +213,8 @@ export type DownloadHandlerOptions = {
     includeHomepages?: boolean;
     skipHomepages?: boolean;
     publish?: boolean;
-    externalConnections: string[]; // external connection slugs (enterprise)
+    externalConnections: string[]; // data-app external connection slugs (enterprise)
+    liveSources?: string[]; // live source slugs, their explore prefixes (enterprise)
     documents?: string[];
     apps?: string[]; // specific app UUIDs or URLs (enterprise); absent = no explicit selection
     chartTypes?: string[]; // specific custom chart type UUIDs or URLs (enterprise); absent = no explicit selection
@@ -248,12 +252,14 @@ export type DownloadHandlerOptions = {
     skipScheduledDeliveries: boolean;
     skipVirtualViews: boolean;
     skipExternalConnections: boolean;
+    skipLiveSources?: boolean;
     skipDocuments?: boolean;
     includeAlerts: boolean;
     includeGoogleSheets: boolean;
     includeScheduledDeliveries: boolean;
     includeVirtualViews: boolean;
     includeExternalConnections: boolean;
+    includeLiveSources?: boolean;
     includeDocuments?: boolean;
     includeAll: boolean;
     appsOnly?: boolean; // download: implies skipCharts + skipDashboards + skipSpaces; upload: apps-only filtered run
@@ -314,6 +320,7 @@ const hasContentFilters = ({
     scheduledDeliveries,
     virtualViews,
     externalConnections,
+    liveSources = [],
     documents = [],
     homepages,
     apps,
@@ -331,6 +338,7 @@ const hasContentFilters = ({
     | 'scheduledDeliveries'
     | 'virtualViews'
     | 'externalConnections'
+    | 'liveSources'
     | 'documents'
     | 'homepages'
     | 'apps'
@@ -347,6 +355,7 @@ const hasContentFilters = ({
         scheduledDeliveries,
         virtualViews,
         externalConnections,
+        liveSources,
         documents,
         homepages ?? [],
         apps ?? [],
@@ -1507,21 +1516,209 @@ const isAiAgentsUnavailableError = (error: unknown): boolean =>
     error instanceof LightdashError &&
     [403, 404, 422].includes(error.statusCode);
 
+/** A model name safe to use as a file name: models are named like explores. */
+const LIVE_SOURCE_MODEL_NAME = /^[A-Za-z0-9_-]+$/;
+
+/** `lightdash/live-sources/<slug>/`, where a live source's model files live. */
+const getLiveSourceModelsFolder = (slug: string, customPath?: string) =>
+    path.join(
+        getDownloadFolder(customPath),
+        LIVE_SOURCE_CODE_RESOURCE.folderName,
+        slug,
+    );
+
+/** Each model file's version as last downloaded or uploaded, by model, so an upload over a newer change is refused. */
+const LIVE_SOURCE_MODEL_VERSIONS_FILE = '.versions.json';
+
+const readLiveSourceModelVersions = async (
+    folder: string,
+): Promise<Record<string, number>> => {
+    try {
+        const versions: unknown = JSON.parse(
+            await fs.readFile(
+                path.join(folder, LIVE_SOURCE_MODEL_VERSIONS_FILE),
+                'utf8',
+            ),
+        );
+        return typeof versions === 'object' && versions !== null
+            ? Object.fromEntries(
+                  Object.entries(versions).filter(
+                      (entry): entry is [string, number] =>
+                          typeof entry[1] === 'number',
+                  ),
+              )
+            : {};
+    } catch {
+        return {};
+    }
+};
+
+const writeLiveSourceModelVersions = (
+    folder: string,
+    versions: Record<string, number>,
+) =>
+    fs.writeFile(
+        path.join(folder, LIVE_SOURCE_MODEL_VERSIONS_FILE),
+        `${JSON.stringify(versions, null, 4)}\n`,
+    );
+
+/**
+ * Writes `lightdash/live-sources/<slug>/<model>.yml` for each explore in
+ * use of a live source: the YAML saved for it, or the generated YAML while
+ * nothing is saved. Files of models the source no longer has are removed.
+ * A source whose models can't be read is skipped with a warning.
+ */
+const downloadLiveSourceModelFiles = async (
+    projectId: string,
+    slug: string,
+    customPath?: string,
+): Promise<void> => {
+    let models: LiveSourceModelAsCode[];
+    try {
+        ({ models } = await lightdashApi<
+            ApiLiveSourceModelsAsCodeResponse['results']
+        >({
+            method: 'GET',
+            url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(slug)}/models`,
+            body: undefined,
+        }));
+    } catch (error) {
+        GlobalState.log(
+            styles.warning(
+                `Skipping the model files of live source "${slug}": ${getErrorMessage(error)}`,
+            ),
+        );
+        return;
+    }
+    models
+        .filter(({ model }) => !LIVE_SOURCE_MODEL_NAME.test(model))
+        .forEach(({ model }) =>
+            GlobalState.log(
+                styles.warning(
+                    `Skipping model "${model}" of live source "${slug}": its name can't be a file name`,
+                ),
+            ),
+        );
+    const files = models
+        .filter(({ model }) => LIVE_SOURCE_MODEL_NAME.test(model))
+        .map(({ model, yaml: content }) => ({
+            fileName: `${model}.yml`,
+            content: content.endsWith('\n') ? content : `${content}\n`,
+        }));
+    const folder = getLiveSourceModelsFolder(slug, customPath);
+    await fs.mkdir(folder, { recursive: true });
+    await Promise.all(
+        files.map(({ fileName, content }) =>
+            fs.writeFile(path.join(folder, fileName), content),
+        ),
+    );
+    await writeLiveSourceModelVersions(
+        folder,
+        Object.fromEntries(
+            models
+                .filter(({ model }) => LIVE_SOURCE_MODEL_NAME.test(model))
+                .map(({ model, version }) => [model, version]),
+        ),
+    );
+    const written = new Set(files.map(({ fileName }) => fileName));
+    const stale = (await fs.readdir(folder)).filter(
+        (fileName) => /\.ya?ml$/.test(fileName) && !written.has(fileName),
+    );
+    await Promise.all(
+        stale.map((fileName) => fs.rm(path.join(folder, fileName))),
+    );
+};
+
+/**
+ * Uploads `lightdash/live-sources/<slug>/<model>.yml` for each live source
+ * uploaded: each file is checked against the source's catalog, stored, and
+ * recorded in its history as code. A file that matches the current one
+ * changes nothing, even with --force. A file whose model changed since it
+ * was downloaded is refused, unless --force.
+ */
+const upsertLiveSourceModels = async (
+    projectId: string,
+    slug: string,
+    changes: Record<string, number>,
+    customPath: string | undefined,
+    /** Created by this upload, so disconnected and without explores yet. */
+    isNew: boolean,
+    force: boolean,
+): Promise<void> => {
+    const folder = getLiveSourceModelsFolder(slug, customPath);
+    let fileNames: string[];
+    try {
+        fileNames = (await fs.readdir(folder))
+            .filter((fileName) => /\.ya?ml$/.test(fileName))
+            .sort();
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+    }
+    if (isNew && fileNames.length > 0) {
+        GlobalState.log(
+            styles.warning(
+                `Skipping the model files of live source "${slug}": connect it in the app and refresh it, then upload again`,
+            ),
+        );
+        return;
+    }
+    const versions = await readLiveSourceModelVersions(folder);
+    for (const fileName of fileNames) {
+        const model = fileName.replace(/\.ya?ml$/, '');
+        try {
+            const result = await lightdashApi<
+                ApiLiveSourceModelAsCodeUpsertResponse['results']
+            >({
+                method: 'POST',
+                url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(
+                    slug,
+                )}/models/${encodeURIComponent(model)}`,
+                body: JSON.stringify({
+                    yaml: await fs.readFile(
+                        path.join(folder, fileName),
+                        'utf8',
+                    ),
+                    baseVersion: force ? undefined : versions[model],
+                }),
+            });
+            versions[model] = result.version;
+            const action = `live source models ${getPromoteAction(result.action)}`;
+            changes[action] = (changes[action] ?? 0) + 1;
+            result.warnings.forEach((warning) =>
+                GlobalState.log(styles.warning(`${slug}/${warning}`)),
+            );
+        } catch (error) {
+            const errorKey = 'live source models with errors';
+            changes[errorKey] = (changes[errorKey] ?? 0) + 1;
+            GlobalState.log(
+                styles.error(
+                    `Error uploading live source model:\n\t"${slug}/${fileName}"\n\t${getErrorMessage(error)}`,
+                ),
+            );
+        }
+    }
+    await writeLiveSourceModelVersions(folder, versions);
+};
+
 /**
  * Writes `lightdash/live-sources/<explore prefix>.yml`, with no credentials.
- * Null when this server or user can't download live sources: an older
- * server, OSS, or no manage:LiveSource. That never fails the download of
- * data app connections.
+ * Under --include-all, a server or user that can't download live sources
+ * (an older server, OSS, or no manage:LiveSource) warns and skips; an
+ * explicit selection fails instead.
  */
 const downloadLiveSources = async (
     projectId: string,
     slugs: string[],
+    implicit: boolean,
     customPath?: string,
-): Promise<LiveSourceAsCode[] | null> => {
+): Promise<number> => {
     const slugQuery = slugs.map((slug) => ['slugs', slug] as [string, string]);
     let offset = 0;
     let total = 0;
     const liveSources: LiveSourceAsCode[] = [];
+    // Every page repeats the same full list, so warn once after the loop
+    let missingSlugs: string[] = [];
     try {
         do {
             const query = new URLSearchParams([
@@ -1536,6 +1733,7 @@ const downloadLiveSources = async (
                 body: undefined,
             });
             liveSources.push(...results.liveSources);
+            missingSlugs = results.missingSlugs;
             assertConnectionResponse(
                 isResponseCount(results?.offset) &&
                     isResponseCount(results?.total),
@@ -1544,14 +1742,28 @@ const downloadLiveSources = async (
             total = results.total;
         } while (offset < total);
     } catch (error) {
-        if (isExternalConnectionsUnavailableError(error)) {
-            GlobalState.debug(
-                `Skipping live sources: ${getErrorMessage(error)}`,
+        if (implicit && isExternalConnectionsUnavailableError(error)) {
+            GlobalState.log(
+                styles.warning(
+                    'Skipping live sources: they require Lightdash Enterprise and the manage:LiveSource permission.',
+                ),
             );
-            return null;
+            GlobalState.debug(
+                `Could not download live sources: ${getErrorMessage(error)}`,
+            );
+            return 0;
         }
         throw error;
     }
+    missingSlugs.forEach((slug) =>
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'A live source was not found.'
+                    : `Live source "${slug}" was not found`,
+            ),
+        ),
+    );
 
     await writeCodeResourceDocuments({
         definition: LIVE_SOURCE_CODE_RESOURCE,
@@ -1559,6 +1771,9 @@ const downloadLiveSources = async (
         documents: liveSources,
         pruneOtherDocuments: slugs.length === 0,
     });
+    for (const { slug } of liveSources) {
+        await downloadLiveSourceModelFiles(projectId, slug, customPath);
+    }
     if (liveSources.length > 0) {
         GlobalState.log(
             styles.warning(
@@ -1566,7 +1781,7 @@ const downloadLiveSources = async (
             ),
         );
     }
-    return liveSources;
+    return liveSources.length;
 };
 
 const downloadExternalConnections = async (
@@ -1620,22 +1835,15 @@ const downloadExternalConnections = async (
         throw error;
     }
 
-    // One slug list covers both, so a slug is missing only when neither has it
-    const liveSources = await downloadLiveSources(projectId, slugs, customPath);
-    const liveSourceSlugs = new Set(
-        (liveSources ?? []).map(({ slug }) => slug),
-    );
-    missingSlugs
-        .filter((slug) => !liveSourceSlugs.has(slug))
-        .forEach((slug) =>
-            GlobalState.log(
-                styles.warning(
-                    getAgentConnectionSelection() !== null
-                        ? 'An external connection was not found.'
-                        : `External connection "${slug}" was not found`,
-                ),
+    missingSlugs.forEach((slug) =>
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'An external connection was not found.'
+                    : `External connection "${slug}" was not found`,
             ),
-        );
+        ),
+    );
 
     await writeCodeResourceDocuments({
         definition: EXTERNAL_CONNECTION_CODE_RESOURCE,
@@ -1657,7 +1865,7 @@ const downloadExternalConnections = async (
         );
     }
 
-    return connections.length + (liveSources?.length ?? 0);
+    return connections.length;
 };
 
 const readLiveSourceFiles = async (
@@ -1674,15 +1882,24 @@ const readLiveSourceFiles = async (
 /** Creates missing live sources disconnected; updates the rest. */
 const upsertLiveSources = async (
     projectId: string,
-    liveSources: LiveSourceAsCode[],
     slugs: string[],
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
+    customPath?: string,
 ): Promise<Record<string, number>> => {
+    const liveSources = await readLiveSourceFiles(customPath);
     const selected = slugs.length
         ? liveSources.filter(({ slug }) => slugs.includes(slug))
         : liveSources;
+    const selectedSlugs = new Set(selected.map(({ slug }) => slug));
+    slugs
+        .filter((slug) => !selectedSlugs.has(slug))
+        .forEach((slug) =>
+            GlobalState.log(
+                styles.warning(`Live source "${slug}" was not found locally`),
+            ),
+        );
     if (selected.length > 0 && !canUpload) {
         GlobalState.log(
             styles.error(
@@ -1706,6 +1923,14 @@ const upsertLiveSources = async (
             });
             const action = `live sources ${getPromoteAction(result.action)}`;
             changes[action] = (changes[action] ?? 0) + 1;
+            await upsertLiveSourceModels(
+                projectId,
+                liveSource.slug,
+                changes,
+                customPath,
+                result.action === PromotionAction.CREATE,
+                force,
+            );
         } catch (error) {
             const errorKey = 'live sources with errors';
             changes[errorKey] = (changes[errorKey] ?? 0) + 1;
@@ -1736,27 +1961,13 @@ const upsertExternalConnections = async (
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
-    canUploadLiveSources: boolean,
     customPath?: string,
 ): Promise<Record<string, number>> => {
-    // Live sources first: they're the connections model files point at
-    const liveSources = await readLiveSourceFiles(customPath);
-    await upsertLiveSources(
-        projectId,
-        liveSources,
-        slugs,
-        changes,
-        force,
-        canUploadLiveSources,
-    );
     const connections = await readExternalConnectionFiles(customPath);
     const selected = slugs.length
         ? connections.filter(({ slug }) => slugs.includes(slug))
         : connections;
-    const selectedSlugs = new Set([
-        ...selected.map(({ slug }) => slug),
-        ...liveSources.map(({ slug }) => slug),
-    ]);
+    const selectedSlugs = new Set(selected.map(({ slug }) => slug));
     slugs
         .filter((slug) => !selectedSlugs.has(slug))
         .forEach((slug) =>
@@ -2429,6 +2640,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -2454,6 +2666,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -2473,6 +2686,7 @@ export const downloadHandler = async (
         options.scheduledDeliveries = [];
         options.virtualViews = [];
         options.externalConnections = [];
+        options.liveSources = [];
         options.documents = [];
         options.includeAgents = false;
         options.includeApps = false;
@@ -2481,6 +2695,7 @@ export const downloadHandler = async (
         options.includeScheduledDeliveries = false;
         options.includeVirtualViews = false;
         options.includeExternalConnections = false;
+        options.includeLiveSources = false;
         options.includeDocuments = false;
     }
 
@@ -3043,6 +3258,30 @@ export const downloadHandler = async (
                         options.path,
                     );
                     counts.externalConnectionsNum = total;
+                    return total;
+                },
+                detail: (total) => `${total} downloaded`,
+            });
+        }
+
+        const liveSourceSlugs = options.liveSources ?? [];
+        if (
+            includeAllOptionalContent ||
+            options.includeLiveSources ||
+            liveSourceSlugs.length > 0
+        ) {
+            await output.runItem({
+                label: 'Live sources',
+                action: async () => {
+                    const total = await downloadLiveSources(
+                        projectId,
+                        liveSourceSlugs,
+                        includeAllOptionalContent &&
+                            !options.includeLiveSources &&
+                            liveSourceSlugs.length === 0,
+                        options.path,
+                    );
+                    counts.liveSourcesNum = total;
                     return total;
                 },
                 detail: (total) => `${total} downloaded`,
@@ -4686,6 +4925,33 @@ export const uploadHandler = async (
             }
         }
 
+        const liveSourceSlugs = options.liveSources ?? [];
+        if (!options.skipLiveSources) {
+            if (hasFilters && liveSourceSlugs.length === 0) {
+                GlobalState.log(
+                    styles.warning(`No live source filters provided, skipping`),
+                );
+            } else {
+                changes = await runUploadChangesPhase({
+                    output,
+                    label: 'Live sources',
+                    changes,
+                    action: () =>
+                        upsertLiveSources(
+                            projectId,
+                            liveSourceSlugs,
+                            changes,
+                            options.force,
+                            uploadPermissions.liveSources,
+                            contentPathOption,
+                        ),
+                    onCount: (count) => {
+                        counts.liveSourcesNum = count;
+                    },
+                });
+            }
+        }
+
         // Apps resolve their external connection links by slug in the target
         // project, so connections must exist before any app is uploaded.
         if (!options.skipExternalConnections) {
@@ -4707,7 +4973,6 @@ export const uploadHandler = async (
                             changes,
                             options.force,
                             uploadPermissions.externalConnections,
-                            uploadPermissions.liveSources,
                             contentPathOption,
                         ),
                     onCount: (count) => {
@@ -5676,6 +5941,7 @@ export const testHelpers = {
     downloadAiAgents,
     downloadComposerCharts,
     downloadExternalConnections,
+    downloadLiveSources,
     isFilteredWithNoDashboards,
     readAiAgentFiles,
     readExternalConnectionFiles,
@@ -5691,6 +5957,7 @@ export const testHelpers = {
     summarizeUploadChanges,
     upsertAiAgents,
     upsertExternalConnections,
+    upsertLiveSources,
     upsertResources,
     upsertSpaces,
     upsertVirtualViews,

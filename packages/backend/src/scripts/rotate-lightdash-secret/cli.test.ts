@@ -2,6 +2,7 @@ import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { type LightdashSecrets } from '../../config/parseConfig';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
+import { hashWithSecret } from '../../utils/hash';
 import { runRotationCli } from './cli';
 
 const secrets = (active: string, ...fallbacks: string[]): LightdashSecrets => ({
@@ -93,6 +94,32 @@ describe('runRotationCli', () => {
         expect(exitCode).toEqual(0);
         expect(lines.join('\n')).toContain(
             'No blockers found by this command.',
+        );
+    });
+
+    test('lists tokens still hashed under a fallback secret', async () => {
+        tracker.on.any(/information_schema/).response(TABLE_PRESENT);
+        tracker.on.any(/graphile_worker\.jobs/).response({ rows: [] });
+        tracker.on.select('user_oauth_grants').response([]);
+        tracker.on.select('personal_access_tokens').response([
+            {
+                personal_access_token_uuid: 'pat-1',
+                token_hash: await hashWithSecret('token', 'old secret'),
+                description: 'ci token',
+                last_used_at: new Date('2026-11-01T00:00:00Z'),
+                expires_at: null,
+                owner_user_uuid: 'user-1',
+            },
+        ]);
+        tracker.on.select('service_accounts').response([]);
+
+        const lines: string[] = [];
+        await runRotationCli(['--table', 'user_oauth_grants'], context, (l) =>
+            lines.push(l),
+        );
+
+        expect(lines).toContain(
+            '    fallback[0] personal_access_tokens pat-1 owner=user-1 lastUsedAt=2026-11-01T00:00:00.000Z expiresAt=never description="ci token"',
         );
     });
 

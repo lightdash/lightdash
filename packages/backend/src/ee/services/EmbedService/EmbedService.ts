@@ -23,6 +23,7 @@ import {
     DecodedEmbed,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     Embed,
+    EmbedActorAccess,
     EmbedContent,
     EmbedDashboard,
     EmbedJwtContentAiAgent,
@@ -66,6 +67,7 @@ import {
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
     isTimestampConversionEnabled,
+    limitEmbedActor,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -126,7 +128,10 @@ import {
     getDashboardTileParameterLayer,
     getEnabledParameterControls,
 } from '../../../services/ProjectService/parameters';
-import { ProjectService } from '../../../services/ProjectService/ProjectService';
+import {
+    assertWarehouseExplore,
+    ProjectService,
+} from '../../../services/ProjectService/ProjectService';
 import { SpacePermissionService } from '../../../services/SpaceService/SpacePermissionService';
 import {
     auditAndFilterExplore,
@@ -541,6 +546,27 @@ export class EmbedService extends BaseService {
         return chart;
     }
 
+    /** Saved charts linked by the latest ready version of a project's app. */
+    private async getDataAppLinkedChartUuids(
+        appUuid: string,
+        projectUuid: string,
+    ): Promise<string[]> {
+        const app = await this.appModel.findApp(appUuid, projectUuid);
+        if (!app) return [];
+        const latest = await this.appModel.getLatestReadyVersion(appUuid);
+        const references = latest?.consumer_data_references?.references ?? [];
+        return [
+            ...new Set(
+                references.flatMap((reference) =>
+                    reference.kind === 'savedChart' &&
+                    reference.chartUuid !== null
+                        ? [reference.chartUuid]
+                        : [],
+                ),
+            ),
+        ];
+    }
+
     /**
      * Extract content (dashboard, chart, or data app) from the JWT based on
      * its content type.
@@ -576,11 +602,14 @@ export class EmbedService extends BaseService {
             // Standalone data app embed: the JWT names the app directly and
             // self-authorizes it. The app's existence + project + ready version
             // are validated downstream in getEmbedAppPreviewToken (which has the
-            // app model); here we only carry the appUuid through.
+            // app model); here we carry the appUuid and its linked charts.
             return {
                 appUuid: decodedToken.content.appUuid,
                 dashboardUuid: undefined,
-                chartUuids: [],
+                chartUuids: await this.getDataAppLinkedChartUuids(
+                    decodedToken.content.appUuid,
+                    projectUuid,
+                ),
                 type: 'dataApp',
                 explores: [],
             };
@@ -1282,6 +1311,7 @@ export class EmbedService extends BaseService {
         if (!organizationUuid) {
             throw new ForbiddenError('Embed organization is unavailable');
         }
+        assertWarehouseExplore(explore);
         return this.projectService.warehouseClientFactory.withWarehouseClient(
             {
                 kind: 'binding',
@@ -3167,6 +3197,7 @@ export class EmbedService extends BaseService {
                 const embedWriteUserPromise = this.getEmbedWriteUser(
                     decodedToken,
                     embed.organization.organizationUuid,
+                    projectUuid,
                 );
                 const [content, userAttributes, embedWriteUser] =
                     await Promise.all([
@@ -3287,7 +3318,7 @@ export class EmbedService extends BaseService {
         const { organizationUuid } = embed.organization;
         const [userAttributes, embedWriteUser] = await Promise.all([
             this.getEmbedUserAttributes(organizationUuid, decodedToken),
-            this.getEmbedWriteUser(decodedToken, organizationUuid),
+            this.getEmbedWriteUser(decodedToken, organizationUuid, projectUuid),
         ]);
         const { writeActions } = decodedToken;
         const embedWriteContext = await this.getEmbedWriteContext(
@@ -3695,6 +3726,7 @@ export class EmbedService extends BaseService {
     private async getEmbedWriteUser(
         decodedToken: CreateEmbedJwt,
         organizationUuid: string,
+        projectUuid: string,
     ): Promise<SessionUser | undefined> {
         const { writeActions } = decodedToken;
         const isApiAccess = decodedToken.content.type === 'apiAccess';
@@ -3728,13 +3760,27 @@ export class EmbedService extends BaseService {
             organizationUuid,
         );
 
+        // The limit drops agent management, so the access it gave to the token's agent is kept here.
+        const managesTokenAgent =
+            decodedToken.content.type === 'aiAgent' &&
+            this.createAuditedAbility(actor).can(
+                'manage',
+                subject('AiAgent', { organizationUuid, projectUuid }),
+            );
+        const limit = (user: SessionUser, access: EmbedActorAccess) => ({
+            ...limitEmbedActor(user, access),
+            ...(managesTokenAgent && decodedToken.content.type === 'aiAgent'
+                ? { embedManagedAiAgentUuid: decodedToken.content.agentUuid }
+                : {}),
+        });
+
         if (!isApiAccess && writeActions?.userUuid !== undefined) {
             if (!actor.isActive) {
                 throw new ForbiddenError(
                     'Embed token actor is not active for this organization',
                 );
             }
-            return actor;
+            return limit(actor, 'write');
         }
 
         const serviceAccount =
@@ -3747,13 +3793,22 @@ export class EmbedService extends BaseService {
                 'Embed token service account is not valid for this organization',
             );
         }
+        if (
+            serviceAccount.expiresAt !== null &&
+            serviceAccount.expiresAt <= new Date()
+        ) {
+            throw new ForbiddenError('Embed token service account has expired');
+        }
 
-        return {
-            ...actor,
-            serviceAccount: {
-                uuid: serviceAccount.uuid,
-                description: serviceAccount.description,
+        return limit(
+            {
+                ...actor,
+                serviceAccount: {
+                    uuid: serviceAccount.uuid,
+                    description: serviceAccount.description,
+                },
             },
-        };
+            isApiAccess ? 'read' : 'write',
+        );
     }
 }

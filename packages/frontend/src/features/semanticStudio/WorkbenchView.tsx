@@ -77,8 +77,8 @@ import { useSyncStudioWorkspace } from '../../ee/features/aiCopilot/components/S
 import { useProject } from '../../hooks/useProject';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
-import { LiveSourceManager } from '../externalConnections/liveSources/LiveSourceManager';
 import { ExternalSourceManager } from '../externalSources/components/ExternalSourceManager';
+import { LiveSourceManager } from '../liveSources/LiveSourceManager';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
     PIERRE_POOL_OPTIONS,
@@ -610,6 +610,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             ? {
                   exploreName: explore.name,
                   connectionUuid: source.connectionUuid,
+                  slug: source.liveSourceSlug ?? null,
               }
             : null;
     }, [view.project, requestedFile]);
@@ -1054,6 +1055,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         projectUuid={view.project.id}
                         connectionUuid={liveCode.connectionUuid}
                         exploreName={liveCode.exploreName}
+                        slug={liveCode.slug}
                         fieldName={searchParams.get(FIELD_PARAM)}
                         canManage={view.permissions.live}
                     />

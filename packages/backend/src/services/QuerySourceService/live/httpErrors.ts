@@ -7,7 +7,11 @@ import {
     type ExternalConnectionApiSource,
     type LiveSourceErrorCode,
 } from '@lightdash/common';
-import type { LiveHttpResponse, LiveIntegration } from './types';
+import type {
+    LiveErrorReader,
+    LiveHttpResponse,
+    LiveIntegration,
+} from './types';
 
 /** `Retry-After` as seconds from now: a number of seconds, or an HTTP date. */
 export const parseRetryAfterSeconds = (
@@ -225,8 +229,9 @@ export const getLiveHttpError = (
     integration: Pick<LiveIntegration, 'label' | 'query'>,
     response: LiveHttpResponse,
     settings: ExternalConnectionApiSource,
+    reader: LiveErrorReader = 'viewer',
 ): Error => {
-    const error = integration.query.toError(response, settings);
+    const error = integration.query.toError(response, settings, reader);
     const isUnmapped =
         error instanceof UnexpectedServerError &&
         ((response.status >= 400 && response.status < 500) ||

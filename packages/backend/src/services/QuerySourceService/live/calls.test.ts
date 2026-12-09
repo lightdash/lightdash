@@ -1,6 +1,7 @@
 import { ApiConnectorType } from '@lightdash/common';
-import { readLiveRateLimit } from './calls';
+import { createLiveRuntime, readLiveRateLimit } from './calls';
 import { parseRetryAfterSeconds } from './httpErrors';
+import { getLiveQueryOutcome, LiveQueryCancelledError } from './query/outcome';
 import { getLiveIntegration } from './registry';
 import { type LiveHttpResponse } from './types';
 
@@ -84,5 +85,49 @@ describe('parseRetryAfterSeconds', () => {
         ).toBe(60);
         expect(parseRetryAfterSeconds('soon', NOW)).toBeNull();
         expect(parseRetryAfterSeconds(undefined, NOW)).toBeNull();
+    });
+});
+
+describe('createLiveRuntime', () => {
+    const postHog = {
+        connector: ApiConnectorType.POSTHOG,
+        projectId: '1',
+    } as const;
+    const request = { method: 'GET', path: '/page', body: null } as const;
+
+    it('sends no further call once its query is cancelled', async () => {
+        const cancellation = new AbortController();
+        const transport = vi.fn(async () => response(200, { page: 1 }));
+        const runtime = createLiveRuntime(
+            postHogIntegration,
+            postHog,
+            transport,
+            cancellation.signal,
+        );
+
+        // A paged read: the query is cancelled after its second page
+        await runtime.send(request);
+        await runtime.send(request);
+        cancellation.abort();
+        const next = await runtime.send(request).catch((error) => error);
+
+        expect(next).toBeInstanceOf(LiveQueryCancelledError);
+        expect(getLiveQueryOutcome(next)).toBe('cancelled');
+        expect(transport).toHaveBeenCalledTimes(2);
+        await expect(
+            runtime.fetch(request, { safeParse: vi.fn() } as never),
+        ).rejects.toBeInstanceOf(LiveQueryCancelledError);
+        expect(transport).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps sending without a signal', async () => {
+        const transport = vi.fn(async () => response(200));
+        const runtime = createLiveRuntime(
+            postHogIntegration,
+            postHog,
+            transport,
+        );
+        await runtime.send(request);
+        expect(transport).toHaveBeenCalledTimes(1);
     });
 });

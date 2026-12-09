@@ -202,7 +202,10 @@ const createEntry = async (
     const createStart = performance.now();
     // Deliberately bypass fromCache(): mixing its unbounded singleton with this cache would create conflicting lifecycles.
     // Revisit on @duckdb/node-api upgrades if the binding cache gains eviction bounds.
-    const instance = await DuckDBInstance.create(connectionString);
+    // Sessions only create temporary secrets, as in DuckdbWarehouseClient
+    const instance = await DuckDBInstance.create(connectionString, {
+        allow_persistent_secrets: 'false',
+    });
     const instanceCreateMs = performance.now() - createStart;
     if ((creationGenerations.get(key) ?? 0) !== generation) {
         closeInstance(instance);

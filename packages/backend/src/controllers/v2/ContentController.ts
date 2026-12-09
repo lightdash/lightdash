@@ -13,6 +13,7 @@ import {
     ContentActionMove,
     ContentType,
     ForbiddenError,
+    isJwtUser,
     ParameterError,
 } from '@lightdash/common';
 import {
@@ -37,7 +38,7 @@ import {
     getEmbedContentListingSpaceUuids,
     toSessionUser,
 } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import { ContentArgs } from '../../models/ContentModel/ContentModelTypes';
 import {
     allowApiKeyAuthentication,
@@ -57,7 +58,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('ContentController.listContent'),
+        requireOperationAccess('ContentController.listContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -80,10 +81,9 @@ export class ContentController extends BaseController {
         @Query() ownerUserUuids?: string[],
         @Query() sharedWithMe?: boolean,
     ): Promise<ApiContentResponse> {
-        const { user } = getAccountApiAccessContext(req.account!);
-        const listingSpaceUuids = getEmbedContentListingSpaceUuids(
-            req.account!,
-        );
+        const account = req.account!;
+        const { user } = getAccountApiAccessContext(account);
+        const listingSpaceUuids = getEmbedContentListingSpaceUuids(account);
         if (
             listingSpaceUuids !== undefined &&
             (sharedWithMe ||
@@ -100,7 +100,10 @@ export class ContentController extends BaseController {
             results: await this.services.getContentService().find(
                 user,
                 {
-                    projectUuids,
+                    // An embed token lists its own project only.
+                    projectUuids: isJwtUser(account)
+                        ? [account.embed.projectUuid]
+                        : projectUuids,
                     spaceUuids:
                         listingSpaceUuids !== undefined && !spaceUuids?.length
                             ? listingSpaceUuids
@@ -134,7 +137,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.moveContent'),
+        requireOperationAccess('ContentController.moveContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/move')
@@ -172,7 +175,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.bulkMoveContent'),
+        requireOperationAccess('ContentController.bulkMoveContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/bulk-action/:projectUuid/move')
@@ -211,7 +214,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.deleteContent'),
+        requireOperationAccess('ContentController.deleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/delete')
@@ -245,7 +248,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.bulkDeleteContent'),
+        requireOperationAccess('ContentController.bulkDeleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/bulk-action/:projectUuid/delete')
@@ -322,7 +325,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation('ContentController.restoreContent'),
+        requireOperationAccess('ContentController.restoreContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/:projectUuid/restore')
@@ -348,9 +351,7 @@ export class ContentController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
-            'ContentController.permanentlyDeleteContent',
-        ),
+        requireOperationAccess('ContentController.permanentlyDeleteContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Delete('/:projectUuid/permanent')

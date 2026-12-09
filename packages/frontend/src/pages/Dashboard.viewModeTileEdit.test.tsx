@@ -207,6 +207,7 @@ vi.mock('../hooks/useServerOrClientFeatureFlag', () => ({
 
 vi.mock('../features/contentAsCode/hooks/useContentDrafts', () => ({
     useReopenDraftMutation: () => ({ mutate: vi.fn(), isLoading: false }),
+    useDiscardDraftMutation: () => ({ mutate: vi.fn(), isLoading: false }),
     useRebaseDraftMutation: () => ({ mutate: vi.fn(), isLoading: false }),
     useDraftStaleness: () => ({ data: undefined }),
 }));

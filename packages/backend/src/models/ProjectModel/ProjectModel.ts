@@ -224,6 +224,7 @@ import {
 import { type StoredPreAggregateRefresh } from '../../services/ProjectService/preAggregateRefresh';
 import { wrapSentryTransaction, wrapSentryTransactionSync } from '../../utils';
 import { AwsWebIdentityResolver } from '../../utils/awsWebIdentity/AwsWebIdentityResolver';
+import { assertBigqueryAdcEnabled } from '../../utils/bigqueryAdc';
 import {
     chunkAsyncRowsByBytes,
     chunkRowsByBytes,
@@ -8961,11 +8962,21 @@ export class ProjectModel {
         credentials: CreateWarehouseCredentials,
         options?: Parameters<typeof warehouseClientFromCredentials>[1],
     ) {
+        assertBigqueryAdcEnabled(
+            credentials,
+            () => this.lightdashConfig.auth.google.enableGCloudADC,
+        );
         return warehouseClientFromCredentials(credentials, {
             // The client is shared by all concurrent async query jobs
             maxOpenConnections:
                 this.lightdashConfig.natsWorker.workerConcurrency,
             ...options,
+            // Instance settings, not something a caller can turn on
+            allowDucklakeServerFiles:
+                this.lightdashConfig.warehouseClient.allowDucklakeServerFiles,
+            allowDucklakeAmbientCredentials:
+                this.lightdashConfig.warehouseClient
+                    .allowDucklakeAmbientCredentials,
         });
     }
 

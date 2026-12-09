@@ -22,7 +22,7 @@ import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectCon
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
-} from '../externalConnections/liveSources/liveSourceCatalog';
+} from '../liveSources/liveSourceCatalog';
 import {
     type Explore,
     type Project,
@@ -109,6 +109,7 @@ const liveSource = (connection: ExternalConnectionListItem): Source => ({
     status: null,
     integration: connection.apiSource?.connector,
     connectionUuid: connection.externalConnectionUuid,
+    liveSourceSlug: liveSourceName(connection) ?? undefined,
     // Managed on the live sources page, not in settings.
     settingsPath: null,
 });

@@ -12,6 +12,7 @@ import {
     isApprovalUuid,
     parseApprovalDecision,
 } from '../../services/AgentConnectionApprovalService/approvalReviewFlow';
+import { getRequestClientAddress } from '../../utils/requestClientAddress';
 
 export const AGENT_CONNECTION_REQUEST_PATH =
     '/api/v2/user/agent-connections/requests';
@@ -94,7 +95,7 @@ export const authenticateAgentConnectionApproval: RequestHandler = async (
             const person = await req.services
                 .getUserService()
                 .loginWithPersonalAccessToken(authorization.slice(7), {
-                    ip: req.ip,
+                    ip: getRequestClientAddress(req),
                     userAgent: req.get('user-agent'),
                 })
                 .catch(() => {

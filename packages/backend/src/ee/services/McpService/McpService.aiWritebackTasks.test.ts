@@ -4,16 +4,16 @@ import {
     type McpProjectAccess,
 } from '@lightdash/common';
 import { McpError } from '@modelcontextprotocol/sdk/types.js'; // eslint-disable-line import/extensions
-import { getOAuthScopeContext } from '../../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../../auth/operationAccess/accessLimit';
 import { McpService, McpToolName } from './McpService';
 import { makeMcpServerOptions } from './McpService.mock';
 
-vi.mock('../../../auth/oauthScopes/scopedAbility', () => ({
-    getOAuthScopeContext: vi.fn().mockReturnValue(null),
+vi.mock('../../../auth/operationAccess/accessLimit', () => ({
+    getAccessLimit: vi.fn().mockReturnValue(null),
 }));
 
 afterEach(() => {
-    vi.mocked(getOAuthScopeContext).mockReturnValue(null);
+    vi.mocked(getAccessLimit).mockReturnValue(null);
 });
 
 type RegisteredToolCallback = (
@@ -532,7 +532,8 @@ describe('McpService AI writeback MCP tasks', () => {
                 });
                 const record = vi.fn();
                 await createServerWithWriteback({ cancelRun });
-                vi.mocked(getOAuthScopeContext).mockReturnValue({
+                vi.mocked(getAccessLimit).mockReturnValue({
+                    credential: 'oauth',
                     mode,
                     clientId: 'client',
                     scopes: ['mcp:read'],

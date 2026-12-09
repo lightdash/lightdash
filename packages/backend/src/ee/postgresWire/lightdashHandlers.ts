@@ -1,9 +1,6 @@
 import {
     AuthTokenPrefix,
     generateSlug,
-    getDimensions,
-    getItemId,
-    getMetrics,
     QueryExecutionContext,
     ServiceAccountScope,
     type Account,
@@ -21,6 +18,7 @@ import { fromApiKey, fromServiceAccount } from '../../auth/account/account';
 import Logger from '../../logging/logger';
 import type { ServiceRepository } from '../../services/ServiceRepository';
 import type { ServiceAccountService } from '../services/ServiceAccountService/ServiceAccountService';
+import { toPgWireTable } from './exploreTable';
 import { tryHandleCatalogQuery } from './pgCatalog/catalogQuery';
 import {
     buildCatalogRelations,
@@ -37,7 +35,6 @@ import { compileSqlToMetricQuery, SqlCompileError } from './sqlToMetricQuery';
 import {
     type PgWireColumn,
     type PgWireCompiledQuery,
-    type PgWireField,
     type PgWireTable,
 } from './types';
 
@@ -372,54 +369,7 @@ export const createLightdashPgWireHandlers = (
                         projectUuid,
                         summary.name,
                     );
-                    const describe = (field: {
-                        label: string;
-                        description?: string;
-                    }): string | null =>
-                        field.description?.trim() || field.label || null;
-                    const fields: PgWireField[] = [
-                        ...getDimensions(explore)
-                            .filter((d) => !d.hidden)
-                            .map((d) => ({
-                                fieldId: getItemId(d),
-                                table: d.table,
-                                name: d.name,
-                                kind: 'dimension' as const,
-                                type: d.type,
-                                description: describe(d),
-                                timeInterval:
-                                    d.timeInterval &&
-                                    d.timeIntervalBaseDimensionName
-                                        ? {
-                                              frame: d.timeInterval,
-                                              baseDimensionName:
-                                                  d.timeIntervalBaseDimensionName,
-                                          }
-                                        : null,
-                            })),
-                        ...getMetrics(explore)
-                            .filter((m) => !m.hidden)
-                            .map((m) => ({
-                                fieldId: getItemId(m),
-                                table: m.table,
-                                name: m.name,
-                                kind: 'metric' as const,
-                                type: m.type,
-                                description: describe(m),
-                                timeInterval: null,
-                            })),
-                    ];
-                    return {
-                        name: explore.name,
-                        targetDatabase: explore.targetDatabase,
-                        fields,
-                        description:
-                            explore.tables[
-                                explore.baseTable
-                            ]?.description?.trim() ||
-                            explore.label ||
-                            null,
-                    };
+                    return toPgWireTable(explore);
                 } catch (e) {
                     Logger.debug(
                         `pgwire: skipping explore ${summary.name}: ${

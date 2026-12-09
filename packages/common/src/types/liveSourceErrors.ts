@@ -28,6 +28,10 @@ export const LIVE_SOURCE_REFUSAL_CODES = [
     'live_source.refused.field_kind',
     'live_source.refused.unknown_value',
     'live_source.refused.non_additive',
+    'live_source.refused.join',
+    'live_source.refused.missing_upstream',
+    'live_source.refused.custom_sql',
+    'live_source.refused.sql',
 ] as const;
 
 /** Lightdash refused the query before calling the API: the source can't run it. */

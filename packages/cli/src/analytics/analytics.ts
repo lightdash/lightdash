@@ -300,6 +300,7 @@ export type ProjectContentAsCodeCounts = {
     scheduledDeliveriesNum?: number;
     googleSheetsNum?: number;
     externalConnectionsNum?: number;
+    liveSourcesNum?: number;
     documentsNum?: number;
 };
 

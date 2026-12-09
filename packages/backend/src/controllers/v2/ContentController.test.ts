@@ -56,6 +56,7 @@ const buildJwtAccount = ({
                 writeActions,
             },
         },
+        embed: { projectUuid: 'project-uuid' },
         embedWriteUser: buildSessionUser(),
     }) as unknown as Account;
 
@@ -105,6 +106,20 @@ describe('ContentController', () => {
                     page: 1,
                     pageSize: 50,
                 }),
+            );
+        });
+
+        it('lists the token project whatever projects are requested', async () => {
+            const { controller, find } = buildController();
+            const req = { account: buildJwtAccount({}) } as express.Request;
+
+            await controller.listContent(req, ['other-project-uuid']);
+
+            expect(find).toHaveBeenCalledWith(
+                expect.any(Object),
+                expect.objectContaining({ projectUuids: ['project-uuid'] }),
+                expect.any(Object),
+                expect.any(Object),
             );
         });
 

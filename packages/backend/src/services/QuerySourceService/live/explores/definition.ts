@@ -1,4 +1,5 @@
 import {
+    CompileError,
     ExploreCompiler,
     ExploreType,
     FieldType,
@@ -10,6 +11,7 @@ import {
     ParameterError,
     type ApiConnectorType,
     type ApiSourceExplore,
+    type ApiSourceFieldRule,
     type ApiSourceMetricAggregation,
     type ApiSourceQueryContext,
     type ApiSourceQueryIssue,
@@ -51,6 +53,16 @@ type ApiSourceFieldDefinition = {
      * the field from a source that already has it.
      */
     onByDefault?: boolean;
+    /** Built but not shown, like a ratio's part that stored YAML keeps hidden. */
+    hidden?: boolean;
+    /** Stored YAML reads this catalog column, which the catalog no longer has. */
+    missingUpstream?: string;
+    /**
+     * Stored YAML computes the field from other fields: `sql` references
+     * them as `${field name}`. The local step computes it, unless the vendor
+     * runs Lightdash SQL, whose query then computes it.
+     */
+    local?: { sql: string };
 };
 
 export type LiveDimensionDefinition = ApiSourceFieldDefinition & {
@@ -113,8 +125,64 @@ export type LiveExploreDefinition = {
     }[];
 };
 
-/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
-export const buildLiveExplore = ({
+/**
+ * A vendor whose query language runs SQL (`native` custom fields) computes
+ * stored YAML's composed fields itself where their LQL translates into its
+ * dialect with the same meaning: `vendorSql` holds each field SQL's
+ * translation, `${name}` references kept, or null when it has none. A
+ * field without one stays with the local step. Filters on pushed fields
+ * take the operators of their type.
+ */
+const toVendorComposedFields = (
+    definition: LiveExploreDefinition,
+    { pushdown, filters }: LiveCapabilities,
+    vendorSql: Record<string, string | null>,
+): LiveExploreDefinition => {
+    const isNative =
+        pushdown.customDimensions === 'native' ||
+        pushdown.customMetrics === 'native';
+    const hasTranslated = [
+        ...definition.dimensions,
+        ...definition.metrics,
+    ].some(({ local }) => local && typeof vendorSql[local.sql] === 'string');
+    if (!isNative || !hasTranslated) return definition;
+    const toVendorField = <F extends ApiSourceFieldDefinition>(
+        field: F,
+        operators: FilterOperator[] | undefined,
+    ): F => {
+        const sql = field.local ? vendorSql[field.local.sql] : undefined;
+        if (typeof sql !== 'string') return field;
+        return {
+            ...field,
+            local: undefined,
+            sql,
+            filterOperators:
+                field.filterOperators.length > 0
+                    ? field.filterOperators
+                    : (operators ?? []),
+        };
+    };
+    return {
+        ...definition,
+        dimensions:
+            pushdown.customDimensions === 'native'
+                ? definition.dimensions.map((dimension) =>
+                      toVendorField(
+                          dimension,
+                          filters.operators[dimension.type],
+                      ),
+                  )
+                : definition.dimensions,
+        metrics:
+            pushdown.customMetrics === 'native'
+                ? definition.metrics.map((metric) =>
+                      toVendorField(metric, filters.operators.metric),
+                  )
+                : definition.metrics,
+    };
+};
+
+const buildExplore = ({
     definition,
     exploreName,
     label,
@@ -127,6 +195,7 @@ export const buildLiveExplore = ({
     warehouseSqlBuilder,
     aiHint,
     tags = [],
+    caseSensitive,
 }: {
     definition: LiveExploreDefinition;
     exploreName: string;
@@ -142,6 +211,8 @@ export const buildLiveExplore = ({
     aiHint?: string[];
     /** The source's tags, which AI agents limited to tags match on. */
     tags?: string[];
+    /** False when the vendor's string filters ignore case. */
+    caseSensitive?: false;
 }): Explore => {
     const quote = warehouseSqlBuilder.getFieldQuoteChar();
     const base = {
@@ -154,6 +225,7 @@ export const buildLiveExplore = ({
     const toCuratedProperties = (field: ApiSourceFieldDefinition) => ({
         ...(field.aiHint ? { aiHint: field.aiHint } : {}),
         ...(field.groups ? { groups: field.groups } : {}),
+        ...(field.hidden ? { hidden: true } : {}),
     });
     const intervalBases = new Set(
         definition.dimensions.flatMap(({ timeInterval }) =>
@@ -202,7 +274,17 @@ export const buildLiveExplore = ({
         ...toCuratedProperties(metric),
     }));
     const toFieldId = (name: string) => getItemId({ table: exploreName, name });
-    const fields = [...definition.dimensions, ...definition.metrics];
+    const toFieldRule = (
+        field: ApiSourceFieldDefinition,
+    ): ApiSourceFieldRule => ({
+        apiName: field.apiName,
+        filterOperators: field.filterOperators,
+        ...(field.valueLabels ? { valueLabels: field.valueLabels } : {}),
+        ...(field.missingUpstream !== undefined
+            ? { missingUpstream: field.missingUpstream }
+            : {}),
+        ...(field.local ? { local: field.local } : {}),
+    });
 
     const explore = new ExploreCompiler(warehouseSqlBuilder).compileExplore({
         name: exploreName,
@@ -234,6 +316,7 @@ export const buildLiveExplore = ({
     });
     return {
         ...explore,
+        ...(caseSensitive === false ? { caseSensitive } : {}),
         type: ExploreType.API_SOURCE,
         apiSource: {
             connectionUuid,
@@ -256,18 +339,21 @@ export const buildLiveExplore = ({
                       defaultDays: definition.dateRange.defaultDays,
                   }
                 : null,
-            fields: Object.fromEntries(
-                fields.map((field) => [
+            fields: Object.fromEntries([
+                ...definition.dimensions.map((field) => [
                     toFieldId(field.name),
+                    toFieldRule(field),
+                ]),
+                ...definition.metrics.map((metric) => [
+                    toFieldId(metric.name),
                     {
-                        apiName: field.apiName,
-                        filterOperators: field.filterOperators,
-                        ...(field.valueLabels
-                            ? { valueLabels: field.valueLabels }
-                            : {}),
+                        ...toFieldRule(metric),
+                        regroup: metric.aggregation ?? {
+                            aggregation: 'non_additive',
+                        },
                     },
                 ]),
-            ),
+            ]),
             incompatible: definition.incompatible.map((incompatibility) => ({
                 fields: incompatibility.fields.map(toFieldId),
                 with: incompatibility.with.map(toFieldId),
@@ -289,6 +375,33 @@ export const buildLiveExplore = ({
     };
 };
 
+/**
+ * Builds a live source explore whose field ids are `<exploreName>_<field name>`.
+ * When a translated composed field won't compile into the vendor's SQL (a
+ * reference the compiler can't resolve), every composed field stays with
+ * the local step, so one field never breaks the whole explore.
+ */
+export const buildLiveExplore = ({
+    vendorSql = {},
+    ...args
+}: Parameters<typeof buildExplore>[0] & {
+    /** Composed fields' SQL in the vendor's dialect; see `toVendorComposedFields`. */
+    vendorSql?: Record<string, string | null>;
+}): Explore => {
+    const definition = toVendorComposedFields(
+        args.definition,
+        args.capabilities,
+        vendorSql,
+    );
+    if (definition === args.definition) return buildExplore(args);
+    try {
+        return buildExplore({ ...args, definition });
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return buildExplore(args);
+    }
+};
+
 /** What an integration's `compile` writes; `compileLiveMetricQuery` adds the rest. */
 export type LiveCompiledRequest = {
     /** The integration's own request, e.g. a GA4 runReport body. */
@@ -298,6 +411,11 @@ export type LiveCompiledRequest = {
      * and sorted here; see `getLiveRequestLimit`.
      */
     localSorts?: SortField[];
+    /**
+     * Filter rules the API can't be trusted to apply. The local step applies
+     * them to every row read, so the fetch reads up to `limits.maxRows`.
+     */
+    localFilters?: FilterRule[];
     /** The field each response column answers; defaults to the fields' API names. */
     fieldIdsByColumn?: Record<string, FieldId>;
 };
@@ -311,8 +429,10 @@ export type CompiledLiveQuery = {
     limit: number;
     /** The field each column of the API's rows answers. */
     fieldIdsByColumn: Record<string, FieldId>;
-    /** Sorts the API can't apply; they run on the returned rows. */
+    /** Sorts the API can't apply; the local step runs them. */
     localSorts: SortField[];
+    /** Filter rules the API can't apply; the local step runs them. */
+    localFilters: FilterRule[];
     /**
      * Columns holding compact periods (GA4's YYYYWW ISO weeks, YYYYMM or
      * YYYY), turned into the period's first day so they read as dates.
@@ -321,16 +441,16 @@ export type CompiledLiveQuery = {
 };
 
 /**
- * Rows a query reads: all it may when its rows are sorted here, else its
- * limit up to the cap. A limit past the cap returns the first rows, flagged
- * as cut off; a local sort needs every row, so it is refused instead (see
- * `assertLiveResultComplete`).
+ * Rows a query reads: all it may when the local step sorts or filters its
+ * rows, else its limit up to the cap. A limit past the cap returns the
+ * first rows, flagged as cut off; the local step needs every row, so it
+ * refuses instead.
  */
 export const getLiveRequestLimit = (
     limit: number,
-    localSorts: SortField[],
+    localRules: unknown[],
     maxRows: number,
-) => (localSorts.length > 0 ? maxRows : Math.min(limit, maxRows));
+) => (localRules.length > 0 ? maxRows : Math.min(limit, maxRows));
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 

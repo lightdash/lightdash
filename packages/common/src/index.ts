@@ -58,6 +58,7 @@ export {
     type ProjectAbilityProfile,
 } from './authorization/index';
 export * from './authorization/jwtAbility';
+export * from './authorization/embedActorAbility';
 export * from './authorization/embedPermissions';
 export * from './authorization/deployRefusal';
 export { getOrganizationMemberRolePermissions } from './authorization/organizationMemberAbility';
@@ -430,7 +431,6 @@ export * from './utils/accessors';
 export * from './utils/additionalMetrics';
 export * from './utils/api';
 export * from './utils/apiSourceQuery';
-export * from './utils/hydraLiveSource';
 export * from './utils/liveSourceIntegrations';
 export { default as assertUnreachable } from './utils/assertUnreachable';
 export * from './utils/bigNumber';

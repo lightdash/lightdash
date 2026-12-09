@@ -1,10 +1,8 @@
 import {
     assertRegisteredAccount,
     ForbiddenError,
-    type ApiConnectorType,
     type ApiEnabledLiveIntegrationsResponse,
     type ApiErrorPayload,
-    type ApiExplorePrefixCheckResponse,
     type ApiExternalConnectionApiUsageResponse,
     type ApiExternalConnectionRateLimitUsageResponse,
     type ApiExternalConnectionSchemaResponse,
@@ -13,8 +11,10 @@ import {
     type ApiLiveSourceAccessResponse,
     type ApiLiveSourceContentUsageResponse,
     type ApiLiveSourceFieldsResponse,
+    type ApiLiveSourceModelHistoryResponse,
     type ApiLiveSourceModelResponse,
     type ApiLiveSourceModelsResponse,
+    type ApiLiveSourceRefreshesResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiProposeExternalConnectionConfigRequest,
     type ApiProposeExternalConnectionConfigResponse,
@@ -40,6 +40,7 @@ import {
 import {
     Body,
     Delete,
+    Deprecated,
     Get,
     Hidden,
     Middlewares,
@@ -55,7 +56,10 @@ import {
     SuccessResponse,
 } from '@tsoa/runtime';
 import express from 'express';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import {
+    assertOperationAccess,
+    requireOperationAccess,
+} from '../../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -63,6 +67,7 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { ExternalConnectionService } from '../services/ExternalConnectionService/ExternalConnectionService';
+import { LiveSourceService } from '../services/LiveSourceService/LiveSourceService';
 
 type ApiExternalConnectionResponse = {
     status: 'ok';
@@ -144,6 +149,7 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/api-usage')
+    @Deprecated()
     @OperationId('getExternalConnectionApiUsage')
     async getExternalConnectionApiUsage(
         @Request() req: express.Request,
@@ -153,7 +159,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceUsage(
+            results: await this.getLiveSourceService().getApiSourceUsage(
                 req.account,
                 projectUuid,
             ),
@@ -167,6 +173,7 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/schema')
+    @Deprecated()
     @OperationId('getExternalConnectionSchema')
     async getExternalConnectionSchema(
         @Request() req: express.Request,
@@ -177,7 +184,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceSchema(
+            results: await this.getLiveSourceService().getApiSourceSchema(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -192,6 +199,7 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/rate-limits')
+    @Deprecated()
     @OperationId('getExternalConnectionRateLimitUsage')
     async getExternalConnectionRateLimitUsage(
         @Request() req: express.Request,
@@ -202,11 +210,12 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceRateLimitUsage(
-                req.account,
-                projectUuid,
-                connectionUuid,
-            ),
+            results:
+                await this.getLiveSourceService().getApiSourceRateLimitUsage(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                ),
         };
     }
 
@@ -332,6 +341,7 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Post('external-connections/{connectionUuid}/refresh-explores')
+    @Deprecated()
     @OperationId('refreshExternalConnectionExplores')
     async refreshExternalConnectionExplores(
         @Request() req: express.Request,
@@ -339,11 +349,12 @@ export class ExternalConnectionController extends BaseController {
         @Path() connectionUuid: string,
     ): Promise<ApiLiveSourceRefreshResponse> {
         assertRegisteredAccount(req.account);
-        const results = await this.getService().refreshApiSourceExplores(
-            req.account,
-            projectUuid,
-            connectionUuid,
-        );
+        const results =
+            await this.getLiveSourceService().refreshApiSourceExplores(
+                req.account,
+                projectUuid,
+                connectionUuid,
+            );
         this.setStatus(200);
         return { status: 'ok', results };
     }
@@ -360,7 +371,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Patch('external-connections/{connectionUuid}/cache')
-    @OperationId('updateLiveSourceCache')
+    @Deprecated()
+    @OperationId('updateLiveSourceCacheDeprecated')
     async updateLiveSourceCache(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -371,7 +383,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceCache(
+            results: await this.getLiveSourceService().updateLiveSourceCache(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -388,7 +400,8 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/access')
-    @OperationId('getLiveSourceAccess')
+    @Deprecated()
+    @OperationId('getLiveSourceAccessDeprecated')
     async getLiveSourceAccess(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -398,7 +411,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceAccess(
+            results: await this.getLiveSourceService().getLiveSourceAccess(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -419,7 +432,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Put('external-connections/{connectionUuid}/access')
-    @OperationId('updateLiveSourceAccess')
+    @Deprecated()
+    @OperationId('updateLiveSourceAccessDeprecated')
     async updateLiveSourceAccess(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -430,7 +444,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceAccess(
+            results: await this.getLiveSourceService().updateLiveSourceAccess(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -452,7 +466,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Patch('external-connections/{connectionUuid}/rate-limits')
-    @OperationId('updateLiveSourceRateLimits')
+    @Deprecated()
+    @OperationId('updateLiveSourceRateLimitsDeprecated')
     async updateLiveSourceRateLimits(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -463,12 +478,13 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceRateLimits(
-                req.account,
-                projectUuid,
-                connectionUuid,
-                body,
-            ),
+            results:
+                await this.getLiveSourceService().updateLiveSourceRateLimits(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    body,
+                ),
         };
     }
 
@@ -484,7 +500,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Post('external-connections/{connectionUuid}/cache/purge')
-    @OperationId('purgeLiveSourceCache')
+    @Deprecated()
+    @OperationId('purgeLiveSourceCacheDeprecated')
     async purgeLiveSourceCache(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -494,7 +511,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().purgeLiveSourceCache(
+            results: await this.getLiveSourceService().purgeLiveSourceCache(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -510,7 +527,8 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/fields')
-    @OperationId('getLiveSourceFields')
+    @Deprecated()
+    @OperationId('getLiveSourceFieldsDeprecated')
     async getLiveSourceFields(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -520,7 +538,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceFields(
+            results: await this.getLiveSourceService().getLiveSourceFields(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -537,7 +555,8 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/models')
-    @OperationId('getLiveSourceModels')
+    @Deprecated()
+    @OperationId('getLiveSourceModelsDeprecated')
     async getLiveSourceModels(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -547,7 +566,66 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceModelFiles(
+            results: await this.getLiveSourceService().getLiveSourceModelFiles(
+                req.account,
+                projectUuid,
+                connectionUuid,
+            ),
+        };
+    }
+
+    /**
+     * The changes to one explore's model YAML of a live source, newest
+     * first: each Refresh that changed it, and each edit, reset and
+     * upload. Needs the same access as editing the source.
+     * @summary Get the history of a live source explore's model YAML
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/models/{model}/history')
+    @Deprecated()
+    @OperationId('getLiveSourceModelHistoryDeprecated')
+    async getLiveSourceModelHistory(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Path() model: string,
+    ): Promise<ApiLiveSourceModelHistoryResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results:
+                await this.getLiveSourceService().getLiveSourceModelHistory(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    model,
+                ),
+        };
+    }
+
+    /**
+     * The Refreshes that found the live source's catalog changed upstream,
+     * newest first, with the tables and columns each found new, gone or
+     * different. Needs the same access as editing the source.
+     * @summary List a live source's Refreshes that changed its catalog
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/refreshes')
+    @Deprecated()
+    @OperationId('getLiveSourceRefreshesDeprecated')
+    async getLiveSourceRefreshes(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+    ): Promise<ApiLiveSourceRefreshesResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getLiveSourceService().getLiveSourceRefreshes(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -570,7 +648,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Put('external-connections/{connectionUuid}/models/{model}')
-    @OperationId('saveLiveSourceModel')
+    @Deprecated()
+    @OperationId('saveLiveSourceModelDeprecated')
     async saveLiveSourceModel(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -579,13 +658,14 @@ export class ExternalConnectionController extends BaseController {
         @Body() body: ApiSaveLiveSourceModelRequest,
     ): Promise<ApiLiveSourceModelResponse> {
         assertRegisteredAccount(req.account);
-        const results = await this.getService().saveLiveSourceModelFile(
-            req.account,
-            projectUuid,
-            connectionUuid,
-            model,
-            body.yaml,
-        );
+        const results =
+            await this.getLiveSourceService().saveLiveSourceModelFile(
+                req.account,
+                projectUuid,
+                connectionUuid,
+                model,
+                body.yaml,
+            );
         this.setStatus(200);
         return { status: 'ok', results };
     }
@@ -603,7 +683,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Delete('external-connections/{connectionUuid}/models/{model}')
-    @OperationId('resetLiveSourceModel')
+    @Deprecated()
+    @OperationId('resetLiveSourceModelDeprecated')
     async resetLiveSourceModel(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -611,7 +692,7 @@ export class ExternalConnectionController extends BaseController {
         @Path() model: string,
     ): Promise<{ status: 'ok'; results: undefined }> {
         assertRegisteredAccount(req.account);
-        await this.getService().resetLiveSourceModelFile(
+        await this.getLiveSourceService().resetLiveSourceModelFile(
             req.account,
             projectUuid,
             connectionUuid,
@@ -630,7 +711,8 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/content-usage')
-    @OperationId('getLiveSourceContentUsage')
+    @Deprecated()
+    @OperationId('getLiveSourceContentUsageDeprecated')
     async getLiveSourceContentUsage(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -642,13 +724,14 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceContentUsage(
-                req.account,
-                projectUuid,
-                connectionUuid,
-                exploreName,
-                fieldName ?? null,
-            ),
+            results:
+                await this.getLiveSourceService().getLiveSourceContentUsage(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    exploreName,
+                    fieldName ?? null,
+                ),
         };
     }
 
@@ -665,7 +748,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Patch('external-connections/{connectionUuid}/fields')
-    @OperationId('updateLiveSourceFields')
+    @Deprecated()
+    @OperationId('updateLiveSourceFieldsDeprecated')
     async updateLiveSourceFields(
         @Request() req: express.Request,
         @Path() projectUuid: string,
@@ -676,7 +760,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceFields(
+            results: await this.getLiveSourceService().updateLiveSourceFields(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -810,9 +894,7 @@ export class ExternalConnectionController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'ExternalConnectionController.externalFetch',
-        ),
+        requireOperationAccess('ExternalConnectionController.externalFetch'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('apps/{appUuid}/external-fetch')
@@ -825,6 +907,12 @@ export class ExternalConnectionController extends BaseController {
     ): Promise<ApiExternalFetchResponse> {
         if (!req.account) {
             throw new ForbiddenError('Account is required');
+        }
+        if ((body.method ?? 'GET') !== 'GET') {
+            assertOperationAccess(
+                req.account,
+                'ExternalConnectionController.externalFetchNonGet',
+            );
         }
         this.setStatus(200);
         const results = await this.getService().proxyFetch(
@@ -1026,40 +1114,14 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Whether a new live source can use an explore prefix.
-     * @summary Check live source explore prefix
-     */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
-    @SuccessResponse('200', 'Success')
-    @Get('live-sources/explore-prefix')
-    @OperationId('checkLiveSourceExplorePrefix')
-    async checkLiveSourceExplorePrefix(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Query() connector: ApiConnectorType,
-        @Query() prefix: string,
-    ): Promise<ApiExplorePrefixCheckResponse> {
-        assertRegisteredAccount(req.account);
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results: await this.getService().checkExplorePrefix(
-                req.account,
-                projectUuid,
-                connector,
-                prefix,
-            ),
-        };
-    }
-
-    /**
      * Deleted live sources this one can take the explore prefix of.
      * @summary List deleted live sources to reattach
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
     @Get('external-connections/{connectionUuid}/reattach-candidates')
-    @OperationId('listLiveSourceReattachCandidates')
+    @Deprecated()
+    @OperationId('listLiveSourceReattachCandidatesDeprecated')
     async listLiveSourceReattachCandidates(
         @Path() projectUuid: string,
         @Path() connectionUuid: string,
@@ -1069,11 +1131,12 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().listReattachableLiveSources(
-                req.account,
-                projectUuid,
-                connectionUuid,
-            ),
+            results:
+                await this.getLiveSourceService().listReattachableLiveSources(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                ),
         };
     }
 
@@ -1088,7 +1151,8 @@ export class ExternalConnectionController extends BaseController {
     ])
     @SuccessResponse('200', 'Success')
     @Post('external-connections/{connectionUuid}/reattach')
-    @OperationId('reattachLiveSource')
+    @Deprecated()
+    @OperationId('reattachLiveSourceDeprecated')
     async reattachLiveSource(
         @Path() projectUuid: string,
         @Path() connectionUuid: string,
@@ -1099,7 +1163,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().reattachLiveSource(
+            results: await this.getLiveSourceService().reattachLiveSource(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -1110,6 +1174,10 @@ export class ExternalConnectionController extends BaseController {
 
     private getService(): ExternalConnectionService {
         return this.services.getExternalConnectionService<ExternalConnectionService>();
+    }
+
+    private getLiveSourceService(): LiveSourceService {
+        return this.services.getLiveSourceService<LiveSourceService>();
     }
 }
 
@@ -1124,7 +1192,7 @@ export class OrgLiveIntegrationsController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'OrgLiveIntegrationsController.getEnabledLiveIntegrations',
         ),
     ])
@@ -1139,7 +1207,7 @@ export class OrgLiveIntegrationsController extends BaseController {
         return {
             status: 'ok',
             results: await this.services
-                .getExternalConnectionService<ExternalConnectionService>()
+                .getLiveSourceService<LiveSourceService>()
                 .getEnabledLiveIntegrations(req.account),
         };
     }

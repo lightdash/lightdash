@@ -26,7 +26,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
 import {
     parseEnumList,
     parseWhitelistedList,
@@ -64,9 +64,7 @@ export class DashboardControllerV2 extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'DashboardControllerV2.exportDashboardContent',
-        ),
+        requireOperationAccess('DashboardControllerV2.exportDashboardContent'),
     ])
     @SuccessResponse('200', 'Success')
     @Post('/exports')
@@ -99,9 +97,7 @@ export class DashboardControllerV2 extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'DashboardControllerV2.getDashboardSchedulers',
-        ),
+        requireOperationAccess('DashboardControllerV2.getDashboardSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/schedulers')

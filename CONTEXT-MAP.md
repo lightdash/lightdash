@@ -19,3 +19,4 @@ collisions with other contexts' or repo-wide meanings.
 - [Merge queries](./docs/merge-queries/CONTEXT.md) — joining the results of two or more explore queries on a shared key, executed as a composed query with the join running in DuckDB
 - [Composer queries](./docs/composer-queries/CONTEXT.md) — shown to users as fusion queries: agent-authored pipelines of queries across sources, joined or transformed in DuckDB, shown as a chart artifact with the pipeline beside the result
 - [Notifications](./docs/notifications/CONTEXT.md) — telling people something happened in the product on the channels they agreed to: events, recipients, channels, preferences and digests
+- [Capture](./docs/capture/CONTEXT.md) — the headless browser loading app pages as someone to produce images and PDFs for exports, unfurls and scheduled deliveries; how a capture signs in and what it may do

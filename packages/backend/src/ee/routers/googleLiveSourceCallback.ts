@@ -1,7 +1,7 @@
 import { assertRegisteredAccount, getErrorMessage } from '@lightdash/common';
 import { type NextFunction, type Request, type Response } from 'express';
 import Logger from '../../logging/logger';
-import { type ExternalConnectionService } from '../services/ExternalConnectionService/ExternalConnectionService';
+import { type LiveSourceService } from '../services/LiveSourceService/LiveSourceService';
 
 /** True when Google's callback belongs to a live-source sign-in rather than to logging in. */
 export const isGoogleLiveSourceCallback = (req: Request): boolean =>
@@ -22,8 +22,7 @@ export const handleGoogleLiveSourceCallback = async (
     }
     const returnTo = req.session.oauth?.liveSourceReturnTo;
     req.session.oauth = {};
-    const service =
-        req.services.getExternalConnectionService<ExternalConnectionService>();
+    const service = req.services.getLiveSourceService<LiveSourceService>();
     const code = typeof req.query.code === 'string' ? req.query.code : null;
     if (!code || req.query.error) {
         res.redirect(

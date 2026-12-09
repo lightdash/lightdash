@@ -13,9 +13,10 @@ import {
 import express from 'express';
 import path from 'path';
 import { pipeline } from 'stream/promises';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { destroyS3Body } from '../clients/Aws/s3Streams';
 import { getSafeContentDispositionHeader } from '../utils/FileDownloadUtils/FileDownloadUtils';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import { allowApiKeyAuthentication } from './authentication';
 import { BaseController } from './baseController';
 
@@ -59,7 +60,7 @@ export class FileController extends BaseController {
      */
     @Middlewares([
         optionallyAuthenticateDownload,
-        requireOAuthScopeOperation('FileController.getFile'),
+        requireOperationAccess('FileController.getFile'),
     ])
     @Get('{fileId}')
     @OperationId('getFile')
@@ -78,7 +79,7 @@ export class FileController extends BaseController {
                 .getFileStream(fileId, {
                     account: req.account,
                     downloadToken,
-                    ip: req.ip,
+                    ip: getRequestClientAddress(req),
                     userAgent: req.headers['user-agent'],
                 });
 

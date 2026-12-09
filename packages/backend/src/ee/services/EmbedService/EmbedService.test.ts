@@ -8,6 +8,7 @@ import {
     CustomDimensionType,
     DashboardTileTypes,
     DimensionType,
+    ExploreType,
     FeatureFlags,
     FilterInteractivityValues,
     FilterOperator,
@@ -20,8 +21,10 @@ import {
     QueryExecutionContext,
     SchedulerFormat,
     WeekDay,
+    type AbilityAction,
     type AnonymousAccount,
     type AnyType,
+    type CaslSubjectNames,
     type CreateEmbedJwt,
     type CustomDimension,
     type CustomSqlDimension,
@@ -73,6 +76,39 @@ describe('EmbedService', () => {
     beforeEach(() => {
         service = new EmbedService(EmbedServiceArgumentsMock);
         vi.clearAllMocks();
+    });
+
+    it('refuses to run a live source explore as warehouse SQL', async () => {
+        const withWarehouseClient = vi.fn();
+        const embedService = new EmbedService({
+            ...EmbedServiceArgumentsMock,
+            projectService: {
+                ...EmbedServiceArgumentsMock.projectService,
+                warehouseClientFactory: { withWarehouseClient },
+            } as never,
+        });
+        await expect(
+            (
+                embedService as unknown as {
+                    _runEmbedQuery(args: unknown): Promise<unknown>;
+                }
+            )._runEmbedQuery({
+                projectUuid: mockProjectUuid,
+                metricQuery: {},
+                explore: {
+                    ...validExplore,
+                    type: ExploreType.API_SOURCE,
+                    label: 'Charges',
+                },
+                queryTags: {},
+                account: mockAccountWithPermission,
+                timezone: 'UTC',
+                useTimezoneAwareDateTrunc: false,
+            }),
+        ).rejects.toThrow(
+            '"Charges" is a live source; its queries run on its integration, not as SQL.',
+        );
+        expect(withWarehouseClient).not.toHaveBeenCalled();
     });
 
     describe('dashboard filter execution', () => {
@@ -1775,6 +1811,37 @@ describe('EmbedService', () => {
             });
         });
 
+        test('carries the charts the latest dataApp version links', async () => {
+            const findApp = vi.fn(async () => ({ app_id: 'app-123' }));
+            const serviceWithApp = new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                appModel: {
+                    findApp,
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        consumer_data_references: {
+                            references: [
+                                { kind: 'savedChart', chartUuid: 'chart-1' },
+                                { kind: 'savedChart', chartUuid: 'chart-1' },
+                                { kind: 'savedChart', chartUuid: null },
+                                { kind: 'query' },
+                            ],
+                        },
+                    })),
+                },
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
+            const content = await serviceWithApp.getContentUuidFromJwt(
+                {
+                    content: { type: 'dataApp', appUuid: 'app-123' },
+                    exp: Date.now() / 1000 + 3600,
+                },
+                mockProjectUuid,
+            );
+
+            expect(findApp).toHaveBeenCalledWith('app-123', mockProjectUuid);
+            expect(content.chartUuids).toEqual(['chart-1']);
+        });
+
         test('resolves standalone metrics catalog content', async () => {
             const content = await service.getContentUuidFromJwt(
                 {
@@ -1793,12 +1860,19 @@ describe('EmbedService', () => {
     });
 
     describe('getEmbedWriteUser', () => {
+        const serviceWithUserModel = (userModel: Record<string, unknown>) =>
+            new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                userModel,
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
         test('uses apiAccess service account over writeActions user', async () => {
             const serviceAccountUserUuid = 'service-account-user-uuid';
             const userModel = {
                 findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                     userUuid: serviceAccountUserUuid,
                     isActive: false,
+                    ability: defaultSessionUser.ability,
                 }),
                 findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                     uuid: 'service-account-uuid',
@@ -1806,10 +1880,7 @@ describe('EmbedService', () => {
                     description: 'Embedded customer actions',
                 }),
             };
-            const scopedService = new EmbedService({
-                ...EmbedServiceArgumentsMock,
-                userModel,
-            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+            const scopedService = serviceWithUserModel(userModel);
             const getEmbedWriteUser = (
                 scopedService as unknown as {
                     getEmbedWriteUser: (
@@ -1850,6 +1921,147 @@ describe('EmbedService', () => {
                 }),
             );
         });
+
+        test.each([
+            {
+                name: 'apiAccess',
+                token: {
+                    content: {
+                        type: 'apiAccess',
+                        serviceAccountUserUuid: mockUserUuid,
+                    },
+                },
+                canSaveCharts: false,
+            },
+            {
+                name: 'writeActions',
+                token: {
+                    content: {
+                        type: 'dashboard',
+                        dashboardUuid: 'dashboard-uuid',
+                    },
+                    writeActions: {
+                        serviceAccountUserUuid: mockUserUuid,
+                        spaceUuid: 'space-uuid',
+                    },
+                },
+                canSaveCharts: true,
+            },
+        ] satisfies {
+            name: string;
+            token: CreateEmbedJwt;
+            canSaveCharts: boolean;
+        }[])(
+            'limits the same service account by token type: $name',
+            async ({ token, canSaveCharts }) => {
+                const scopedService = serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([
+                            { action: 'manage', subject: 'all' },
+                        ]),
+                    }),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                    }),
+                });
+
+                const actor = await scopedService['getEmbedWriteUser'](
+                    token,
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('view', 'Dashboard')).toBe(true);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('create', 'SavedChart')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('update', 'Dashboard')).toBe(
+                    canSaveCharts,
+                );
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'Explore')).toBe(
+                    canSaveCharts,
+                );
+            },
+        );
+
+        test.each([
+            ['manages', [{ action: 'manage', subject: 'all' }], 'agent-uuid'],
+            ['only views', [{ action: 'view', subject: 'AiAgent' }], undefined],
+        ] as const)(
+            'keeps agent access for an actor whose role %s the token agent',
+            async (_name, rules, expected) => {
+                const actor = await serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
+                        ...defaultSessionUser,
+                        userUuid: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>([...rules]),
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: { type: 'aiAgent', agentUuid: 'agent-uuid' },
+                        writeActions: {
+                            userUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+                expect(actor?.embedManagedAiAgentUuid).toBe(expected);
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                expect(actor?.ability.can('manage', 'AiAgent')).toBe(false);
+            },
+        );
+
+        describe('service account expiry', () => {
+            const resolveActor = (expiresAt: Date | null) =>
+                serviceWithUserModel({
+                    findSessionUserAndOrgByUuid: vi
+                        .fn()
+                        .mockResolvedValue(defaultSessionUser),
+                    findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
+                        uuid: 'service-account-uuid',
+                        organizationUuid: mockOrganizationUuid,
+                        expiresAt,
+                    }),
+                })['getEmbedWriteUser'](
+                    {
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'dashboard-uuid',
+                        },
+                        writeActions: {
+                            serviceAccountUserUuid: mockUserUuid,
+                            spaceUuid: 'space-uuid',
+                        },
+                    },
+                    mockOrganizationUuid,
+                    'project-uuid',
+                );
+
+            test('refuses an expired service account as the actor', async () => {
+                await expect(
+                    resolveActor(new Date(Date.now() - 1000)),
+                ).rejects.toThrow('Embed token service account has expired');
+            });
+
+            test.each([
+                ['has no expiry', null],
+                ['expires later', new Date(Date.now() + 60_000)],
+            ])('resolves a service account that %s', async (_name, expiry) => {
+                await expect(resolveActor(expiry)).resolves.toMatchObject({
+                    serviceAccount: { uuid: 'service-account-uuid' },
+                });
+            });
+        });
     });
 
     describe('getEmbedWriteUser without write spaces', () => {
@@ -1860,6 +2072,7 @@ describe('EmbedService', () => {
                     findSessionUserAndOrgByUuid: vi.fn().mockResolvedValue({
                         userUuid: mockUserUuid,
                         isActive: true,
+                        ability: defaultSessionUser.ability,
                     }),
                     findServiceAccountByUserUuid: vi.fn().mockResolvedValue({
                         uuid: 'service-account-uuid',
@@ -1908,6 +2121,20 @@ describe('EmbedService', () => {
     });
 
     describe('read-only actors without write spaces', () => {
+        const REFUSED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['create', 'ScheduledDeliveries'],
+            ['manage', 'DataApp'],
+            ['manage', 'OrganizationMemberProfile'],
+            ['manage', 'PersonalAccessToken'],
+            ['update', 'Project'],
+            ['manage', 'SqlRunner'],
+            ['delete', 'Dashboard'],
+        ];
+        const ALLOWED_ACTOR_OPERATIONS: [AbilityAction, CaslSubjectNames][] = [
+            ['view', 'Dashboard'],
+            ['create', 'SavedChart'],
+            ['update', 'Dashboard'],
+        ];
         const contents: CreateEmbedJwt['content'][] = [
             { type: 'dashboard', dashboardUuid: 'dashboard-uuid' },
             { type: 'chart', contentId: 'chart-uuid' },
@@ -1986,6 +2213,20 @@ describe('EmbedService', () => {
                     mockOrganizationUuid,
                 );
                 expect(user.userUuid).toBe(actorUuid);
+                expect(
+                    REFUSED_ACTOR_OPERATIONS.filter(([action, resource]) =>
+                        // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                        user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(
+                    ALLOWED_ACTOR_OPERATIONS.filter(
+                        ([action, resource]) =>
+                            // eslint-disable-next-line lightdash/no-direct-ability-check -- Verifies the resolved actor's raw capabilities.
+                            !user.ability.can(action, resource),
+                    ),
+                ).toEqual([]);
+                expect(user.abilityRules).toEqual(user.ability.rules);
                 const writeContext =
                     await serviceInternals.getEmbedWriteContext(
                         token,

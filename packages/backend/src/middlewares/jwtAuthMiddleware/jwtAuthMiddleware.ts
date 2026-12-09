@@ -17,6 +17,7 @@ import {
 } from '../../logging/auditLog';
 import Logger from '../../logging/logger';
 import { logAuditEvent } from '../../logging/winston';
+import { getRequestClientAddress } from '../../utils/requestClientAddress';
 
 /**
  * We don't have the parsed routes yet, so we get the path params in a
@@ -148,7 +149,10 @@ export async function jwtAuthMiddleware(
                         organizationUuid: 'unknown',
                         projectUuid: req.project?.projectUuid,
                     },
-                    { ip: req.ip, userAgent: req.get('user-agent') },
+                    {
+                        ip: getRequestClientAddress(req),
+                        userAgent: req.get('user-agent'),
+                    },
                     'denied',
                     error instanceof Error
                         ? error.message

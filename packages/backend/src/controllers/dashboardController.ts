@@ -34,7 +34,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
@@ -120,7 +120,7 @@ export class DashboardController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DashboardController.updateDashboardCustomMetric',
         ),
     ])
@@ -164,7 +164,7 @@ export class DashboardController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'DashboardController.deleteDashboardCustomMetric',
         ),
     ])
@@ -289,9 +289,7 @@ export class DashboardController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-01-26')),
-        requireOAuthScopeOperation(
-            'DashboardController.getDashboardSchedulers',
-        ),
+        requireOperationAccess('DashboardController.getDashboardSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/schedulers')

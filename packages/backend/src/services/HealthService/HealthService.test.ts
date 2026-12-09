@@ -125,6 +125,37 @@ describe('health', () => {
         },
     );
 
+    it.each([
+        { mode: LightdashMode.DEMO, expected: ['project-b', 'project-a'] },
+        { mode: LightdashMode.DEFAULT, expected: [] },
+    ])(
+        'lists the demo project picker projects only in demo mode: $mode',
+        async ({ mode, expected }) => {
+            const service = new HealthService({
+                organizationModel:
+                    organizationModel as unknown as OrganizationModel,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    mode,
+                    demo: {
+                        projectPickerProjectUuids: ['project-b', 'project-a'],
+                    },
+                },
+                licenseService,
+                migrationModel: migrationModel as unknown as MigrationModel,
+                organizationSettingsModel:
+                    organizationSettingsModel as unknown as OrganizationSettingsModel,
+                featureFlagModel: featureFlagModelMock,
+                learnSandboxService: learnSandboxServiceMock,
+                instanceBrandService,
+            });
+            expect(
+                (await service.getHealthState(undefined)).demo
+                    .projectPickerProjectUuids,
+            ).toEqual(expected);
+        },
+    );
+
     it('Should get current and latest version', async () => {
         expect(await healthService.getHealthState(undefined)).toEqual(
             BaseResponse,

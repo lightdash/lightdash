@@ -33,6 +33,7 @@ import {
 import {
     BigqueryWarehouseClient,
     checkSnowflakeAgentSessionWithToken,
+    ducklakeKillSwitch,
     exchangeDatabricksOAuthCredentials,
     ListedDatabasesPostgresWarehouseClient,
     SshTunnel,
@@ -521,6 +522,9 @@ describe('WarehouseClientFactory', () => {
     };
 
     test('preserves DuckLake connection credentials before client normalisation', async () => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
         const { factory, projectModel } = buildFixture();
         projectModel.getWarehouseClientFromCredentials.mockImplementation(
             warehouseClientFromCredentials,
@@ -542,6 +546,9 @@ describe('WarehouseClientFactory', () => {
     });
 
     test('derives a DuckLake source client from connection credentials without a MotherDuck token', async () => {
+        vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+            () => undefined,
+        );
         const { factory, projectModel } = buildFixture();
         projectModel.getWarehouseClientFromCredentials.mockImplementation(
             warehouseClientFromCredentials,

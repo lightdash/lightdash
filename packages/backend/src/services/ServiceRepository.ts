@@ -280,7 +280,9 @@ interface ServiceManifest {
     cacheService: unknown;
     serviceAccountService: unknown;
     externalConnectionService: unknown;
+    liveSourceService: unknown;
     externalConnectionCoderService: unknown;
+    liveSourceCoderService: unknown;
     instanceConfigurationService: unknown;
     managedAgentService: unknown;
     mobilePushNotificationService: unknown;
@@ -1827,6 +1829,7 @@ export class ServiceRepository
                     spacePermissionService: this.getSpacePermissionService(),
                     headlessBrowserLoginGrantModel:
                         this.models.getHeadlessBrowserLoginGrantModel(),
+                    sessionModel: this.models.getSessionModel(),
                     documentModel: this.models.getDocumentModel(),
                     documentService: this.getDocumentService(),
                     userModel: this.models.getUserModel(),
@@ -2591,10 +2594,22 @@ export class ServiceRepository
         return this.getService('externalConnectionService');
     }
 
+    public getLiveSourceService<
+        LiveSourceServiceImplT,
+    >(): LiveSourceServiceImplT {
+        return this.getService('liveSourceService');
+    }
+
     public getExternalConnectionCoderService<
         ExternalConnectionCoderServiceImplT,
     >(): ExternalConnectionCoderServiceImplT {
         return this.getService('externalConnectionCoderService');
+    }
+
+    public getLiveSourceCoderService<
+        LiveSourceCoderServiceImplT,
+    >(): LiveSourceCoderServiceImplT {
+        return this.getService('liveSourceCoderService');
     }
 
     public getInstanceConfigurationService<

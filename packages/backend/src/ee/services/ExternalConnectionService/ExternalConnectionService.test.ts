@@ -1,10 +1,12 @@
 import { Ability } from '@casl/ability';
 import {
+    ApiConnectorType,
     ForbiddenError,
     MissingConfigError,
     NotFoundError,
     ParameterError,
     ProjectType,
+    TooManyRequestsError,
     type ExternalConnection,
     type ExternalConnectionConfigProposal,
     type ExternalConnectionListItem,
@@ -17,7 +19,9 @@ import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
 import { generateExternalConnectionConfigProposal } from '../ai/agents/externalConnectionConfigGenerator';
 import { getModel } from '../ai/models';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
+import { MAX_PROPOSALS_PER_MINUTE } from './proposalLimiter';
 
 vi.mock('../ai/models', () => ({
     getModel: vi.fn().mockReturnValue({
@@ -158,6 +162,7 @@ function buildService(opts: {
             opts.getSampleConnectionUuidFn ??
             vi.fn().mockResolvedValue(connectionUuid),
         linkToApp: opts.linkToAppFn ?? vi.fn().mockResolvedValue(undefined),
+        softDelete: vi.fn().mockResolvedValue(undefined),
         findApp:
             opts.findAppFn ??
             vi.fn().mockResolvedValue({
@@ -176,7 +181,8 @@ function buildService(opts: {
                 providers: {},
             }),
     };
-    const service = new ExternalConnectionService({
+    const analytics = { track: vi.fn() };
+    const serviceArgs = {
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
             getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
@@ -203,6 +209,7 @@ function buildService(opts: {
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel: model as never,
+        liveSourceModel: {} as never,
         appModel: {} as never,
         appGenerateService: {} as never,
         embedService: {} as never,
@@ -216,7 +223,7 @@ function buildService(opts: {
                 directOnly: false,
             }),
         } as never,
-        analytics: { track: vi.fn() } as never,
+        analytics,
         googleTokenProvider: {
             getAccessToken: vi.fn().mockResolvedValue('test-access-token'),
         } as never,
@@ -229,8 +236,22 @@ function buildService(opts: {
         lightdashConfig: lightdashConfigMock,
         orgAiCopilotConfigResolver: orgAiCopilotConfigResolver as never,
         schedulerClient: { scanApiSourceSchema: vi.fn() },
-    });
-    return { service, model, orgAiCopilotConfigResolver };
+    };
+    const liveSourceService = new LiveSourceService(serviceArgs as never);
+    const service = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService,
+    } as never);
+    vi.spyOn(
+        liveSourceService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
+
+    return { service, model, orgAiCopilotConfigResolver, analytics };
 }
 
 // Spy on createAuditedAbility to control the CASL decision
@@ -465,6 +486,36 @@ describe('ExternalConnectionService linked app usage', () => {
 // -------------------------------------------------------------------
 // update — auth type switches must not carry the old secret/fields across
 // -------------------------------------------------------------------
+describe('ExternalConnectionService data app lifecycle events', () => {
+    it('keeps external_connection events for data app connections', async () => {
+        const { service, analytics } = buildService({});
+        mockAdminAbility(service);
+        await service.update(adminAccount, projectUuid, connectionUuid, {
+            name: 'Renamed',
+        });
+        await service.delete(adminAccount, projectUuid, connectionUuid);
+        const properties = {
+            organizationId: orgUuid,
+            projectId: projectUuid,
+            externalConnectionUuid: connectionUuid,
+            connectionKind: 'data_app',
+            integration: null,
+        };
+        expect(analytics.track.mock.calls.map(([event]) => event)).toEqual([
+            {
+                event: 'external_connection.updated',
+                userId: 'user-1',
+                properties,
+            },
+            {
+                event: 'external_connection.deleted',
+                userId: 'user-1',
+                properties,
+            },
+        ]);
+    });
+});
+
 describe('ExternalConnectionService.update type switches', () => {
     const googleConnection: ExternalConnection = {
         ...connection,
@@ -661,13 +712,32 @@ describe('ExternalConnectionService.testConnection', () => {
         ).rejects.toThrow(ForbiddenError);
     });
 
+    it('refuses live source settings on a data app connection test', async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+
+        await expect(
+            service.testConnection(adminAccount, projectUuid, connectionUuid, {
+                method: 'GET',
+                path: '/v1/current',
+                config: {
+                    apiSource: {
+                        connector: ApiConnectorType.POSTHOG,
+                        projectId: '303731',
+                    },
+                },
+            }),
+        ).rejects.toThrow('A data app connection cannot become a live source');
+    });
+
     it('reuses executeExternalFetch with the decrypted secret and the request', async () => {
         const { service, model } = buildService({});
         mockAbility(service, true);
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -706,7 +776,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -750,7 +821,8 @@ describe('ExternalConnectionService.testConnection', () => {
         const { service, model } = buildService({});
         mockAbility(service, true);
         const executeExternalFetchSpy = vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',
@@ -774,7 +846,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -814,7 +887,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -849,7 +923,8 @@ describe('ExternalConnectionService.testConnection', () => {
         mockAbility(service, true);
 
         const executeExternalFetchSpy = vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',
@@ -871,7 +946,8 @@ describe('ExternalConnectionService.testConnection', () => {
         mockAbility(service, true);
 
         vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',
@@ -1489,6 +1565,37 @@ describe('ExternalConnectionService proposeConfig', () => {
             service.proposeConfig(adminAccount, projectUuid, 'connect to X'),
         ).rejects.toThrow(MissingConfigError);
         expect(generateExternalConnectionConfigProposal).not.toHaveBeenCalled();
+    });
+
+    it('refuses a user who asks for proposals faster than the limit', async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+        const ask = () =>
+            service.proposeConfig(adminAccount, projectUuid, 'connect to X');
+        for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await ask();
+        }
+
+        await expect(ask()).rejects.toThrow(TooManyRequestsError);
+        expect(generateExternalConnectionConfigProposal).toHaveBeenCalledTimes(
+            MAX_PROPOSALS_PER_MINUTE,
+        );
+    });
+
+    it("doesn't count a request it refuses before calling the model", async () => {
+        const { service } = buildService({});
+        mockAbility(service, true);
+        for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE + 1; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await expect(
+                service.proposeConfig(adminAccount, projectUuid, '   '),
+            ).rejects.toThrow(ParameterError);
+        }
+
+        await expect(
+            service.proposeConfig(adminAccount, projectUuid, 'connect to X'),
+        ).resolves.toEqual(proposal);
     });
 
     it('generates from the trimmed description', async () => {

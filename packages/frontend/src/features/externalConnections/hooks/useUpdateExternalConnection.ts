@@ -32,11 +32,6 @@ const CONNECTION_MESSAGES: UpdateMessages = {
     failed: 'Failed to update connection',
 };
 
-export const LIVE_SOURCE_UPDATE_MESSAGES: UpdateMessages = {
-    updated: 'Live source updated',
-    failed: 'Failed to update live source',
-};
-
 export const useUpdateExternalConnection = (
     messages: UpdateMessages = CONNECTION_MESSAGES,
 ) => {
@@ -46,12 +41,8 @@ export const useUpdateExternalConnection = (
     return useMutation<ExternalConnection, ApiError, UpdateParams>({
         mutationFn: (args: UpdateParams) =>
             updateExternalConnection(lightdashApi, args),
-        onSuccess: async (connection, variables) => {
-            await invalidateSavedConnection(
-                queryClient,
-                variables.projectUuid,
-                connection,
-            );
+        onSuccess: async (_connection, variables) => {
+            await invalidateSavedConnection(queryClient, variables.projectUuid);
             showToastSuccess({ title: messages.updated });
         },
         onError: ({ error }) => {

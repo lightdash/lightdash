@@ -74,6 +74,24 @@ export type ApiSourceFieldRule = {
      * option's label: filters on the field turn labels back into values.
      */
     valueLabels?: Record<string, string>;
+    /**
+     * For a metric: how its values regroup, from the catalog column it
+     * reads, never from its type. Ratio parts are metric names. Absent: the
+     * vendor's value, which never regroups.
+     */
+    regroup?: ApiSourceMetricAggregation;
+    /**
+     * The catalog column the field reads, when the live source's catalog no
+     * longer has it: the field stays, and queries using it refuse.
+     */
+    missingUpstream?: string;
+    /**
+     * A field the stored YAML computes from other fields of the explore,
+     * which the vendor never sees: the live query runs `sql` itself, over
+     * the fetched rows. References are `${field name}`; columns are read
+     * through the fields over them.
+     */
+    local?: { sql: string };
 };
 
 /** Fields the API refuses to return in the same query. */
@@ -125,4 +143,31 @@ export type ApiSourceExplore = {
      * read it with `getApiSourceCapabilities`, which fills the gap.
      */
     capabilities?: ApiSourceCapabilities;
+};
+
+/** A column SQL may read on a live table. */
+export type LiveSqlColumn = {
+    /** The field id, which SQL always accepts. */
+    fieldId: FieldId;
+    /** The plain column name, or null when a joined table's field shares it and only the field id reads it. */
+    name: string | null;
+    label: string;
+    kind: 'dimension' | 'metric';
+    /** The dimension's type, or the metric's aggregation. */
+    type: string;
+    description: string | null;
+};
+
+/** A live explore SQL reads as `live.<name>`. */
+export type LiveSqlTable = {
+    name: string;
+    label: string;
+    description: string | null;
+    integration: ApiConnectorType;
+    columns: LiveSqlColumn[];
+};
+
+export type ApiLiveSqlTables = {
+    status: 'ok';
+    results: LiveSqlTable[];
 };

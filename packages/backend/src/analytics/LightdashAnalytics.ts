@@ -97,7 +97,10 @@ import { Request } from 'express';
 import ExecutionContext from 'node-execution-context';
 import { v4 as uuidv4 } from 'uuid';
 import { LightdashConfig } from '../config/parseConfig';
-import { type ExternalConnectionEvent } from '../ee/analytics';
+import {
+    type ExternalConnectionEvent,
+    type LiveSourceLifecycleEvent,
+} from '../ee/analytics';
 import { type SuggestionFallbackReason } from '../ee/services/ai/agents/suggestionErrors';
 import type { AiAgentToolCallCompletedProperties } from '../ee/services/ai/analytics/toolCallEvent';
 import Logger from '../logging/logger';
@@ -4610,6 +4613,12 @@ export type ContentDraftReopenedEvent = BaseTrack & {
     properties: ContentDraftProperties;
 };
 
+export type ContentDraftDiscardedEvent = BaseTrack & {
+    event: 'content_draft.discarded';
+    userId: string;
+    properties: ContentDraftProperties;
+};
+
 export type ContentDraftRebasedEvent = BaseTrack & {
     event: 'content_draft.rebased';
     userId: string;
@@ -5088,6 +5097,7 @@ type TypedEvent =
     | SchedulerNotificationJobEvent
     | DataAppEvent
     | ExternalConnectionEvent
+    | LiveSourceLifecycleEvent
     | AiWritebackEvent
     | SemanticStudioEvent
     | PinnedListUpdated
@@ -5201,6 +5211,7 @@ type TypedEvent =
     | ContentDraftWrittenBackEvent
     | ContentDraftDismissedEvent
     | ContentDraftReopenedEvent
+    | ContentDraftDiscardedEvent
     | ContentDraftRebasedEvent
     | ContentAsCodeProposedEvent
     | ContentAsCodeWritebackFailedEvent

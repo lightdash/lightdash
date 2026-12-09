@@ -13,7 +13,7 @@ import {
 } from '@lightdash/common';
 import { useMemo } from 'react';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
-import { useLiveSourceFields } from '../externalConnections/hooks/useLiveSourceFields';
+import { useLiveSourceFields } from '../liveSources/hooks/useLiveSourceFields';
 import { diffDraftFields } from './draftState';
 import { type Explore, type Field, type Source } from './model';
 
@@ -99,7 +99,14 @@ const fromLive = (
     aiHint: field.aiHint ?? '',
     group: field.group ?? '',
     inUse: field.inUse,
-    definition: { label: 'Source', value: field.apiName },
+    // Read like a warehouse column: `column · type`
+    definition: {
+        label: 'Source',
+        value:
+            field.kind === 'dimension'
+                ? `${field.column} · ${field.type}`
+                : field.column,
+    },
     visibleTo: null,
     isInternal: field.isInternal,
     isRequired: field.isRequired,

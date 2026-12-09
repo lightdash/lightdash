@@ -1,7 +1,7 @@
 import { type ComponentProps, type FC } from 'react';
-import { useLiveSourceExplore } from '../../../../../../features/externalConnections/liveSources/apiSourceExplore';
-import { getLiveSource } from '../../../../../../features/externalConnections/liveSources/liveSourceCatalog';
-import { LiveSourceIcon } from '../../../../../../features/externalConnections/liveSources/LiveSourceIcon';
+import { useLiveSourceExplore } from '../../../../../../features/liveSources/apiSourceExplore';
+import { getLiveSource } from '../../../../../../features/liveSources/liveSourceCatalog';
+import { LiveSourceIcon } from '../../../../../../features/liveSources/LiveSourceIcon';
 import { ToolCallChip } from './ToolCallChip';
 
 type Props = Omit<ComponentProps<typeof ToolCallChip>, 'children'> & {

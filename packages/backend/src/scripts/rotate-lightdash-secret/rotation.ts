@@ -35,6 +35,17 @@ export type GraphileJobsScanResult = {
     unreadableJobIds: string[];
 };
 
+export type PendingTokenHash = {
+    primaryKey: string;
+    /** Index into the configured fallbacks, in keyring order */
+    fallbackIndex: number;
+    description: string | null;
+    ownerUserUuid: string | null;
+    lastUsedAt: Date | null;
+    expiresAt: Date | null;
+    expired: boolean;
+};
+
 export type TokenHashClassification = {
     table: string;
     tablePresent: boolean;
@@ -44,6 +55,8 @@ export type TokenHashClassification = {
     fallback: number[];
     legacySha256: number;
     unknown: number;
+    /** Tokens still hashed under a fallback; they re-key on their next use */
+    pendingFallback: PendingTokenHash[];
 };
 
 export type SecretRotationReport = {
@@ -71,15 +84,24 @@ const CLASSIFICATION_SENTINEL = 'lightdash-secret-rotation-sentinel';
 const TABLE_SCAN_CONCURRENCY = 2;
 const UPDATE_CONCURRENCY = 4;
 
-const TOKEN_HASH_TABLES: ReadonlyArray<{
+type TokenHashTable = {
     table: string;
     primaryKeyColumn: string;
-}> = [
+    ownerUserUuidSql: string;
+};
+
+const TOKEN_HASH_TABLES: ReadonlyArray<TokenHashTable> = [
     {
         table: 'personal_access_tokens',
         primaryKeyColumn: 'personal_access_token_uuid',
+        ownerUserUuidSql:
+            '(SELECT users.user_uuid FROM users WHERE users.user_id = personal_access_tokens.created_by_user_id)',
     },
-    { table: 'service_accounts', primaryKeyColumn: 'service_account_uuid' },
+    {
+        table: 'service_accounts',
+        primaryKeyColumn: 'service_account_uuid',
+        ownerUserUuidSql: 'service_accounts.created_by_user_uuid',
+    },
 ];
 
 // Runs at most `concurrency` handlers in flight and preserves input order in
@@ -344,10 +366,11 @@ export async function classifyTokenHashes(
             ),
         ),
     );
+    const now = new Date();
     return mapWithBoundedConcurrency(
         TOKEN_HASH_TABLES,
         TABLE_SCAN_CONCURRENCY,
-        async ({ table, primaryKeyColumn }) => {
+        async ({ table, primaryKeyColumn, ownerUserUuidSql }) => {
             const result: TokenHashClassification = {
                 table,
                 tablePresent: await database.schema.hasTable(table),
@@ -356,20 +379,31 @@ export async function classifyTokenHashes(
                 fallback: lightdashSecrets.fallbacks.map(() => 0),
                 legacySha256: 0,
                 unknown: 0,
+                pendingFallback: [],
             };
             if (!result.tablePresent) {
                 return result;
             }
+            const qualifiedPrimaryKey = `${table}.${primaryKeyColumn}`;
             await forEachPage<Record<string, unknown>>(
                 options.batchSize,
                 async (cursor) => {
                     const query = database(table)
-                        .select('token_hash', primaryKeyColumn)
-                        .orderBy(primaryKeyColumn, 'asc')
+                        .select(
+                            qualifiedPrimaryKey,
+                            `${table}.token_hash`,
+                            `${table}.description`,
+                            `${table}.last_used_at`,
+                            `${table}.expires_at`,
+                            database.raw(
+                                `${ownerUserUuidSql} AS owner_user_uuid`,
+                            ),
+                        )
+                        .orderBy(qualifiedPrimaryKey, 'asc')
                         .limit(options.batchSize);
                     if (cursor !== null) {
                         void query.where(
-                            primaryKeyColumn,
+                            qualifiedPrimaryKey,
                             '>',
                             cursor as never,
                         );
@@ -389,6 +423,23 @@ export async function classifyTokenHashes(
                             result.active += 1;
                         } else if (candidateIndex > 0) {
                             result.fallback[candidateIndex - 1] += 1;
+                            const expiresAt =
+                                (row.expires_at as Date | null) ?? null;
+                            result.pendingFallback.push({
+                                primaryKey: String(row[primaryKeyColumn]),
+                                fallbackIndex: candidateIndex - 1,
+                                description:
+                                    (row.description as string | null) ?? null,
+                                ownerUserUuid:
+                                    (row.owner_user_uuid as string | null) ??
+                                    null,
+                                lastUsedAt:
+                                    (row.last_used_at as Date | null) ?? null,
+                                expiresAt,
+                                expired:
+                                    expiresAt !== null &&
+                                    new Date(expiresAt) <= now,
+                            });
                         } else if (LEGACY_SHA256_PATTERN.test(tokenHash)) {
                             result.legacySha256 += 1;
                         } else {
@@ -445,12 +496,12 @@ const collectBlockers = (
         );
     }
     const fallbackTokenHashes = report.tokenHashes.reduce(
-        (sum, r) => sum + r.fallback.reduce((a, b) => a + b, 0),
+        (sum, r) => sum + r.pendingFallback.filter((t) => !t.expired).length,
         0,
     );
     if (fallbackTokenHashes > 0) {
         blockers.push(
-            `${fallbackTokenHashes} token hash(es) still derive from a fallback secret; reissue or revoke the credentials before removing the fallback`,
+            `${fallbackTokenHashes} unexpired token hash(es) still derive from a fallback secret; each re-keys on its next use, otherwise reissue or revoke it before removing the fallback`,
         );
     }
     return blockers;

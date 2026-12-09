@@ -19,7 +19,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
 
@@ -34,9 +34,7 @@ export class BigquerySSOController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'BigquerySSOController.getBigQueryDatabases',
-        ),
+        requireOperationAccess('BigquerySSOController.getBigQueryDatabases'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/datasets')
@@ -64,7 +62,7 @@ export class BigquerySSOController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('BigquerySSOController.getBigQueryProjects'),
+        requireOperationAccess('BigquerySSOController.getBigQueryProjects'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/projects')
@@ -91,7 +89,7 @@ export class BigquerySSOController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
+        requireOperationAccess(
             'BigquerySSOController.getBigQueryProjectRecommendation',
         ),
     ])
@@ -120,7 +118,7 @@ export class BigquerySSOController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('BigquerySSOController.get'),
+        requireOperationAccess('BigquerySSOController.get'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/is-authenticated')

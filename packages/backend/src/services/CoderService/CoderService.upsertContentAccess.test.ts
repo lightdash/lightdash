@@ -1110,6 +1110,134 @@ const registerContentAccessTests = (
         });
     });
 
+    const dashboardUpdateOnlyRules: RawRuleOf<Ability<PossibleAbilities>>[] = [
+        {
+            subject: 'Dashboard',
+            action: 'update',
+            conditions: { projectUuid: PROJECT_UUID },
+        },
+    ];
+
+    const mockVerification = (
+        service: CoderService,
+        verifiedByUserUuid: string | null,
+    ) =>
+        Object.assign(service.contentVerificationModel, {
+            getByContent: vi.fn(async () =>
+                verifiedByUserUuid === null
+                    ? null
+                    : {
+                          verifiedBy: { userUuid: verifiedByUserUuid },
+                          verifiedAt: new Date(),
+                      },
+            ),
+        });
+
+    it('lets agent surfaces update dashboards on space access alone', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+        mockVerification(service, null);
+
+        await expect(
+            service.upsertDashboard(
+                makeUser(dashboardUpdateOnlyRules),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+                { authorization: 'space_access' },
+            ),
+        ).resolves.toMatchObject({
+            dashboards: [{ action: PromotionAction.UPDATE }],
+        });
+    });
+
+    it('does not let agent surfaces update a dashboard someone else verified', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+        mockVerification(service, 'another-user');
+
+        await expect(
+            service.upsertDashboard(
+                makeUser(dashboardUpdateOnlyRules),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+                { authorization: 'space_access' },
+            ),
+        ).rejects.toThrow('This dashboard is verified');
+        expect(
+            service.promoteService.getOrCreateDashboard,
+        ).not.toHaveBeenCalled();
+        expect(service.promoteService.updateDashboard).not.toHaveBeenCalled();
+    });
+
+    it('lets agent surfaces update a verified dashboard with verified content access', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+        mockVerification(service, 'another-user');
+
+        await expect(
+            service.upsertDashboard(
+                makeUser([
+                    ...dashboardUpdateOnlyRules,
+                    {
+                        subject: 'VerifiedContent',
+                        action: 'manage',
+                        conditions: { projectUuid: PROJECT_UUID },
+                    },
+                ]),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+                { authorization: 'space_access' },
+            ),
+        ).resolves.toMatchObject({
+            dashboards: [{ action: PromotionAction.UPDATE }],
+        });
+    });
+
+    it('does not let agent surfaces update a chart someone else verified', async () => {
+        const service = buildService();
+        vi.mocked(service.savedChartModel.find).mockResolvedValue([
+            { uuid: 'chart-uuid', spaceUuid: SPACE_UUID } as AnyType,
+        ]);
+        mockVerification(service, 'another-user');
+
+        await expect(
+            service.upsertChart(
+                makeUser([
+                    {
+                        subject: 'SavedChart',
+                        action: 'update',
+                        conditions: { projectUuid: PROJECT_UUID },
+                    },
+                ]),
+                PROJECT_UUID,
+                chartAsCode.slug,
+                chartAsCode,
+                { authorization: 'space_access' },
+            ),
+        ).rejects.toThrow('This chart is verified');
+        expect(service.promoteService.getPromoteCharts).not.toHaveBeenCalled();
+    });
+
+    it('still requires promote access for dashboard uploads', async () => {
+        const service = buildService();
+        mockUpdatableDashboard(service, { tiles: [], tabs: [] });
+
+        await expect(
+            service.upsertDashboard(
+                makeUser([
+                    { subject: 'ContentAsCode', action: 'create' },
+                    ...dashboardUpdateOnlyRules,
+                ]),
+                PROJECT_UUID,
+                dashboardAsCode.slug,
+                dashboardAsCode,
+            ),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
     it('keeps the saved dimension filter ids of the dashboard it overwrites', async () => {
         const service = buildService();
         const target = { fieldId: 'orders_status', tableName: 'orders' };

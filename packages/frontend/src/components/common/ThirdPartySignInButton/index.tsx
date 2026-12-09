@@ -4,7 +4,7 @@ import {
 } from '@lightdash/common';
 import { Badge, Box, Button, Image, type ButtonProps } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
-import { type FC, type ReactNode } from 'react';
+import { type FC, type MouseEvent, type ReactNode } from 'react';
 import useApp from '../../../providers/App/useApp';
 import MantineIcon from '../MantineIcon';
 import {
@@ -40,6 +40,7 @@ type ThirdPartySignInButtonProps = {
     lastUsed?: boolean;
     /** Fired when the (anchor) button is clicked, before navigation. */
     onClick?: () => void;
+    beforeNavigate?: () => Promise<unknown>;
 } & ButtonProps;
 
 const ThirdPartySignInButtonBase: FC<
@@ -51,7 +52,10 @@ const ThirdPartySignInButtonBase: FC<
         loginHint?: string;
         lastUsed?: boolean;
         onClick?: () => void;
-    } & Pick<ThirdPartySignInButtonProps, 'inviteCode' | 'intent'> &
+    } & Pick<
+        ThirdPartySignInButtonProps,
+        'inviteCode' | 'intent' | 'beforeNavigate'
+    > &
         ButtonProps
 > = ({
     loginPath,
@@ -62,22 +66,30 @@ const ThirdPartySignInButtonBase: FC<
     redirect,
     loginHint,
     lastUsed,
+    onClick,
+    beforeNavigate,
     ...props
 }) => {
+    const href = `/api/v1${loginPath}?redirect=${encodeURIComponent(
+        redirect || window.location.href,
+    )}${inviteCode ? `&inviteCode=${encodeURIComponent(inviteCode)}` : ''}${
+        loginHint ? `&login_hint=${encodeURIComponent(loginHint)}` : ''
+    }`;
+    const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+        onClick?.();
+        if (!beforeNavigate) return;
+        event.preventDefault();
+        beforeNavigate()
+            .then(() => window.location.assign(href))
+            .catch(() => undefined);
+    };
     const button = (
         <Button
             variant="default"
             color="gray"
             component="a"
-            href={`/api/v1${loginPath}?redirect=${encodeURIComponent(
-                redirect || window.location.href,
-            )}${
-                inviteCode
-                    ? `&inviteCode=${encodeURIComponent(inviteCode)}`
-                    : ''
-            }${
-                loginHint ? `&login_hint=${encodeURIComponent(loginHint)}` : ''
-            }`}
+            href={href}
+            onClick={handleClick}
             leftSection={
                 typeof logo === 'string' ? (
                     <Image w={16} src={logo} alt={`${providerName} logo`} />

@@ -3,10 +3,12 @@ import {
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
+    ParameterError,
     QueryExecutionContext,
     WarehouseQueryError,
     WarehouseTypes,
     WeekDay,
+    type CreateDuckdbDucklakeCredentials,
 } from '@lightdash/common';
 import { createHash } from 'crypto';
 import fs from 'fs/promises';
@@ -18,7 +20,11 @@ import {
     type DuckdbParquetSource,
     type DuckdbS3Credentials,
 } from './DuckdbWarehouseClient';
+import { ducklakeKillSwitch } from './ducklakeKillSwitch';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
+
+const CANARY_FILE_READ_SQL =
+    "SELECT * FROM read_text('/tmp/lightdash-canary/../canary.txt')";
 
 const createInstanceMock = vi.fn();
 
@@ -125,6 +131,13 @@ const createMockExtractStatements = (
         }),
     }));
 
+const IN_MEMORY_INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
+
+// Every validated statement is parsed first; this is a well-formed parse tree
+const PARSED_SQL_RESULT = {
+    getRowObjects: async () => [{ ast: '{"error":false,"statements":[{}]}' }],
+};
+
 const createMockConnection = (
     streamMock: Mock,
     runMock: Mock = vi.fn(),
@@ -135,7 +148,9 @@ const createMockConnection = (
     },
 ) => ({
     connect: async () => ({
-        run: runMock,
+        // Unstubbed statements get a well-formed parse tree
+        run: async (...args: Parameters<Mock>) =>
+            (await runMock(...args)) ?? PARSED_SQL_RESULT,
         getTableNames: opts?.getTableNames ?? vi.fn(() => []),
         stream: streamMock,
         extractStatements:
@@ -503,6 +518,7 @@ describe('internal Parquet projects', () => {
             'lightdash_users',
         ]);
         expect(createInstanceMock).toHaveBeenCalledWith(':memory:', {
+            allow_persistent_secrets: 'false',
             enable_external_access: 'false',
             autoload_known_extensions: 'false',
             autoinstall_known_extensions: 'false',
@@ -1344,7 +1360,11 @@ describe('DuckdbWarehouseClient', () => {
                         [DUCKDB_TYPE_IDS.INTEGER],
                     ),
                 ),
-                vi.fn(),
+                vi.fn().mockResolvedValue({
+                    getRowObjects: async () => [
+                        { ast: '{"error":false,"statements":[{}]}' },
+                    ],
+                }),
             );
 
         it('keeps embedded playground databases on direct read-only sessions', async () => {
@@ -1380,8 +1400,16 @@ describe('DuckdbWarehouseClient', () => {
             await client.runQuery('SELECT 1 AS val');
 
             expect(createInstanceMock).toHaveBeenCalledTimes(2);
-            expect(createInstanceMock).toHaveBeenNthCalledWith(1, ':memory:');
-            expect(createInstanceMock).toHaveBeenNthCalledWith(2, ':memory:');
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                1,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                2,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
         });
 
         it('routes explicit cache keys to shared sessions', async () => {
@@ -1395,10 +1423,14 @@ describe('DuckdbWarehouseClient', () => {
 
             expect(createInstanceMock).toHaveBeenCalledExactlyOnceWith(
                 ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
             );
         });
 
         it('keeps DuckLake on its existing shared session strategy', async () => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
             createInstanceMock.mockResolvedValue(createSuccessfulInstance());
             const client = new DuckdbWarehouseClient({
                 type: WarehouseTypes.DUCKDB,
@@ -1417,6 +1449,8 @@ describe('DuckdbWarehouseClient', () => {
                     type: DucklakeDataPathType.S3,
                     url: 's3://bucket/path/',
                     region: 'us-east-1',
+                    accessKeyId: 'key',
+                    secretAccessKey: 'secret',
                 },
             });
 
@@ -1425,6 +1459,7 @@ describe('DuckdbWarehouseClient', () => {
 
             expect(createInstanceMock).toHaveBeenCalledExactlyOnceWith(
                 ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
             );
         });
 
@@ -1436,8 +1471,16 @@ describe('DuckdbWarehouseClient', () => {
             await client.runQuery('SELECT 1 AS val');
 
             expect(createInstanceMock).toHaveBeenCalledTimes(2);
-            expect(createInstanceMock).toHaveBeenNthCalledWith(1, ':memory:');
-            expect(createInstanceMock).toHaveBeenNthCalledWith(2, ':memory:');
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                1,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
+            expect(createInstanceMock).toHaveBeenNthCalledWith(
+                2,
+                ':memory:',
+                IN_MEMORY_INSTANCE_OPTIONS,
+            );
         });
     });
 
@@ -2699,9 +2742,9 @@ describe('DuckdbWarehouseClient', () => {
         });
     });
 
-    it('hardens each query connection on a shared instance', async () => {
+    it('locks a shared instance once and only sets resource limits per query', async () => {
         const bootstrapRunMock = vi.fn();
-        const queryRunMock = vi.fn();
+        const queryRunMock = vi.fn().mockResolvedValue(PARSED_SQL_RESULT);
         const streamMock = vi.fn(async () =>
             getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
         );
@@ -2731,19 +2774,22 @@ describe('DuckdbWarehouseClient', () => {
 
         await client.runQuery('SELECT 1 AS val');
 
+        expect(
+            bootstrapRunMock.mock.calls.map(([sql]) => sql).slice(-2),
+        ).toEqual([
+            "SET allowed_configs = ['TimeZone', 'memory_limit', 'threads'];",
+            'SET lock_configuration = true;',
+        ]);
         expect(queryRunMock.mock.calls.map(([sql]) => sql)).toEqual([
             "SET memory_limit = '256MB';",
             'SET threads = 1;',
-            'SET allow_community_extensions = false;',
-            'SET autoinstall_known_extensions = false;',
-            'SET autoload_known_extensions = false;',
-            'SET allow_unredacted_secrets = false;',
+            'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
         ]);
     });
 
     it('points httpfs at the CA bundle the session config names', async () => {
         const bootstrapRunMock = vi.fn();
-        const queryRunMock = vi.fn();
+        const queryRunMock = vi.fn().mockResolvedValue(PARSED_SQL_RESULT);
         const streamMock = vi.fn(async () =>
             getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
         );
@@ -2789,6 +2835,38 @@ describe('DuckdbWarehouseClient', () => {
         );
     });
 
+    it('points httpfs at the configured CA bundle in isolated sessions', async () => {
+        const runMock = vi.fn();
+        const streamMock = vi.fn(async () =>
+            getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
+        );
+        createInstanceMock.mockResolvedValue(
+            createMockConnection(streamMock, runMock),
+        );
+
+        const client = new DuckdbWarehouseClient(
+            {
+                type: 'duckdb_s3',
+                s3Config: {
+                    endpoint: 'results.example.com',
+                    region: 'eu-west-1',
+                    accessKey: 'key',
+                    secretKey: 'secret',
+                    forcePathStyle: false,
+                    useSsl: true,
+                    caCertFile: '/etc/ssl/private-ca.pem',
+                },
+            },
+            { resourceLimits: { memoryLimit: '64MB', threads: 1 } },
+        );
+
+        await client.runQuery('SELECT 1 AS val');
+
+        expect(runMock).toHaveBeenCalledWith(
+            "SET ca_cert_file = '/etc/ssl/private-ca.pem';",
+        );
+    });
+
     it('confines embedded user queries without writing profiles to local files', async () => {
         const runMock = vi.fn();
         const streamMock = vi.fn(async () =>
@@ -2813,15 +2891,21 @@ describe('DuckdbWarehouseClient', () => {
         expect(createInstanceMock).toHaveBeenCalledWith(
             expect.stringContaining('jaffle_shop.duckdb'),
             {
+                allow_persistent_secrets: 'false',
                 access_mode: 'READ_ONLY',
                 memory_limit: '256MB',
                 threads: '1',
             },
         );
 
-        expect(runMock).toHaveBeenCalledWith(
-            "SET disabled_filesystems = 'LocalFileSystem';",
+        const statements = runMock.mock.calls.map(([sql]) => sql);
+        const lockIndex = statements.indexOf('SET lock_configuration = true;');
+        expect(statements[lockIndex - 1]).toBe(
+            "SET allowed_configs = ['TimeZone', 'disabled_filesystems'];",
         );
+        expect(
+            statements.indexOf("SET disabled_filesystems = 'LocalFileSystem';"),
+        ).toBeGreaterThan(lockIndex);
         expect(runMock).not.toHaveBeenCalledWith(
             "PRAGMA enable_profiling='json';",
         );
@@ -3270,8 +3354,16 @@ describe('DuckdbWarehouseClient', () => {
             'current_setting',
             'duckdb_settings',
             'duckdb_secrets',
+            'which_secret',
             'query',
             'query_table',
+            'json_serialize_sql',
+            'json_deserialize_sql',
+            'json_execute_serialized_sql',
+            'write_log',
+            'enable_logging',
+            'disable_logging',
+            'truncate_duckdb_logs',
         ])('should reject queries with %s()', async (blockedFunction) => {
             const streamMock = vi.fn(async () =>
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
@@ -3304,10 +3396,12 @@ describe('DuckdbWarehouseClient', () => {
             'read_text',
             'read_blob',
             'read_xlsx',
+            'read_duckdb',
             'parquet_scan',
             'parquet_metadata',
             'parquet_schema',
             'parquet_file_metadata',
+            'parquet_full_metadata',
             'parquet_kv_metadata',
             'parquet_bloom_probe',
             'sniff_csv',
@@ -3332,6 +3426,97 @@ describe('DuckdbWarehouseClient', () => {
                 client.runQuery(`SELECT * FROM ${blockedFunction}('/tmp/a')`),
             ).rejects.toThrow(
                 `SQL validation error: function '${blockedFunction}' is not allowed`,
+            );
+            expect(extractStatementsMock).not.toHaveBeenCalled();
+            expect(streamMock).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            {
+                name: 'a serialized file read',
+                sql: "SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM read_text(''/tmp/lightdash-canary'')'))",
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a chr()-encoded serialized file read',
+                sql: `SELECT * FROM json_execute_serialized_sql(json_serialize_sql(${[
+                    ...CANARY_FILE_READ_SQL,
+                ]
+                    .map((char) => `chr(${char.charCodeAt(0)})`)
+                    .join(' || ')}))`,
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a pre-built serialized tree',
+                sql: `SELECT * FROM json_execute_serialized_sql('{"error":false,"statements":[]}')`,
+                blockedFunction: 'json_execute_serialized_sql',
+            },
+            {
+                name: 'a deserialized tree',
+                sql: `SELECT json_deserialize_sql('{"error":false,"statements":[]}')`,
+                blockedFunction: 'json_deserialize_sql',
+            },
+            {
+                name: 'a quoted, schema-qualified, mixed-case wrapper',
+                sql: `SELECT * FROM main."JSON_Execute_Serialized_SQL"('{}')`,
+                blockedFunction: 'JSON_Execute_Serialized_SQL',
+            },
+            {
+                name: 'a secret lookup',
+                sql: "SELECT * FROM which_secret('s3://lightdash-canary/x', 's3')",
+                blockedFunction: 'which_secret',
+            },
+        ])(
+            'should reject $name before DuckDB parses it',
+            async ({ sql, blockedFunction }) => {
+                const streamMock = vi.fn(async () =>
+                    getMockStreamResult(
+                        [[{ val: 1 }]],
+                        [DUCKDB_TYPE_IDS.INTEGER],
+                    ),
+                );
+                const extractStatementsMock = createMockExtractStatements();
+
+                createInstanceMock.mockResolvedValue(
+                    createMockConnection(streamMock, vi.fn(), {
+                        extractStatements: extractStatementsMock,
+                    }),
+                );
+
+                const client = new DuckdbWarehouseClient();
+                await expect(client.runQuery(sql)).rejects.toThrow(
+                    `SQL validation error: function '${blockedFunction}' is not allowed`,
+                );
+                expect(extractStatementsMock).not.toHaveBeenCalled();
+                expect(streamMock).not.toHaveBeenCalled();
+            },
+        );
+
+        it('should reject serialized SQL wrappers on pre-aggregate clients', async () => {
+            const streamMock = vi.fn(async () =>
+                getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
+            );
+            const extractStatementsMock = createMockExtractStatements();
+
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(streamMock, vi.fn(), {
+                    extractStatements: extractStatementsMock,
+                }),
+            );
+
+            const client =
+                DuckdbWarehouseClient.createForPreAggregate(
+                    duckdbS3Credentials,
+                );
+            await expect(
+                client.runQuery(
+                    `SELECT * FROM json_execute_serialized_sql(json_serialize_sql('${CANARY_FILE_READ_SQL.replace(
+                        /'/g,
+                        "''",
+                    )}'))`,
+                ),
+            ).rejects.toThrow(
+                "SQL validation error: function 'json_execute_serialized_sql' is not allowed",
             );
             expect(extractStatementsMock).not.toHaveBeenCalled();
             expect(streamMock).not.toHaveBeenCalled();
@@ -3699,7 +3884,9 @@ describe('DuckdbWarehouseClient', () => {
 
         await client.runQuery('SELECT 1 AS id');
 
-        expect(createInstanceMock).toHaveBeenCalledWith(expectedPath);
+        expect(createInstanceMock).toHaveBeenCalledWith(expectedPath, {
+            allow_persistent_secrets: 'false',
+        });
         expect(runMock).not.toHaveBeenCalledWith(
             expect.stringContaining('allow_community_extensions'),
         );
@@ -3793,11 +3980,19 @@ describe('DuckdbWarehouseClient', () => {
     describe('DuckLake bootstrap', () => {
         const captureRunMock = () =>
             vi.fn().mockResolvedValue({
-                getRowObjects: async () => [],
+                getRowObjects: async () => [
+                    { ast: '{"error":false,"statements":[{}]}' },
+                ],
             });
 
         const collectStatements = (runMock: Mock): string[] =>
             runMock.mock.calls.map((c) => c[0] as string);
+
+        beforeEach(() => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
+        });
 
         it('attaches a postgres-catalog + S3 DuckLake in the correct order', async () => {
             const runMock = captureRunMock();
@@ -3887,19 +4082,22 @@ describe('DuckdbWarehouseClient', () => {
                 createMockConnection(streamMock, runMock),
             );
 
-            const client = new DuckdbWarehouseClient({
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalog: {
-                    type: DucklakeCatalogType.SQLITE,
-                    path: '/tmp/ducklake.sqlite',
+            const client = new DuckdbWarehouseClient(
+                {
+                    type: WarehouseTypes.DUCKDB,
+                    connectionType: DuckdbConnectionType.DUCKLAKE,
+                    schema: 'main',
+                    catalog: {
+                        type: DucklakeCatalogType.SQLITE,
+                        path: '/tmp/ducklake.sqlite',
+                    },
+                    dataPath: {
+                        type: DucklakeDataPathType.LOCAL,
+                        path: '/tmp/ducklake-data',
+                    },
                 },
-                dataPath: {
-                    type: DucklakeDataPathType.LOCAL,
-                    path: '/tmp/ducklake-data',
-                },
-            });
+                { allowDucklakeServerFiles: true },
+            );
 
             await client.runQuery('SELECT 1');
             const stmts = collectStatements(runMock);
@@ -3933,23 +4131,183 @@ describe('DuckdbWarehouseClient', () => {
                 }),
             );
 
-            const client = new DuckdbWarehouseClient({
-                type: WarehouseTypes.DUCKDB,
-                connectionType: DuckdbConnectionType.DUCKLAKE,
-                schema: 'main',
-                catalog: {
-                    type: DucklakeCatalogType.SQLITE,
-                    path: '/tmp/c.sqlite',
+            const client = new DuckdbWarehouseClient(
+                {
+                    type: WarehouseTypes.DUCKDB,
+                    connectionType: DuckdbConnectionType.DUCKLAKE,
+                    schema: 'main',
+                    catalog: {
+                        type: DucklakeCatalogType.SQLITE,
+                        path: '/tmp/c.sqlite',
+                    },
+                    dataPath: {
+                        type: DucklakeDataPathType.LOCAL,
+                        path: '/tmp/d',
+                    },
                 },
-                dataPath: {
-                    type: DucklakeDataPathType.LOCAL,
-                    path: '/tmp/d',
-                },
-            });
+                { allowDucklakeServerFiles: true },
+            );
 
             await expect(
                 client.runQuery("ATTACH 'ducklake:evil' AS bad;"),
             ).rejects.toThrow(/only SELECT statements are allowed/);
+        });
+
+        const postgresLake = (
+            overrides: Partial<CreateDuckdbDucklakeCredentials> = {},
+        ): CreateDuckdbDucklakeCredentials => ({
+            type: WarehouseTypes.DUCKDB,
+            connectionType: DuckdbConnectionType.DUCKLAKE,
+            schema: 'main',
+            catalog: {
+                type: DucklakeCatalogType.POSTGRES,
+                host: 'pg.example.com',
+                port: 5432,
+                database: 'catalog',
+                user: 'user',
+                password: 'password',
+            },
+            dataPath: {
+                type: DucklakeDataPathType.S3,
+                url: 's3://bucket/path/',
+                accessKeyId: 'key',
+                secretAccessKey: 'secret',
+            },
+            ...overrides,
+        });
+
+        it.each(['my_lake', '_Lake2'])(
+            'accepts the catalog alias %s',
+            (catalogAlias) => {
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(
+                            postgresLake({ catalogAlias }),
+                        ),
+                ).not.toThrow();
+            },
+        );
+
+        it.each([
+            '',
+            '1lake',
+            'my-lake',
+            'lake.raw',
+            'lake"',
+            '/tmp/lake',
+            'main',
+            'TEMP',
+            'system',
+            'memory',
+            'pg_catalog',
+            'information_schema',
+            'pg_settings',
+        ])('rejects the catalog alias %j', (catalogAlias) => {
+            expect(
+                () => new DuckdbWarehouseClient(postgresLake({ catalogAlias })),
+            ).toThrow(ParameterError);
+        });
+
+        it.each([
+            {
+                catalog: {
+                    type: DucklakeCatalogType.SQLITE as const,
+                    path: '/tmp/c.sqlite',
+                },
+            },
+            {
+                catalog: {
+                    type: DucklakeCatalogType.DUCKDB as const,
+                    path: '/tmp/c.duckdb',
+                },
+            },
+            {
+                dataPath: {
+                    type: DucklakeDataPathType.LOCAL as const,
+                    path: '/tmp/d',
+                },
+            },
+        ])('needs the instance to allow server files for %j', (overrides) => {
+            expect(
+                () => new DuckdbWarehouseClient(postgresLake(overrides)),
+            ).toThrow(/does not allow DuckLake catalogs/);
+            expect(
+                () =>
+                    new DuckdbWarehouseClient(postgresLake(overrides), {
+                        allowDucklakeServerFiles: true,
+                    }),
+            ).not.toThrow();
+        });
+
+        it.each(['', '  '])(
+            'rejects the local data path %j',
+            (dataPathValue) => {
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(
+                            postgresLake({
+                                dataPath: {
+                                    type: DucklakeDataPathType.LOCAL,
+                                    path: dataPathValue,
+                                },
+                            }),
+                            { allowDucklakeServerFiles: true },
+                        ),
+                ).toThrow(/local data path is required/);
+            },
+        );
+
+        it.each<CreateDuckdbDucklakeCredentials['dataPath']>([
+            { type: DucklakeDataPathType.S3, url: 's3://bucket/path/' },
+            {
+                type: DucklakeDataPathType.S3,
+                url: 's3://bucket/path/',
+                accessKeyId: 'key',
+            },
+            { type: DucklakeDataPathType.GCS, url: 'gs://bucket/path/' },
+            {
+                type: DucklakeDataPathType.AZURE,
+                url: 'az://container/path/',
+                accountName: 'account',
+            },
+            { type: DucklakeDataPathType.AZURE, url: 'az://container/path/' },
+        ])(
+            'needs the instance to allow ambient credentials for %j',
+            (dataPath) => {
+                expect(
+                    () => new DuckdbWarehouseClient(postgresLake({ dataPath })),
+                ).toThrow(/requires explicit credentials/);
+                expect(
+                    () =>
+                        new DuckdbWarehouseClient(postgresLake({ dataPath }), {
+                            allowDucklakeAmbientCredentials: true,
+                        }),
+                ).not.toThrow();
+            },
+        );
+
+        it('uses the credential chain only when the instance allows it', async () => {
+            const runMock = captureRunMock();
+            createInstanceMock.mockResolvedValue(
+                createMockConnection(
+                    vi.fn(async () => getMockStreamResult([[]], [])),
+                    runMock,
+                ),
+            );
+
+            await new DuckdbWarehouseClient(
+                postgresLake({
+                    dataPath: {
+                        type: DucklakeDataPathType.S3,
+                        url: 's3://bucket/path/',
+                    },
+                }),
+                { allowDucklakeAmbientCredentials: true },
+            ).runQuery('SELECT 1');
+
+            expect(collectStatements(runMock).join('\n')).toMatch(
+                /PROVIDER credential_chain/,
+            );
         });
 
         it('keeps autoload disabled for non-DuckLake modes', async () => {

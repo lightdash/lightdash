@@ -10,18 +10,20 @@ import {
     mergeApiSourceDateRules,
     SupportedDbtAdapter,
     UnexpectedServerError,
+    type CompiledExploreJoin,
+    type DbtModelJoin,
     type Explore,
     type ExternalConnectionApiSource,
     type ItemsMap,
     type LiveSourceAccessRule,
     type MetricQuery,
     type ResultColumns,
-    type SortField,
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { isPlainObject, memoize } from 'es-toolkit/compat';
-import { tooManyRowsError } from '../query/rows';
+import { type LiveCatalog } from '../catalog/catalog';
+import { translateLqlFields } from '../lql/translate';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveCapabilities } from '../types';
 import {
@@ -40,7 +42,20 @@ import {
     type LiveSourceExploreEdits,
     type LiveSourceFieldEdits,
 } from './fields';
-import { getLiveSourceModels, type LiveSourceFieldState } from './source';
+import {
+    buildStoredLiveExploreDefinition,
+    getStoredLiveModelHints,
+} from './fromYaml';
+import {
+    getLiveSourceCatalog,
+    getLiveSourceModels,
+    type LiveSourceExplore,
+    type LiveSourceFieldState,
+} from './source';
+import {
+    parseLiveSourceStoredModel,
+    type LiveSourceStoredModels,
+} from './stored';
 
 const DEFAULT_SQL_BUILDER = warehouseSqlBuilderFromType(
     SupportedDbtAdapter.DUCKDB,
@@ -109,11 +124,17 @@ const buildDefinitionExplore = (
         | 'definitionHash'
         | 'aiHint'
         | 'tags'
+        | 'vendorSql'
     >,
 ) => {
     const { baseVersion, capabilities } = getLiveBaseLayer(connector);
+    const { semantics } = getLiveIntegration(connector).query;
     return buildLiveExplore({
         ...args,
+        // A vendor whose `=` ignores case filters that way everywhere
+        ...(semantics?.stringEquality === 'case_insensitive'
+            ? { caseSensitive: false as const }
+            : {}),
         integration: connector,
         baseVersion,
         capabilities,
@@ -196,6 +217,7 @@ export const getLostLiveFieldIds = ({
     rebuilt,
     edits,
     exploreEdits = {},
+    storedModels = [],
     sourceName,
     firstModel,
 }: {
@@ -203,6 +225,8 @@ export const getLostLiveFieldIds = ({
     rebuilt: Explore[];
     edits: LiveSourceFieldEdits;
     exploreEdits?: LiveSourceExploreEdits;
+    /** Models built from stored YAML, which says which fields they have. */
+    storedModels?: string[];
     /** Names the explores of edits keyed `<model>.<name>`. */
     sourceName: string;
     /** The model of the first explore, whose edits have bare keys. */
@@ -221,10 +245,14 @@ export const getLostLiveFieldIds = ({
                   name: key.slice(dot + 1),
               });
     };
-    // Charts on a switched-off explore lose it on purpose
-    const switchedOff = Object.keys(exploreEdits)
-        .filter((model) => !isLiveExploreInUse(exploreEdits, model))
-        .map((model) => `${getLiveExploreName(sourceName, model)}_`);
+    // Charts on a switched-off explore, or on a field its stored YAML
+    // leaves out, lose it on purpose
+    const switchedOff = [
+        ...Object.keys(exploreEdits).filter(
+            (model) => !isLiveExploreInUse(exploreEdits, model),
+        ),
+        ...storedModels,
+    ].map((model) => `${getLiveExploreName(sourceName, model)}_`);
     const kept = new Set([
         ...rebuilt.flatMap(({ apiSource }) =>
             Object.keys(apiSource?.fields ?? {}),
@@ -285,9 +313,100 @@ const NEVER_CURATED = {
 };
 
 /**
+ * The definition and hints of a model's stored YAML, over its catalog
+ * table; undefined when nothing is stored, or what is stored no longer
+ * parses or reads a table the catalog has, so the generated model is used.
+ */
+const getStoredLiveModel = ({
+    storedModels,
+    catalog,
+    model,
+}: {
+    storedModels: LiveSourceStoredModels;
+    catalog: LiveCatalog | undefined;
+    model: LiveSourceExplore;
+}) => {
+    const saved = Object.hasOwn(storedModels, model.name)
+        ? storedModels[model.name]
+        : undefined;
+    const parsed = saved && parseLiveSourceStoredModel(saved.yaml, model.name);
+    const table = catalog?.tables.find(
+        ({ name }) => name === model.definition.table,
+    );
+    if (!parsed || !catalog || !table || parsed.sql_from !== table.name) {
+        return undefined;
+    }
+    return {
+        definition: buildStoredLiveExploreDefinition({
+            model: parsed,
+            kind: catalog.kind,
+            table,
+            generated: model.definition,
+        }),
+        aiHints: getStoredLiveModelHints(parsed),
+        joins: parsed.joins ?? [],
+    };
+};
+
+/**
+ * An explore with the tables its stored YAML joins: each another explore
+ * of the same live source, whose table and field rules it takes on. A join
+ * naming an explore the source doesn't build is left out.
+ */
+const withLiveJoins = (
+    explore: Explore,
+    joins: DbtModelJoin[],
+    explores: Explore[],
+): Explore => {
+    const joined = joins.flatMap((join) => {
+        const other = explores.find(({ name }) => name === join.join);
+        return other && other.name !== explore.name ? [{ join, other }] : [];
+    });
+    if (joined.length === 0 || !explore.apiSource) return explore;
+    return {
+        ...explore,
+        tables: {
+            ...explore.tables,
+            ...Object.fromEntries(
+                joined.map(({ other }) => [
+                    other.baseTable,
+                    other.tables[other.baseTable],
+                ]),
+            ),
+        },
+        joinedTables: [
+            ...explore.joinedTables,
+            ...joined.map(({ join, other }): CompiledExploreJoin => ({
+                table: other.baseTable,
+                sqlOn: join.sql_on,
+                compiledSqlOn: '',
+                ...(join.type ? { type: join.type } : {}),
+                ...(join.relationship
+                    ? { relationship: join.relationship }
+                    : {}),
+                ...(join.always ? { always: join.always } : {}),
+                ...(join.hidden ? { hidden: join.hidden } : {}),
+            })),
+        ],
+        apiSource: {
+            ...explore.apiSource,
+            fields: {
+                ...explore.apiSource.fields,
+                ...Object.assign(
+                    {},
+                    ...joined.map(({ other }) => other.apiSource?.fields ?? {}),
+                ),
+            },
+        },
+    };
+};
+
+/**
  * The explores a live source answers metric queries with: every
- * explore that is on, declared or found by a Refresh alike, with its field
- * edits and its label, description and AI hint overrides.
+ * explore that is on, declared or found by a Refresh alike. An explore
+ * with stored YAML is built from it over the source's catalog; any other
+ * from its generated model, with its field edits and its label,
+ * description and AI hint overrides.
  */
 export const buildLiveExplores = ({
     connectionUuid,
@@ -295,9 +414,12 @@ export const buildLiveExplores = ({
     name: label,
     apiSource,
     state = NEVER_CURATED,
+    storedModels = {},
     aiHint,
     accessRule = null,
     tags,
+    vendorSql,
+    onlyStored = false,
 }: {
     connectionUuid: string;
     sourceName: string;
@@ -306,70 +428,128 @@ export const buildLiveExplores = ({
     /** What the source stored: its last Refresh and its edits. Omitted, a source never refreshed or edited. */
     state?: Pick<LiveSourceFieldState, 'scan' | 'fields' | 'explores'> &
         Partial<Pick<LiveSourceFieldState, 'legacy'>>;
+    /** The model YAML people saved, by model name. */
+    storedModels?: LiveSourceStoredModels;
     /** The target first, then the admin's source hint; each explore's own hint follows. */
     aiHint?: string[];
     /** Who can query the source; copied onto each explore's base table. */
     accessRule?: LiveSourceAccessRule | null;
     /** The source's tags, carried by each of its explores. */
     tags?: string[];
-}): Explore[] =>
-    getLiveSourceModels(apiSource.connector, state)
-        .filter((model) =>
-            isLiveExploreInUse(state.explores, model.name, model.onByDefault),
-        )
-        .map((model) => {
-            const exploreEdit = getLiveExploreEdit(state.explores, model.name);
-            const definition = applyLiveSourceFieldEdits({
-                definition: model.definition,
-                edits: getLiveModelEdits(state.fields, model.editModel),
-            });
+    /** Composed fields' SQL in the vendor's dialect, from `translateLiveComposedSql`; omitted, they stay local. */
+    vendorSql?: Record<string, string | null>;
+    /** Build only the models with stored YAML, as when the source's models are kept in Semantic Studio. */
+    onlyStored?: boolean;
+}): Explore[] => {
+    const { connector } = apiSource;
+    const models = getLiveSourceModels(connector, state).filter((model) =>
+        onlyStored
+            ? Object.hasOwn(storedModels, model.name)
+            : isLiveExploreInUse(state.explores, model.name, model.onByDefault),
+    );
+    const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
+        ? getLiveSourceCatalog(connector, state)
+        : undefined;
+    const joinsByExplore = new Map<string, DbtModelJoin[]>();
+    const explores = models.map((model) => {
+        // A deploy rebuilds a source whose code output changed
+        const definitionHash = getLiveDefinitionHash(
+            connector,
+            model.definition,
+        );
+        const stored = getStoredLiveModel({
+            storedModels,
+            catalog,
+            model,
+        });
+        if (stored) {
+            if (stored.joins.length > 0) {
+                joinsByExplore.set(
+                    getLiveExploreName(sourceName, model.name),
+                    stored.joins,
+                );
+            }
             return withAccessRule(
-                buildDefinitionExplore(apiSource.connector, {
-                    definition: exploreEdit?.description
-                        ? {
-                              ...definition,
-                              description: exploreEdit.description,
-                          }
-                        : definition,
+                buildDefinitionExplore(connector, {
+                    definition: stored.definition,
                     exploreName: getLiveExploreName(sourceName, model.name),
-                    // Every explore is named by its model and grouped under the
-                    // source, even when the source has only one
-                    label: exploreEdit?.label ?? definition.label,
+                    label: stored.definition.label,
                     groupLabel: label,
                     connectionUuid,
-                    // A deploy rebuilds a source whose code output changed
-                    definitionHash: getLiveDefinitionHash(
-                        apiSource.connector,
-                        model.definition,
-                    ),
-                    // An admin's hint replaces the integration's
+                    definitionHash,
+                    // The source hints, then the model's own, each once
                     aiHint: [
-                        ...(aiHint ?? []),
-                        ...[exploreEdit?.aiHint ?? definition.aiHint].filter(
-                            (hint): hint is string => Boolean(hint),
-                        ),
+                        ...new Set([...(aiHint ?? []), ...stored.aiHints]),
                     ],
                     tags,
+                    vendorSql,
                 }),
                 accessRule,
             );
+        }
+        const exploreEdit = getLiveExploreEdit(state.explores, model.name);
+        const definition = applyLiveSourceFieldEdits({
+            definition: model.definition,
+            edits: getLiveModelEdits(state.fields, model.editModel),
         });
+        return withAccessRule(
+            buildDefinitionExplore(connector, {
+                definition: exploreEdit?.description
+                    ? {
+                          ...definition,
+                          description: exploreEdit.description,
+                      }
+                    : definition,
+                exploreName: getLiveExploreName(sourceName, model.name),
+                // Every explore is named by its model and grouped under the
+                // source, even when the source has only one
+                label: exploreEdit?.label ?? definition.label,
+                groupLabel: label,
+                connectionUuid,
+                definitionHash,
+                // An admin's hint replaces the integration's
+                aiHint: [
+                    ...(aiHint ?? []),
+                    ...[exploreEdit?.aiHint ?? definition.aiHint].filter(
+                        (hint): hint is string => Boolean(hint),
+                    ),
+                ],
+                tags,
+            }),
+            accessRule,
+        );
+    });
+    // Joined tables are other explores of the source, as built
+    return explores.map((explore) =>
+        withLiveJoins(
+            explore,
+            joinsByExplore.get(explore.name) ?? [],
+            explores,
+        ),
+    );
+};
 
 /**
  * Compiles a metric query on a live source explore into its
  * integration's request. Callers refuse the query first, with
- * `assertLiveQuery` or the composer-aware check, so it runs once.
+ * `assertLiveQuery` or the local-step-aware check, so it runs once.
  */
 export const compileLiveMetricQuery = ({
     explore,
     metricQuery,
     timezone,
     now,
+    readsEveryRow,
+    listsRecords,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
+    /** See `LiveCompileArgs.listsRecords`. */
+    listsRecords?: boolean;
 }): CompiledLiveQuery => {
     const { apiSource } = explore;
     if (!apiSource) {
@@ -383,6 +563,7 @@ export const compileLiveMetricQuery = ({
     const {
         query,
         localSorts = [],
+        localFilters = [],
         fieldIdsByColumn = Object.fromEntries(
             [...metricQuery.dimensions, ...metricQuery.metrics].map(
                 (fieldId) => [getApiName(apiSource, fieldId), fieldId],
@@ -394,6 +575,8 @@ export const compileLiveMetricQuery = ({
         metricQuery: mergeApiSourceDateRules(apiSource, metricQuery),
         timezone,
         now,
+        ...(readsEveryRow ? { readsEveryRow } : {}),
+        ...(listsRecords ? { listsRecords } : {}),
     });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(
@@ -417,56 +600,21 @@ export const compileLiveMetricQuery = ({
     };
     return {
         query,
+        // Rows filtered on our side are read up to the cap, as sorted ones are
         requestLimit: getLiveRequestLimit(
             metricQuery.limit,
-            localSorts,
+            localFilters.length > 0 ? localFilters : localSorts,
             limits.maxRows,
         ),
         limit: metricQuery.limit,
         fieldIdsByColumn,
         localSorts,
+        localFilters,
         ...(periodFormats
             ? { periodColumns: getPeriodColumns(periodFormats) }
             : {}),
     };
 };
-
-const compareValues = (left: unknown, right: unknown): number => {
-    if (left === right) {
-        return 0;
-    }
-    if (left === null || left === undefined) {
-        return 1;
-    }
-    if (right === null || right === undefined) {
-        return -1;
-    }
-    if (typeof left === 'number' && typeof right === 'number') {
-        return left - right;
-    }
-    return String(left).localeCompare(String(right));
-};
-
-export const sortRows = (rows: Record<string, unknown>[], sorts: SortField[]) =>
-    sorts.length === 0
-        ? rows
-        : [...rows].sort((left, right) => {
-              const order = sorts
-                  .map(({ fieldId, descending }) => {
-                      const comparison = compareValues(
-                          left[fieldId],
-                          right[fieldId],
-                      );
-                      // Missing values stay last in either direction
-                      const isMissing =
-                          left[fieldId] == null || right[fieldId] == null;
-                      return descending && !isMissing
-                          ? -comparison
-                          : comparison;
-                  })
-                  .find((comparison) => comparison !== 0);
-              return order ?? 0;
-          });
 
 const DAY_MS = 86_400_000;
 
@@ -505,31 +653,10 @@ export const toPeriodStart = (
 };
 
 /**
- * Refuses a result sorted on our side when the API kept rows back: the sort
- * would rank only the rows read, so the top rows shown could be the wrong
- * ones. A result in the API's own order only loses rows past its limit.
- */
-export const assertLiveResultComplete = ({
-    compiled,
-    hasMoreRows,
-    label,
-    maxRows,
-}: {
-    compiled: Pick<CompiledLiveQuery, 'localSorts'>;
-    hasMoreRows: boolean;
-    label: string;
-    maxRows: number;
-}): void => {
-    if (hasMoreRows && compiled.localSorts.length > 0) {
-        throw tooManyRowsError({ label, maxRows });
-    }
-};
-
-/**
  * A result column's type: a dimension's own, or a metric's, where a minimum
  * or maximum of a date stays a date.
  */
-const toResultColumnType = (
+export const toResultColumnType = (
     field: ItemsMap[string] | undefined,
     fields: ItemsMap,
 ): DimensionType => {
@@ -545,7 +672,7 @@ const toResultColumnType = (
         : DimensionType.NUMBER;
 };
 
-/** The connector's rows as result rows keyed by field id, sorted and limited. */
+/** The connector's rows as result rows keyed by field id, limited. */
 export const toLiveResult = ({
     compiled,
     rows,
@@ -581,10 +708,7 @@ export const toLiveResult = ({
         }),
     );
     return {
-        rows: sortRows(resultRows, compiled.localSorts).slice(
-            0,
-            compiled.limit,
-        ),
+        rows: resultRows.slice(0, compiled.limit),
         columns,
     };
 };
@@ -628,3 +752,25 @@ export const findSwitchedOffLiveExplore = (
                 })),
         )
         .at(0);
+
+/**
+ * The vendor's translation of each composed field's LQL across the
+ * explores built without one, for `buildLiveExplores`' `vendorSql`. An
+ * integration with no LQL dialect gets none, so its fields stay local.
+ */
+export const translateLiveComposedSql = async (
+    explores: Explore[],
+): Promise<Record<string, string | null>> => {
+    const [apiSource] = explores.flatMap((explore) =>
+        explore.apiSource ? [explore.apiSource] : [],
+    );
+    const dialect =
+        apiSource && getLiveIntegration(apiSource.integration).query.lql;
+    if (!dialect) return {};
+    const sqls = explores.flatMap((explore) =>
+        Object.values(explore.apiSource?.fields ?? {}).flatMap(({ local }) =>
+            local ? [local.sql] : [],
+        ),
+    );
+    return sqls.length > 0 ? translateLqlFields(sqls, dialect) : {};
+};

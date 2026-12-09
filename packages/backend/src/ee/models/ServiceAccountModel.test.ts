@@ -121,6 +121,7 @@ describe('ServiceAccountModel token lookup', () => {
         tracker.on
             .select('service_accounts')
             .responseOnce([serviceAccountRow('sha256:token')]);
+        tracker.on.update('service_accounts').responseOnce(1);
 
         const match = await model.findByToken('token');
 
@@ -134,6 +135,7 @@ describe('ServiceAccountModel token lookup', () => {
         tracker.on
             .select('service_accounts')
             .responseOnce([serviceAccountRow('bcrypt:old secret:token')]);
+        tracker.on.update('service_accounts').responseOnce(1);
 
         const match = await model.findByToken('token');
 
@@ -160,6 +162,7 @@ describe('ServiceAccountModel token lookup', () => {
                 serviceAccountRow('bcrypt:older secret:token', 'older-sa-uuid'),
                 serviceAccountRow('bcrypt:old secret:token', 'old-sa-uuid'),
             ]);
+        tracker.on.update('service_accounts').responseOnce(1);
 
         const match = await model.findByToken('token');
 
@@ -178,6 +181,95 @@ describe('ServiceAccountModel token lookup', () => {
             ['token', 'older secret'],
         ]);
         expect(tracker.history.select).toHaveLength(2);
+    });
+
+    describe('re-key on use', () => {
+        test('an active-hash match does not rewrite the hash', async () => {
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('bcrypt:new secret:token')]);
+
+            await model.findByToken('token');
+
+            expect(tracker.history.update).toHaveLength(0);
+        });
+
+        test('a fallback match is re-keyed with a compare-and-swap on the old hash', async () => {
+            tracker.on.select('service_accounts').responseOnce([]);
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('bcrypt:old secret:token')]);
+            tracker.on.update('service_accounts').responseOnce(1);
+
+            const match = await model.findByToken('token');
+
+            expect(match?.uuid).toEqual('sa-uuid');
+            expect(tracker.history.update).toHaveLength(1);
+            const [update] = tracker.history.update;
+            expect(update.sql).toContain('"service_account_uuid" = $2');
+            expect(update.sql).toContain('"token_hash" = $3');
+            expect(update.bindings).toEqual([
+                'bcrypt:new secret:token',
+                'sa-uuid',
+                'bcrypt:old secret:token',
+            ]);
+        });
+
+        test('a legacy sha256 match is re-keyed to the active hash', async () => {
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('sha256:token')]);
+            tracker.on.update('service_accounts').responseOnce(1);
+
+            await model.findByToken('token');
+
+            expect(tracker.history.update[0].bindings).toEqual([
+                'bcrypt:new secret:token',
+                'sa-uuid',
+                'sha256:token',
+            ]);
+        });
+
+        test('a failed re-key still authenticates', async () => {
+            tracker.on.select('service_accounts').responseOnce([]);
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('bcrypt:old secret:token')]);
+            tracker.on
+                .update('service_accounts')
+                .simulateErrorOnce('duplicate key value');
+
+            await expect(model.findByToken('token')).resolves.toMatchObject({
+                uuid: 'sa-uuid',
+            });
+        });
+
+        test('a compare-and-swap miss still authenticates', async () => {
+            tracker.on.select('service_accounts').responseOnce([]);
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('bcrypt:old secret:token')]);
+            tracker.on.update('service_accounts').responseOnce(0);
+
+            await expect(model.findByToken('token')).resolves.toMatchObject({
+                uuid: 'sa-uuid',
+            });
+        });
+
+        test('a row re-keyed by a concurrent request between the two queries still matches', async () => {
+            tracker.on.select('service_accounts').responseOnce([]);
+            tracker.on
+                .select('service_accounts')
+                .responseOnce([serviceAccountRow('bcrypt:new secret:token')]);
+
+            const match = await model.findByToken('token');
+
+            expect(match?.uuid).toEqual('sa-uuid');
+            expect(tracker.history.select[1].bindings).toEqual(
+                expect.arrayContaining(['bcrypt:new secret:token']),
+            );
+            expect(tracker.history.update).toHaveLength(0);
+        });
     });
 });
 

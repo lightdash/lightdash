@@ -1294,6 +1294,34 @@ export class SchedulerModel {
             .delete();
     }
 
+    private static async removeQueuedOwnerRuns(
+        trx: Knex.Transaction,
+        schedulerUuids: string[],
+    ): Promise<void> {
+        if (schedulerUuids.length === 0) return;
+        const { rows: removedJobs } = await trx.raw<{
+            rows: Array<{ id: string }>;
+        }>(
+            `SELECT (graphile_worker.remove_job(pending.key)).id::text AS id
+             FROM (
+                 SELECT key FROM graphile_worker.jobs
+                 WHERE key LIKE ANY (?::text[])
+                   AND payload->>'executionUserUuid' IS NULL
+                   AND attempts = 0 AND locked_at IS NULL
+                 FOR UPDATE SKIP LOCKED
+             ) AS pending`,
+            [schedulerUuids.map((uuid) => `scheduler:${uuid}:%`)],
+        );
+        await trx(SchedulerLogTableName)
+            .whereIn('scheduler_uuid', schedulerUuids)
+            .where('status', SchedulerJobStatus.SCHEDULED)
+            .whereIn(
+                'job_id',
+                removedJobs.map(({ id }) => id),
+            )
+            .delete();
+    }
+
     private static async consecutiveFailurePauseDecision(
         trx: Knex.Transaction,
         {
@@ -1557,17 +1585,48 @@ export class SchedulerModel {
         return this.getSchedulerAndTargets(schedulerUuid);
     }
 
+    static readonly OWNER_CHANGED_PAUSE_REASON =
+        'The owner changed. The new owner must check the recipients, then turn the delivery on.';
+
+    private static async transferOwnership(
+        trx: Knex.Transaction,
+        schedulerUuids: string[],
+        newOwnerUserUuid: string,
+    ): Promise<number> {
+        const updatedAt = new Date();
+        const paused = await trx(SchedulerTableName)
+            .update({
+                enabled: false,
+                automatically_disabled_reason:
+                    SchedulerModel.OWNER_CHANGED_PAUSE_REASON,
+                updated_at: updatedAt,
+            })
+            .whereIn('scheduler_uuid', schedulerUuids)
+            .whereNot('created_by', newOwnerUserUuid)
+            .where('enabled', true)
+            .returning('scheduler_uuid');
+        await SchedulerModel.removeQueuedOwnerRuns(
+            trx,
+            paused.map(({ scheduler_uuid: schedulerUuid }) => schedulerUuid),
+        );
+        return trx(SchedulerTableName)
+            .update({
+                created_by: newOwnerUserUuid,
+                updated_at: updatedAt,
+            })
+            .whereIn('scheduler_uuid', schedulerUuids);
+    }
+
     async updateOwner(
         schedulerUuids: string[],
         newOwnerUserUuid: string,
     ): Promise<void> {
         await this.database.transaction(async (trx) => {
-            await trx(SchedulerTableName)
-                .update({
-                    created_by: newOwnerUserUuid,
-                    updated_at: new Date(),
-                })
-                .whereIn('scheduler_uuid', schedulerUuids);
+            await SchedulerModel.transferOwnership(
+                trx,
+                schedulerUuids,
+                newOwnerUserUuid,
+            );
         });
     }
 
@@ -3279,14 +3338,13 @@ export class SchedulerModel {
             return 0;
         }
 
-        const updatedCount = await this.database(SchedulerTableName)
-            .update({
-                created_by: toUserUuid,
-                updated_at: new Date(),
-            })
-            .whereIn('scheduler_uuid', allSchedulerUuids);
-
-        return updatedCount;
+        return this.database.transaction((trx) =>
+            SchedulerModel.transferOwnership(
+                trx,
+                allSchedulerUuids,
+                toUserUuid,
+            ),
+        );
     }
 
     /**

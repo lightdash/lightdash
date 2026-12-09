@@ -5,6 +5,7 @@ import type {
     DimensionType,
     Explore,
     ExternalConnectionAuthType,
+    FieldId,
     LiveSourceTestFact,
     MetricQuery,
     TimeFrames,
@@ -26,6 +27,8 @@ import type {
     LiveMetricDefinition,
     LivePeriodFormat,
 } from './explores/definition';
+import { type LqlSemantics } from './lql/semantics';
+import { type LqlDialect } from './lql/translate';
 import type {
     LiveIntegrationKind,
     LiveIntegrationSpec,
@@ -244,7 +247,7 @@ export type LiveModels = {
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
     /**
      * The tables every source has, with their columns and rules. The
-     * planner and composer SQL read it; `explores` are built over it.
+     * planner and live query SQL read it; `explores` are built over it.
      */
     catalog: LiveCatalog;
     /**
@@ -299,8 +302,21 @@ export type LiveQuery<
     request: z.ZodType<Request> | ((query: string) => Request);
     compile: (args: LiveCompileArgs) => LiveCompiledRequest;
     run: (args: LiveRunArgs<C, Request>) => Promise<LiveRunResult>;
-    /** Turns a response outside 2xx into an error that says what to change. */
-    toError: (response: LiveHttpResponse, settings: ApiSourceOf<C>) => Error;
+    /**
+     * Turns a response outside 2xx into an error that says what to change.
+     * `reader` says who reads it: a query's error reaches anyone who can
+     * query the source, so it leaves out what only its admins should see.
+     */
+    toError: (
+        response: LiveHttpResponse,
+        settings: ApiSourceOf<C>,
+        reader?: LiveErrorReader,
+    ) => Error;
+    /**
+     * The vendor's error codes in a failed response, for server logs. Codes
+     * only: messages can echo filter values.
+     */
+    readErrorCodes?: (body: unknown) => string[];
     capabilities: LiveCapabilities;
     limits: LiveLimits;
     /** A source's own limits, when its settings set them; omitted, every source gets `limits`. */
@@ -312,6 +328,45 @@ export type LiveQuery<
     periodFormats?: Partial<Record<TimeFrames, LivePeriodFormat>>;
     /** Defaults to DuckDB, which only runs the compiled explore's SQL shape. */
     warehouseSqlBuilder?: WarehouseSqlBuilder;
+    /**
+     * On a Records source, a column the vendor counts records in, such as a
+     * search's total: a metric reading it is COUNT over the `reads` column.
+     * Queried alone, with no dimensions and every filter the vendor's, the
+     * vendor answers it in one call; otherwise the local step counts the
+     * records.
+     */
+    recordCount?: { column: string; reads: string };
+    /**
+     * Set when the vendor's own language groups and totals records, such as
+     * SOQL. A query whose every field it computes runs as one request.
+     * Otherwise the local step computes the rest: metrics of metrics from
+     * the totals the vendor returns, any other field from the records it
+     * lists (`listsRecords`), one row each, refused past `limits.maxRows`.
+     */
+    totalsRecords?: {
+        /** Whether the vendor's request computes a field stored YAML composes. */
+        expresses: (explore: Explore, fieldId: FieldId) => boolean;
+        /** The record field a total reads, by API name: Amount for SUM(Amount). */
+        reads: (apiName: string) => string | undefined;
+    };
+    /**
+     * The vendor's SQL dialect, for an integration whose query language is
+     * SQL: stored YAML's composed fields translate from LQL into it where
+     * the translation means the same, and run in the vendor query.
+     */
+    lql?: LqlDialect;
+    /**
+     * What the vendor's query language means by the operators engines
+     * disagree on, for an integration whose language is SQL; checked by the
+     * grid in `lql/semantics.test.ts` against what the local step means.
+     */
+    semantics?: LqlSemantics;
+    /**
+     * The first day of the weeks in the integration's own week columns, when
+     * the vendor fixes it; unset when the vendor's settings decide. SQL's
+     * `DATE_TRUNC('week', ...)` reads those columns only on Monday weeks.
+     */
+    weekStart?: 'monday' | 'sunday';
 };
 
 /**
@@ -341,6 +396,18 @@ export type LiveCompileArgs = {
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /**
+     * The local step combines the fetch's rows, so it needs every matching
+     * row: past the cap it is refused, as early as the API can tell,
+     * instead of read up to the cap and refused then.
+     */
+    readsEveryRow?: boolean;
+    /**
+     * Set only on a vendor that totals records itself (`totalsRecords`):
+     * list the records instead, one row each, each metric's column the
+     * record field it totals, for the local step to total.
+     */
+    listsRecords?: boolean;
 };
 
 export type LiveRunArgs<C extends ApiConnectorType, Request> = {
@@ -397,6 +464,9 @@ export type LiveTestSummary = {
     summary: string;
     facts: LiveSourceTestFact[];
 };
+
+/** Who reads an error: `admin` manages the source, `viewer` only queries it. */
+export type LiveErrorReader = 'admin' | 'viewer';
 
 export type LiveHttpResponse = {
     status: number;

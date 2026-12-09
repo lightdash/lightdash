@@ -166,6 +166,7 @@ const operationContracts = {
     },
     'QueryController.getQueryHistory': pathProject,
     'SqlRunnerController.getTables': pathProject,
+    'SqlRunnerController.getLiveSqlTables': pathProject,
     'SqlRunnerController.getTableFields': pathProject,
     'SqlRunnerController.refreshSqlRunnerCatalog': pathProject,
     'SqlRunnerController.deleteSqlChart': {

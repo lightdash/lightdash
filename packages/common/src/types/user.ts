@@ -1,4 +1,5 @@
 import { type AbilityBuilder } from '@casl/ability';
+import { type EmbedActorAccess } from '../authorization/embedActorAbility';
 import { type MemberAbility } from '../authorization/types';
 import { type AnyType } from './any';
 import { type ManagedSignIn } from './managedSignIn';
@@ -76,6 +77,8 @@ export type AccountUser = {
     isActive: boolean;
     abilityRules: AbilityBuilder<MemberAbility>['rules'];
     ability: MemberAbility;
+    /* Set only on the actor of an embed token, whose role is narrowed */
+    embedActorAccess?: EmbedActorAccess;
     /* Is this a registered/known user in our DB or an anonymous/external user? */
     type: 'registered' | 'anonymous';
 };
@@ -153,6 +156,8 @@ export interface LightdashUserWithAbilityRules extends LightdashUser {
 
 export interface SessionUser extends LightdashUserWithAbilityRules {
     ability: MemberAbility;
+    /* Set only on an embed actor whose role manages the agent its token names */
+    embedManagedAiAgentUuid?: string;
     isEmailVerified?: boolean;
     /**
      * Per-request metadata (IP, user agent, request id) populated by the auth
@@ -173,6 +178,8 @@ export interface SessionUser extends LightdashUserWithAbilityRules {
     demoVisitorKey?: string;
     /* Set only when an admin is impersonating this user via session auth */
     impersonation?: ImpersonationContext;
+    /* Set only on the actor of an embed token, whose role is narrowed */
+    embedActorAccess?: EmbedActorAccess;
     /**
      * Set only when the request was authenticated via a service-account token.
      * `req.user` is loaded from the SA's dedicated `users` row (linked via

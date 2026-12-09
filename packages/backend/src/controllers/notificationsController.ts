@@ -22,7 +22,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
 import { BaseController } from './baseController';
 
@@ -40,7 +40,7 @@ export class NotificationsController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('NotificationsController.getNotifications'),
+        requireOperationAccess('NotificationsController.getNotifications'),
     ])
     @SuccessResponse('200', 'Success')
     @Get('/')
@@ -70,9 +70,7 @@ export class NotificationsController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation(
-            'NotificationsController.updateNotification',
-        ),
+        requireOperationAccess('NotificationsController.updateNotification'),
     ])
     @SuccessResponse('200', 'Success')
     @Patch('{notificationId}')

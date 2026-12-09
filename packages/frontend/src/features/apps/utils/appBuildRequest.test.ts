@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    resolveNewAppDesignUuid,
     toAppClarifyParams,
     toAppGeneratePayload,
     type AppBuildRequest,
@@ -118,5 +119,54 @@ describe('toAppClarifyParams', () => {
         expect(params).not.toHaveProperty('designUuid');
         expect(params).not.toHaveProperty('spaceUuid');
         expect(params).not.toHaveProperty('appUuid');
+    });
+});
+
+describe('resolveNewAppDesignUuid', () => {
+    it('leaves the theme to the backend when the theme list is unavailable', () => {
+        expect(
+            resolveNewAppDesignUuid({
+                pickedThemeUuid: undefined,
+                hasLoadedThemes: false,
+                orgDefaultThemeUuid: null,
+            }),
+        ).toBeUndefined();
+    });
+
+    it('sends the organization default from a loaded theme list', () => {
+        expect(
+            resolveNewAppDesignUuid({
+                pickedThemeUuid: undefined,
+                hasLoadedThemes: true,
+                orgDefaultThemeUuid: 'design-default',
+            }),
+        ).toBe('design-default');
+    });
+
+    it('sends no theme when the loaded list has no default', () => {
+        expect(
+            resolveNewAppDesignUuid({
+                pickedThemeUuid: undefined,
+                hasLoadedThemes: true,
+                orgDefaultThemeUuid: null,
+            }),
+        ).toBeNull();
+    });
+
+    it("keeps the author's own pick, including an explicit no theme", () => {
+        expect(
+            resolveNewAppDesignUuid({
+                pickedThemeUuid: null,
+                hasLoadedThemes: true,
+                orgDefaultThemeUuid: 'design-default',
+            }),
+        ).toBeNull();
+        expect(
+            resolveNewAppDesignUuid({
+                pickedThemeUuid: 'design-2',
+                hasLoadedThemes: false,
+                orgDefaultThemeUuid: null,
+            }),
+        ).toBe('design-2');
     });
 });

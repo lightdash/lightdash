@@ -147,6 +147,7 @@ describe('googleStrategyVerify', () => {
             undefined,
             undefined,
             { ip: '127.0.0.1', userAgent: 'test-agent' },
+            { linkIntentConfirmed: false },
         );
         expect(userService.storeOAuthGrant).toHaveBeenCalledWith(
             user,

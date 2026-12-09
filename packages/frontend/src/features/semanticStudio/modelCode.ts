@@ -158,6 +158,14 @@ export const changeTitle = ({
             return question ?? describePublished(contentBefore, contentAfter);
         case 'undo':
             return 'Undid an earlier change';
+        case 'edit':
+            return describePublished(contentBefore, contentAfter);
+        case 'as_code':
+            return 'Uploaded with lightdash upload';
+        case 'reset':
+            return "Reset to the integration's model";
+        case 'backfill':
+            return 'Created from Fields page settings';
         default:
             return assertUnreachable(source, 'Unknown change source');
     }
@@ -667,4 +675,4 @@ export const countPublishedChanges = (
 
 /** Why a live source explore's YAML is read and not edited. */
 export const LIVE_SOURCE_CODE_READ_ONLY =
-    "Made from this live source's settings, where its fields are changed.";
+    "Change it in this live source's settings, or upload YAML.";

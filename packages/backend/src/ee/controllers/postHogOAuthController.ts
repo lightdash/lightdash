@@ -24,9 +24,9 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import {
-    ExternalConnectionService,
+    LiveSourceService,
     parseLiveSourceReturnTo,
-} from '../services/ExternalConnectionService/ExternalConnectionService';
+} from '../services/LiveSourceService/LiveSourceService';
 
 @Route('/api/v1/ee')
 @Hidden()
@@ -136,7 +136,7 @@ export class PostHogOAuthController extends BaseController {
         return metadata;
     }
 
-    private getService(): ExternalConnectionService {
-        return this.services.getExternalConnectionService<ExternalConnectionService>();
+    private getService(): LiveSourceService {
+        return this.services.getLiveSourceService<LiveSourceService>();
     }
 }

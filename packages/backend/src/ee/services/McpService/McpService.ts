@@ -38,6 +38,7 @@ import {
     FeatureFlags,
     findContentToolDefinition,
     ForbiddenError,
+    fromLiveResultNoticesMetadata,
     generateDataAppToolDefinition,
     generateHashesToolDefinition,
     getAgentPermissionRefusalDetails,
@@ -181,7 +182,7 @@ import {
     assertOAuthMcpToolAllowed,
     isMcpToolAllowed,
 } from '../../../auth/oauthScopes/mcpTools';
-import { getOAuthScopeContext } from '../../../auth/oauthScopes/scopedAbility';
+import { getAccessLimit } from '../../../auth/operationAccess/accessLimit';
 import { LightdashConfig } from '../../../config/parseConfig';
 import { type AgentActionLogModel } from '../../../models/AgentActionLogModel';
 import { CatalogSearchContext } from '../../../models/CatalogModel/CatalogModel';
@@ -1322,6 +1323,7 @@ export class McpService extends BaseService {
         return this.aiAgentToolsService.createRuntime({
             user,
             account,
+            isEmbedActor: false,
             organizationUuid,
             projectUuid,
             source: 'mcp',
@@ -2670,13 +2672,21 @@ export class McpService extends BaseService {
         const columns = Object.values(result.columns).map(
             (column) => column.reference,
         );
+        // What a live source left out or chose, such as the dates it read
+        const noticesNote = getLiveResultNoticesNote(
+            fromLiveResultNoticesMetadata(result.metadata),
+        ).trim();
+        const withNotes = (text: string) =>
+            noticesNote ? `${text}\n\n${noticesNote}` : text;
 
         if (rows.length === 0) {
             const header =
                 columns.length > 0 ? `Columns: ${columns.join(', ')}` : '';
             return this.buildScopedResponse(
                 ctx,
-                `Query returned 0 rows.${header ? ` ${header}` : ''}`,
+                withNotes(
+                    `Query returned 0 rows.${header ? ` ${header}` : ''}`,
+                ),
                 {
                     result: {
                         ...(includeStatus ? { queryUuid } : {}),
@@ -2699,7 +2709,7 @@ export class McpService extends BaseService {
 
         return this.buildScopedResponse(
             ctx,
-            csv,
+            withNotes(csv),
             {
                 result: {
                     ...(includeStatus ? { queryUuid } : {}),
@@ -6175,14 +6185,14 @@ export class McpService extends BaseService {
             ...options.featureAvailability,
             pinnedAgent: options.req.pinnedAgent,
         });
-        const scopeContext = options.req.user
-            ? getOAuthScopeContext(options.req.user.ability)
+        const accessLimit = options.req.user
+            ? getAccessLimit(options.req.user.ability)
             : null;
-        if (scopeContext?.mode === 'enforce') {
+        if (accessLimit?.mode === 'enforce') {
             const registerTool = newServer.registerTool.bind(newServer);
             newServer.registerTool = (name, config, handler) => {
                 const tool = registerTool(name, config, handler);
-                if (!isMcpToolAllowed(scopeContext.scopes, name)) {
+                if (!isMcpToolAllowed(accessLimit.scopes, name)) {
                     tool.disable();
                 }
                 return tool;

@@ -11,6 +11,7 @@ import {
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbEmbeddedCredentials,
     CreateDuckdbMotherduckCredentials,
+    CreateDucklakeDataPath,
     DimensionType,
     DuckdbConnectionType,
     DucklakeCatalogType,
@@ -46,6 +47,14 @@ import {
     getEmbeddedDatabaseFileName,
     resolveEmbeddedBundleDatabasePath,
 } from './duckdbEmbeddedBundle';
+import {
+    BLOCKED_FUNCTION_PATTERN,
+    DENIED_FUNCTION_NAMES,
+    DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN,
+    STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
+    USER_TABLE_FUNCTION_PATTERN,
+} from './duckdbFunctions';
+import { assertDucklakeEnabled } from './ducklakeKillSwitch';
 import { classifyMotherduckError } from './MotherduckErrorClassifier';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 import WarehouseBaseClient from './WarehouseBaseClient';
@@ -259,6 +268,10 @@ export type DuckdbWarehouseClientOptions = {
     objectStorageOnly?: boolean;
     /** Confine an isolated session to exactly these local files. */
     localFiles?: readonly string[];
+    /** Let DuckLake use a catalog file or data path on this server's filesystem. */
+    allowDucklakeServerFiles?: boolean;
+    /** Let DuckLake storage without stored keys use this server's cloud identity. */
+    allowDucklakeAmbientCredentials?: boolean;
 };
 
 export const mapFieldTypeFromTypeId = (typeId: number): DimensionType => {
@@ -537,16 +550,91 @@ const BLOCKED_STATEMENT_TYPES_INTERNAL_SQL = new Set([
     26, // DETACH
 ]);
 
-// `\s*"?\s*\(` also catches quoted-identifier calls (`"read_json"(...)`), which
-// DuckDB resolves to the same function; `\b` already covers schema-qualified
-// calls (`main.read_json(...)`) since `.` and `"` are word boundaries.
-const BLOCKED_FUNCTION_PATTERN =
-    /\b(current_setting|duckdb_settings|duckdb_secrets|query|query_table)\s*"?\s*\(/i;
-
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
-    /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
+    /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
+
+// DuckLake's own functions on a catalog that write to its storage
+const DUCKLAKE_WRITE_FUNCTION_PATTERN =
+    /^(?:merge_adjacent_files|set_option|set_commit_message)$/i;
+
+// Names that DuckDB opens as a file when no table has them
+const FILE_TABLE_NAME_PATTERN =
+    /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
+
+const DUCKLAKE_CATALOG_ALIAS_PATTERN = /^[a-z_][a-z0-9_]*$/i;
+
+// Names DuckDB already resolves to its own catalogs, schemas or views
+const RESERVED_DUCKLAKE_CATALOG_ALIASES = new Set([
+    'main',
+    'temp',
+    'system',
+    'memory',
+    'pg_catalog',
+    'information_schema',
+    'pg_settings',
+]);
+
+const usesAmbientCredentials = (dataPath: CreateDucklakeDataPath): boolean => {
+    switch (dataPath.type) {
+        case DucklakeDataPathType.S3:
+            return !(dataPath.accessKeyId && dataPath.secretAccessKey);
+        case DucklakeDataPathType.GCS:
+            return !(dataPath.hmacKeyId && dataPath.hmacSecret);
+        case DucklakeDataPathType.AZURE:
+            return !(
+                dataPath.connectionString ||
+                (dataPath.accountName && dataPath.accountKey)
+            );
+        case DucklakeDataPathType.LOCAL:
+            return false;
+        default:
+            return assertUnreachable(
+                dataPath,
+                'Unknown DuckLake data path type',
+            );
+    }
+};
+
+const assertValidDucklakeConnection = (
+    ducklake: CreateDuckdbDucklakeCredentials,
+    options: DuckdbWarehouseClientOptions | undefined,
+): void => {
+    assertDucklakeEnabled();
+    const alias = ducklake.catalogAlias ?? 'ducklake';
+    if (
+        !DUCKLAKE_CATALOG_ALIAS_PATTERN.test(alias) ||
+        RESERVED_DUCKLAKE_CATALOG_ALIASES.has(alias.toLowerCase())
+    ) {
+        throw new ParameterError(
+            'The DuckLake catalog alias must start with a letter or underscore and contain only letters, numbers and underscores. It cannot be a reserved DuckDB name.',
+        );
+    }
+    if (
+        !options?.allowDucklakeServerFiles &&
+        (ducklake.catalog.type !== DucklakeCatalogType.POSTGRES ||
+            ducklake.dataPath.type === DucklakeDataPathType.LOCAL)
+    ) {
+        throw new ParameterError(
+            'This instance does not allow DuckLake catalogs or data paths on the server filesystem',
+        );
+    }
+    if (
+        ducklake.dataPath.type === DucklakeDataPathType.LOCAL &&
+        !ducklake.dataPath.path.trim()
+    ) {
+        throw new ParameterError('The DuckLake local data path is required');
+    }
+    if (
+        !options?.allowDucklakeAmbientCredentials &&
+        usesAmbientCredentials(ducklake.dataPath)
+    ) {
+        throw new ParameterError(
+            'This instance requires explicit credentials for DuckLake data storage',
+        );
+    }
+};
 
 export const buildMotherduckConnectionString = ({
     database,
@@ -573,6 +661,10 @@ const EMBEDDED_RESOURCE_LIMITS: Required<DuckdbResourceLimits> = {
 };
 
 const EMBEDDED_QUERY_TIMEOUT_MS = 10_000;
+
+// Sessions only create temporary secrets. This cannot change once an instance
+// has used its secret manager, so it is set when the instance is created.
+const INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
 
 const getPositiveIntegerEnvironmentVariable = (
     name: string,
@@ -795,6 +887,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             effectiveCredentials = DUCKDB_INTERNAL_CREDENTIALS;
         } else if (isDucklake) {
             const ducklake = credentials as CreateDuckdbDucklakeCredentials;
+            assertValidDucklakeConnection(ducklake, options);
             // DuckLake is attached on top of an in-memory base instance.
             // Surface the catalog alias as the DuckDB database name so the
             // existing information_schema queries line up.
@@ -1123,6 +1216,58 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /**
+     * Freeze the instance configuration. Runs last in setup: only the listed
+     * settings can change afterwards, for every connection to the instance.
+     */
+    private static async lockConfiguration(
+        db: DuckdbConnection,
+        changeableConfigs: readonly string[],
+    ): Promise<void> {
+        await db.run(
+            `SET allowed_configs = [${changeableConfigs
+                .map((config) => `'${config}'`)
+                .join(', ')}];`,
+        );
+        await db.run('SET lock_configuration = true;');
+    }
+
+    /**
+     * Where a query writes its profile, if it writes one. Profiles are written
+     * to a local file. Locked-down sessions can only write to their own temp
+     * directory, when they have one; DuckLake sessions only reach their lake.
+     */
+    private getProfileDirectory(
+        sessionTempDirectory: string | undefined,
+    ): string | undefined {
+        if (
+            !this.logger ||
+            !this.enableQueryProfiling ||
+            this.embeddedConfig ||
+            this.ducklakeConfig ||
+            this.isMotherduck()
+        ) {
+            return undefined;
+        }
+        return (
+            sessionTempDirectory ??
+            (this.objectStorageOnly ? undefined : os.tmpdir())
+        );
+    }
+
+    /** Settings a query still sets on its session after setup. */
+    private getQueryConfigs(
+        sessionTempDirectory: string | undefined,
+    ): string[] {
+        return [
+            'TimeZone',
+            ...(this.getProfileDirectory(sessionTempDirectory)
+                ? ['enable_profiling', 'profiling_output']
+                : []),
+            ...(this.embeddedConfig ? ['disabled_filesystems'] : []),
+        ];
+    }
+
+    /**
      * Limit the instance to its storage bucket(s) and a private temp
      * directory for spill. Runs last in bootstrap: extensions are already
      * loaded and the lockdown cannot be lifted afterwards, while the storage
@@ -1163,6 +1308,26 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await db.run('SET enable_external_access = false;');
     }
 
+    /**
+     * Limit an isolated instance to exactly these files, plus the temp
+     * directory DuckDB allows itself.
+     */
+    private static async restrictToFiles(
+        db: DuckdbConnection,
+        files: readonly string[],
+    ): Promise<void> {
+        if (files.length === 0) {
+            throw new Error(
+                'DuckDB file-scoped sessions need at least one file',
+            );
+        }
+        const paths = files.map(
+            (file) => `'${DuckdbWarehouseClient.escapeDuckdbString(file)}'`,
+        );
+        await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
+        await db.run('SET enable_external_access = false;');
+    }
+
     private static async applyResourceLimits(
         db: DuckdbConnection,
         resourceLimits?: DuckdbResourceLimits,
@@ -1174,6 +1339,56 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         if (resourceLimits?.threads) {
             await db.run(`SET threads = ${resourceLimits.threads};`);
         }
+    }
+
+    /**
+     * Limit a DuckLake instance to its local data path, or to object storage
+     * when its data is in the cloud. DuckDB still allows its catalog and temp
+     * files. Runs after the catalog is attached.
+     */
+    private static async restrictToDucklake(
+        db: DuckdbConnection,
+        { dataPath }: CreateDuckdbDucklakeCredentials,
+    ): Promise<void> {
+        const escape = DuckdbWarehouseClient.escapeDuckdbString;
+        if (dataPath.type === DucklakeDataPathType.LOCAL) {
+            // DuckDB expands a leading ~ to the home directory; Node does not
+            const expanded = dataPath.path.replace(/^~(?=$|[\\/])/, () =>
+                os.homedir(),
+            );
+            const directory = path.join(path.resolve(expanded), path.sep);
+            await db.run(`SET allowed_directories = ['${escape(directory)}'];`);
+            await db.run('SET enable_external_access = false;');
+            return;
+        }
+        if (dataPath.type !== DucklakeDataPathType.AZURE) {
+            // A path only names a file; its query string cannot change the secret's settings
+            await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
+            // httpfs copies AWS_* variables into settings; storage uses the lake's secret
+            await db.run("SET GLOBAL s3_access_key_id = '';");
+            await db.run("SET GLOBAL s3_secret_access_key = '';");
+            await db.run("SET GLOBAL s3_session_token = '';");
+        }
+        // Tables can include files from other storage than the data path
+        const schemes = [
+            's3',
+            's3a',
+            's3n',
+            'r2',
+            'gs',
+            'gcs',
+            'az',
+            'azure',
+            'abfs',
+            'abfss',
+            'hf',
+        ];
+        await db.run(
+            `SET allowed_directories = [${schemes
+                .map((scheme) => `'${scheme}://'`)
+                .join(', ')}];`,
+        );
+        await db.run('SET enable_external_access = false;');
     }
 
     private static usesS3CredentialChain(
@@ -1216,15 +1431,31 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         if (!extensionPath) {
             await db.run(`INSTALL ${extension};`);
             await db.run(`LOAD ${extension};`);
-            return;
+        } else {
+            // A bundled file should be valid because Docker verifies the version at
+            // build time. Surface load failures instead of hiding corruption or an
+            // ABI mismatch behind a network install.
+            await db.run(
+                `LOAD '${DuckdbWarehouseClient.escapeDuckdbString(extensionPath)}';`,
+            );
         }
 
-        // A bundled file should be valid because Docker verifies the version at
-        // build time. Surface load failures instead of hiding corruption or an
-        // ABI mismatch behind a network install.
-        await db.run(
-            `LOAD '${DuckdbWarehouseClient.escapeDuckdbString(extensionPath)}';`,
-        );
+        if (extension === 'httpfs') {
+            // httpfs copies AWS_* variables into settings; sessions use secrets
+            await db.run("SET GLOBAL s3_access_key_id = '';");
+            await db.run("SET GLOBAL s3_secret_access_key = '';");
+            await db.run("SET GLOBAL s3_session_token = '';");
+        }
+    }
+
+    private async applyCaCertFile(db: DuckdbConnection): Promise<void> {
+        if (this.s3Config?.caCertFile) {
+            await db.run(
+                `SET ca_cert_file = '${DuckdbWarehouseClient.escapeDuckdbString(
+                    this.s3Config.caCertFile,
+                )}';`,
+            );
+        }
     }
 
     private async loadAwsExtensionForCredentialChain(
@@ -1250,13 +1481,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             // For DuckLake mode, httpfs and the ducklake/postgres/mysql/azure
             // extensions are autoloaded by ATTACH — no explicit INSTALL/LOAD.
             await client.loadExtension(db, 'httpfs');
-            if (client.s3Config?.caCertFile) {
-                await db.run(
-                    `SET ca_cert_file = '${DuckdbWarehouseClient.escapeDuckdbString(
-                        client.s3Config.caCertFile,
-                    )}';`,
-                );
-            }
+            await client.applyCaCertFile(db);
             await client.loadAwsExtensionForCredentialChain(db);
         }
         const httpfsMs = performance.now() - httpfsStart;
@@ -1304,14 +1529,22 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
         await DuckdbWarehouseClient.hardenInstance(db);
 
+        if (client.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                client.ducklakeConfig,
+            );
+        }
+
         if (client.objectStorageOnly) {
             await DuckdbWarehouseClient.restrictToObjectStorage(db, client);
         }
 
-        if (client.parquetConfig) {
-            await db.run("SET allowed_configs = ['TimeZone'];");
-            await db.run('SET lock_configuration = true;');
-        }
+        await DuckdbWarehouseClient.lockConfiguration(db, [
+            ...client.getQueryConfigs(undefined),
+            // A shared instance gets its resource limits on every query
+            ...(client.instanceCacheKey ? ['memory_limit', 'threads'] : []),
+        ]);
 
         const bootstrapMs = performance.now() - bootstrapStart;
         client.logger?.info(
@@ -1341,6 +1574,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<readonly string[] | undefined> {
         if (!sql) return undefined;
         const parser = await DuckDBInstance.create(':memory:', {
+            ...INSTANCE_OPTIONS,
             enable_external_access: 'false',
             autoload_known_extensions: 'false',
             autoinstall_known_extensions: 'false',
@@ -1754,7 +1988,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 instanceCacheKey,
             );
             const createStart = performance.now();
-            const instance = await DuckDBInstance.create(':memory:');
+            const instance = await DuckDBInstance.create(
+                ':memory:',
+                INSTANCE_OPTIONS,
+            );
             const instanceCreateMs = performance.now() - createStart;
 
             let bootstrapMs = 0;
@@ -2084,6 +2321,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         db: DuckdbConnection,
         s3Config: DuckdbS3SessionConfig,
     ): Promise<void> {
+        // A path only names a file; its query string cannot change this secret's settings
+        await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
         if (s3Config.authMode === 'gcp_oauth') {
             await DuckdbWarehouseClient.createGcsSecret(
                 db,
@@ -2380,6 +2619,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<void> {
         if (!this.ducklakeConfig && !this.localFiles) {
             await this.loadExtension(db, 'httpfs');
+            await this.applyCaCertFile(db);
             await this.loadAwsExtensionForCredentialChain(db);
         }
 
@@ -2417,14 +2657,25 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await DuckdbWarehouseClient.hardenInstance(db);
 
         if (this.localFiles) {
-            const paths = this.localFiles.map(
-                (file) => `'${DuckdbWarehouseClient.escapeDuckdbString(file)}'`,
+            await DuckdbWarehouseClient.restrictToFiles(db, this.localFiles);
+        } else if (this.objectStorageOnly) {
+            await DuckdbWarehouseClient.restrictToFiles(
+                db,
+                this.s3Config?.scope ?? [],
             );
-            await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
-            await db.run('SET enable_external_access = false;');
-            await db.run("SET allowed_configs = ['TimeZone'];");
-            await db.run('SET lock_configuration = true;');
         }
+
+        if (this.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                this.ducklakeConfig,
+            );
+        }
+
+        await DuckdbWarehouseClient.lockConfiguration(
+            db,
+            this.getQueryConfigs(tempDir),
+        );
 
         this.logger?.info(
             `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
@@ -2433,7 +2684,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
     private async withIsolatedSession<T>(
-        callback: (db: DuckdbConnection) => Promise<T>,
+        callback: (db: DuckdbConnection, tempDir: string) => Promise<T>,
         onPhaseTiming?: (
             phase: WarehouseQueryPhase,
             durationMs: number,
@@ -2442,7 +2693,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const sessionStart = performance.now();
 
         const instanceCreateStart = performance.now();
-        const instance = await DuckDBInstance.create(':memory:');
+        const instance = await DuckDBInstance.create(
+            ':memory:',
+            INSTANCE_OPTIONS,
+        );
         const instanceCreateMs = performance.now() - instanceCreateStart;
 
         const connectStart = performance.now();
@@ -2461,7 +2715,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             onPhaseTiming?.('session', bootstrapMs);
 
             const queryStart = performance.now();
-            const result = await callback(connection);
+            const result = await callback(connection, tempDir);
             const queryMs = performance.now() - queryStart;
 
             const totalMs = performance.now() - sessionStart;
@@ -2538,7 +2792,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 }
             }
             const instanceCreateStart = performance.now();
-            instance = await DuckDBInstance.create(':memory:');
+            instance = await DuckDBInstance.create(
+                ':memory:',
+                INSTANCE_OPTIONS,
+            );
             const instanceCreateMs = performance.now() - instanceCreateStart;
 
             const connectStart = performance.now();
@@ -2663,9 +2920,6 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     this.getRequiredInstanceCacheKey(),
                 ),
             );
-            await DuckdbWarehouseClient.hardenInstance(
-                sharedConnection.connection,
-            );
             const queryStart = performance.now();
             const result = await callback(sharedConnection.connection);
             const queryMs = performance.now() - queryStart;
@@ -2707,7 +2961,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     private async withSession<T>(
-        callback: (db: DuckdbConnection) => Promise<T>,
+        callback: (db: DuckdbConnection, tempDir?: string) => Promise<T>,
         organizationUuid?: string,
         retryable: () => boolean = () => true,
         onPhaseTiming?: (
@@ -2943,6 +3197,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         try {
             instance = this.embeddedConfig
                 ? await DuckDBInstance.create(this.databasePath, {
+                      ...INSTANCE_OPTIONS,
                       access_mode: 'READ_ONLY',
                       memory_limit:
                           this.resourceLimits?.memoryLimit ??
@@ -2952,7 +3207,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                               EMBEDDED_RESOURCE_LIMITS.threads,
                       ),
                   })
-                : await DuckDBInstance.create(this.databasePath);
+                : await DuckDBInstance.create(
+                      this.databasePath,
+                      INSTANCE_OPTIONS,
+                  );
             const instanceCreateMs = performance.now() - instanceCreateStart;
 
             const connectStart = performance.now();
@@ -2962,6 +3220,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
             if (this.embeddedConfig) {
                 await DuckdbWarehouseClient.hardenInstance(connection);
+                await DuckdbWarehouseClient.lockConfiguration(
+                    connection,
+                    this.getQueryConfigs(undefined),
+                );
             }
             const queryStart = performance.now();
             const result = this.embeddedConfig
@@ -3274,6 +3536,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     private async validateSelectSql(
         db: DuckdbConnection,
         sql: string,
+        blockedFunctions: RegExp[],
+        allowedTableFunctions: RegExp,
     ): Promise<void> {
         const extracted = await db.extractStatements(sql);
 
@@ -3286,6 +3550,15 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'SQL validation error: multiple SQL statements are not allowed',
             );
         }
+
+        // Before prepare, which already runs some of these functions
+        await DuckdbWarehouseClient.validateParsedSql(
+            db,
+            sql,
+            this.ducklakeConfig ?? null,
+            blockedFunctions,
+            allowedTableFunctions,
+        );
 
         const stmt = await extracted.prepare(0);
         try {
@@ -3331,7 +3604,116 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
         DuckdbWarehouseClient.validateSqlFunctions(sql);
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
-        await this.validateSelectSql(db, sql);
+        await this.validateSelectSql(
+            db,
+            sql,
+            [BLOCKED_FUNCTION_PATTERN, BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN],
+            this.ducklakeConfig
+                ? DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN
+                : USER_TABLE_FUNCTION_PATTERN,
+        );
+    }
+
+    /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
+    private static async validateParsedSql(
+        db: DuckdbConnection,
+        sql: string,
+        ducklake: CreateDuckdbDucklakeCredentials | null,
+        blockedFunctions: RegExp[],
+        allowedTableFunctions: RegExp,
+    ): Promise<void> {
+        const result = await db.run(
+            'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
+            [sql],
+        );
+        const [row] = await result.getRowObjects();
+        if (!row?.ast.startsWith('{"error":false,"statements":[{')) {
+            throw new Error(
+                'SQL validation error: only SELECT statements are allowed',
+            );
+        }
+        const lake = (ducklake?.catalogAlias ?? 'ducklake').toLowerCase();
+        const isInLake = (name: string[]) =>
+            ducklake !== null && name.find(Boolean)?.toLowerCase() === lake;
+        const isFile = (name: string[]) =>
+            !isInLake(name) && FILE_TABLE_NAME_PATTERN.test(name.join('.'));
+        const isSettingsView = (name: string[]) =>
+            !isInLake(name) && /^pg_settings$/i.test(name.at(-1) ?? '');
+        const isAllowedTableFunction = (call: AnyType) => {
+            if (isInLake([call.catalog, call.schema])) {
+                return !DUCKLAKE_WRITE_FUNCTION_PATTERN.test(
+                    call.function_name,
+                );
+            }
+            if (/^histogram(?:_values)?$/i.test(call.function_name)) {
+                // These take a table name, and split it again at its dots
+                const source =
+                    call.children.find(({ alias }: AnyType) =>
+                        /^source$/i.test(alias),
+                    ) ??
+                    call.children.find(({ alias }: AnyType) => alias === '');
+                const text: unknown =
+                    source?.column_names?.join('.') ?? source?.value?.value;
+                if (typeof text !== 'string') return false;
+                const name = text.split('.').filter(Boolean);
+                return (
+                    isInLake(name) ||
+                    (!text.includes('"') &&
+                        !isFile(name) &&
+                        !isSettingsView(name))
+                );
+            }
+            return allowedTableFunctions.test(call.function_name);
+        };
+        // The patterns match a call in SQL text, so the name is written as a call
+        const isBlockedFunction = (name: unknown) =>
+            typeof name === 'string' &&
+            (DENIED_FUNCTION_NAMES.has(name.toLowerCase()) ||
+                blockedFunctions.some((pattern) => pattern.test(`${name}(`)));
+        // DuckDB writes an infinite number as bare Infinity
+        let nodes: AnyType[];
+        try {
+            nodes = [
+                JSON.parse(row.ast.replace(/("value":)-?Infinity/g, '$1null')),
+            ];
+        } catch {
+            throw new Error(
+                'SQL validation error: the query cannot be checked',
+            );
+        }
+        // eslint-disable-next-line no-restricted-syntax
+        for (const node of nodes) {
+            if (
+                (node.type === 'TABLE_FUNCTION' &&
+                    !isAllowedTableFunction(node.function)) ||
+                isBlockedFunction(node.function_name)
+            ) {
+                const { function_name: name } = node.function ?? node;
+                throw new Error(
+                    `SQL validation error: function '${name}' is not allowed`,
+                );
+            }
+            if (node.type === 'BASE_TABLE') {
+                const name = [
+                    node.catalog_name,
+                    node.schema_name,
+                    node.table_name,
+                ].filter(Boolean);
+                if (isSettingsView(name)) {
+                    throw new Error(
+                        'SQL validation error: pg_settings is not allowed',
+                    );
+                }
+                if (isFile(name)) {
+                    throw new Error(
+                        'SQL validation error: file table paths are not allowed',
+                    );
+                }
+            }
+            Object.values(node).forEach((child) => {
+                if (child && typeof child === 'object') nodes.push(child);
+            });
+        }
     }
 
     private async validatePreAggregateSql(
@@ -3339,7 +3721,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         sql: string,
     ): Promise<void> {
         DuckdbWarehouseClient.validateSqlFunctions(sql);
-        await this.validateSelectSql(db, sql);
+        await this.validateSelectSql(
+            db,
+            sql,
+            [BLOCKED_FUNCTION_PATTERN],
+            STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
+        );
     }
 
     private async validateInternalSql(
@@ -3389,7 +3776,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const reportPhase = options?.onPhaseTiming;
         let hasEmittedRows = false;
         await this.withSession(
-            async (db) => {
+            async (db, tempDir) => {
                 const sessionStart = performance.now();
                 if (options?.timezone) {
                     if (!this.isMotherduck()) {
@@ -3409,19 +3796,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     }
                 }
 
-                // Profiles are written to a local file, which object-storage
-                // and embedded sessions do not use
-                const profilePath =
-                    this.logger &&
-                    this.enableQueryProfiling &&
-                    !this.embeddedConfig &&
-                    !this.objectStorageOnly &&
-                    !this.isMotherduck()
-                        ? path.join(
-                              os.tmpdir(),
-                              `duckdb-profile-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
-                          )
-                        : undefined;
+                const profileDirectory = this.getProfileDirectory(tempDir);
+                const profilePath = profileDirectory
+                    ? path.join(
+                          profileDirectory,
+                          `duckdb-profile-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+                      )
+                    : undefined;
 
                 if (profilePath) {
                     await db.run("PRAGMA enable_profiling='json';");

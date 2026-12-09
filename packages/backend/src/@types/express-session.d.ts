@@ -1,4 +1,5 @@
 import 'express-session';
+import { type OpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
 import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import {
     type GoogleOAuthSession,
@@ -7,7 +8,7 @@ import {
     type PendingGoogleLiveSource,
     type PostHogOAuthSession,
     type SalesforceOAuthSession,
-} from '../ee/services/ExternalConnectionService/ExternalConnectionService';
+} from '../ee/services/LiveSourceService/LiveSourceService';
 import { type AgentConnectAttempt } from '../services/AiAccessService/AiAccessService';
 
 declare module 'express-session' {
@@ -21,6 +22,7 @@ declare module 'express-session' {
         agentConnectAttempts?: Record<string, AgentConnectAttempt>;
         /** Kept apart from `oauth`, which other sign-ins reset. */
         pendingGoogleLiveSource?: PendingGoogleLiveSource;
+        openIdLinkIntent?: OpenIdLinkIntent;
         oauth: {
             inviteCode?: string | undefined;
             returnTo?: string | undefined;
@@ -70,6 +72,8 @@ declare module 'express-session' {
             threadTs?: string | undefined;
             trigger?: 'vote' | 'app_mention' | undefined;
         };
+        // Set on headless browser logins; the session must not outlive it
+        captureExpiresAt?: number;
         headlessServiceAccount?: {
             userUuid: string;
             serviceAccountUuid: string;

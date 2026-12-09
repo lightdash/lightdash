@@ -36,7 +36,10 @@ import {
     WarehouseConnectionError,
     WarehouseTypes,
 } from '@lightdash/common';
-import { MotherduckInstanceCache } from '@lightdash/warehouses';
+import {
+    ducklakeKillSwitch,
+    MotherduckInstanceCache,
+} from '@lightdash/warehouses';
 import { isEqual } from 'es-toolkit/compat';
 import knex from 'knex';
 import { getTracker, MockClient, RawQuery, Tracker } from 'knex-mock-client';
@@ -124,6 +127,100 @@ describe('ProjectModel', () => {
         tracker.reset();
         vi.restoreAllMocks();
     });
+    describe('BigQuery application default credentials', () => {
+        const adcCredentials: CreateBigqueryCredentials = {
+            type: WarehouseTypes.BIGQUERY,
+            authenticationType: BigqueryAuthenticationType.ADC,
+            keyfileContents: {},
+            project: 'any-project',
+            dataset: 'any_dataset',
+            location: undefined,
+            timeoutSeconds: undefined,
+            priority: undefined,
+            retries: undefined,
+            maximumBytesBilled: undefined,
+        };
+
+        test('refuses to build a client when ADC is not enabled', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(adcCredentials),
+            ).toThrow(
+                new ParameterError(
+                    'Bigquery ADC authentication is not enabled in the configuration',
+                ),
+            );
+        });
+
+        test('builds a client when ADC is enabled', () => {
+            const adcModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        google: {
+                            ...lightdashConfigMock.auth.google,
+                            enableGCloudADC: true,
+                        },
+                    },
+                },
+            });
+            expect(
+                adcModel.getWarehouseClientFromCredentials(adcCredentials),
+            ).toBeDefined();
+        });
+    });
+
+    describe('DuckLake server access', () => {
+        beforeEach(() => {
+            vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
+                () => undefined,
+            );
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        const ducklakeCredentials: CreateDuckdbDucklakeCredentials = {
+            type: WarehouseTypes.DUCKDB,
+            connectionType: DuckdbConnectionType.DUCKLAKE,
+            schema: 'main',
+            catalog: { type: DucklakeCatalogType.DUCKDB, path: 'catalog.db' },
+            dataPath: { type: DucklakeDataPathType.S3, url: 's3://lake/' },
+        };
+
+        test('refuses server files and ambient credentials a caller asks for unless configured', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(ducklakeCredentials, {
+                    allowDucklakeServerFiles: true,
+                    allowDucklakeAmbientCredentials: true,
+                }),
+            ).toThrow(ParameterError);
+        });
+
+        test('builds a client when the configuration allows both', () => {
+            const allowedModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    warehouseClient: {
+                        ...lightdashConfigMock.warehouseClient,
+                        allowDucklakeServerFiles: true,
+                        allowDucklakeAmbientCredentials: true,
+                    },
+                },
+            });
+            expect(
+                allowedModel.getWarehouseClientFromCredentials(
+                    ducklakeCredentials,
+                ),
+            ).toBeDefined();
+        });
+    });
+
     test('uses Console organization flags for BigQuery federation and rechecks changes', async () => {
         let enabled = false;
         tracker.on.select('feature_flags').response([
@@ -1532,24 +1629,26 @@ describe('ProjectModel', () => {
             tracker.reset();
             tracker.on.select('external_connections').response([
                 {
-                    name: 'Product Hydra',
-                    source_name: 'hydra',
-                    connector: ApiConnectorType.HYDRA,
+                    name: 'Product Sentry',
+                    source_name: 'sentry',
+                    connector: ApiConnectorType.SENTRY,
                     api_source: {
-                        connector: ApiConnectorType.HYDRA,
-                        explores: { events: { inUse: false } },
+                        connector: ApiConnectorType.SENTRY,
+                        organizationSlug: 'acme',
+                        projectSlugs: ['web'],
+                        explores: { errors: { inUse: false } },
                     },
                 },
             ]);
             vi.spyOn(model, 'findExploresFromCache').mockResolvedValueOnce({});
 
             await expect(
-                model.getExploreFromCache(projectUuid, 'hydra_events'),
+                model.getExploreFromCache(projectUuid, 'sentry_errors'),
             ).rejects.toEqual(
                 new LiveExploreSwitchedOffError({
-                    exploreName: 'hydra_events',
-                    sourceName: 'Product Hydra',
-                    exploreLabel: 'Events',
+                    exploreName: 'sentry_errors',
+                    sourceName: 'Product Sentry',
+                    exploreLabel: 'Errors',
                 }),
             );
         });

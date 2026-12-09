@@ -1,0 +1,101 @@
+import { ForbiddenError } from '@lightdash/common';
+import Logger from '../../logging/logger';
+import { fromOauth, fromSession, toSessionUser } from '../account/account';
+import { defaultSessionUser } from '../account/account.mock';
+import {
+    assertOperationAccess,
+    GUARDED_OPERATIONS,
+    requireOperationAccess,
+} from './guardedOperations';
+
+const actor = (mode: 'log' | 'enforce' | null, scopes: string[]) =>
+    fromOauth(
+        defaultSessionUser,
+        { accessToken: 'secret', client: { id: 'client' }, scope: scopes },
+        mode === null
+            ? null
+            : {
+                  mode,
+                  getRequest: () => ({
+                      method: 'POST',
+                      routeTemplate: '/operation',
+                  }),
+              },
+    );
+beforeEach(() => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => Logger);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe.each(
+    Object.keys(GUARDED_OPERATIONS) as (keyof typeof GUARDED_OPERATIONS)[],
+)('%s', (operation) => {
+    it.each(['log', 'enforce'] as const)(
+        'applies %s policy to accounts and converted session users',
+        (mode) => {
+            for (const scopes of [
+                [],
+                ['read'],
+                ['mcp:read'],
+                ['write'],
+                ['mcp:write'],
+            ]) {
+                const account = actor(mode, scopes);
+                const allowed =
+                    scopes.includes('write') ||
+                    scopes.includes('mcp:write') ||
+                    (GUARDED_OPERATIONS[operation] === 'read' &&
+                        scopes.length > 0);
+                const run = () => assertOperationAccess(account, operation);
+                const converted = () =>
+                    assertOperationAccess(toSessionUser(account), operation);
+                if (allowed || mode === 'log') {
+                    expect(run).not.toThrow();
+                    expect(converted).not.toThrow();
+                } else {
+                    expect(run).toThrow(ForbiddenError);
+                    expect(converted).toThrow(ForbiddenError);
+                }
+                expect(Logger.warn).toHaveBeenCalledTimes(allowed ? 0 : 1);
+                vi.mocked(Logger.warn).mockClear();
+            }
+        },
+    );
+    it('preserves flag-off and session requests', () => {
+        assertOperationAccess(actor(null, []), operation);
+        assertOperationAccess(fromSession(defaultSessionUser), operation);
+        expect(Logger.warn).not.toHaveBeenCalled();
+    });
+    it('stops the route before its handler', () => {
+        const next = vi.fn();
+        requireOperationAccess(operation)(
+            { account: actor('enforce', []) } as never,
+            {} as never,
+            next,
+        );
+        expect(next).toHaveBeenCalledWith(expect.any(ForbiddenError));
+    });
+});
+
+it('preserves anonymous access on routes with optional authentication', () => {
+    const next = vi.fn();
+    requireOperationAccess('FeatureFlagController.getFeatureFlag')(
+        {} as never,
+        {} as never,
+        next,
+    );
+    expect(next).toHaveBeenCalledExactlyOnceWith();
+    expect(Logger.warn).not.toHaveBeenCalled();
+});
+
+it.each(['read', 'mcp:read'])(
+    'keeps completed query downloads available with %s',
+    (scope) => {
+        expect(() =>
+            assertOperationAccess(
+                actor('enforce', [scope]),
+                'QueryController.downloadResults',
+            ),
+        ).not.toThrow();
+    },
+);

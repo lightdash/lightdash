@@ -45,6 +45,7 @@ import {
     getUserAttributeRegex,
     isMergeMetricSource,
     lightdashVariablePattern,
+    LiveExploreSwitchedOffError,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeJoinType,
@@ -231,7 +232,10 @@ import { buildComposeMergeSql } from '../../utils/QueryBuilder/composeMergeSql';
 import { applyMergeTerminalWrapper } from '../../utils/QueryBuilder/MergeQueryBuilder';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
 import { QueryComposer } from '../../utils/QueryBuilder/QueryComposer';
-import { SQL_QUERY_MOCK_EXPLORER_NAME } from '../../utils/QueryBuilder/SqlQueryComposer';
+import {
+    SQL_QUERY_MOCK_EXPLORER_NAME,
+    SqlQueryComposer,
+} from '../../utils/QueryBuilder/SqlQueryComposer';
 import {
     getModelAccessFingerprint,
     getResultEntitlementFingerprint,
@@ -295,7 +299,14 @@ import {
     validExplore,
 } from '../ProjectService/ProjectService.mock';
 import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
+import { LIVE_SOURCES } from '../QuerySourceService/live/explores/liveSources.fixtures';
+import { runLiveSqlLocalStep } from '../QuerySourceService/live/pipeline/sqlQuery';
 import { tooManyRowsError } from '../QuerySourceService/live/query/rows';
+import { getLiveIntegration } from '../QuerySourceService/live/registry';
+import {
+    compileLiveSql,
+    compileLiveSqlRows,
+} from '../QuerySourceService/live/sqlRunner';
 import { QuerySourceRegistry } from '../QuerySourceService/QuerySourceRegistry';
 import { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import { SemanticLayerQuerySource } from '../QuerySourceService/sources/SemanticLayerQuerySource';
@@ -335,6 +346,7 @@ import {
     type DownloadAsyncQueryResultsArgs,
     type ExecuteAsyncQueryReturn,
     type ExecuteAsyncSavedChartQueryArgs,
+    type ExecuteAsyncSqlQueryArgs,
     type RunAsyncWarehouseQueryArgs,
     type RunDuckdbQueryArgs,
 } from './types';
@@ -2268,6 +2280,126 @@ describe('AsyncQueryService', () => {
         });
     });
 
+    describe('a live query cancelled while it runs', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const setup = () => {
+            let status = QueryHistoryStatus.PENDING;
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                queryHistoryModel: {
+                    getByQueryUuid: vi.fn(async () => ({ status })),
+                    updateStatusToError: vi.fn(),
+                    update: vi.fn(),
+                } as unknown as QueryHistoryModel,
+            } as never);
+            const source = {
+                integration: { connector: 'posthog', label: 'PostHog' },
+                cache: sharedLiveCache,
+                usage: () => ({
+                    apiCalls: 2,
+                    responseBytes: 0,
+                    providerStatus: 200,
+                }),
+                cancel: vi.fn(),
+                logCall: vi.fn(async () => undefined),
+            };
+            return {
+                service,
+                source,
+                cancel: () => {
+                    status = QueryHistoryStatus.CANCELLED;
+                },
+            };
+        };
+
+        test('stops the source once the query is marked cancelled', async () => {
+            vi.useFakeTimers();
+            const { service, source, cancel } = setup();
+            const watch = (service as AnyType).cancelLiveSourceWithQuery(
+                'api-uuid',
+                source,
+            );
+
+            await vi.advanceTimersByTimeAsync(3_000);
+            expect(source.cancel).not.toHaveBeenCalled();
+            expect(watch.isCancelled()).toBe(false);
+
+            cancel();
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(source.cancel).toHaveBeenCalledTimes(1);
+            expect(watch.isCancelled()).toBe(true);
+
+            // It reads the row no more once it has stopped the source
+            const reads = vi.mocked(service.queryHistoryModel.getByQueryUuid)
+                .mock.calls.length;
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(
+                service.queryHistoryModel.getByQueryUuid,
+            ).toHaveBeenCalledTimes(reads);
+        });
+
+        test('stops reading the row when the query finishes', async () => {
+            vi.useFakeTimers();
+            const { service, source } = setup();
+            const watch = (service as AnyType).cancelLiveSourceWithQuery(
+                'api-uuid',
+                source,
+            );
+            watch.stop();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(
+                service.queryHistoryModel.getByQueryUuid,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('records the calls it made and leaves the query cancelled, not failed', async () => {
+            vi.useFakeTimers();
+            const { service, source, cancel } = setup();
+            // The integration's next call is refused once the source stops
+            (service as AnyType).executeLiveRequest = vi.fn(
+                () =>
+                    new Promise((_resolve, reject) => {
+                        source.cancel.mockImplementation(() =>
+                            reject(new Error('The query was cancelled')),
+                        );
+                    }),
+            );
+
+            const run = (service as AnyType).runLiveQuery({
+                account: sessionAccount,
+                queryUuid: 'api-uuid',
+                projectUuid,
+                organizationUuid: 'org-uuid',
+                source,
+                payload: { kind: 'query', query: 'select 1' },
+                limit: 500,
+                cacheKey: 'cache-key',
+                context: QueryExecutionContext.EXPLORE,
+                queryCreatedAt: new Date(),
+                fields: null,
+                exploreName: null,
+                toResult: vi.fn(),
+            });
+            cancel();
+            await vi.advanceTimersByTimeAsync(1_000);
+            await run;
+
+            expect(source.logCall).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    queryUuid: 'api-uuid',
+                    outcome: 'cancelled',
+                    errorCode: null,
+                }),
+            );
+            expect(
+                service.queryHistoryModel.updateStatusToError,
+            ).not.toHaveBeenCalled();
+            expect(service.queryHistoryModel.update).not.toHaveBeenCalled();
+        });
+    });
+
     describe('live source result sharing', () => {
         const setup = ({
             latest,
@@ -2573,6 +2705,10 @@ describe('AsyncQueryService', () => {
                     metricQuery: apiMetricQuery,
                     fields: getItemMap(apiExplore),
                     timezone: 'UTC',
+                    userAccessControls: {
+                        userAttributes: { team: ['sales'] },
+                        intrinsicUserAttributes: {},
+                    },
                 }),
                 ...composer,
             } as QueryComposer;
@@ -2617,6 +2753,9 @@ describe('AsyncQueryService', () => {
                 projectUuid,
                 CONNECTION_UUID,
                 QueryExecutionContext.EXPLORE,
+                // The attributes the explore was filtered with, for the
+                // source's stored access rule
+                { team: ['sales'] },
             );
             const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
             expect(submitted.source).toBe(source);
@@ -2627,14 +2766,218 @@ describe('AsyncQueryService', () => {
             expect(JSON.parse(submitted.cacheKeySql).connectionUuid).toBe(
                 CONNECTION_UUID,
             );
+            const shaped = await submitted.toResult({
+                rows: [{ sessionDefaultChannelGroup: 'Direct', sessions: 5 }],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { [channel]: 'Direct', [sessions]: 5 },
+            ]);
+        });
+
+        test('runs SQL on a live table over its rows, saying which dates PostHog read', async () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: CONNECTION_UUID,
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const event = `${events.name}_event`;
+            const { metricQuery, ...liveSql } = await compileLiveSql({
+                sql: `SELECT ${event} AS event, RANK() OVER (ORDER BY ${event}) AS place FROM live.${events.name}`,
+                explore: events,
+                limit: 10,
+            });
+            const source = {
+                integration: {
+                    label: 'PostHog',
+                    query: { limits: { maxRows: 49999 } },
+                },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(async () => source),
+            } as never);
+            (service as AnyType).assertOrganizationNotBlocked = vi.fn();
+            const submitLiveQuery = vi.fn(async () => ({
+                queryUuid: 'live-query-uuid',
+                reusable: null,
+            }));
+            (service as AnyType).submitLiveQuery = submitLiveQuery;
+
+            await (service as AnyType).executePreparedAsyncQuery(
+                {
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    queryComposer: createQueryComposerMock({
+                        explore: events,
+                        metricQuery,
+                        fields: getItemMap(events),
+                        timezone: 'UTC',
+                    }) as QueryComposer,
+                    liveSql,
+                },
+                {},
+                'org-uuid',
+            );
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            // The SQL is part of what the result is cached by
+            expect(JSON.parse(submitted.cacheKeySql).sql.sql).toContain(
+                'rank() OVER',
+            );
+            expect(submitted.history.fields).toBeNull();
+            expect(submitted.notices).toEqual([
+                expect.objectContaining({
+                    type: 'default_date_range',
+                    days: 30,
+                }),
+            ]);
+            const shaped = await submitted.toResult({
+                rows: [
+                    { c0: 'signup', c1: 1 },
+                    { c0: 'pageview', c1: 2 },
+                ],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { event: 'pageview', place: 1 },
+                { event: 'pageview', place: 1 },
+                { event: 'signup', place: 3 },
+            ]);
+        });
+
+        test("stores a pivoted SQL chart's pivot with its result, as the warehouse path does", async () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: CONNECTION_UUID,
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const pivotConfiguration = {
+                indexColumn: {
+                    reference: 'event',
+                    type: VizIndexType.CATEGORY,
+                },
+                valuesColumns: [
+                    {
+                        reference: 'events',
+                        aggregation: VizAggregationOptions.SUM,
+                    },
+                ],
+                groupByColumns: [{ reference: 'browser' }],
+                sortBy: undefined,
+            };
+            const composer = new SqlQueryComposer({
+                userSql: `SELECT ${events.name}_event AS event, ${events.name}_browser AS browser, ${events.name}_event_count AS events FROM live.${events.name} GROUP BY ${events.name}_event, ${events.name}_browser`,
+                columns: [
+                    { name: 'event', type: DimensionType.STRING },
+                    { name: 'browser', type: DimensionType.STRING },
+                    { name: 'events', type: DimensionType.NUMBER },
+                ],
+                warehouseClient: warehouses.warehouseSqlBuilderFromType(
+                    SupportedDbtAdapter.DUCKDB,
+                ),
+                pivotConfiguration,
+                limit: 500,
+                parameters: {},
+                dashboardFilters: undefined,
+                tileUuid: undefined,
+                dashboardSorts: undefined,
+            });
+            const { metricQuery, ...liveSql } = await compileLiveSqlRows({
+                sql: composer.getSql({ columnLimit: 200 }),
+                explore: events,
+                limit: undefined,
+            });
+            const chart = {
+                pivotConfiguration,
+                itemsMap: composer.getFields(),
+                usedParameters: {},
+                originalColumns: {
+                    event: { reference: 'event', type: DimensionType.STRING },
+                },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(async () => ({
+                    integration: {
+                        label: 'PostHog',
+                        query: { limits: { maxRows: 49999 } },
+                    },
+                })),
+            } as never);
+            (service as AnyType).assertOrganizationNotBlocked = vi.fn();
+            const submitLiveQuery = vi.fn(async () => ({
+                queryUuid: 'live-query-uuid',
+                reusable: null,
+            }));
+            (service as AnyType).submitLiveQuery = submitLiveQuery;
+
+            await (service as AnyType).executePreparedAsyncQuery(
+                {
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_CHART,
+                    queryComposer: createQueryComposerMock({
+                        explore: events,
+                        metricQuery,
+                        fields: getItemMap(events),
+                        timezone: 'UTC',
+                    }) as QueryComposer,
+                    liveSql: { ...liveSql, chart },
+                },
+                {},
+                'org-uuid',
+            );
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            // Results are read back pivoted, with the chart's fields
+            expect(submitted.history.pivotConfiguration).toEqual(
+                pivotConfiguration,
+            );
+            expect(submitted.history.fields).toBe(chart.itemsMap);
+            // A different pivot is a different result
             expect(
-                submitted.toResult({
-                    rows: [
-                        { sessionDefaultChannelGroup: 'Direct', sessions: 5 },
-                    ],
-                    columns: [],
-                }).rows,
-            ).toEqual([{ [channel]: 'Direct', [sessions]: 5 }]);
+                JSON.parse(submitted.cacheKeySql).pivotConfiguration,
+            ).toEqual(pivotConfiguration);
+            const shaped = await submitted.toResult({
+                // The vendor's rows, keyed by the live query's column order
+                rows: [
+                    { c0: 'signup', c1: 'Chrome', c2: 3 },
+                    { c0: 'pageview', c1: 'Safari', c2: 4 },
+                ],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { event: 'pageview', events_sum_Safari: 4 },
+                { event: 'signup', events_sum_Chrome: 3 },
+            ]);
+            expect(shaped.pivot).toEqual({
+                valuesColumns: expect.objectContaining({
+                    events_sum_Chrome: expect.objectContaining({
+                        referenceField: 'events',
+                    }),
+                }),
+                totalColumnCount: 2,
+                originalColumns: chart.originalColumns,
+            });
+        });
+
+        test('leaves a refusal for too many rows as it is when the vendor answers the query itself', async () => {
+            const { execute, submitLiveQuery } = setup();
+
+            await execute();
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            const refusal = new ParameterError('too many rows', {
+                liveSourceErrorCode: 'live_source.refused.row_limit',
+            });
+            // A pass-through fetch names no filters to narrow it
+            expect(submitted.toError(refusal)).toBe(refusal);
         });
 
         test('passes the live explore so its results are fingerprinted like the read check', async () => {
@@ -3642,11 +3985,11 @@ describe('AsyncQueryService', () => {
                 s3Config: {
                     endpoint: 'mock_endpoint',
                     region: 'mock_region',
-                    caCertFile: '/etc/ssl/certs/ca-certificates.crt',
                     accessKey: undefined,
                     secretKey: undefined,
                     forcePathStyle: false,
                     useSsl: true,
+                    scope: ['s3://mock_bucket/'],
                 },
                 sharedResourceLimits: undefined,
                 instanceCacheKey: COMPOSE_ENGINE_INSTANCE_CACHE_KEY,
@@ -4277,7 +4620,9 @@ describe('AsyncQueryService', () => {
 
             expect(createExecutionWarehouseClient).toHaveBeenCalledWith({
                 storage: 'externalSources',
-                scope: null,
+                scope: [
+                    's3://mock_preagg_bucket/external-sources/file.parquet',
+                ],
             });
         });
 
@@ -4409,7 +4754,9 @@ describe('AsyncQueryService', () => {
                 expect(identityLookups).toHaveLength(1);
                 expect(createExecutionWarehouseClient).toHaveBeenCalledWith({
                     storage: 'externalSources',
-                    scope: null,
+                    scope: [
+                        's3://mock_preagg_bucket/external-sources/file.parquet',
+                    ],
                 });
             },
         );
@@ -14829,6 +15176,472 @@ describe('AsyncQueryService', () => {
             expect(warehouse).not.toHaveBeenCalled();
         });
 
+        describe('on live tables', () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const [ga4] = buildLiveExplores({
+                connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                sourceName: 'ga4_03386598',
+                name: 'Marketing site',
+                apiSource: {
+                    connector: ApiConnectorType.GA4,
+                    propertyId: '123',
+                },
+            });
+            const restores: (() => void)[] = [];
+            afterEach(() => {
+                restores.splice(0).forEach((restore) => restore());
+            });
+            const setup = (explore: Explore | null) => {
+                const service = getMockedAsyncQueryService(lightdashConfigMock);
+                const fromCache = vi.spyOn(projectModel, 'getExploreFromCache');
+                restores.push(() => fromCache.mockRestore());
+                fromCache.mockImplementation(async () => {
+                    if (!explore) throw new NotFoundError('No explore');
+                    return explore;
+                });
+                service.getExploreWithUserAccessControls = vi
+                    .fn()
+                    .mockResolvedValue({
+                        explore,
+                        userAccessControls: {
+                            userAttributes: {},
+                            intrinsicUserAttributes: {},
+                        },
+                    });
+                const executeAsyncMetricQuery = vi
+                    .spyOn(service, 'executeAsyncMetricQuery')
+                    .mockResolvedValue({
+                        queryUuid: 'live-query-uuid',
+                        cacheMetadata: { cacheHit: false },
+                    } as AnyType);
+                const prepareSql = vi
+                    .spyOn(service as AnyType, 'prepareSqlChartAsyncQueryArgs')
+                    .mockRejectedValue(new Error('ran on the warehouse'));
+                return { service, executeAsyncMetricQuery, prepareSql };
+            };
+            const run = (
+                service: AsyncQueryService,
+                sql: string,
+                extra: Partial<ExecuteAsyncSqlQueryArgs> = {},
+            ) =>
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql,
+                    limit: 500,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    ...extra,
+                });
+
+            it('replaces a parameter with its project default, and still reads the live table', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+                vi.spyOn(service, 'combineParameters').mockResolvedValue({
+                    browser: 'Chrome',
+                });
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                });
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event, ${events.name}_event_count FROM live.${events.name} WHERE ${events.name}_browser = \${lightdash.parameters.browser} GROUP BY ${events.name}_event`,
+                );
+
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(result).toMatchObject({
+                    parameterReferences: ['browser'],
+                    usedParametersValues: { browser: 'Chrome' },
+                });
+                expect(
+                    executeAsyncMetricQuery.mock.calls[0][0].metricQuery
+                        .filters,
+                ).toMatchObject({
+                    dimensions: {
+                        and: [
+                            {
+                                target: { fieldId: `${events.name}_browser` },
+                                values: ['Chrome'],
+                            },
+                        ],
+                    },
+                });
+            });
+
+            it('runs FROM live.<table> as a live query, not on the warehouse', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event, ${events.name}_event_count FROM live.${events.name} GROUP BY ${events.name}_event`,
+                );
+
+                expect(result.queryUuid).toBe('live-query-uuid');
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        context: QueryExecutionContext.SQL_RUNNER,
+                        metricQuery: expect.objectContaining({
+                            exploreName: events.name,
+                            dimensions: [`${events.name}_event`],
+                            metrics: [`${events.name}_event_count`],
+                            // Without a LIMIT it reads every row up to the cap
+                            limit: getLiveIntegration(
+                                events.apiSource!.integration,
+                            ).query.limits.maxRows,
+                        }),
+                    }),
+                );
+            });
+
+            it('runs on the warehouse when live.<table> is no live table', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(null);
+
+                await expect(
+                    run(service, 'SELECT id FROM live.orders'),
+                ).rejects.toThrow('ran on the warehouse');
+                expect(prepareSql).toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
+
+            it('says when the live source is switched off', async () => {
+                const { service, prepareSql } = setup(events);
+                vi.mocked(projectModel.getExploreFromCache).mockRejectedValue(
+                    new LiveExploreSwitchedOffError({
+                        exploreName: events.name,
+                        sourceName: 'PostHog',
+                        exploreLabel: events.label,
+                    }),
+                );
+
+                await expect(
+                    run(service, `SELECT x FROM live.${events.name}`),
+                ).rejects.toBeInstanceOf(LiveExploreSwitchedOffError);
+                expect(prepareSql).not.toHaveBeenCalled();
+            });
+
+            it('runs a Reports table as a live query, with GROUP BY setting the grain', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(ga4);
+
+                await run(
+                    service,
+                    `SELECT ${ga4.name}_date, ${ga4.name}_sessions FROM live.${ga4.name} GROUP BY 1`,
+                );
+
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        metricQuery: expect.objectContaining({
+                            exploreName: ga4.name,
+                            dimensions: [`${ga4.name}_date`],
+                            metrics: [`${ga4.name}_sessions`],
+                            additionalMetrics: [],
+                        }),
+                    }),
+                );
+            });
+
+            it('refuses SUM over a Reports column that is not additive, naming it', async () => {
+                const { service, executeAsyncMetricQuery } = setup(ga4);
+
+                await expect(
+                    run(
+                        service,
+                        `SELECT ${ga4.name}_date, SUM(${ga4.name}_sessions) FROM live.${ga4.name} GROUP BY 1`,
+                    ),
+                ).rejects.toThrow(
+                    `SUM(${ga4.name}_sessions) combines ${ga4.name}_sessions across rows, and ${ga4.name}_sessions isn't additive.`,
+                );
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
+
+            it("pivots a SQL runner chart on a live table as a saved chart's pivot", async () => {
+                const { service, executeAsyncMetricQuery } = setup(events);
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                });
+                const runLive = vi
+                    .spyOn(
+                        service as AnyType,
+                        'runAsyncMetricQueryWithoutPermissionCheck',
+                    )
+                    .mockResolvedValue({
+                        queryUuid: 'live-query-uuid',
+                        cacheMetadata: { cacheHit: false },
+                    });
+                const pivotConfiguration = {
+                    indexColumn: {
+                        reference: 'event',
+                        type: VizIndexType.CATEGORY,
+                    },
+                    valuesColumns: [
+                        {
+                            reference: 'events',
+                            aggregation: VizAggregationOptions.SUM,
+                        },
+                    ],
+                    groupByColumns: [{ reference: 'browser' }],
+                    sortBy: undefined,
+                };
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event AS event, ${events.name}_browser AS browser, ${events.name}_event_count AS events FROM live.${events.name} GROUP BY ${events.name}_event, ${events.name}_browser`,
+                    { pivotConfiguration },
+                );
+
+                expect(result.queryUuid).toBe('live-query-uuid');
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+                const [[{ liveSql }]] = runLive.mock.calls as AnyType;
+                expect(liveSql.chart.pivotConfiguration).toEqual(
+                    pivotConfiguration,
+                );
+            });
+
+            describe('saved SQL charts', () => {
+                const event = `${events.name}_event`;
+                const browser = `${events.name}_browser`;
+                const userSql = `SELECT ${event} AS event, ${browser} AS browser, ${events.name}_event_count AS events FROM live.${events.name} GROUP BY ${event}, ${browser}`;
+                const config = {
+                    metadata: { version: 1 },
+                    type: 'bar',
+                    fieldConfig: {
+                        x: { reference: 'event', type: VizIndexType.CATEGORY },
+                        y: [
+                            {
+                                reference: 'events',
+                                aggregation: VizAggregationOptions.SUM,
+                            },
+                        ],
+                        groupBy: [{ reference: 'browser' }],
+                        sortBy: [{ reference: 'event', direction: 'DESC' }],
+                    },
+                };
+                const setupChart = (sql: string) => {
+                    const fixture = setup(events);
+                    Object.assign(fixture.service.savedSqlModel, {
+                        getByUuid: vi.fn(async () => ({
+                            savedSqlUuid: 'sql-chart',
+                            sql,
+                            config,
+                            limit: 500,
+                            project: { projectUuid },
+                            organization: {
+                                organizationUuid:
+                                    projectSummary.organizationUuid,
+                            },
+                            space: { uuid: 'space' },
+                        })),
+                    });
+                    vi.spyOn(
+                        fixture.service as AnyType,
+                        'assertSavedChartAccess',
+                    ).mockResolvedValue(undefined);
+                    vi.spyOn(
+                        fixture.service,
+                        'combineParameters',
+                    ).mockResolvedValue({ min_events: 2 });
+                    vi.spyOn(
+                        fixture.service,
+                        'getUserAttributes',
+                    ).mockResolvedValue({
+                        userAttributes: {},
+                        intrinsicUserAttributes: {},
+                    });
+                    const runLive = vi
+                        .spyOn(
+                            fixture.service as AnyType,
+                            'runAsyncMetricQueryWithoutPermissionCheck',
+                        )
+                        .mockResolvedValue({
+                            queryUuid: 'live-query-uuid',
+                            cacheMetadata: { cacheHit: false },
+                        });
+                    return { ...fixture, runLive };
+                };
+                // Vendor rows for the live query, keyed as it asks for them
+                const vendorRows = (local: AnyType) =>
+                    [
+                        ['signup', 'Chrome', 3],
+                        ['signup', 'Safari', 1],
+                        ['pageview', 'Chrome', 5],
+                        ['pageview', 'Safari', 4],
+                    ].map((values) =>
+                        Object.fromEntries(
+                            local.fieldIds.map((fieldId: string, i: number) => [
+                                fieldId,
+                                values[i],
+                            ]),
+                        ),
+                    );
+
+                it('runs on a live table, grouped, pivoted and sorted by its chart in DuckDB', async () => {
+                    const { service, runLive, prepareSql } =
+                        setupChart(userSql);
+
+                    const result = await service.executeAsyncSqlChartQuery({
+                        account: sessionAccount,
+                        projectUuid,
+                        savedSqlUuid: 'sql-chart',
+                        context: QueryExecutionContext.SQL_CHART,
+                    });
+
+                    expect(result.queryUuid).toBe('live-query-uuid');
+                    expect(prepareSql).not.toHaveBeenCalled();
+                    const [[{ metricQuery, liveSql }]] = runLive.mock
+                        .calls as AnyType;
+                    expect(metricQuery.exploreName).toBe(events.name);
+                    expect(liveSql.chart.pivotConfiguration).toEqual(
+                        expect.objectContaining({
+                            indexColumn: expect.objectContaining({
+                                reference: 'event',
+                            }),
+                            groupByColumns: [{ reference: 'browser' }],
+                        }),
+                    );
+                    expect(Object.keys(liveSql.chart.originalColumns)).toEqual([
+                        'event',
+                        'browser',
+                        'events',
+                    ]);
+
+                    const rows = await runLiveSqlLocalStep({
+                        local: liveSql.local,
+                        rows: { rows: vendorRows(liveSql.local), columns: {} },
+                        limit: liveSql.local.limit,
+                        label: 'PostHog',
+                    });
+                    const shaped = await (
+                        AsyncQueryService as AnyType
+                    ).shapeLiveSqlChartRows(liveSql.chart, rows);
+
+                    expect(shaped.rows).toEqual([
+                        {
+                            event: 'signup',
+                            events_sum_Chrome: 3,
+                            events_sum_Safari: 1,
+                        },
+                        {
+                            event: 'pageview',
+                            events_sum_Chrome: 5,
+                            events_sum_Safari: 4,
+                        },
+                    ]);
+                    expect(Object.keys(shaped.pivot.valuesColumns)).toEqual([
+                        'events_sum_Chrome',
+                        'events_sum_Safari',
+                    ]);
+                    expect(shaped.pivot.originalColumns).toEqual(
+                        liveSql.chart.originalColumns,
+                    );
+                });
+
+                it('applies the dashboard filters and parameters of a dashboard SQL tile', async () => {
+                    const { service, runLive } = setupChart(userSql);
+
+                    await (service as AnyType).executeLiveSqlChartQuery({
+                        account: sessionAccount,
+                        projectUuid,
+                        organizationUuid: projectSummary.organizationUuid,
+                        exploreName: events.name,
+                        sql: `${userSql} HAVING ${events.name}_event_count >= \${lightdash.parameters.min_events}`,
+                        config,
+                        context: QueryExecutionContext.DASHBOARD,
+                        limit: 500,
+                        parameters: { min_events: 4 },
+                        tileUuid: 'tile',
+                        dashboardFilters: {
+                            dimensions: [
+                                {
+                                    id: 'browser-filter',
+                                    label: undefined,
+                                    target: {
+                                        fieldId: 'browser',
+                                        tableName: 'sql_query',
+                                    },
+                                    tileTargets: {
+                                        tile: {
+                                            fieldId: 'browser',
+                                            tableName: 'sql_query',
+                                            isSqlColumn: true,
+                                        },
+                                    },
+                                    operator: 'equals',
+                                    values: ['Chrome'],
+                                },
+                            ],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                    });
+
+                    const [[{ metricQuery, liveSql }]] = runLive.mock
+                        .calls as AnyType;
+                    expect(liveSql.chart.usedParameters).toEqual({
+                        min_events: 4,
+                    });
+                    // The parameter's minimum goes to the vendor
+                    expect(metricQuery.filters.metrics.and).toEqual([
+                        expect.objectContaining({
+                            target: {
+                                fieldId: `${events.name}_event_count`,
+                            },
+                            operator: 'greaterThanOrEqual',
+                            values: [4],
+                        }),
+                    ]);
+                    const rows = await runLiveSqlLocalStep({
+                        local: liveSql.local,
+                        rows: { rows: vendorRows(liveSql.local), columns: {} },
+                        limit: liveSql.local.limit,
+                        label: 'PostHog',
+                    });
+                    const shaped = await (
+                        AsyncQueryService as AnyType
+                    ).shapeLiveSqlChartRows(liveSql.chart, rows);
+                    // DuckDB applies the dashboard filter
+                    expect(shaped.rows).toEqual([
+                        {
+                            event: 'signup',
+                            events_sum_Chrome: 3,
+                        },
+                        {
+                            event: 'pageview',
+                            events_sum_Chrome: 5,
+                        },
+                    ]);
+                });
+
+                it('refuses SQL the live path refuses, as the SQL runner does', async () => {
+                    const { service, runLive } = setupChart(
+                        `SELECT a.${event} FROM live.${events.name} a JOIN live.${events.name} b ON true`,
+                    );
+
+                    await expect(
+                        service.executeAsyncSqlChartQuery({
+                            account: sessionAccount,
+                            projectUuid,
+                            savedSqlUuid: 'sql-chart',
+                            context: QueryExecutionContext.SQL_CHART,
+                        }),
+                    ).rejects.toThrow("Can't run this SQL on PostHog");
+                    expect(runLive).not.toHaveBeenCalled();
+                });
+            });
+        });
+
         it.each([undefined, 'analytics'])(
             'checks SQL permissions before project restrictions (%s)',
             async (provisioningSource) => {
@@ -17558,7 +18371,7 @@ describe('AsyncQueryService', () => {
                 admins: [],
                 directOnly: false,
             }));
-            const checkEmbedPermissions = vi.fn(async () => {
+            const checkEmbedPermissions = vi.fn(async (): Promise<void> => {
                 throw new ForbiddenError('Chart is not embedded');
             });
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
@@ -17720,6 +18533,64 @@ describe('AsyncQueryService', () => {
             await expect(
                 run(service, buildAiAgentAccount({ embedWriteUser: null })),
             ).rejects.toThrow(ForbiddenError);
+            expect(prepareSpy).not.toHaveBeenCalled();
+        });
+
+        const buildContentAccount = (type: 'dataApp' | 'dashboard') =>
+            ({
+                ...buildAccount({ accountType: 'jwt', userType: 'anonymous' }),
+                access: { content: { type, appUuid: 'app-uuid' } },
+                authentication: {
+                    type: 'jwt',
+                    data: { content: { type, appUuid: 'app-uuid' } },
+                },
+                user: {
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: ['view'] },
+                        { subject: 'SavedChart', action: ['view'] },
+                    ]),
+                },
+            }) as unknown as Account;
+
+        test('runs a chart linked by the embedded data app', async () => {
+            const { service, prepareSpy, checkEmbedPermissions } =
+                buildService();
+            checkEmbedPermissions.mockImplementation(async () => {});
+            (service as AnyType).spacePermissionService = {
+                getAllSpaceAccessContext: vi.fn(async () => ({
+                    inheritsFromOrgOrProject: true,
+                })),
+            };
+            const account = buildContentAccount('dataApp');
+
+            await run(service, account);
+
+            expect(checkEmbedPermissions).toHaveBeenCalledWith(
+                account,
+                chart.uuid,
+            );
+            expect(prepareSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ account }),
+            );
+        });
+
+        test('rejects a chart the embedded data app does not link', async () => {
+            const { service, prepareSpy } = buildService();
+
+            await expect(
+                run(service, buildContentAccount('dataApp')),
+            ).rejects.toThrow(ForbiddenError);
+            expect(prepareSpy).not.toHaveBeenCalled();
+        });
+
+        test('rejects a dashboard token before the chart check', async () => {
+            const { service, prepareSpy, checkEmbedPermissions } =
+                buildService();
+
+            await expect(
+                run(service, buildContentAccount('dashboard')),
+            ).rejects.toThrow(ForbiddenError);
+            expect(checkEmbedPermissions).not.toHaveBeenCalled();
             expect(prepareSpy).not.toHaveBeenCalled();
         });
 
@@ -34803,7 +35674,7 @@ describe('external source explore queries on the worker', () => {
         expect(f.resolver).toHaveBeenCalledWith(projectUuid, 'source-table');
         expect(f.createExecutionWarehouseClient).toHaveBeenCalledWith({
             storage: 'externalSources',
-            scope: 's3://fixture/source.parquet',
+            scope: ['s3://fixture/source.parquet'],
         });
         const [args] = f.run.mock.calls[0];
         expect(args.query).toContain('"uploads" AS (SELECT * FROM');

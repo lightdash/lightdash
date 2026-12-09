@@ -19,6 +19,8 @@ import { URL } from 'url';
 import { buildJwtKeySet } from '../../../config/jwtKeySet';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
+import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 
 export const isGenericOidcPassportStrategyAvailableToUse =
     lightdashConfig.auth.oidc.clientId &&
@@ -126,6 +128,10 @@ export const genericOidcHandler =
         try {
             const { inviteCode } = req.session.oauth || {};
             req.session.oauth = {};
+            const linkIntentConfirmed = consumeOpenIdLinkIntent(
+                req,
+                issuerType,
+            );
 
             const openIdUser = createOpenIdUserFromProfile(
                 profile,
@@ -162,8 +168,12 @@ export const genericOidcHandler =
                         inviteCode,
                         undefined,
                         {
-                            ip: req.ip,
+                            ip: getRequestClientAddress(req),
                             userAgent: req.get('user-agent'),
+                        },
+                        {
+                            linkIntentConfirmed,
+                            ssoOrganizationUuid: perOrgSso?.organizationUuid,
                         },
                     );
                 return done(null, user);
