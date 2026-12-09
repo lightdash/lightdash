@@ -56,6 +56,8 @@ PREVIEW_FEATURE_ENV=(
     EXTENDED_USAGE_ANALYTICS=true
     MICROSOFT_TEAMS_ENABLED=true
     SCHEDULER_ENABLED=true
+    # Without a token the backend answers 503 on the headless browser routes.
+    HEADLESS_BROWSER_TOKEN=n-minus-one-headless-browser-token
 )
 SCHEMA_ERROR_PATTERN='(select|insert into|update|delete from|with) .* - (column "[^"]*" does not exist|column reference "[^"]*" is ambiguous|relation "[^"]*" does not exist|null value in column "[^"]*" .*violates not-null constraint|there is no unique or exclusion constraint matching the ON CONFLICT specification)'
 
