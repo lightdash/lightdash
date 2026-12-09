@@ -59,7 +59,10 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { serializeAccount, toSessionUser } from '../auth/account';
-import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
+import {
+    assertOAuthScopeOperation,
+    requireOAuthScopeOperation,
+} from '../auth/oauthScopes/unchecked';
 import Logger from '../logging/logger';
 import { UserModel } from '../models/UserModel';
 import { getRequestClientAddress } from '../utils/requestClientAddress';
@@ -203,7 +206,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        requireOAuthScopeOperation('UserService.verifyEmail'),
+        requireOAuthScopeOperation('UserController.getEmailVerificationStatus'),
     ])
     @Get('/me/email/status')
     @OperationId('GetEmailVerificationStatus')
@@ -212,6 +215,12 @@ export class UserController extends BaseController {
         @Query() passcode?: string,
     ): Promise<ApiEmailStatusResponse> {
         assertRegisteredAccount(req.account);
+        if (passcode) {
+            assertOAuthScopeOperation(
+                req.account,
+                'UserController.verifyEmailPasscode',
+            );
+        }
         // Throws 404 error if not found
         const status = await this.services
             .getUserService()
