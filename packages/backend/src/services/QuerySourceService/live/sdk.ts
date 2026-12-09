@@ -33,6 +33,7 @@ export type {
     LiveModels,
     LiveQuery,
     LiveHttpRequest,
+    LiveErrorReader,
     LiveHttpResponse,
     LiveLimits,
     LiveRunArgs,

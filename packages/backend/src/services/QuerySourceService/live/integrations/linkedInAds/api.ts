@@ -5,7 +5,7 @@ import {
     WarehouseQueryError,
 } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import { formatVendorDetail, type LiveHttpResponse } from '../../sdk';
 
 export const LINKEDIN_ADS_ORIGIN = 'https://api.linkedin.com';
 export const LINKEDIN_ADS_TOKEN_URL =
@@ -49,8 +49,10 @@ export const toLinkedInApiError = (
     adAccountId: string,
 ): Error => {
     const parsed = errorSchema.safeParse(response.body);
-    const detail =
-        parsed.success && parsed.data.message ? `: ${parsed.data.message}` : '';
+    const said = formatVendorDetail({
+        message: parsed.success ? parsed.data.message : null,
+    });
+    const detail = said ? `: ${said}` : '';
     switch (response.status) {
         case 400:
             return new WarehouseQueryError(

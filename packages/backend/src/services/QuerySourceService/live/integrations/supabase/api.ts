@@ -5,7 +5,7 @@ import {
     WarehouseQueryError,
 } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import { formatVendorDetail, type LiveHttpResponse } from '../../sdk';
 
 /** PostgREST's error body; Supabase's gateway sends only `message`. */
 const errorSchema = z.object({
@@ -24,9 +24,11 @@ const getRetryAfterSeconds = (headers: Record<string, string>) => {
 export const toSupabaseError = (response: LiveHttpResponse): Error => {
     const parsed = errorSchema.safeParse(response.body);
     const body = parsed.success ? parsed.data : {};
-    const message = [body.message, body.details, body.hint]
-        .filter(Boolean)
-        .join(' ');
+    const message = formatVendorDetail({
+        message: [body.message, body.details, body.hint]
+            .filter(Boolean)
+            .join(' '),
+    });
     const detail = message ? `: ${message}` : '';
     if (response.status === 429) {
         const retryAfterSeconds = getRetryAfterSeconds(response.headers);

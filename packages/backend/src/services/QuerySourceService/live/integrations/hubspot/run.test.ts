@@ -641,7 +641,7 @@ describe('toHubspotError', () => {
         expect(error.message).toContain('access token');
     });
 
-    it('names the scopes on 403', () => {
+    it('names the scopes on 403 for an admin of the source', () => {
         const error = toHubspotError(
             response(
                 {
@@ -651,6 +651,8 @@ describe('toHubspotError', () => {
                 },
                 403,
             ),
+            undefined,
+            'admin',
         );
         expect(error).toBeInstanceOf(WarehouseConnectionError);
         expect(error.message).toContain('crm.objects.deals.read');
@@ -662,7 +664,11 @@ describe('toHubspotError', () => {
     });
 
     it('names the scope HubSpot says the call needed', () => {
-        const error = toHubspotError(response(MISSING_LEADS_SCOPE, 403));
+        const error = toHubspotError(
+            response(MISSING_LEADS_SCOPE, 403),
+            undefined,
+            'admin',
+        );
         expect(error.message).toContain(
             'to make this call. This call needs crm.objects.leads.read.',
         );
