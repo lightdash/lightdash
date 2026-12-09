@@ -98,9 +98,13 @@ export class PermissionsService extends BaseService {
                     embed,
                 );
             case 'dataApp':
-                throw new ForbiddenError(
-                    'Data app embeds cannot access charts',
-                );
+                // The token's charts are the ones its app links.
+                if (!content.chartUuids.includes(savedChartUuid)) {
+                    throw new ForbiddenError(
+                        `Chart ${savedChartUuid} is not linked by this data app`,
+                    );
+                }
+                return undefined;
             case 'aiAgent':
                 throw new ForbiddenError(
                     'AI agent embeds cannot access charts',

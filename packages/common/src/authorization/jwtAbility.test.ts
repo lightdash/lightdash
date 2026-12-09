@@ -910,6 +910,55 @@ describe('Embedded data app abilities', () => {
         ).toBe(true);
     });
 
+    it('grants view:SavedChart only for the charts the app links', () => {
+        const builder = new AbilityBuilder<MemberAbility>(Ability);
+        applyEmbeddedAbility(
+            dataAppEmbedUser,
+            {
+                appUuid,
+                type: 'dataApp',
+                chartUuids: ['linked-1', 'linked-2'],
+                explores: [],
+            },
+            embed,
+            'external-id-1',
+            builder,
+        );
+        const ability = builder.build();
+        const canViewChart = (chartUuid: string, chartProjectUuid: string) =>
+            ability.can(
+                'view',
+                subject('SavedChart', {
+                    organizationUuid: organization.organizationUuid,
+                    projectUuid: chartProjectUuid,
+                    access: [{ chartUuid }],
+                }),
+            );
+
+        expect(canViewChart('linked-1', projectUuid)).toBe(true);
+        expect(canViewChart('linked-2', projectUuid)).toBe(true);
+        expect(canViewChart('other-chart', projectUuid)).toBe(false);
+        expect(canViewChart('linked-1', 'other-project-uuid')).toBe(false);
+    });
+
+    it('grants no view:SavedChart when the app links no charts', () => {
+        const ability = defineAbilityForDataAppEmbedUser(
+            dataAppEmbedUser,
+            appUuid,
+        );
+        expect(
+            ability.can(
+                'view',
+                subject('SavedChart', {
+                    organizationUuid: organization.organizationUuid,
+                    projectUuid,
+                    access: [{ chartUuid: 'any-chart' }],
+                }),
+            ),
+        ).toBe(false);
+        expect(ability.can('view', 'SavedChart')).toBe(false);
+    });
+
     it('grants view:DataApp for the named app (scoped) + view:Project', () => {
         const ability = defineAbilityForDataAppEmbedUser(
             dataAppEmbedUser,
