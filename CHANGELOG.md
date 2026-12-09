@@ -1,3 +1,10 @@
+## [3.552.2](https://github.com/lightdash/lightdash/compare/3.552.1...3.552.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** headless browser render logging ([#34432](https://github.com/lightdash/lightdash/issues/34432)) ([16fdfad](https://github.com/lightdash/lightdash/commit/16fdfadf5f4ec82cd4c8185e704b737b02474e93))
+
 ## [3.552.1](https://github.com/lightdash/lightdash/compare/3.552.0...3.552.1) (2026-12-09)
 
 
