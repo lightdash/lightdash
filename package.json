@@ -1,6 +1,6 @@
 {
     "name": "lightdash",
-    "version": "3.553.7",
+    "version": "3.553.8",
     "main": "index.js",
     "license": "MIT",
     "private": true,

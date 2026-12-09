@@ -1,3 +1,10 @@
+## [3.553.8](https://github.com/lightdash/lightdash/compare/3.553.7...3.553.8) (2026-12-09)
+
+
+### Bug Fixes
+
+* **slack:** explain a missing Slack installer instead of failing silently ([#34461](https://github.com/lightdash/lightdash/issues/34461)) ([42adae4](https://github.com/lightdash/lightdash/commit/42adae4c1958bd9075ab3a728ef5edcf430b24ae))
+
 ## [3.553.7](https://github.com/lightdash/lightdash/compare/3.553.6...3.553.7) (2026-12-09)
 
 
