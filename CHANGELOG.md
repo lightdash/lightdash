@@ -1,3 +1,10 @@
+## [3.553.7](https://github.com/lightdash/lightdash/compare/3.553.6...3.553.7) (2026-12-09)
+
+
+### Bug Fixes
+
+* **content-as-code:** let authors discard a dismissed draft ([#34460](https://github.com/lightdash/lightdash/issues/34460)) ([3400a9f](https://github.com/lightdash/lightdash/commit/3400a9f091d17f2edd8f21f5e57c1c49359c5bd1))
+
 ## [3.553.6](https://github.com/lightdash/lightdash/compare/3.553.5...3.553.6) (2026-12-09)
 
 
