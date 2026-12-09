@@ -155,7 +155,11 @@ async function postFormEncoded<T = unknown>(
 ): Promise<{ status: number; body: T; headers: Headers }> {
     return fetchWithAuth(path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            // The server accepts consent only from its own authorization page
+            Origin: new URL(SITE_URL).origin,
+        },
         body: new URLSearchParams(body).toString(),
     }) as Promise<{ status: number; body: T; headers: Headers }>;
 }
