@@ -33,6 +33,7 @@ import {
 } from '../../utils/partialFailureUtils';
 import {
     buildPlainTextEmailBody,
+    withDeliveryUnsubscribeLink,
     type PlainTextEmailMode,
 } from './plainTextEmailBody';
 
@@ -555,6 +556,7 @@ export default class EmailClient {
         recipient: string,
         contentName: string | null,
         contactSentence: string | null,
+        unsubscribeUrl?: string,
     ) {
         if (!this.canSendEmail()) {
             throw new MissingConfigError('Email transporter not configured');
@@ -583,8 +585,12 @@ export default class EmailClient {
                 host: this.lightdashConfig.siteUrl,
                 title: 'Scheduled delivery failure',
                 message: `<p>${baseSentenceHtml}${appendedHtml}</p>`,
+                unsubscribeUrl,
             },
-            text: `${baseSentenceText}${appendedText}`,
+            text: withDeliveryUnsubscribeLink(
+                `${baseSentenceText}${appendedText}`,
+                unsubscribeUrl,
+            ),
         });
     }
 
@@ -769,6 +775,7 @@ export default class EmailClient {
         sender?: EmailSenderIdentity | null,
         plainText?: PlainTextEmailMode,
         fitImageToWidth: boolean = false,
+        unsubscribeUrl?: string,
     ) {
         if (plainText) {
             return this.sendPlainTextEmail({
@@ -786,6 +793,7 @@ export default class EmailClient {
                             ? [{ filename: `${title}.png`, url: imageUrl }]
                             : [],
                     noResults: false,
+                    unsubscribeUrl,
                 }),
                 attachments: pdfFile
                     ? [
@@ -853,8 +861,9 @@ export default class EmailClient {
                         : undefined,
                 deliveryType,
                 includeLinks,
+                unsubscribeUrl,
             },
-            text: title,
+            text: withDeliveryUnsubscribeLink(title, unsubscribeUrl),
             attachments: attachments.length > 0 ? attachments : undefined,
         });
     }
@@ -876,6 +885,7 @@ export default class EmailClient {
         format?: SchedulerFormat,
         sender?: EmailSenderIdentity | null,
         plainText?: PlainTextEmailMode,
+        unsubscribeUrl?: string,
     ) {
         const csvUrl = attachment.path;
         const noResults = attachment.path === '#no-results';
@@ -905,6 +915,7 @@ export default class EmailClient {
                                   },
                               ],
                     noResults,
+                    unsubscribeUrl,
                 }),
                 attachments,
             });
@@ -935,10 +946,11 @@ export default class EmailClient {
                         ? `${expirationDays} ${expirationDays === 1 ? 'day' : 'days'}`
                         : undefined,
                 includeLinks,
+                unsubscribeUrl,
                 hasAttachment: attachments && attachments.length > 0,
                 attachmentCount: attachments?.length || 0,
             },
-            text: title,
+            text: withDeliveryUnsubscribeLink(title, unsubscribeUrl),
             attachments,
         });
     }
@@ -963,6 +975,7 @@ export default class EmailClient {
         sender?: EmailSenderIdentity | null,
         isApp: boolean = false,
         plainText?: PlainTextEmailMode,
+        unsubscribeUrl?: string,
     ) {
         // App deliveries carry the query label; dashboards fall back to the
         // (timestamped) download filename.
@@ -1015,6 +1028,7 @@ export default class EmailClient {
                             url: csvAttachment.path,
                         })),
                     noResults: csvUrls.length === 0,
+                    unsubscribeUrl,
                 }),
                 attachments: emailAttachments,
             });
@@ -1048,6 +1062,7 @@ export default class EmailClient {
                         ? `${expirationDays} ${expirationDays === 1 ? 'day' : 'days'}`
                         : undefined,
                 includeLinks,
+                unsubscribeUrl,
                 hasAttachments: emailAttachments && emailAttachments.length > 0,
                 attachmentCount: emailAttachments?.length || 0,
                 failures: failures?.map(toEmailFailureFields),
@@ -1059,7 +1074,7 @@ export default class EmailClient {
                 hasNotices: notices && notices.length > 0,
                 allChartsFailed,
             },
-            text: title,
+            text: withDeliveryUnsubscribeLink(title, unsubscribeUrl),
             attachments: emailAttachments,
         });
     }

@@ -24,6 +24,7 @@ export type PlainTextEmailBody = {
     /** Files that could not be attached, listed so the delivery still lands. */
     downloads: PlainTextEmailDownload[];
     noResults: boolean;
+    unsubscribeUrl?: string;
 };
 
 const buildGeneratedSentence = (
@@ -32,10 +33,17 @@ const buildGeneratedSentence = (
 ): string =>
     `Hello, here is your ${cadence ? `${cadence} ` : ''}report for ${title}.`;
 
+export const withDeliveryUnsubscribeLink = (
+    text: string,
+    unsubscribeUrl: string | undefined,
+): string =>
+    unsubscribeUrl
+        ? `${text.trimEnd()}\n\nUnsubscribe from this delivery: ${unsubscribeUrl}\n`
+        : text;
+
 /**
  * Body of a plain-text scheduled delivery: the sender's own words, or a
- * generated one-liner when they wrote none. Carries no Lightdash branding,
- * links or footer — the file is the payload.
+ * generated one-liner when they wrote none.
  */
 export const buildPlainTextEmailBody = ({
     title,
@@ -43,6 +51,7 @@ export const buildPlainTextEmailBody = ({
     cadence,
     downloads,
     noResults,
+    unsubscribeUrl,
 }: PlainTextEmailBody): string => {
     const intro = message?.trim()
         ? message.trim()
@@ -62,5 +71,8 @@ export const buildPlainTextEmailBody = ({
         );
     }
 
-    return `${sections.join('\n\n')}\n`;
+    return withDeliveryUnsubscribeLink(
+        `${sections.join('\n\n')}\n`,
+        unsubscribeUrl,
+    );
 };

@@ -87,6 +87,12 @@ import {
     type RunningJob,
 } from '../../scheduler/SchedulerClient';
 import { getAdjustedCronByOffset } from '../../utils/cronUtils';
+import {
+    matchesSchedulerEmailUnsubscribeSignature,
+    parseSchedulerEmailUnsubscribeToken,
+    SCHEDULER_EMAIL_UNSUBSCRIBE_PATH,
+    signSchedulerEmailUnsubscribe,
+} from '../../utils/schedulerEmailUnsubscribe';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
 import { BaseService } from '../BaseService';
 import type { SoftDeleteOptions } from '../SoftDeletableService';
@@ -1013,6 +1019,110 @@ export class SchedulerService extends BaseService {
             await this.schedulerModel.getSchedulerAndTargets(schedulerUuid);
         await this.checkViewResource(user, scheduler);
         return scheduler;
+    }
+
+    async getEmailUnsubscribeUrl({
+        schedulerUuid,
+        schedulerEmailTargetUuid,
+        recipient,
+    }: {
+        schedulerUuid: string | undefined;
+        schedulerEmailTargetUuid: string | undefined;
+        recipient: string;
+    }): Promise<string | undefined> {
+        if (!schedulerUuid || !schedulerEmailTargetUuid) return undefined;
+
+        const key =
+            await this.schedulerModel.getOrCreateEmailTargetUnsubscribeKey({
+                schedulerUuid,
+                schedulerEmailTargetUuid,
+                recipient,
+            });
+        if (!key) return undefined;
+
+        const signature = signSchedulerEmailUnsubscribe({
+            key,
+            schedulerUuid,
+            schedulerEmailTargetUuid,
+            recipient,
+        });
+        const url = new URL(this.lightdashConfig.siteUrl);
+        url.pathname = `${url.pathname.replace(/\/$/, '')}${SCHEDULER_EMAIL_UNSUBSCRIBE_PATH}`;
+        url.search = '';
+        url.hash = `${schedulerEmailTargetUuid}.${signature}`;
+        return url.href;
+    }
+
+    async unsubscribeEmailTarget(token: unknown): Promise<string | null> {
+        const parsed = parseSchedulerEmailUnsubscribeToken(token);
+        if (!parsed) return null;
+
+        const target = await this.schedulerModel.getEmailTarget(
+            parsed.targetUuid,
+        );
+        if (!target?.unsubscribe_key) return null;
+
+        const signature = signSchedulerEmailUnsubscribe({
+            key: target.unsubscribe_key,
+            schedulerUuid: target.scheduler_uuid,
+            schedulerEmailTargetUuid: target.scheduler_email_target_uuid,
+            recipient: target.recipient,
+        });
+        if (
+            !matchesSchedulerEmailUnsubscribeSignature(
+                signature,
+                parsed.signature,
+            )
+        ) {
+            return null;
+        }
+
+        return (await this.schedulerModel.unsubscribeEmailTarget(target))
+            ? target.scheduler_uuid
+            : null;
+    }
+
+    async getUnsubscribedDeliveryUrl(
+        schedulerUuid: string,
+        user: SessionUser,
+    ): Promise<string | undefined> {
+        if (!isUserWithOrg(user)) return undefined;
+
+        try {
+            const scheduler =
+                await this.schedulerModel.getScheduler(schedulerUuid);
+            await this.checkViewResource(user, scheduler);
+
+            const projectUuid =
+                scheduler.projectUuid ??
+                (await this.getSchedulerProjectContext(scheduler)).projectUuid;
+            const { resourceType, resourceId } =
+                getSchedulerResourceTypeAndId(scheduler);
+            const path = getSchedulerResourcePath(
+                projectUuid,
+                resourceType,
+                resourceId,
+            );
+            const param = scheduler.thresholds?.length
+                ? 'threshold_uuid'
+                : 'scheduler_uuid';
+            const query = new URLSearchParams({ [param]: schedulerUuid });
+            return `${this.lightdashConfig.siteUrl.replace(/\/$/, '')}${path}?${query}`;
+        } catch (error) {
+            if (!(
+                error instanceof ForbiddenError ||
+                error instanceof NotFoundError
+            )) {
+                this.logger.warn(
+                    'Failed to resolve delivery after unsubscribe',
+                    {
+                        schedulerUuid,
+                        error: getErrorMessage(error),
+                    },
+                );
+            }
+            return undefined;
+        }
     }
 
     async getUserSchedulers(

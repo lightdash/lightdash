@@ -1,5 +1,6 @@
 import { ForbiddenError } from '@lightdash/common';
 import type { RequestHandler } from 'express';
+import { SCHEDULER_EMAIL_UNSUBSCRIBE_PATH } from '../../utils/schedulerEmailUnsubscribe';
 
 type RestrictUnverifiedSessionOptions = {
     hasEmailClient: boolean;
@@ -15,6 +16,9 @@ const allowedRequests = [
     { method: 'DELETE', path: '/api/v1/user/me' },
     { method: 'GET', path: '/api/v1/org/brand/favicon' },
     { method: 'GET', path: '/api/v1/org/brand/instance-logo' },
+    { method: 'GET', path: SCHEDULER_EMAIL_UNSUBSCRIBE_PATH },
+    { method: 'HEAD', path: SCHEDULER_EMAIL_UNSUBSCRIBE_PATH },
+    { method: 'POST', path: SCHEDULER_EMAIL_UNSUBSCRIBE_PATH },
 ] as const;
 
 const normalizePath = (path: string) => {

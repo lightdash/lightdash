@@ -14,6 +14,7 @@ import {
     type SendNowScheduler,
     type UpdateSchedulerAndTargetsWithoutId,
 } from '@lightdash/common';
+import { randomUUID } from 'node:crypto';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { GoogleDriveClient } from '../../clients/Google/GoogleDriveClient';
@@ -115,6 +116,10 @@ const dashboardSummary = {
 };
 
 const schedulerModel = {
+    getEmailTarget: vi.fn<SchedulerModel['getEmailTarget']>(),
+    getOrCreateEmailTargetUnsubscribeKey:
+        vi.fn<SchedulerModel['getOrCreateEmailTargetUnsubscribeKey']>(),
+    unsubscribeEmailTarget: vi.fn<SchedulerModel['unsubscribeEmailTarget']>(),
     getRunsForSchedulers: vi.fn(),
     getScheduler: vi.fn(async () => chartSchedulerInPrivateSpace),
     getSchedulerAndTargets: vi.fn(async () => dashboardScheduler),
@@ -206,6 +211,58 @@ describe('SchedulerService', () => {
 
     afterEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('authorizes the email unsubscribe against the current saved target', async () => {
+        const schedulerUuid = randomUUID();
+        const schedulerEmailTargetUuid = randomUUID();
+        const recipient = 'recipient@example.com';
+        const key = randomUUID();
+        const target = {
+            scheduler_uuid: schedulerUuid,
+            scheduler_email_target_uuid: schedulerEmailTargetUuid,
+            recipient,
+            unsubscribe_key: key,
+            created_at: new Date(),
+            updated_at: new Date(),
+        };
+        schedulerModel.getOrCreateEmailTargetUnsubscribeKey.mockResolvedValueOnce(
+            key,
+        );
+        const link = await service.getEmailUnsubscribeUrl({
+            schedulerUuid,
+            schedulerEmailTargetUuid,
+            recipient,
+        });
+        const url = new URL(link!);
+        expect(url.pathname).toBe('/api/v1/schedulers/unsubscribe');
+        expect(url.search).toBe('');
+        expect(url.hash).toMatch(
+            new RegExp(`^#${schedulerEmailTargetUuid}\\.`),
+        );
+        expect(url.href).not.toContain(recipient);
+        expect(url.href).not.toContain(key);
+
+        const token = url.hash.slice(1);
+        schedulerModel.getEmailTarget.mockResolvedValueOnce({
+            ...target,
+            recipient: 'different@example.com',
+        });
+        await expect(service.unsubscribeEmailTarget(token)).resolves.toBeNull();
+        expect(schedulerModel.unsubscribeEmailTarget).not.toHaveBeenCalled();
+
+        schedulerModel.getEmailTarget.mockResolvedValueOnce(target);
+        schedulerModel.unsubscribeEmailTarget.mockResolvedValueOnce(true);
+        await expect(service.unsubscribeEmailTarget(token)).resolves.toBe(
+            schedulerUuid,
+        );
+        expect(schedulerModel.unsubscribeEmailTarget).toHaveBeenCalledWith(
+            target,
+        );
+
+        schedulerModel.getEmailTarget.mockResolvedValueOnce(undefined);
+        await expect(service.unsubscribeEmailTarget(token)).resolves.toBeNull();
+        expect(schedulerModel.unsubscribeEmailTarget).toHaveBeenCalledTimes(1);
     });
 
     it('delivers the pause reason with a settings link when its source cannot be read', async () => {

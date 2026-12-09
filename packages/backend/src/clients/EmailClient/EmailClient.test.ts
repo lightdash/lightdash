@@ -658,6 +658,8 @@ describe('EmailClient', () => {
         });
 
         test('should send a chart csv delivery with no html and no template', async () => {
+            const unsubscribeUrl =
+                'https://example.com/api/v1/schedulers/unsubscribe#token';
             const client = new EmailClient({
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
@@ -678,13 +680,16 @@ describe('EmailClient', () => {
                 SchedulerFormat.CSV,
                 null,
                 { cadence: 'weekly' },
+                unsubscribeUrl,
             );
 
             const sent = sentMailOptions(client);
             expect(sent.template).toBeUndefined();
             expect(sent.context).toBeUndefined();
             expect(sent.html).toBeUndefined();
-            expect(sent.text).toEqual('Please find your report attached.\n');
+            expect(sent.text).toEqual(
+                `Please find your report attached.\n\nUnsubscribe from this delivery: ${unsubscribeUrl}\n`,
+            );
             expect(sent.attachments).toHaveLength(1);
         });
 

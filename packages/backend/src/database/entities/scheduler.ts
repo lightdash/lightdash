@@ -141,6 +141,7 @@ export type SchedulerEmailTargetDb = {
     updated_at: Date;
     scheduler_uuid: string;
     recipient: string; // email address
+    unsubscribe_key: string | null;
 };
 
 // Written as stringified JSON: a JS array would otherwise be coerced to a
@@ -226,8 +227,13 @@ export type SchedulerGoogleChatTargetTable = Knex.CompositeTableType<
 
 export type SchedulerEmailTargetTable = Knex.CompositeTableType<
     SchedulerEmailTargetDb,
-    Omit<SchedulerEmailTargetDb, 'scheduler_email_target_uuid' | 'created_at'>,
-    Pick<SchedulerEmailTargetDb, 'recipient' | 'updated_at'>
+    Omit<
+        SchedulerEmailTargetDb,
+        'scheduler_email_target_uuid' | 'created_at' | 'unsubscribe_key'
+    >,
+    Partial<Pick<SchedulerEmailTargetDb, 'recipient' | 'updated_at'>> & {
+        unsubscribe_key?: string | null | Knex.Raw;
+    }
 >;
 
 export type SchedulerLogDb = {

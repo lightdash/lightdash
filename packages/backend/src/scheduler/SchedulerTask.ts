@@ -54,6 +54,7 @@ import {
     getPivotConfig,
     getRequestMethod,
     getSchedulerResourceTypeAndId,
+    getSchedulerTargetUuid,
     getSchedulerUuid,
     getShowColumnTotalsFromChartConfig,
     getShowSubtotalsFromChartConfig,
@@ -4427,6 +4428,14 @@ export default class SchedulerTask {
                 'scheduler_uuid',
                 schedulerUuid ?? getSourceSchedulerUuid(scheduler),
             );
+            const unsubscribeUrl =
+                schedulerUuid && schedulerEmailTargetUuid
+                    ? await this.schedulerService.getEmailUnsubscribeUrl({
+                          schedulerUuid,
+                          schedulerEmailTargetUuid,
+                          recipient,
+                      })
+                    : undefined;
 
             const defaultSchedulerTimezone =
                 await this.schedulerService.getSchedulerDefaultTimezone(
@@ -4485,6 +4494,8 @@ export default class SchedulerTask {
                     imageBuffer,
                     senderIdentity,
                     plainText,
+                    false, // fitImageToWidth
+                    unsubscribeUrl,
                 );
             } else if (
                 format === SchedulerFormat.IMAGE ||
@@ -4521,6 +4532,7 @@ export default class SchedulerTask {
                     senderIdentity,
                     plainText,
                     !!appUuid && format === SchedulerFormat.IMAGE,
+                    unsubscribeUrl,
                 );
             } else if (savedChartUuid) {
                 if (csvUrl === undefined) {
@@ -4547,6 +4559,7 @@ export default class SchedulerTask {
                     format,
                     senderIdentity,
                     plainText,
+                    unsubscribeUrl,
                 );
             } else if (dashboardUuid || appUuid) {
                 if (csvUrls === undefined) {
@@ -4577,6 +4590,7 @@ export default class SchedulerTask {
                     senderIdentity,
                     !!appUuid,
                     plainText,
+                    unsubscribeUrl,
                 );
             } else {
                 throw new Error('Not implemented');
@@ -6577,10 +6591,22 @@ export default class SchedulerTask {
                                         },
                                     );
                                 } else if ('recipient' in target) {
+                                    const unsubscribeUrl =
+                                        await this.schedulerService.getEmailUnsubscribeUrl(
+                                            {
+                                                schedulerUuid,
+                                                schedulerEmailTargetUuid:
+                                                    getSchedulerTargetUuid(
+                                                        target,
+                                                    ),
+                                                recipient: target.recipient,
+                                            },
+                                        );
                                     await this.emailClient.sendDeliveryFailureNotificationToRecipient(
                                         target.recipient,
                                         contentName,
                                         contactSentence,
+                                        unsubscribeUrl,
                                     );
                                 }
                             } catch (notifyError) {

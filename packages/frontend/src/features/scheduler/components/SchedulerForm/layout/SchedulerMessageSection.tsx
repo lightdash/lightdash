@@ -14,10 +14,10 @@ export const SchedulerMessageSection: FC = () => {
             <Group justify="space-between" wrap="nowrap" align="flex-start">
                 <Stack gap={2}>
                     <Text fw={500} fz="sm">
-                        Include link to Lightdash
+                        Include a link to the report
                     </Text>
                     <Text fz="xs" c="dimmed">
-                        Recipients can open this in Lightdash.
+                        Recipients with access can open the report in the app.
                     </Text>
                 </Stack>
                 <Switch
@@ -37,10 +37,8 @@ export const SchedulerMessageSection: FC = () => {
                         Send as plain text
                     </Text>
                     <Text fz="xs" c="dimmed">
-                        Emails arrive as plain text with the file attached — no
-                        Lightdash branding, buttons or footer. Your message
-                        below is the whole body. Slack and webhook deliveries
-                        are unaffected.
+                        Emails use your message as plain text. Saved deliveries
+                        include a link recipients can use to unsubscribe.
                     </Text>
                 </Stack>
                 <Tooltip

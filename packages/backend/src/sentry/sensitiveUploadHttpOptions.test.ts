@@ -31,6 +31,14 @@ test.each([
     expect(isSensitiveThreadFileUpload(url)).toBe(false);
 });
 
+test('excludes unsubscribe form tokens from captured request bodies', () => {
+    expect(
+        sensitiveUploadHttpOptions.ignoreIncomingRequestBody(
+            '/api/v1/schedulers/unsubscribe',
+        ),
+    ).toBe(true);
+});
+
 const eventSchema = z.object({
     request: z.object({ url: z.string(), data: z.unknown().optional() }),
     user: z.object({ id: z.string() }),

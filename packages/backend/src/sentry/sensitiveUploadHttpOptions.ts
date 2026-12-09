@@ -1,3 +1,5 @@
+import { SCHEDULER_EMAIL_UNSUBSCRIBE_PATH } from '../utils/schedulerEmailUnsubscribe';
+
 export const isSensitiveThreadFileUpload = (url: string) => {
     try {
         const pathname = new URL(url, 'http://localhost').pathname.replace(
@@ -10,7 +12,13 @@ export const isSensitiveThreadFileUpload = (url: string) => {
     }
 };
 
-// Keep request/actor/error metadata, never the customer document or image bytes.
+// Keep request metadata without capturing uploaded files or bearer tokens.
 export const sensitiveUploadHttpOptions = {
-    ignoreIncomingRequestBody: isSensitiveThreadFileUpload,
+    ignoreIncomingRequestBody: (url: string) =>
+        isSensitiveThreadFileUpload(url) ||
+        url
+            .split('?')[0]
+            ?.replace(/\/$/, '')
+            .toLowerCase()
+            .endsWith(SCHEDULER_EMAIL_UNSUBSCRIBE_PATH) === true,
 };

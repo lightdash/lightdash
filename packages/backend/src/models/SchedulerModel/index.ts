@@ -1158,6 +1158,80 @@ export class SchedulerModel {
         return SchedulerModel.convertScheduler(scheduler);
     }
 
+    async getEmailTarget(schedulerEmailTargetUuid: string) {
+        return this.database(SchedulerEmailTargetTableName)
+            .where('scheduler_email_target_uuid', schedulerEmailTargetUuid)
+            .first();
+    }
+
+    async getOrCreateEmailTargetUnsubscribeKey({
+        schedulerUuid,
+        schedulerEmailTargetUuid,
+        recipient,
+    }: {
+        schedulerUuid: string;
+        schedulerEmailTargetUuid: string;
+        recipient: string;
+    }): Promise<string | null> {
+        const matchingTarget = this.database(
+            SchedulerEmailTargetTableName,
+        ).where({
+            scheduler_uuid: schedulerUuid,
+            scheduler_email_target_uuid: schedulerEmailTargetUuid,
+            recipient,
+        });
+        const target = await matchingTarget.clone().first('unsubscribe_key');
+        if (!target || target.unsubscribe_key) {
+            return target?.unsubscribe_key ?? null;
+        }
+
+        const [updated] = await matchingTarget
+            .clone()
+            .whereNull('unsubscribe_key')
+            .update({ unsubscribe_key: randomUUID() })
+            .returning('unsubscribe_key');
+        return (
+            updated?.unsubscribe_key ??
+            (await matchingTarget.first('unsubscribe_key'))?.unsubscribe_key ??
+            null
+        );
+    }
+
+    async unsubscribeEmailTarget({
+        scheduler_uuid: schedulerUuid,
+        scheduler_email_target_uuid: schedulerEmailTargetUuid,
+        recipient,
+        unsubscribe_key: unsubscribeKey,
+    }: SchedulerEmailTargetDb): Promise<boolean> {
+        return this.database.transaction(async (trx) => {
+            const scheduler = await trx(SchedulerTableName)
+                .where('scheduler_uuid', schedulerUuid)
+                .whereNull('deleted_at')
+                .forUpdate()
+                .first('scheduler_uuid');
+            if (!scheduler) return false;
+
+            const emailTargets = trx(SchedulerEmailTargetTableName).where({
+                scheduler_uuid: schedulerUuid,
+                recipient,
+            });
+            const target = await emailTargets
+                .clone()
+                .where('scheduler_email_target_uuid', schedulerEmailTargetUuid)
+                .where('unsubscribe_key', unsubscribeKey)
+                .first('scheduler_email_target_uuid');
+            if (!target) return false;
+
+            await emailTargets.delete();
+            await this.pauseDeliveryWithoutTargets(
+                schedulerUuid,
+                new Date(),
+                trx,
+            );
+            return true;
+        });
+    }
+
     async getSchedulerAndTargets(
         schedulerUuid: string,
     ): Promise<SchedulerAndTargets> {
@@ -1724,7 +1798,39 @@ export class SchedulerModel {
                     googleChatTargetsToUpdate,
                 );
 
-            const emailTargetsToUpdate = scheduler.targets.reduce<string[]>(
+            const explicitEmailTargetUuids = scheduler.targets
+                .filter(isUpdateSchedulerEmailTarget)
+                .map((target) => target.schedulerEmailTargetUuid);
+            const existingEmailTargets = Map.groupBy(
+                await trx(SchedulerEmailTargetTableName)
+                    .select('scheduler_email_target_uuid', 'recipient')
+                    .where('scheduler_uuid', scheduler.schedulerUuid)
+                    .whereNotIn(
+                        'scheduler_email_target_uuid',
+                        explicitEmailTargetUuids,
+                    ),
+                (target) => target.recipient,
+            );
+            // The edit form sends addresses without IDs. Keep their existing unsubscribe links.
+            const targets = scheduler.targets.map((target) => {
+                if (
+                    !('recipient' in target) ||
+                    isUpdateSchedulerEmailTarget(target)
+                ) {
+                    return target;
+                }
+                const existing = existingEmailTargets
+                    .get(target.recipient)
+                    ?.pop();
+                return existing
+                    ? {
+                          ...target,
+                          schedulerEmailTargetUuid:
+                              existing.scheduler_email_target_uuid,
+                      }
+                    : target;
+            });
+            const emailTargetsToUpdate = targets.reduce<string[]>(
                 (acc, target) =>
                     isUpdateSchedulerEmailTarget(target)
                         ? [...acc, target.schedulerEmailTargetUuid]
@@ -1741,7 +1847,7 @@ export class SchedulerModel {
                     emailTargetsToUpdate,
                 );
 
-            const targetPromises = scheduler.targets.map(async (target) => {
+            const targetPromises = targets.map(async (target) => {
                 // Update existing targets
                 if (isUpdateSchedulerSlackTarget(target)) {
                     return trx(SchedulerSlackTargetTableName)
@@ -1760,6 +1866,10 @@ export class SchedulerModel {
                         .update({
                             recipient: target.recipient,
                             updated_at: new Date(),
+                            unsubscribe_key: trx.raw(
+                                'CASE WHEN recipient = ? THEN unsubscribe_key ELSE NULL END',
+                                [target.recipient],
+                            ),
                         })
                         .where(
                             'scheduler_email_target_uuid',

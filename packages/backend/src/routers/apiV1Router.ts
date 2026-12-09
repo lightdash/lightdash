@@ -53,6 +53,7 @@ import { createActorFromUser } from '../logging/caslAuditWrapper';
 import Logger from '../logging/logger';
 import { logAuditEvent } from '../logging/winston';
 import { UserModel } from '../models/UserModel';
+import { SCHEDULER_EMAIL_UNSUBSCRIBE_ROUTE } from '../utils/schedulerEmailUnsubscribe';
 import { aiAgentMcpOAuthCallbackRouter } from './aiAgentMcpServerRouter';
 import { dashboardRouter } from './dashboardRouter';
 import { headlessBrowserRouter } from './headlessBrowser';
@@ -63,6 +64,7 @@ import { organizationRouter } from './organizationRouter';
 import { passwordResetLinksRouter } from './passwordResetLinksRouter';
 import { projectRouter } from './projectRouter';
 import { savedChartRouter } from './savedChartRouter';
+import { schedulerEmailUnsubscribeRouter } from './schedulerEmailUnsubscribeRouter';
 import { userRouter } from './userRouter';
 
 export const apiV1Router: Router = express.Router();
@@ -954,6 +956,10 @@ apiV1Router.use('/', aiAgentMcpOAuthCallbackRouter);
 apiV1Router.use('/projects/:projectUuid', projectRouter);
 apiV1Router.use('/dashboards', dashboardRouter);
 apiV1Router.use('/password-reset', passwordResetLinksRouter);
+apiV1Router.use(
+    SCHEDULER_EMAIL_UNSUBSCRIBE_ROUTE,
+    schedulerEmailUnsubscribeRouter,
+);
 apiV1Router.use('/jobs', jobsRouter);
 apiV1Router.use('/headless-browser', headlessBrowserRouter);
 apiV1Router.use('/mcp', mcpRouter);

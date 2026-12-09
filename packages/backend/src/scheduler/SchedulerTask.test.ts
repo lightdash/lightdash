@@ -6494,11 +6494,21 @@ describe('app delivery target senders', () => {
     });
 
     it('sends an app csv delivery by email with its failures and notices', async () => {
+        const unsubscribeUrl =
+            'https://example.com/api/v1/schedulers/unsubscribe#token';
+        const getEmailUnsubscribeUrl = vi
+            .fn()
+            .mockResolvedValue(unsubscribeUrl);
         const sendDashboardCsvNotificationEmail = vi
             .fn()
             .mockResolvedValue(undefined);
         const task = makeTaskWithDeps({
             ...senderBaseDeps(),
+            schedulerService: asDep<'schedulerService'>({
+                logSchedulerJob: vi.fn(),
+                getSchedulerDefaultTimezone: vi.fn(),
+                getEmailUnsubscribeUrl,
+            }),
             emailClient: asDep<'emailClient'>({
                 sendDashboardCsvNotificationEmail,
             }),
@@ -6507,19 +6517,14 @@ describe('app delivery target senders', () => {
             }),
         });
         const page = senderPage();
-
-        await (
-            task as unknown as {
-                sendEmailNotification(
-                    jobId: string,
-                    notification: never,
-                ): Promise<void>;
-            }
-        ).sendEmailNotification(
+        const target = {
+            schedulerUuid: 'scheduler-1',
+            schedulerEmailTargetUuid: 'email-target-1',
+            recipient: 'recipient@example.com',
+        };
+        await task.sendEmailNotificationForTest(
             'job-1',
-            notificationOf(appScheduler(), page, {
-                recipient: 'recipient@example.com',
-            }),
+            notificationOf(appScheduler(), page, target),
         );
 
         expect(sendDashboardCsvNotificationEmail).toHaveBeenCalledTimes(1);
@@ -6530,6 +6535,8 @@ describe('app delivery target senders', () => {
         expect(args[15]).toEqual(page.notices);
         // isApp — drives the app-aware headline in the template.
         expect(args[17]).toBe(true);
+        expect(args[19]).toBe(unsubscribeUrl);
+        expect(getEmailUnsubscribeUrl).toHaveBeenCalledWith(target);
     });
 
     it('sends an inline plain-text dashboard email without a cron', async () => {
@@ -6577,6 +6584,9 @@ describe('app delivery target senders', () => {
         expect(sendDashboardCsvNotificationEmail.mock.calls[0][18]).toEqual({
             cadence: undefined,
         });
+        expect(
+            sendDashboardCsvNotificationEmail.mock.calls[0][19],
+        ).toBeUndefined();
     });
 
     it('posts an app xlsx delivery to the MS Teams webhook', async () => {
