@@ -53,10 +53,12 @@ describe('UserController.getEmailVerificationStatus', () => {
 
     it('lets a write OAuth token verify a passcode', async () => {
         const { controller, getPrimaryEmailStatus } = setup();
-        await controller.getEmailVerificationStatus(
-            oauthRequest(['write']),
-            '123456',
-        );
+        await expect(
+            controller.getEmailVerificationStatus(
+                oauthRequest(['write']),
+                '123456',
+            ),
+        ).resolves.toMatchObject({ status: 'ok' });
         expect(getPrimaryEmailStatus).toHaveBeenCalledWith(
             expect.anything(),
             '123456',

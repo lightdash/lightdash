@@ -56,7 +56,9 @@ describe('ExternalConnectionController.externalFetch', () => {
 
     it('lets a write OAuth token send a non-GET fetch', async () => {
         const { fetch, proxyFetch } = setup();
-        await fetch(['write'], 'POST');
+        await expect(fetch(['write'], 'POST')).resolves.toMatchObject({
+            status: 'ok',
+        });
         expect(proxyFetch).toHaveBeenCalledTimes(1);
     });
 });
