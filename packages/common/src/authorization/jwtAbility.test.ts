@@ -910,6 +910,31 @@ describe('Embedded data app abilities', () => {
         ).toBe(true);
     });
 
+    it('grants view:SavedChart in the embed project for linked charts', () => {
+        const ability = defineAbilityForDataAppEmbedUser(
+            dataAppEmbedUser,
+            appUuid,
+        );
+        expect(
+            ability.can(
+                'view',
+                subject('SavedChart', {
+                    organizationUuid: organization.organizationUuid,
+                    projectUuid,
+                }),
+            ),
+        ).toBe(true);
+        expect(
+            ability.can(
+                'view',
+                subject('SavedChart', {
+                    organizationUuid: organization.organizationUuid,
+                    projectUuid: 'other-project-uuid',
+                }),
+            ),
+        ).toBe(false);
+    });
+
     it('grants view:DataApp for the named app (scoped) + view:Project', () => {
         const ability = defineAbilityForDataAppEmbedUser(
             dataAppEmbedUser,

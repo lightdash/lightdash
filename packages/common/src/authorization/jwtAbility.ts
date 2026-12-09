@@ -149,6 +149,12 @@ const dataAppAbilities: EmbeddedAbilityBuilder = ({
         projectUuid: embed.projectUuid,
     });
 
+    // Linked charts: the server narrows this to the charts the app links.
+    can('view', 'SavedChart', {
+        organizationUuid: organization.organizationUuid,
+        projectUuid: embed.projectUuid,
+    });
+
     // Scope to the named app (defense in depth): the preview-token mint checks
     // view:DataApp with metadata.appUuid, so this grant authorizes ONLY this
     // app — a JWT for app A cannot pass the check for app B.

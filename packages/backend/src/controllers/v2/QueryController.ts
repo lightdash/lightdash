@@ -568,12 +568,13 @@ export class QueryController extends BaseController {
 
         const context = body.context ?? getContextFromHeader(req);
 
-        // Embedded AI agents preview saved charts from their write space; the
-        // service checks that space and the write actor's access.
+        // Embedded AI agents preview saved charts from their write space and
+        // data apps run the charts they link; the service checks both.
         if (
             isJwtUser(req.account!) &&
             req.account!.access.content.type !== 'chart' &&
-            req.account!.access.content.type !== 'aiAgent'
+            req.account!.access.content.type !== 'aiAgent' &&
+            req.account!.access.content.type !== 'dataApp'
         ) {
             throw new ForbiddenError('Feature not available for this JWT');
         }
