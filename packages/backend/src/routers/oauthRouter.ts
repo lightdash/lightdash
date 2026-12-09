@@ -223,14 +223,14 @@ oauthRouter.use('/authorize', unauthorisedWhileImpersonating);
 // Demo mode shares one logged-in user, so it must not mint OAuth grants.
 oauthRouter.use('/authorize', unauthorisedInDemo);
 // Nor may a capture session, whatever its enforcement.
-oauthRouter.use('/authorize', (req, _res, next) => {
+const refuseCaptureGrant: express.RequestHandler = (req, _res, next) => {
     try {
         if (req.user) refuseCapture(req.user.ability, 'create', 'OAuthGrant');
         next();
     } catch (error) {
         next(error);
     }
-});
+};
 // The consent page must not be framed, whatever the instance's CSP mode.
 oauthRouter.use('/authorize', (_req, res, next) => {
     res.set('X-Frame-Options', 'DENY');
@@ -251,7 +251,7 @@ const isSiteOrigin = (req: express.Request): boolean => {
 };
 
 // Get authorization - use OAuth2Server
-oauthRouter.get('/authorize', async (req, res, next) => {
+oauthRouter.get('/authorize', refuseCaptureGrant, async (req, res, next) => {
     try {
         if (
             hasAgentApprovalParameter(req) &&
@@ -463,7 +463,7 @@ oauthRouter.get('/authorize', async (req, res, next) => {
     }
 });
 
-oauthRouter.post('/authorize', async (req, res, next) => {
+oauthRouter.post('/authorize', refuseCaptureGrant, async (req, res, next) => {
     try {
         if (
             hasAgentApprovalParameter(req) &&

@@ -112,7 +112,7 @@ it('registered authorize and token handlers cannot issue an agent connection wit
             json: vi.fn(),
         } as unknown as Response;
         const next = vi.fn();
-        await route.stack[0].handle(req, res, next);
+        await route.stack.at(-1)!.handle(req, res, next);
         expect(next).not.toHaveBeenCalled();
         return res;
     };
