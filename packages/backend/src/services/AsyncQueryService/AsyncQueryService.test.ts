@@ -13502,6 +13502,7 @@ describe('AsyncQueryService', () => {
                 port: 5432,
                 dbname: 'testdb',
                 schema: 'public',
+                useSshTunnel: true,
                 sshTunnelHost: 'ssh.example.com',
                 sshTunnelPort: 22,
                 sshTunnelUser: 'sshuser',
@@ -13586,8 +13587,13 @@ describe('AsyncQueryService', () => {
                 // WHEN: runAsyncWarehouseQuery is called
                 await service.runAsyncWarehouseQuery(runAsyncArgs);
 
-                // THEN: SSH tunnel connection established with tunnel credentials
-                expect(mockSshTunnel.connect).toHaveBeenCalledWith();
+                expect(service.featureFlagModel.get).toHaveBeenCalledWith({
+                    featureFlagId: FeatureFlags.SshTunnelMultiplexing,
+                    user: { organizationUuid: runAsyncArgs.organizationUuid },
+                });
+                expect(mockSshTunnel.connect).toHaveBeenLastCalledWith(
+                    undefined,
+                );
 
                 expect(resolveCredentialRead).toHaveBeenCalledWith(
                     projectUuid,
@@ -13597,12 +13603,12 @@ describe('AsyncQueryService', () => {
 
                 expect(getWarehouseClientSpy).toHaveBeenCalledWith(
                     projectUuid,
-                    originalCredentials,
+                    expect.objectContaining(originalCredentials),
                     { aiPlan: null, agentSession: false },
                     undefined,
                     sessionAccount.organization.organizationUuid,
                     expect.objectContaining({
-                        cacheEnabled: true,
+                        cacheEnabled: false,
                         wrapConstructionErrors: false,
                     }),
                 );

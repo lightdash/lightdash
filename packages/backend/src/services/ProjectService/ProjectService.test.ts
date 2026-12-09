@@ -395,6 +395,9 @@ vi.mock('@lightdash/warehouses', async (importOriginal) => ({
     warehouseSqlBuilderFromType: (
         await importOriginal<typeof import('@lightdash/warehouses')>()
     ).warehouseSqlBuilderFromType,
+    SshTransportPool: (
+        await importOriginal<typeof import('@lightdash/warehouses')>()
+    ).SshTransportPool,
     SshTunnel: vi.fn().mockImplementation(
         // eslint-disable-next-line prefer-arrow-callback
         function MockSshTunnel() {
