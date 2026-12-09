@@ -586,6 +586,16 @@ const toNumber = (value: unknown) => {
         : number;
 };
 
+/** A link Sentry returned, kept only when it is a plain https address. */
+const toHttpsUrl = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    try {
+        return new URL(value).protocol === 'https:' ? value : null;
+    } catch {
+        return null;
+    }
+};
+
 const toText = (value: unknown) => {
     if (Array.isArray(value)) {
         return value.length > 0 ? value.map(String).join(', ') : null;
@@ -777,7 +787,7 @@ const readIssueColumn = (issue: SentryIssue, column: IssueColumn): unknown => {
         case 'users':
             return toNumber(issue.userCount);
         case 'url':
-            return toText(issue.permalink);
+            return toHttpsUrl(issue.permalink);
         case 'environment':
         case 'release':
             // Filters, not values of the row

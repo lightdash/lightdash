@@ -146,6 +146,24 @@ describe('Google Ads account choices', () => {
         );
     });
 
+    it('skips ids that are not ten digits, without calling for them', async () => {
+        const get = listed('1111111111', '22/../33', 'abc');
+        const post = vi.fn<GoogleApiPost>().mockResolvedValue({
+            status: 200,
+            body: {
+                results: [
+                    client('1111111111', 'Direct'),
+                    client('44?x=1', 'Odd'),
+                ],
+            },
+        });
+
+        const choices = await listChoices({ get, post }, 'token');
+
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(choices.map(({ value }) => value)).toEqual(['1111111111']);
+    });
+
     it('skips an account that can not be read when another can', async () => {
         const post = vi
             .fn<GoogleApiPost>()

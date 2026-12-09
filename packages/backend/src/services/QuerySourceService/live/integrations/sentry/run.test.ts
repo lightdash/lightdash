@@ -523,6 +523,22 @@ describe('sentryIntegration issues', () => {
         expect(JSON.stringify(result.rows)).not.toContain('jane');
     });
 
+    it.each([
+        // eslint-disable-next-line no-script-url
+        ['a script link', 'javascript:alert(1)'],
+        ['a plain http link', 'http://acme.sentry.io/issues/1/'],
+        ['text that is no link', 'not a url'],
+    ])('leaves the URL empty for %s', async (_, permalink) => {
+        const { source } = connect(response([sentryIssue({ permalink })]));
+
+        const result = await run(source, {
+            kind: 'issues',
+            columns: ['short_id', 'url'],
+        });
+
+        expect(result.rows).toEqual([{ short_id: 'MOBILE-IOS-1A', url: null }]);
+    });
+
     it('has no Culprit column: an app can put any text in it', async () => {
         const { source, send } = connect(response([sentryIssue()]));
 

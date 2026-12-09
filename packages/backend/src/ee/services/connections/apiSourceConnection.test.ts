@@ -294,6 +294,40 @@ describe('Supabase keys', () => {
     });
 });
 
+describe('where an api_key source sends its key', () => {
+    const amplitude = {
+        apiSource: { connector: ApiConnectorType.AMPLITUDE },
+        type: 'api_key',
+        origin: 'https://amplitude.com',
+    } as const;
+
+    it("accepts the integration's own header, whatever its case", () => {
+        expect(() =>
+            validateApiSourceConnection({
+                ...amplitude,
+                apiKeyName: 'authorization',
+                apiKeyLocation: 'header',
+            }),
+        ).not.toThrow();
+    });
+
+    it.each([
+        [
+            'in the URL',
+            { apiKeyName: 'Authorization', apiKeyLocation: 'query' },
+        ],
+        [
+            'in another header',
+            { apiKeyName: 'X-Key', apiKeyLocation: 'header' },
+        ],
+        ['nowhere', {}],
+    ] as const)('refuses a key sent %s', (_, placement) => {
+        expect(() =>
+            validateApiSourceConnection({ ...amplitude, ...placement }),
+        ).toThrow('send their key in the Authorization header');
+    });
+});
+
 describe('Stripe keys', () => {
     const apiSource = { connector: ApiConnectorType.STRIPE } as const;
 

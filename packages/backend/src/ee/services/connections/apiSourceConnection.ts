@@ -2,7 +2,9 @@ import {
     ApiConnectorType,
     getStripeKeyError,
     getSupabaseKeyError,
+    LIVE_INTEGRATION_CATALOG,
     ParameterError,
+    type ApiKeyLocation,
     type ExternalConnectionApiSource,
     type ExternalConnectionAuthType,
 } from '@lightdash/common';
@@ -51,18 +53,44 @@ export const assertApiSourceKey = (
     if (error) throw new ParameterError(error);
 };
 
+/**
+ * A key goes in the integration's own header and nowhere else: as a query
+ * parameter it would sit in the request URL.
+ */
+const assertApiKeyHeader = (
+    apiSource: ExternalConnectionApiSource,
+    apiKeyName: string | null | undefined,
+    apiKeyLocation: ApiKeyLocation | null | undefined,
+): void => {
+    const { apiKeyHeader, label } =
+        LIVE_INTEGRATION_CATALOG[apiSource.connector];
+    if (apiKeyHeader === undefined) return;
+    if (
+        apiKeyLocation !== 'header' ||
+        apiKeyName?.toLowerCase() !== apiKeyHeader.toLowerCase()
+    ) {
+        throw new ParameterError(
+            `${label} live sources send their key in the ${apiKeyHeader} header`,
+        );
+    }
+};
+
 export const validateApiSourceConnection = ({
     apiSource,
     type,
     origin,
     oauthTokenUrl,
     secret,
+    apiKeyName,
+    apiKeyLocation,
 }: {
     apiSource?: ExternalConnectionApiSource | null;
     type: ExternalConnectionAuthType;
     origin: string;
     oauthTokenUrl?: string | null;
     secret?: string | null;
+    apiKeyName?: string | null;
+    apiKeyLocation?: ApiKeyLocation | null;
 }): void => {
     if (!apiSource) {
         if (type === 'oauth_authorization_code') {
@@ -78,5 +106,8 @@ export const validateApiSourceConnection = ({
         origin,
         oauthTokenUrl,
     });
+    if (type === 'api_key') {
+        assertApiKeyHeader(apiSource, apiKeyName, apiKeyLocation);
+    }
     assertApiSourceKey(apiSource, secret);
 };

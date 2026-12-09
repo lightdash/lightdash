@@ -164,6 +164,8 @@ const customerClientsSchema = z.object({
 });
 
 const GOOGLE_ADS_MAX_ROOT_CUSTOMERS = 50;
+// Ids go into the request path and the login-customer-id header
+const GOOGLE_ADS_CUSTOMER_ID = /^\d{10}$/;
 // Metrics can only be read from client accounts, never from a manager
 const GOOGLE_ADS_CUSTOMER_CLIENTS_QUERY =
     'SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.status FROM customer_client WHERE customer_client.manager = FALSE LIMIT 1000';
@@ -191,6 +193,7 @@ const listGoogleAdsChoices = async (
         []
     )
         .map((name) => name.replace(/^customers\//, ''))
+        .filter((id) => GOOGLE_ADS_CUSTOMER_ID.test(id))
         .slice(0, GOOGLE_ADS_MAX_ROOT_CUSTOMERS);
     const responses = await Promise.all(
         rootIds.map(async (rootId) => ({
@@ -228,6 +231,7 @@ const listGoogleAdsChoices = async (
                 .data?.results?.forEach(({ customerClient }) => {
                     const { id, descriptiveName, currencyCode, status } =
                         customerClient;
+                    if (!GOOGLE_ADS_CUSTOMER_ID.test(id)) return;
                     const viaManager = id !== rootId;
                     const value = viaManager ? `${rootId}/${id}` : id;
                     const description = [
