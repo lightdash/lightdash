@@ -2256,6 +2256,62 @@ describe('UnfurlService', () => {
             });
         });
 
+        describe('top frame navigated away from the instance', () => {
+            const emitNavigation = async (url: string) => {
+                const { service, page } = setup();
+                page.evaluate.mockResolvedValue(validManifest);
+                const warn = vi.spyOn(
+                    (service as unknown as { logger: { warn: () => void } })
+                        .logger,
+                    'warn',
+                );
+
+                await service.captureAppDeliveryManifest({
+                    url: APP_URL,
+                    authUserUuid: 'user-uuid-1',
+                });
+
+                const mainFrame = { url: () => url };
+                const openedPage = {
+                    on: vi.fn(),
+                    mainFrame: () => mainFrame,
+                };
+                page.pageContext.on.mock.calls
+                    .filter(([event]) => event === 'page')
+                    .forEach(([, register]) => register(openedPage));
+                const navigation = openedPage.on.mock.calls.find(
+                    ([event]) => event === 'framenavigated',
+                );
+                if (!navigation) {
+                    throw new Error('Expected a framenavigated listener');
+                }
+                navigation[1](mainFrame);
+                return warn;
+            };
+
+            it('logs a top-frame navigation to another origin', async () => {
+                const warn = await emitNavigation('https://evil.example.com/x');
+
+                expect(warn).toHaveBeenCalledWith(
+                    'Headless browser top frame navigated away from the instance: https://evil.example.com',
+                );
+            });
+
+            it('stays quiet for a navigation on the instance', async () => {
+                const warn = await emitNavigation(
+                    'http://headless-browser:8080/minimal/x',
+                );
+
+                expect(warn).not.toHaveBeenCalled();
+            });
+
+            it('stays quiet for a non-http navigation', async () => {
+                const warn = await emitNavigation('about:blank');
+
+                expect(warn).not.toHaveBeenCalled();
+            });
+        });
+
         it('blocks websocket connections to non-public destinations', async () => {
             const { service, page } = setup();
             page.evaluate.mockResolvedValue(validManifest);
