@@ -10221,6 +10221,9 @@ describe.each(agentActionTestCases)(
                     dashboardModel: model,
                     promoteService,
                     agentActionLogModel: { insert },
+                    contentVerificationModel: {
+                        getByContent: vi.fn().mockResolvedValue(null),
+                    },
                 } as unknown as ConstructorParameters<typeof CoderService>[0]);
                 Object.assign(coderService, {
                     resolveSyncEnabled: vi.fn().mockResolvedValue(false),
