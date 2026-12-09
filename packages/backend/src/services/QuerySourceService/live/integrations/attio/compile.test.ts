@@ -185,6 +185,18 @@ describe('Attio scanned fields', () => {
         expect(byKey.get('name')?.multiple).toBeUndefined();
     });
 
+    it('names the value of an attribute whose slug is the record link field', () => {
+        const [website] = toAttioAttributeColumns({
+            data: [{ api_slug: 'web_url', title: 'Website', type: 'text' }],
+        });
+        // `web_url` alone reads the link to the record in Attio
+        expect(website).toMatchObject({
+            vendorKey: 'web_url.value',
+            label: 'Website',
+            filterOperators: [],
+        });
+    });
+
     it('starts reference ids off', () => {
         const off = DEFINITION.dimensions
             .filter(({ onByDefault }) => onByDefault === false)
@@ -402,6 +414,18 @@ describe('compileAttioQuery', () => {
                 { is_won: { $eq: true } },
             ],
         });
+    });
+
+    it('matches every value picked on a checkbox, not only the first', () => {
+        const isWon = (values: boolean[]) =>
+            filterBy({
+                id: 'root',
+                and: [rule('is_won', FilterOperator.EQUALS, values)],
+            });
+        expect(isWon([true, false])).toEqual({
+            $or: [{ is_won: { $eq: true } }, { is_won: { $eq: false } }],
+        });
+        expect(isWon([false, false])).toEqual({ is_won: { $eq: false } });
     });
 
     it('refuses a number filter that is not a number', () => {

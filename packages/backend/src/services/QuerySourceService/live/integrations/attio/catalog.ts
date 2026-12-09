@@ -131,6 +131,8 @@ export type AttioValueProperty =
     | 'target_record_id'
     | 'referenced_actor_id'
     | 'interacted_at'
+    // Named only when the slug alone is a declared field (`web_url.value`)
+    | 'value'
     // Derived: when the current status value started, and an owner's name
     | 'active_from'
     | 'member_name';
@@ -288,6 +290,12 @@ export const ATTIO_SORT_FIELDS: ReadonlySet<AttioValueProperty> = new Set([
 /** Attributes the declared fields already read. */
 const RECORD_SLUGS = new Set(['record_id', 'created_at']);
 
+/**
+ * Declared fields that are no attribute. An attribute with the same slug
+ * names its value, or its API name would read the declared field.
+ */
+const DECLARED_ONLY_SLUGS = new Set(['web_url']);
+
 const MAX_SCANNED_ATTRIBUTES = 300;
 
 // Slugs are lowercase snake case; anything else would break API names
@@ -373,7 +381,13 @@ export const toAttioAttributeColumns = (
                 vendorType: type,
                 multiple: isMultiselect || undefined,
             };
-            const vendorKey = toAttioApiName(slug, attributeRule.property);
+            const isRenamed =
+                attributeRule.property === undefined &&
+                DECLARED_ONLY_SLUGS.has(slug);
+            const vendorKey = toAttioApiName(
+                slug,
+                isRenamed ? 'value' : attributeRule.property,
+            );
             return [
                 {
                     ...shared,
@@ -384,7 +398,10 @@ export const toAttioAttributeColumns = (
                         `The ${label} attribute in Attio.`,
                     system: attributeRule.system || undefined,
                     type: attributeRule.type,
-                    filterOperators: attributeRule.filterOperators,
+                    // Filters name the slug alone, which Attio has; ours doesn't
+                    filterOperators: isRenamed
+                        ? []
+                        : attributeRule.filterOperators,
                     derivedFrom: undefined,
                 },
                 ...(ATTIO_DERIVED_COLUMNS[type] ?? []).map((derived) => ({
