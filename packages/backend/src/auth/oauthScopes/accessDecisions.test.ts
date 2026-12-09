@@ -1,5 +1,6 @@
 import { Ability, subject } from '@casl/ability';
 import {
+    AgentActorSurface,
     FeatureFlags,
     type AbilityAction,
     type Account,
@@ -19,6 +20,10 @@ import Logger from '../../logging/logger';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import { AgentPermissionService } from '../../services/AgentPermissionService/AgentPermissionService';
 import { assertHumanOnlyMutation } from '../../services/AgentPermissionService/assertHumanOnlyMutation';
+import {
+    agentExecutionContext,
+    createAgentExecutionContext,
+} from '../../services/AiAccessService/agentExecutionContext';
 import {
     fromApiKey,
     fromOauth,
@@ -111,6 +116,16 @@ const OAUTH_NO_LIMIT: Actor = {
     label: 'write',
     build: () => oauth(['write'], null),
 };
+// Non-OAuth accounts whose ability carries a scope context, so consumers that
+// read the context are told apart from those that read the account type.
+const limitedUser = (): SessionUser => {
+    const { ability, abilityRules } = oauth(['read'], 'enforce').user;
+    return { ...user, ability, abilityRules };
+};
+const LIMITED_NON_OAUTH_ACTORS: Actor[] = [
+    { label: 'session', build: () => fromSession(limitedUser(), 'cookie') },
+    { label: 'pat', build: () => fromApiKey(limitedUser(), 'pat') },
+].map((actor) => ({ group: 'read-limited', ...actor }));
 const oauthActors = (mode: Enforcement): Actor[] =>
     SCOPE_NAMES.map((scope) => ({
         group: `oauth-${mode}`,
@@ -119,6 +134,7 @@ const oauthActors = (mode: Enforcement): Actor[] =>
     }));
 const ACTORS = [
     ...NON_OAUTH_ACTORS,
+    ...LIMITED_NON_OAUTH_ACTORS,
     OAUTH_NO_LIMIT,
     ...oauthActors('enforce'),
     ...oauthActors('log'),
@@ -598,11 +614,9 @@ test('person-only checks by account kind and scope', async () => {
                 featureFlagModel,
             }),
         );
-    const rows: Record<string, string> = {};
-    /* eslint-disable no-await-in-loop */
-    for (const actor of ACTORS) {
+    const checks = async (actor: Actor) => {
         const account = actor.build();
-        rows[actorId(actor)] = [
+        return [
             await decideAsync(() =>
                 agentPermissionService.getPolicy(actor.build()),
             ),
@@ -612,11 +626,29 @@ test('person-only checks by account kind and scope', async () => {
             ),
             await humanOnlyMutation(account.user.ability, false),
         ].join(' ');
+    };
+    const asAgent = (actor: Actor) =>
+        agentExecutionContext.run(
+            createAgentExecutionContext({
+                account: actor.build(),
+                surface: AgentActorSurface.MCP,
+                clientId: null,
+                agentUuid: null,
+                agentIdentityEnabled: true,
+            }),
+            () => checks(actor),
+        );
+    const rows: Record<string, string> = {};
+    /* eslint-disable no-await-in-loop */
+    for (const actor of ACTORS) {
+        rows[actorId(actor)] = [await checks(actor), await asAgent(actor)].join(
+            ' | ',
+        );
     }
     /* eslint-enable no-await-in-loop */
     expect({
         columns:
-            'AgentPermissionService.getPolicy | humanOnlyMutation with oauth set from the account | humanOnlyMutation with oauth false (session user callers)',
+            'AgentPermissionService.getPolicy, humanOnlyMutation with oauth set from the account, humanOnlyMutation with oauth false (session user callers) | the same inside an agent execution context',
         rows,
     }).toMatchSnapshot();
 });
