@@ -58,7 +58,7 @@ export const usePasswordResetLinkMutation = () => {
             mutationKey: ['send_password_reset_email'],
             onSuccess: async () => {
                 showToastSuccess({
-                    title: 'Password recovery email sent successfully',
+                    title: 'If an account exists for this email, a reset link is on its way',
                 });
             },
             onError: ({ error }) => {

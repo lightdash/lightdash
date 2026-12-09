@@ -375,6 +375,10 @@ export class UserService extends BaseService {
 
     private readonly emailOneTimePasscodeResendIntervalSeconds = 60;
 
+    private readonly passwordResetLinkMaxPerWindow = 3;
+
+    private readonly passwordResetLinkWindowSeconds = 60 * 60;
+
     constructor({
         snowflakeAgentClientResolver,
         lightdashConfig,
@@ -2362,16 +2366,30 @@ export class UserService extends BaseService {
             }
             const code = nanoid(30);
             const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // expires in 1 day
-            const link = await this.passwordResetLinkModel.create(
+            const link = await this.passwordResetLinkModel.createWithinLimit(
                 code,
                 expiresAt,
                 data.email,
+                {
+                    maxLinks: this.passwordResetLinkMaxPerWindow,
+                    windowSeconds: this.passwordResetLinkWindowSeconds,
+                },
             );
+            // Over the limit: same response as a sent email, nothing sent
+            if (!link) {
+                return;
+            }
             this.analytics.track({
                 userId: user.userUuid,
                 event: 'password_reset_link.created',
             });
-            await this.emailClient.sendPasswordRecoveryEmail(link);
+            try {
+                await this.emailClient.sendPasswordRecoveryEmail(link);
+            } catch (e) {
+                // No email went out: a failed send must not use up the limit
+                await this.passwordResetLinkModel.deleteByCode(link.code);
+                throw e;
+            }
         }
     }
 

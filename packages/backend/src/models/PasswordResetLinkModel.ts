@@ -59,33 +59,55 @@ export class PasswordResetLinkModel {
         };
     }
 
-    async create(
+    /**
+     * Creates a reset link, unless the email already has `maxLinks` links
+     * created in the last `windowSeconds`. Returns undefined when it does.
+     */
+    async createWithinLimit(
         code: string,
         expiresAt: Date,
         email: string,
-    ): Promise<PasswordResetLink> {
+        {
+            maxLinks,
+            windowSeconds,
+        }: { maxLinks: number; windowSeconds: number },
+    ): Promise<PasswordResetLink | undefined> {
         const codeHash = PasswordResetLinkModel._hash(code);
-        const emails = await this.database(EmailTableName)
-            .where('email', email)
-            .select('*');
-        if (emails.length === 0) {
-            throw new NotFoundError('Cannot find email');
-        }
-        const result = emails[0];
-        const links = await this.database(PasswordResetTableName)
-            .insert({
-                email_id: result.email_id,
-                code_hash: codeHash,
-                expires_at: expiresAt,
-            })
-            .returning('*');
-        return {
-            code,
-            email: result.email,
-            expiresAt: links[0].expires_at,
-            url: this.transformCodeToUrl(code),
-            isExpired: links[0].expires_at <= new Date(),
-        };
+        return this.database.transaction(async (trx) => {
+            // Lock the email row so concurrent requests count one at a time
+            const emails = await trx(EmailTableName)
+                .where('email', email)
+                .select('*')
+                .forUpdate();
+            if (emails.length === 0) {
+                throw new NotFoundError('Cannot find email');
+            }
+            const result = emails[0];
+            // created_at has no time zone: compare against the database clock
+            const [{ count }] = await trx(PasswordResetTableName)
+                .where('email_id', result.email_id)
+                .whereRaw("created_at >= NOW() - (? * INTERVAL '1 second')", [
+                    windowSeconds,
+                ])
+                .count<{ count: string }[]>('* as count');
+            if (Number(count) >= maxLinks) {
+                return undefined;
+            }
+            const links = await trx(PasswordResetTableName)
+                .insert({
+                    email_id: result.email_id,
+                    code_hash: codeHash,
+                    expires_at: expiresAt,
+                })
+                .returning('*');
+            return {
+                code,
+                email: result.email,
+                expiresAt: links[0].expires_at,
+                url: this.transformCodeToUrl(code),
+                isExpired: links[0].expires_at <= new Date(),
+            };
+        });
     }
 
     async deleteByCode(code: string) {
