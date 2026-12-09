@@ -24,6 +24,7 @@ import { useCanUploadContentAsCode } from '../../../features/contentAsCode/hooks
 import {
     useDraftStaleness,
     useRebaseDraftMutation,
+    useDiscardDraftMutation,
     useReopenDraftMutation,
 } from '../../../features/contentAsCode/hooks/useContentDrafts';
 import {
@@ -191,6 +192,8 @@ const SavedChartsHeader: FC = () => {
         });
     const { mutate: reopenDraft, isLoading: isReopeningDraft } =
         useReopenDraftMutation(projectUuid);
+    const { mutate: discardDraft, isLoading: isDiscardingDraft } =
+        useDiscardDraftMutation(projectUuid);
     const { mutate: rebaseDraft, isLoading: isRebasingDraft } =
         useRebaseDraftMutation(projectUuid);
     const { data: draftStalenessDetails } = useDraftStaleness(
@@ -846,7 +849,11 @@ const SavedChartsHeader: FC = () => {
             {savedChart?.dismissedDraftUuid ? (
                 <DismissedDraftAlert
                     isReopening={isReopeningDraft}
+                    isDiscarding={isDiscardingDraft}
                     onReopen={() => reopenDraft(savedChart.dismissedDraftUuid!)}
+                    onDiscard={() =>
+                        discardDraft(savedChart.dismissedDraftUuid!)
+                    }
                 />
             ) : null}
 

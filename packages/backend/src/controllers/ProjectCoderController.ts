@@ -581,6 +581,31 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Discard the caller's dismissed drafts for the same content
+     * @summary Discard content draft
+     */
+    @Tags('Projects')
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        requireOperationAccess('ProjectCoderController.discardContentDraft'),
+    ])
+    @SuccessResponse('200', 'Success')
+    @Post('/code/drafts/{draftUuid}/discard')
+    @OperationId('discardContentDraft')
+    async discardContentDraft(
+        @Path() projectUuid: string,
+        @Path() draftUuid: string,
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        await this.services
+            .getContentAsCodeWritebackService()
+            .discardDraft(toSessionUser(req.account), projectUuid, draftUuid);
+        return { status: 'ok', results: undefined };
+    }
+
+    /**
      * Persist the repo's content_as_code flags as project-level state.
      * Called by the CLI at upload time so the instance learns what the
      * repo has opted into (Git-backed tracking and write-back).

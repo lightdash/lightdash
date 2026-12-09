@@ -1720,6 +1720,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'ProjectCoderController.renameContentSlug': [AgentCapability.ContentWrite],
+    'ProjectCoderController.discardContentDraft': [
+        AgentCapability.ContentWrite,
+    ],
     'ProjectCoderController.reopenContentDraft': [AgentCapability.ContentWrite],
     'ProjectCoderController.stampContentAsCodeSettings': [
         AgentCapability.Administration,

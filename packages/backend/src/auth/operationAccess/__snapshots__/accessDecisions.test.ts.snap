@@ -393,6 +393,7 @@ exports[`guarded operations by account kind and scope 1`] = `
     "OrganizationRolesController.getOrganizationRoleAssignments": ". | ..... .. . S....S.. L....L.. | .... .. . S....S.. L....L..",
     "OrganizationRolesController.getOrganizationRoles": ". | ..... .. . S....S.. L....L.. | .... .. . S....S.. L....L..",
     "PreAggregateController.runDashboardPreAggregateAudit": ". | ..... .. . S....S.. L....L.. | .... .. . S....S.. L....L..",
+    "ProjectCoderController.discardContentDraft": ". | ..... .. . SSS..SS. LLL..LL. | .... SS . SSS..SS. LLL..LL.",
     "ProjectCoderController.rebaseContentDraft": ". | ..... .. . SSS..SS. LLL..LL. | .... SS . SSS..SS. LLL..LL.",
     "ProjectCoderController.reopenContentDraft": ". | ..... .. . SSS..SS. LLL..LL. | .... SS . SSS..SS. LLL..LL.",
     "ProjectController.CompileMergeQuery": ". | ..... .. . S....S.. L....L.. | .... .. . S....S.. L....L..",

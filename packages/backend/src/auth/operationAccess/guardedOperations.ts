@@ -11,6 +11,7 @@ import { type OperationAccess } from './classification';
 export const GUARDED_OPERATIONS = {
     'ProjectCoderController.rebaseContentDraft': 'write',
     'ProjectCoderController.reopenContentDraft': 'write',
+    'ProjectCoderController.discardContentDraft': 'write',
     'ExploreController.GetExplore': 'read',
     'ProjectController.CompileMergeQuery': 'read',
     'ProjectController.RunMergeQuery': 'read',

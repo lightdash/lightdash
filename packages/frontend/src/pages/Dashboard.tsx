@@ -55,6 +55,7 @@ import DraftStaleAlert from '../features/contentAsCode/components/DraftStaleAler
 import {
     useDraftStaleness,
     useRebaseDraftMutation,
+    useDiscardDraftMutation,
     useReopenDraftMutation,
 } from '../features/contentAsCode/hooks/useContentDrafts';
 import {
@@ -177,6 +178,8 @@ const Dashboard: FC = () => {
             : (dashboard?.slug ?? routeDashboardIdentifier);
     const { mutate: reopenDraft, isLoading: isReopeningDraft } =
         useReopenDraftMutation(projectUuid);
+    const { mutate: discardDraft, isLoading: isDiscardingDraft } =
+        useDiscardDraftMutation(projectUuid);
     const { mutate: rebaseDraft, isLoading: isRebasingDraft } =
         useRebaseDraftMutation(projectUuid);
     const { data: draftStalenessDetails } = useDraftStaleness(
@@ -1677,8 +1680,12 @@ const Dashboard: FC = () => {
                     {dashboard.dismissedDraftUuid ? (
                         <DismissedDraftAlert
                             isReopening={isReopeningDraft}
+                            isDiscarding={isDiscardingDraft}
                             onReopen={() =>
                                 reopenDraft(dashboard.dismissedDraftUuid!)
+                            }
+                            onDiscard={() =>
+                                discardDraft(dashboard.dismissedDraftUuid!)
                             }
                         />
                     ) : null}

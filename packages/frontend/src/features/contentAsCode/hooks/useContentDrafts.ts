@@ -218,3 +218,36 @@ export const useReopenDraftMutation = (projectUuid: string | undefined) => {
         },
     );
 };
+
+export const useDiscardDraftMutation = (projectUuid: string | undefined) => {
+    const lightdashApi = useLightdashApi();
+    const { showToastSuccess, showToastError } = useToaster();
+    const queryClient = useQueryClient();
+    return useMutation<null, ApiError, string>(
+        (draftUuid) =>
+            lightdashApi<null>({
+                url: `/projects/${projectUuid}/code/drafts/${draftUuid}/discard`,
+                method: 'POST',
+                body: undefined,
+            }),
+        {
+            onSuccess: () => {
+                void Promise.all([
+                    queryClient.invalidateQueries([
+                        'content-drafts',
+                        projectUuid,
+                    ]),
+                    queryClient.invalidateQueries(['saved_dashboard_query']),
+                    queryClient.invalidateQueries(['saved_query']),
+                ]);
+                showToastSuccess({ title: 'Draft discarded' });
+            },
+            onError: (error) => {
+                showToastError({
+                    title: 'Failed to discard draft',
+                    subtitle: error.error.message,
+                });
+            },
+        },
+    );
+};

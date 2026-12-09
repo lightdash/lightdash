@@ -254,6 +254,23 @@ export class ContentDraftModel {
         return row ? parseRow(row) : undefined;
     }
 
+    async discardDismissedForContent(
+        projectUuid: string,
+        contentType: string,
+        contentUuid: string,
+        authorUserUuid: string,
+    ): Promise<void> {
+        await this.database(ContentDraftsTableName)
+            .where({
+                project_uuid: projectUuid,
+                content_type: contentType,
+                content_uuid: contentUuid,
+                author_user_uuid: authorUserUuid,
+                status: 'dismissed',
+            })
+            .update({ status: 'discarded', updated_at: new Date() });
+    }
+
     async listOpenForContent(
         projectUuid: string,
         contentType: string,
@@ -332,6 +349,7 @@ export class ContentDraftModel {
                 `${ContentDraftsTableName}.author_user_uuid`,
             )
             .where(`${ContentDraftsTableName}.project_uuid`, projectUuid)
+            .whereNot(`${ContentDraftsTableName}.status`, 'discarded')
             .select<
                 (DbContentDraft & {
                     author_name: string | null;

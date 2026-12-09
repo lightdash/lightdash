@@ -202,6 +202,7 @@ const buildService = (overrides: Overrides = {}) => {
             .mockResolvedValue(overrides.openDraftCount ?? 0),
         findOpenDraft: vi.fn().mockResolvedValue(undefined),
         update: vi.fn(),
+        discardDismissedForContent: vi.fn(),
         dismissOpenBySlugs: vi.fn().mockResolvedValue(0),
     };
     const userModel = {
@@ -391,6 +392,64 @@ describe('ContentAsCodeWritebackService', () => {
 
         await expect(
             service.reopenDraft(author, 'project-uuid', 'draft-uuid'),
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(contentDraftModel.update).not.toHaveBeenCalled();
+    });
+
+    it('discards every dismissed draft the author has on the content', async () => {
+        const { service, contentDraftModel } = buildService({
+            draft: dismissedDraft,
+        });
+
+        await service.discardDraft(author, 'project-uuid', 'draft-uuid');
+        expect(
+            contentDraftModel.discardDismissedForContent,
+        ).toHaveBeenCalledWith(
+            'project-uuid',
+            'dashboard',
+            'dashboard-uuid',
+            'author-uuid',
+        );
+    });
+
+    it('does not let another user discard an author draft', async () => {
+        const { service, contentDraftModel } = buildService({
+            draft: dismissedDraft,
+        });
+        const otherUser = {
+            ...author,
+            userUuid: 'other-user-uuid',
+        } as SessionUser;
+
+        await expect(
+            service.discardDraft(otherUser, 'project-uuid', 'draft-uuid'),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+        expect(
+            contentDraftModel.discardDismissedForContent,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('does not discard a draft that is still open', async () => {
+        const { service, contentDraftModel } = buildService({
+            draft: { ...dismissedDraft, status: 'open' },
+        });
+
+        await expect(
+            service.discardDraft(author, 'project-uuid', 'draft-uuid'),
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(
+            contentDraftModel.discardDismissedForContent,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('keeps a discarded draft discarded when it is dismissed or written back', async () => {
+        const { service, contentDraftModel } = buildService({
+            draft: { ...dismissedDraft, status: 'discarded' },
+        });
+
+        await service.dismissDraft(user, 'project-uuid', 'draft-uuid');
+        await expect(
+            service.writeBackDraft(user, 'project-uuid', 'draft-uuid'),
         ).rejects.toBeInstanceOf(ConflictError);
         expect(contentDraftModel.update).not.toHaveBeenCalled();
     });

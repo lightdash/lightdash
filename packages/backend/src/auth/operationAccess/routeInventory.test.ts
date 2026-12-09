@@ -202,7 +202,11 @@ it.each([
     },
 );
 
-it.each(['rebaseContentDraft', 'reopenContentDraft'] as const)(
+it.each([
+    'rebaseContentDraft',
+    'reopenContentDraft',
+    'discardContentDraft',
+] as const)(
     'requires write scope for the %s mutation behind a view-only CASL check',
     (method) => {
         const id = `ProjectCoderController.${method}` as const;
