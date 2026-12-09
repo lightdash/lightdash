@@ -2503,6 +2503,46 @@ describe('UserService', () => {
                 resetLink.code,
             );
         });
+
+        test('refuses a reset link when password authentication is disabled', async () => {
+            const resetLink: PasswordResetLink = {
+                code: 'reset-code',
+                email: 'user@example.com',
+                expiresAt: new Date(Date.now() + 60_000),
+                url: 'https://example.com/reset-password/reset-code',
+                isExpired: false,
+            };
+            const passwordResetLinkModel = {
+                getByCode: vi.fn<PasswordResetLinkModel['getByCode']>(
+                    async () => resetLink,
+                ),
+                deleteByCode: vi.fn<PasswordResetLinkModel['deleteByCode']>(
+                    async () => undefined,
+                ),
+            };
+            const service = createUserService(
+                {
+                    ...lightdashConfigMock,
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        disablePasswordAuthentication: true,
+                    },
+                },
+                { passwordResetLinkModel },
+            );
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await expect(
+                service.resetPassword({
+                    code: resetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow(
+                new ForbiddenError('Password credentials are not allowed'),
+            );
+            expect(userModel.upsertPassword).not.toHaveBeenCalled();
+            expect(passwordResetLinkModel.deleteByCode).not.toHaveBeenCalled();
+        });
     });
 
     describe('getLoginOptions email OTP', () => {

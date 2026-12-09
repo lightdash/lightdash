@@ -2340,6 +2340,18 @@ export class UserService extends BaseService {
         }
     }
 
+    private async assertPasswordAuthenticationAllowed(
+        email: string,
+    ): Promise<void> {
+        if (!(await this.isLoginMethodAllowed(email, LocalIssuerTypes.EMAIL))) {
+            throw new ForbiddenError(
+                this.lightdashConfig.auth.disablePasswordAuthentication
+                    ? 'Password credentials are not allowed'
+                    : ORGANIZATION_SSO_REQUIRED_MESSAGE,
+            );
+        }
+    }
+
     async recoverPassword(data: CreatePasswordResetLink): Promise<void> {
         // The body is unvalidated user input: a missing or non-string email
         // must fail as a bad request rather than reach the query builder.
@@ -2348,18 +2360,7 @@ export class UserService extends BaseService {
         }
         const user = await this.userModel.findUserByEmail(data.email);
         if (user) {
-            if (
-                !(await this.isLoginMethodAllowed(
-                    data.email,
-                    LocalIssuerTypes.EMAIL,
-                ))
-            ) {
-                throw new ForbiddenError(
-                    this.lightdashConfig.auth.disablePasswordAuthentication
-                        ? 'Password credentials are not allowed'
-                        : ORGANIZATION_SSO_REQUIRED_MESSAGE,
-                );
-            }
+            await this.assertPasswordAuthenticationAllowed(data.email);
             const code = nanoid(30);
             const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // expires in 1 day
             const link = await this.passwordResetLinkModel.create(
@@ -2382,6 +2383,7 @@ export class UserService extends BaseService {
         }
         const user = await this.userModel.findUserByEmail(link.email);
         if (user) {
+            await this.assertPasswordAuthenticationAllowed(link.email);
             await this.userModel.upsertPassword(
                 user.userUuid,
                 data.newPassword,
