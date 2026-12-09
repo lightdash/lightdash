@@ -1,3 +1,10 @@
+## [3.553.3](https://github.com/lightdash/lightdash/compare/3.553.2...3.553.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **auth:** split read and write guards for email status and external fetch ([#34446](https://github.com/lightdash/lightdash/issues/34446)) ([1d0d3b6](https://github.com/lightdash/lightdash/commit/1d0d3b6b2a022b4227ee0866eac3a948404466b4))
+
 ## [3.553.2](https://github.com/lightdash/lightdash/compare/3.553.1...3.553.2) (2026-12-09)
 
 
