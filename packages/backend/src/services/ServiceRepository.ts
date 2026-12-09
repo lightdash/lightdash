@@ -1829,6 +1829,7 @@ export class ServiceRepository
                     spacePermissionService: this.getSpacePermissionService(),
                     headlessBrowserLoginGrantModel:
                         this.models.getHeadlessBrowserLoginGrantModel(),
+                    sessionModel: this.models.getSessionModel(),
                     documentModel: this.models.getDocumentModel(),
                     documentService: this.getDocumentService(),
                     userModel: this.models.getUserModel(),

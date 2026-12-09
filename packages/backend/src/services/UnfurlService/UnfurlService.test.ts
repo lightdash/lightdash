@@ -3,6 +3,7 @@ import {
     AgentCapability,
     AiAccessRefusalReason,
     AiAccessRefusedError,
+    AuthorizationError,
     DELIVERY_CAPTURE_GLOBAL,
     DownloadFileType,
     ForbiddenError,
@@ -46,8 +47,10 @@ import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
 import {
+    buildCaptureSessionCookie,
     expandViewportToDashboardGrid,
     MAX_PRE_READY_VIEWPORT_HEIGHT,
+    parseCaptureSessionCookie,
     ScreenshotContext,
     UnfurlService,
 } from './UnfurlService';
@@ -101,6 +104,13 @@ const mockDownloadFileModel = {
     getDownloadFile: vi.fn(),
 };
 
+const SESSION_SET_COOKIE =
+    'connect.sid=s%3Asession-id.signature; Path=/; HttpOnly';
+
+const mockSessionModel = {
+    deleteBySid: vi.fn().mockResolvedValue(undefined),
+};
+
 function createService(
     overrides: Partial<{
         savedSqlModel: Partial<SavedSqlModel>;
@@ -149,6 +159,7 @@ function createService(
         spacePermissionService: {} as unknown as SpacePermissionService,
         headlessBrowserLoginGrantModel:
             {} as unknown as HeadlessBrowserLoginGrantModel,
+        sessionModel: mockSessionModel,
         documentModel: (overrides.documentModel ??
             {}) as unknown as DocumentModel,
         documentService: (overrides.documentService ??
@@ -215,7 +226,10 @@ describe('UnfurlService', () => {
         };
     };
 
-    const setupScreenshot = () => {
+    const setupScreenshot = (
+        headlessBrowser: Record<string, unknown> = {},
+        lightdashConfig: Record<string, unknown> = {},
+    ) => {
         const page = createScreenshotMockPage();
         const browser = {
             newPage: vi.fn().mockResolvedValue(page),
@@ -228,11 +242,13 @@ describe('UnfurlService', () => {
                 browserEndpoint: 'ws://headless-browser:3000',
                 screenshotTimeoutMs: 180_000,
                 maxScreenshotRetries: 1,
+                ...headlessBrowser,
             },
+            lightdashConfig,
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-            'connect.sid=session-value; Path=/; HttpOnly',
+            SESSION_SET_COOKIE,
         );
         return { service, browser, page };
     };
@@ -853,6 +869,127 @@ describe('UnfurlService', () => {
         });
     });
 
+    describe('capture session', () => {
+        const EXPORT_ARGS = {
+            projectUuid: '11111111-1111-4111-8111-111111111111',
+            appUuid: '22222222-2222-4222-8222-222222222222',
+            appName: 'Revenue app',
+            authUserUuid: '33333333-3333-4333-8333-333333333333',
+            organizationUuid: '44444444-4444-4444-8444-444444444444',
+            context: ScreenshotContext.SLACK,
+        };
+
+        beforeEach(() => {
+            mockFileStorageClient.isEnabled.mockReturnValue(true);
+            mockFileStorageClient.uploadImage.mockResolvedValue(
+                'https://s3.example.com/raw-signed-url',
+            );
+            mockSlackUnfurlImageModel.create.mockResolvedValue(undefined);
+        });
+
+        it('injects an httpOnly, non-secure cookie on an http internal host and destroys the session after the render', async () => {
+            const { service, page } = setupScreenshot(
+                {},
+                {
+                    siteUrl: 'https://app.lightdash.cloud',
+                    secureCookies: true,
+                },
+            );
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
+                'connect.sid=s:session-id.signature; Path=/; HttpOnly; SameSite=Lax; Domain=headless-browser:8080; Secure',
+            );
+
+            await service.exportDataApp(EXPORT_ARGS);
+
+            expect(page.pageContext.addCookies).toHaveBeenCalledWith([
+                expect.objectContaining({
+                    name: 'connect.sid',
+                    value: 's:session-id.signature',
+                    domain: 'headless-browser',
+                    httpOnly: true,
+                    secure: false,
+                }),
+            ]);
+            expect(
+                mockSessionModel.deleteBySid,
+            ).toHaveBeenCalledExactlyOnceWith('session-id');
+        });
+
+        it('destroys the session when the render fails', async () => {
+            const { service, page } = setupScreenshot();
+            page.screenshot.mockRejectedValue(new Error('boom'));
+
+            await expect(service.exportDataApp(EXPORT_ARGS)).rejects.toThrow();
+
+            expect(
+                mockSessionModel.deleteBySid,
+            ).toHaveBeenCalledExactlyOnceWith('session-id');
+        });
+
+        it('surfaces a refused capture login as an authorization error', async () => {
+            const { service } = setupScreenshot();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            vi.spyOn(service as any, 'getUserCookie').mockRejectedValue(
+                new AuthorizationError('Unable to get cookie'),
+            );
+
+            await expect(service.exportDataApp(EXPORT_ARGS)).rejects.toThrow(
+                AuthorizationError,
+            );
+            expect(mockSessionModel.deleteBySid).not.toHaveBeenCalled();
+        });
+
+        it('mints and destroys a session per attempt, including the last retry', async () => {
+            const { service, page } = setupScreenshot({
+                maxScreenshotRetries: 2,
+                retryBaseDelayMs: 0,
+            });
+            page.screenshot.mockRejectedValue(new Error('Target crashed'));
+            vi
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .spyOn(service as any, 'getUserCookie')
+                .mockResolvedValueOnce('connect.sid=s%3Asession-1.sig')
+                .mockResolvedValueOnce('connect.sid=s%3Asession-2.sig');
+
+            await expect(service.exportDataApp(EXPORT_ARGS)).rejects.toThrow();
+
+            expect(mockSessionModel.deleteBySid.mock.calls).toEqual([
+                ['session-1'],
+                ['session-2'],
+            ]);
+        });
+    });
+
+    describe('capture session cookie', () => {
+        it('reads the session id from a signed express-session cookie', () => {
+            expect(parseCaptureSessionCookie(SESSION_SET_COOKIE)).toEqual({
+                cookieValue: 's%3Asession-id.signature',
+                sid: 'session-id',
+            });
+        });
+
+        it('rejects a cookie without a session id', () => {
+            expect(() =>
+                parseCaptureSessionCookie('connect.sid=unsigned; Path=/'),
+            ).toThrow();
+        });
+
+        it('is httpOnly and secure only on https pages', () => {
+            const session = { cookieValue: 'value', sid: 'sid' };
+            expect(
+                buildCaptureSessionCookie('https://app.example/x', session),
+            ).toMatchObject({
+                domain: 'app.example',
+                httpOnly: true,
+                secure: true,
+            });
+            expect(
+                buildCaptureSessionCookie('http://lightdash:8080/x', session),
+            ).toMatchObject({ httpOnly: true, secure: false });
+        });
+    });
+
     describe('exportDocumentPdf', () => {
         const EXPORT_ARGS = {
             projectUuid: 'project-uuid',
@@ -922,7 +1059,7 @@ describe('UnfurlService', () => {
             });
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-                'connect.sid=session-value; Path=/; HttpOnly',
+                SESSION_SET_COOKIE,
             );
             return { service, browser, page };
         };
@@ -1864,7 +2001,7 @@ describe('UnfurlService', () => {
             });
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             vi.spyOn(service as any, 'getUserCookie').mockResolvedValue(
-                'connect.sid=session-value; Path=/; HttpOnly',
+                SESSION_SET_COOKIE,
             );
             return { service, browser, page };
         };
@@ -1895,6 +2032,21 @@ describe('UnfurlService', () => {
             expect(page.screenshot).not.toHaveBeenCalled();
             expect(page.close).toHaveBeenCalled();
             expect(browser.close).toHaveBeenCalled();
+        });
+
+        it('destroys the capture session when the capture fails', async () => {
+            const { service } = setup();
+
+            await expect(
+                service.captureAppDeliveryManifest({
+                    url: APP_URL,
+                    authUserUuid: 'user-uuid-1',
+                }),
+            ).rejects.toThrow();
+
+            expect(
+                mockSessionModel.deleteBySid,
+            ).toHaveBeenCalledExactlyOnceWith('session-id');
         });
 
         it('renders with the same window geometry as the app screenshot path', async () => {

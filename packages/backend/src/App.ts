@@ -89,6 +89,7 @@ import {
     requestExecutionContextMiddleware,
 } from './logging/winston';
 import { sessionAccountMiddleware } from './middlewares/accountMiddleware';
+import { captureSessionExpiryMiddleware } from './middlewares/captureSessionExpiry';
 import { createDemoModeWriteGuard } from './middlewares/demoModeWriteGuard/demoModeWriteGuard';
 import { jwtAuthMiddleware } from './middlewares/jwtAuthMiddleware';
 import {
@@ -846,6 +847,7 @@ export default class App {
                 ),
             ),
         );
+        expressApp.use(captureSessionExpiryMiddleware);
         expressApp.use(flash());
         expressApp.use(passport.initialize());
         expressApp.use(passport.session());

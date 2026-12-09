@@ -86,6 +86,7 @@ import { OrganizationSettingsModel } from '../../models/OrganizationSettingsMode
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { SavedChartModel } from '../../models/SavedChartModel';
 import { SavedSqlModel } from '../../models/SavedSqlModel';
+import type { SessionModel } from '../../models/SessionModel';
 import { ShareModel } from '../../models/ShareModel';
 import { SlackAuthenticationModel } from '../../models/SlackAuthenticationModel';
 import { SlackUnfurlImageModel } from '../../models/SlackUnfurlImageModel';
@@ -386,8 +387,43 @@ type EmbedDashboardExportArgs = {
 };
 
 type HeadlessBrowserAuth =
-    | { type: 'cookie'; cookie: string }
+    | { type: 'session'; userUuid: string }
     | { type: 'embedToken'; embedToken: string };
+
+type CaptureSession = { cookieValue: string; sid: string };
+
+export const parseCaptureSessionCookie = (
+    setCookieHeader: string,
+): CaptureSession => {
+    const cookieValue = setCookieHeader.match(/connect\.sid=([^;,]+)/)?.[1];
+    // Signed express-session value: s:<sid>.<signature>
+    const sid = cookieValue
+        ? decodeURIComponent(cookieValue).match(/^s:(.+)\.[^.]+$/)?.[1]
+        : undefined;
+    if (!cookieValue || !sid) {
+        throw new UnexpectedServerError(
+            'Could not read the session from the login response',
+        );
+    }
+    return { cookieValue, sid };
+};
+
+export const buildCaptureSessionCookie = (
+    pageUrl: string,
+    { cookieValue }: CaptureSession,
+) => {
+    const { hostname, protocol } = new URL(pageUrl);
+    return {
+        name: 'connect.sid',
+        value: cookieValue,
+        domain: hostname,
+        path: '/',
+        sameSite: 'Strict' as const,
+        httpOnly: true,
+        // Internal hosts may be plain http; a secure cookie would never be sent
+        secure: protocol === 'https:',
+    };
+};
 
 export type ParsedUrl = {
     isValid: boolean;
@@ -446,6 +482,7 @@ type UnfurlServiceArguments = {
     slackAuthenticationModel: SlackAuthenticationModel;
     spacePermissionService: SpacePermissionService;
     headlessBrowserLoginGrantModel: HeadlessBrowserLoginGrantModel;
+    sessionModel: Pick<SessionModel, 'deleteBySid'>;
     documentModel: DocumentModel;
     documentService: DocumentService;
     userModel: UserModel;
@@ -483,6 +520,8 @@ export class UnfurlService extends BaseService {
 
     headlessBrowserLoginGrantModel: HeadlessBrowserLoginGrantModel;
 
+    sessionModel: Pick<SessionModel, 'deleteBySid'>;
+
     documentModel: DocumentModel;
 
     documentService: DocumentService;
@@ -509,6 +548,7 @@ export class UnfurlService extends BaseService {
         slackAuthenticationModel,
         spacePermissionService,
         headlessBrowserLoginGrantModel,
+        sessionModel,
         documentModel,
         documentService,
         userModel,
@@ -530,6 +570,7 @@ export class UnfurlService extends BaseService {
         this.slackAuthenticationModel = slackAuthenticationModel;
         this.spacePermissionService = spacePermissionService;
         this.headlessBrowserLoginGrantModel = headlessBrowserLoginGrantModel;
+        this.sessionModel = sessionModel;
         this.documentModel = documentModel;
         this.documentService = documentService;
         this.userModel = userModel;
@@ -851,13 +892,12 @@ export class UnfurlService extends BaseService {
         imageUrl?: string;
         pdfFile?: { source: string; fileName: string };
     }> {
-        const cookie = await this.getUserCookie(authUserUuid);
         const details = await this.unfurlDetails(url, selectedTabs);
 
         const screenshotParams = {
             authUserUuid,
             imageId,
-            auth: { type: 'cookie' as const, cookie },
+            auth: { type: 'session' as const, userUuid: authUserUuid },
             url,
             lightdashPage,
             chartType: details?.chartType,
@@ -1036,8 +1076,6 @@ export class UnfurlService extends BaseService {
                     pagedUrl.searchParams.set('exportPagedTabs', 'true');
                 }
 
-                const cookie = await this.getUserCookie(authUserUuid);
-
                 // Derive the readiness tile sets locally from the dashboard
                 // record instead of unfurlDetails — unfurlDetails runs
                 // validateSelectedTabs, which throws on a zero-tile selection
@@ -1055,7 +1093,7 @@ export class UnfurlService extends BaseService {
                 const result = await this.saveScreenshot({
                     authUserUuid,
                     imageId,
-                    auth: { type: 'cookie', cookie },
+                    auth: { type: 'session', userUuid: authUserUuid },
                     url: pagedUrl.href,
                     lightdashPage: LightdashPage.DASHBOARD,
                     organizationUuid: dashboard.organizationUuid,
@@ -1448,10 +1486,9 @@ export class UnfurlService extends BaseService {
             user,
             projectUuid,
         );
-        const cookie = await this.getUserCookie(user.userUuid);
         const result = await this.saveScreenshot({
             imageId: `chart-image_${snakeCaseName(chart.name)}_${useNanoid()}`,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'session', userUuid: user.userUuid },
             url: minimalUrl,
             lightdashPage: LightdashPage.CHART,
             chartType: chart.chartConfig.type,
@@ -1526,7 +1563,6 @@ export class UnfurlService extends BaseService {
             minimalUrl,
         });
 
-        const cookie = await this.getUserCookie(user.userUuid);
         const imageId = `ai-artifact-image_${snakeCaseName(
             artifact.title ?? 'chart',
         )}_${useNanoid()}`;
@@ -1534,7 +1570,7 @@ export class UnfurlService extends BaseService {
         const result = await this.saveScreenshot({
             authUserUuid: user.userUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'session', userUuid: user.userUuid },
             url: minimalUrl,
             lightdashPage: LightdashPage.AI_ARTIFACT,
             organizationUuid: user.organizationUuid,
@@ -1666,11 +1702,10 @@ export class UnfurlService extends BaseService {
             minimalUrl,
         });
 
-        const cookie = await this.getUserCookie(authUserUuid);
         const result = await this.saveScreenshot({
             authUserUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'session', userUuid: authUserUuid },
             url: minimalUrl,
             lightdashPage: LightdashPage.APP,
             organizationUuid,
@@ -1726,12 +1761,11 @@ export class UnfurlService extends BaseService {
             versionUuid,
         });
 
-        const cookie = await this.getUserCookie(authUserUuid);
         const imageId = `document-pdf_${snakeCaseName(documentName)}_${useNanoid()}`;
         const result = await this.saveScreenshot({
             authUserUuid,
             imageId,
-            auth: { type: 'cookie', cookie },
+            auth: { type: 'session', userUuid: authUserUuid },
             url: minimalPage.href,
             lightdashPage: LightdashPage.DOCUMENT,
             organizationUuid,
@@ -2156,7 +2190,13 @@ export class UnfurlService extends BaseService {
 
                 let browser: playwright.Browser | undefined;
                 let page: playwright.Page | undefined;
+                let session: CaptureSession | undefined;
                 let appContentHeight: number | undefined;
+                const releaseSession = async () => {
+                    const opened = session;
+                    session = undefined;
+                    if (opened) await this.closeCaptureSession(opened);
+                };
                 const abortCapture = () => {
                     void page?.close().catch(() => {});
                     void browser?.close().catch(() => {});
@@ -2342,22 +2382,14 @@ export class UnfurlService extends BaseService {
                         },
                     );
 
-                    if (auth.type === 'cookie') {
-                        const parsedUrl = new URL(url);
-                        const cookieMatch =
-                            auth.cookie.match(/connect\.sid=([^;]+)/);
-                        if (!cookieMatch)
-                            throw new Error('Invalid cookie provided');
-                        const cookieValue = cookieMatch[1];
-                        await page.context().addCookies([
-                            {
-                                name: 'connect.sid',
-                                value: cookieValue,
-                                domain: parsedUrl.hostname,
-                                path: '/',
-                                sameSite: 'Strict',
-                            },
-                        ]);
+                    if (auth.type === 'session') {
+                        // Minted per attempt, after any browser queue wait
+                        session = await this.openCaptureSession(auth.userUuid);
+                        await page
+                            .context()
+                            .addCookies([
+                                buildCaptureSessionCookie(url, session),
+                            ]);
                     }
 
                     page.on('requestfailed', (request) => {
@@ -3305,6 +3337,7 @@ export class UnfurlService extends BaseService {
                         // Clean up resources and wait before retry
                         if (page) await page.close().catch(() => {});
                         if (browser) await browser.close().catch(() => {});
+                        await releaseSession();
                         await sleep(delay);
 
                         return await this.saveScreenshot({
@@ -3342,6 +3375,8 @@ export class UnfurlService extends BaseService {
                     }
 
                     hasError = true;
+                    // Capture login refused: keep the caller-facing error type
+                    if (e instanceof AuthorizationError) throw e;
 
                     this.logger.error(
                         `Unable to fetch screenshots for scheduler with url ${url}, of type: ${lightdashPage}, unfurlId: ${imageId}. Message: ${getErrorMessage(
@@ -3382,8 +3417,12 @@ export class UnfurlService extends BaseService {
                     );
                 } finally {
                     signal?.removeEventListener('abort', abortCapture);
-                    if (page) await page.close();
-                    if (browser) await browser.close(); // clears all created contexts belonging to this browser and disconnects from the browser server.
+                    try {
+                        if (page) await page.close();
+                        if (browser) await browser.close(); // clears all created contexts belonging to this browser and disconnects from the browser server.
+                    } finally {
+                        await releaseSession();
+                    }
 
                     const executionTime = Date.now() - startTime;
                     this.logger.info(
@@ -3435,10 +3474,9 @@ export class UnfurlService extends BaseService {
                 `Can't capture app delivery queries if HEADLESS_BROWSER_HOST env variable is not defined`,
             );
         }
-        const cookie = await this.getUserCookie(authUserUuid);
-
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
+        let session: CaptureSession | undefined;
         try {
             browser = await playwright.chromium.connectOverCDP(
                 getAppBrowserEndpoint(
@@ -3474,18 +3512,10 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            const cookieMatch = cookie.match(/connect\.sid=([^;]+)/);
-            if (!cookieMatch)
-                throw new UnexpectedServerError('Invalid cookie provided');
-            await page.context().addCookies([
-                {
-                    name: 'connect.sid',
-                    value: cookieMatch[1],
-                    domain: new URL(url).hostname,
-                    path: '/',
-                    sameSite: 'Strict',
-                },
-            ]);
+            session = await this.openCaptureSession(authUserUuid);
+            await page
+                .context()
+                .addCookies([buildCaptureSessionCookie(url, session)]);
 
             page.on('console', (msg) => {
                 if (msg.type() === 'error') {
@@ -3530,6 +3560,7 @@ export class UnfurlService extends BaseService {
         } finally {
             if (page) await page.close().catch(() => {});
             if (browser) await browser.close().catch(() => {});
+            if (session) await this.closeCaptureSession(session);
         }
     }
 
@@ -3562,10 +3593,9 @@ export class UnfurlService extends BaseService {
         const exportUrl = new URL(minimalUrl);
         exportUrl.searchParams.set('exportMode', 'pdf');
 
-        const cookie = await this.getUserCookie(authUserUuid);
-
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
+        let session: CaptureSession | undefined;
         try {
             browser = await playwright.chromium.connectOverCDP(
                 getAppBrowserEndpoint(
@@ -3601,18 +3631,12 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            const cookieMatch = cookie.match(/connect\.sid=([^;]+)/);
-            if (!cookieMatch)
-                throw new UnexpectedServerError('Invalid cookie provided');
-            await page.context().addCookies([
-                {
-                    name: 'connect.sid',
-                    value: cookieMatch[1],
-                    domain: new URL(exportUrl).hostname,
-                    path: '/',
-                    sameSite: 'Strict',
-                },
-            ]);
+            session = await this.openCaptureSession(authUserUuid);
+            await page
+                .context()
+                .addCookies([
+                    buildCaptureSessionCookie(exportUrl.href, session),
+                ]);
 
             page.on('console', (msg) => {
                 if (msg.type() === 'error') {
@@ -3661,6 +3685,7 @@ export class UnfurlService extends BaseService {
         } finally {
             if (page) await page.close().catch(() => {});
             if (browser) await browser.close().catch(() => {});
+            if (session) await this.closeCaptureSession(session);
         }
     }
 
@@ -3946,6 +3971,7 @@ export class UnfurlService extends BaseService {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({ token }),
+            timeout: 30_000,
         });
         if (response.status !== 200) {
             throw new AuthorizationError(
@@ -3953,11 +3979,12 @@ export class UnfurlService extends BaseService {
             );
         }
         const header = response.headers.get('set-cookie');
+        // Headers arrive before the login's last session write; the body follows it
+        const loginBody = (await response.json()) as Partial<{
+            status: string;
+            results: SessionUser;
+        }>;
         if (header === null) {
-            const loginBody = (await response.json()) as Partial<{
-                status: string;
-                results: SessionUser;
-            }>;
             throw new AuthorizationError(
                 `Cannot sign in user before taking screenshot:\n${
                     loginBody.results?.userUuid ?? ''
@@ -3966,6 +3993,23 @@ export class UnfurlService extends BaseService {
         }
         this.logger.debug(`Successfully got cookie for user ${userUuid}`);
         return header;
+    }
+
+    private async openCaptureSession(
+        userUuid: string,
+    ): Promise<CaptureSession> {
+        return parseCaptureSessionCookie(await this.getUserCookie(userUuid));
+    }
+
+    // Server-side destroy; the session also expires on its own if this fails
+    private async closeCaptureSession({ sid }: CaptureSession): Promise<void> {
+        try {
+            await this.sessionModel.deleteBySid(sid);
+        } catch (e) {
+            this.logger.warn(
+                `Failed to destroy capture session: ${getErrorMessage(e)}`,
+            );
+        }
     }
 
     private async sendUnfurl(
