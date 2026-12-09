@@ -7,8 +7,9 @@ import {
 import { type Request } from 'express';
 import { AgentConnectionController } from '../../controllers/v2/agentConnectionController';
 import { type ServiceRepository } from '../../services/ServiceRepository';
-import { fromSession } from '../account/account';
+import { fromSession, toSessionUser } from '../account/account';
 import { defaultSessionUser } from '../account/account.mock';
+import { limitCaptureSession } from '../operationAccess/captureSession';
 import { AgentConnectionService } from './AgentConnectionService';
 import { projectGrantFixture } from './grant.mock';
 import { managedExecutionFixture } from './managedExecution.mock';
@@ -76,6 +77,26 @@ it('revokes an owned connection through the model and retains the first facts', 
     });
     expect(grant).toEqual(facts);
 });
+
+it('refuses to revoke an owned connection from a log-only capture session', async () => {
+    const { grant, account, model, service } = setup();
+    const capture = limitCaptureSession(toSessionUser(account), account, {
+        mode: 'log',
+        getRequest: () => ({ method: null, routeTemplate: null }),
+        report: vi.fn(),
+    });
+
+    await expect(
+        service.revoke({
+            grantUuid: grant.grantUuid,
+            organizationUuid: grant.organizationUuid,
+            actor: capture.account,
+            reason: 'owner_revoked',
+        }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(model.revoke).not.toHaveBeenCalled();
+});
+
 it.each(['owner', 'organization', 'missing'])(
     'hides a %s mismatch without revoking',
     async (mismatch) => {
