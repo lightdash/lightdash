@@ -85,6 +85,7 @@ const detection = {
 function buildService(
     overrides: {
         orgSettingEnabled?: boolean;
+        analysisBlock?: 'project_not_enabled' | null;
         copilotEnabled?: boolean;
         dataAppsEnabled?: boolean;
         canViewDashboard?: boolean;
@@ -171,9 +172,13 @@ function buildService(
         }),
     };
     const aiOrganizationSettingsService = {
-        isDataAppRuntimeAiEnabled: vi
+        getDataAppAnalysisBlock: vi
             .fn()
-            .mockResolvedValue(overrides.orgSettingEnabled ?? true),
+            .mockResolvedValue(
+                (overrides.orgSettingEnabled ?? true)
+                    ? (overrides.analysisBlock ?? null)
+                    : 'org_setting_disabled',
+            ),
         getDataAppAnalysisLimits: vi
             .fn()
             .mockResolvedValue(DATA_APP_ANALYSIS_DEFAULT_LIMITS),
@@ -357,6 +362,48 @@ describe('DataAppAnalysisService.detect', () => {
         expect(content).toContain('## Orders by status');
         expect(content).toContain('Query: q1');
         expect(content).toContain('orders_total = "Total" (metric)');
+    });
+
+    it('rejects a project outside the selected ones, before touching any query', async () => {
+        const {
+            service,
+            asyncQueryService,
+            aiService,
+            aiOrganizationSettingsService,
+        } = buildService({ analysisBlock: 'project_not_enabled' });
+        await expect(
+            service.detect(
+                buildAccount(),
+                'proj-1',
+                { kind: 'app', appUuid: 'app-1' },
+                request,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 403,
+            data: { code: 'project_not_enabled' },
+        });
+        expect(
+            aiOrganizationSettingsService.getDataAppAnalysisBlock,
+        ).toHaveBeenCalledWith(expect.any(String), 'proj-1');
+        expect(asyncQueryService.getAsyncQueryHistory).not.toHaveBeenCalled();
+        expect(aiService.detectDataAppAnomalies).not.toHaveBeenCalled();
+    });
+
+    it('neither stores nor serves a detection when the project is deselected mid-run', async () => {
+        const { service, dataAppAnalysisModel, aiOrganizationSettingsService } =
+            buildService();
+        aiOrganizationSettingsService.getDataAppAnalysisBlock
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue('project_not_enabled');
+        await expect(
+            service.detect(
+                buildAccount(),
+                'proj-1',
+                { kind: 'app', appUuid: 'app-1' },
+                request,
+            ),
+        ).rejects.toMatchObject({ data: { code: 'project_not_enabled' } });
+        expect(dataAppAnalysisModel.create).not.toHaveBeenCalled();
     });
 
     it('rejects when the org setting is off, before touching any query', async () => {
@@ -582,9 +629,9 @@ describe('DataAppAnalysisService.detect', () => {
             aiService,
             aiOrganizationSettingsService,
         } = buildService();
-        aiOrganizationSettingsService.isDataAppRuntimeAiEnabled
-            .mockResolvedValueOnce(true)
-            .mockResolvedValue(false);
+        aiOrganizationSettingsService.getDataAppAnalysisBlock
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue('org_setting_disabled');
         await expect(
             service.detect(
                 buildAccount(),
@@ -1402,9 +1449,9 @@ describe('DataAppAnalysisService.prompt', () => {
     it('neither stores nor serves an answer when the org setting is turned off mid-run', async () => {
         const { service, dataAppAnalysisModel, aiOrganizationSettingsService } =
             buildService();
-        aiOrganizationSettingsService.isDataAppRuntimeAiEnabled
-            .mockResolvedValueOnce(true)
-            .mockResolvedValue(false);
+        aiOrganizationSettingsService.getDataAppAnalysisBlock
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue('org_setting_disabled');
         await expect(
             service.prompt(buildAccount(), 'proj-1', 'app-1', {
                 sources: request.sources,
@@ -2158,9 +2205,9 @@ describe('DataAppAnalysisService.investigate', () => {
     it('stores nothing and withdraws the agent thread when the org setting is turned off while the agent runs', async () => {
         const { service, aiOrganizationSettingsService, aiAgentModel } =
             buildInvestigateService();
-        aiOrganizationSettingsService.isDataAppRuntimeAiEnabled
-            .mockResolvedValueOnce(true)
-            .mockResolvedValue(false);
+        aiOrganizationSettingsService.getDataAppAnalysisBlock
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue('org_setting_disabled');
         const { create, logSchedulerJob } = primeRunInvestigation(
             service,
             async () => 'late explanation',

@@ -30,6 +30,7 @@ import {
     SettingsPage,
     SettingsPageDocumentationLink,
 } from '../../../../components/common/Settings/SettingsPage';
+import { ProjectAccessSettingsCard } from '../../../../ee/features/aiCopilot/components/Admin/settings/ProjectAccessSettingsCard';
 import {
     useAiOrganizationAdminSettings,
     useUpdateAiOrganizationSettings,
@@ -362,6 +363,23 @@ export const DataAppAiAnalysisSettingsPage: FC = () => {
                                 />
                             </Stack>
                         </SettingsCard>
+                        <ProjectAccessSettingsCard
+                            policy={
+                                settings.dataAppAnalysisProjectAccess ?? {
+                                    mode: 'all',
+                                }
+                            }
+                            settings={settings}
+                            // Editable while analysis is off, so a limited
+                            // rollout never starts open to every project.
+                            disabled={isUpdating || !aiOn}
+                            ariaLabel="AI analysis project access"
+                            description="Choose which projects offer AI analysis. In other projects it is not offered and no query results are sent for analysis. With only selected projects, new projects stay without AI analysis until added here."
+                            emptySelectionWarning="AI analysis is not offered in any project until you select at least one."
+                            onChange={(dataAppAnalysisProjectAccess) =>
+                                updateSettings({ dataAppAnalysisProjectAccess })
+                            }
+                        />
                     </SettingsSection>
                     <InstructionsForm
                         key={settings.dataAppAnalysisDefaultInstructions ?? ''}

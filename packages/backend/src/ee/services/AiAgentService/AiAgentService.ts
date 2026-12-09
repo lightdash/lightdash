@@ -6378,13 +6378,24 @@ export class AiAgentService extends BaseService {
     /**
      * Any new user input on a thread that began as an analysis investigation
      * (a message, a steer) is "continuing" it, so all of them honour the
-     * org setting.
+     * org setting and the project selection.
      */
     private async assertDataAppThreadContinuable(
         thread: { createdFrom: AiThreadCreatedFrom },
         organizationUuid: string,
+        projectUuid: string,
     ): Promise<void> {
         if (!isAnalysisInvestigationThread(thread.createdFrom)) return;
+        if (
+            (await this.aiOrganizationSettingsService.getDataAppAnalysisBlock(
+                organizationUuid,
+                projectUuid,
+            )) === 'project_not_enabled'
+        ) {
+            throw new ForbiddenError(
+                'AI analysis is turned off for this project',
+            );
+        }
         if (
             !(await this.aiOrganizationSettingsService.isDataAppContinueInAskAiEnabled(
                 organizationUuid,
@@ -6431,7 +6442,11 @@ export class AiAgentService extends BaseService {
         if (!thread) {
             throw new NotFoundError(`Thread not found: ${threadUuid}`);
         }
-        await this.assertDataAppThreadContinuable(thread, organizationUuid);
+        await this.assertDataAppThreadContinuable(
+            thread,
+            organizationUuid,
+            agent.projectUuid,
+        );
 
         // Check if user has access to create messages for this agent's thread
         AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
@@ -9997,6 +10012,7 @@ export class AiAgentService extends BaseService {
         await this.assertDataAppThreadContinuable(
             thread,
             user.organizationUuid,
+            agent.projectUuid,
         );
         AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
         const hasAccess = await this.checkAgentThreadAccess(

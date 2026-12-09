@@ -250,6 +250,7 @@ export class DataAppAnalysisUnavailableError extends ForbiddenError {
         message: string,
         code:
             | 'org_setting_disabled'
+            | 'project_not_enabled'
             | 'copilot_disabled'
             | 'data_apps_disabled'
             | 'unsupported_context'
@@ -410,23 +411,47 @@ export class DataAppAnalysisService extends BaseService {
      * shared across targets. Each failure has its own code so the surface can
      * explain which.
      */
+    private async assertAnalysisEnabled(
+        organizationUuid: string,
+        projectUuid: string,
+        tense: 'is' | 'was',
+    ): Promise<void> {
+        const block =
+            await this.aiOrganizationSettingsService.getDataAppAnalysisBlock(
+                organizationUuid,
+                projectUuid,
+            );
+        switch (block) {
+            case null:
+                return;
+            case 'org_setting_disabled':
+                throw new DataAppAnalysisUnavailableError(
+                    `AI analysis ${tense} turned off for this organization`,
+                    block,
+                );
+            case 'project_not_enabled':
+                throw new DataAppAnalysisUnavailableError(
+                    `AI analysis ${tense} turned off for this project`,
+                    block,
+                );
+            default:
+                assertUnreachable(block, 'Unknown AI analysis block');
+        }
+    }
+
     private async assertRuntimeAiAllowed(
         user: SessionUser,
+        projectUuid: string,
         target: AnalysisTarget = 'app',
     ): Promise<void> {
         if (!user.organizationUuid) {
             throw new ForbiddenError('User must belong to an organization');
         }
-        if (
-            !(await this.aiOrganizationSettingsService.isDataAppRuntimeAiEnabled(
-                user.organizationUuid,
-            ))
-        ) {
-            throw new DataAppAnalysisUnavailableError(
-                'AI analysis is turned off for this organization',
-                'org_setting_disabled',
-            );
-        }
+        await this.assertAnalysisEnabled(
+            user.organizationUuid,
+            projectUuid,
+            'is',
+        );
         if (!(await this.aiAgentService.getIsCopilotEnabled(user))) {
             throw new DataAppAnalysisUnavailableError(
                 'AI is not enabled for this organization',
@@ -456,17 +481,11 @@ export class DataAppAnalysisService extends BaseService {
 
     // The org setting can flip while the model runs: never store or serve
     // a result produced after consent was withdrawn.
-    private async assertStillEnabled(organizationUuid: string): Promise<void> {
-        if (
-            !(await this.aiOrganizationSettingsService.isDataAppRuntimeAiEnabled(
-                organizationUuid,
-            ))
-        ) {
-            throw new DataAppAnalysisUnavailableError(
-                'AI analysis was turned off for this organization',
-                'org_setting_disabled',
-            );
-        }
+    private async assertStillEnabled(
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<void> {
+        await this.assertAnalysisEnabled(organizationUuid, projectUuid, 'was');
     }
 
     private async assertViewer(
@@ -484,7 +503,7 @@ export class DataAppAnalysisService extends BaseService {
         }
         assertRegisteredAccount(account);
         const user = toSessionUser(account);
-        await this.assertRuntimeAiAllowed(user, locator.kind);
+        await this.assertRuntimeAiAllowed(user, projectUuid, locator.kind);
 
         if (locator.kind === 'app') {
             const app = await this.appModel.getApp(
@@ -1208,7 +1227,7 @@ export class DataAppAnalysisService extends BaseService {
             limitations,
             dataAsOf: detection.dataAsOf,
         };
-        await this.assertStillEnabled(user.organizationUuid!);
+        await this.assertStillEnabled(user.organizationUuid!, projectUuid);
 
         const row = await this.dataAppAnalysisModel.create({
             organizationUuid: user.organizationUuid!,
@@ -1454,7 +1473,7 @@ export class DataAppAnalysisService extends BaseService {
             outputTokens: usage.outputTokens,
         });
         const result = { prompt, focus: focusForModel, text };
-        await this.assertStillEnabled(user.organizationUuid!);
+        await this.assertStillEnabled(user.organizationUuid!, projectUuid);
         const row = await this.dataAppAnalysisModel.create({
             organizationUuid: user.organizationUuid!,
             projectUuid,
@@ -2007,7 +2026,10 @@ export class DataAppAnalysisService extends BaseService {
                 });
             if (abortSignal?.aborted) return;
             try {
-                await this.assertStillEnabled(payload.organizationUuid);
+                await this.assertStillEnabled(
+                    payload.organizationUuid,
+                    payload.projectUuid,
+                );
             } catch (e) {
                 // The agent run already persisted the prompt and answer in
                 // the thread; the thread is ours, so withdraw it too.
@@ -2212,7 +2234,10 @@ export class DataAppAnalysisService extends BaseService {
                 });
             if (abortSignal?.aborted) return;
             try {
-                await this.assertStillEnabled(payload.organizationUuid);
+                await this.assertStillEnabled(
+                    payload.organizationUuid,
+                    payload.projectUuid,
+                );
             } catch (e) {
                 // The agent run already persisted the prompt and answer in
                 // the thread; the thread is ours, so withdraw it too.

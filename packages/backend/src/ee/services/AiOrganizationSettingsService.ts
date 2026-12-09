@@ -509,6 +509,7 @@ export class AiOrganizationSettingsService extends BaseService {
                 mcpContentWritesEnabled: true,
                 mcpAgentsEnabled: true,
                 dataAppRuntimeAiEnabled: false,
+                dataAppAnalysisProjectAccess: { mode: 'all' },
                 dataAppContinueInAskAiEnabled: true,
                 dataAppAnalysisLimits: DATA_APP_ANALYSIS_DEFAULT_LIMITS,
                 dataAppAnalysisDefaultInstructions: null,
@@ -577,6 +578,31 @@ export class AiOrganizationSettingsService extends BaseService {
         return this.resolveSettings(user, availability);
     }
 
+    /** Members only learn about selected projects they can already see. */
+    private toViewerProjectAccess(
+        user: SessionUser,
+        organizationUuid: string,
+        access: McpProjectAccess,
+    ): McpProjectAccess {
+        if (access.mode === 'all') return access;
+        const canView = this.createAuditedAbility(user).canBulk(
+            'view',
+            access.projectUuids.map((projectUuid) =>
+                subject('Project', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata: { projectUuid },
+                }),
+            ),
+        );
+        return {
+            mode: 'selected',
+            projectUuids: access.projectUuids.filter(
+                (_, index) => canView[index],
+            ),
+        };
+    }
+
     async getRuntimeSettings(
         user: SessionUser,
     ): Promise<AiOrganizationRuntimeSettings> {
@@ -608,6 +634,7 @@ export class AiOrganizationSettingsService extends BaseService {
                     dataAppModelVisibility,
                 ),
                 dataAppRuntimeAiEnabled: false,
+                dataAppAnalysisProjectAccess: { mode: 'all' },
                 dataAppContinueInAskAiEnabled: true,
                 dataAppAnalysisTextMaxChars:
                     DATA_APP_ANALYSIS_TEXT_MAX_CHARS_DEFAULT,
@@ -633,6 +660,11 @@ export class AiOrganizationSettingsService extends BaseService {
                 settings.dataAppModelVisibility,
             ),
             dataAppRuntimeAiEnabled: settings.dataAppRuntimeAiEnabled ?? false,
+            dataAppAnalysisProjectAccess: this.toViewerProjectAccess(
+                user,
+                organizationUuid,
+                settings.dataAppAnalysisProjectAccess ?? { mode: 'all' },
+            ),
             dataAppContinueInAskAiEnabled:
                 settings.dataAppContinueInAskAiEnabled ?? true,
             dataAppAnalysisTextMaxChars: resolveDataAppAnalysisTextMaxChars(
@@ -651,15 +683,21 @@ export class AiOrganizationSettingsService extends BaseService {
         return settings?.mcpAgentsEnabled ?? true;
     }
 
-    /** Customer consent gate for any AI call made on behalf of a running data app. */
-    async isDataAppRuntimeAiEnabled(
+    /**
+     * Customer consent gate for any AI analysis call: why it cannot run in
+     * this project, or null when it can.
+     */
+    async getDataAppAnalysisBlock(
         organizationUuid: string,
-    ): Promise<boolean> {
-        const settings =
-            await this.aiOrganizationSettingsModel.findByOrganizationUuid(
+        projectUuid: string,
+    ): Promise<'org_setting_disabled' | 'project_not_enabled' | null> {
+        const consent =
+            await this.aiOrganizationSettingsModel.findDataAppAnalysisConsent(
                 organizationUuid,
+                projectUuid,
             );
-        return settings?.dataAppRuntimeAiEnabled ?? false;
+        if (!consent?.enabled) return 'org_setting_disabled';
+        return consent.projectAllowed ? null : 'project_not_enabled';
     }
 
     /** Whether viewers may carry a data-app investigation on in Ask AI. */
@@ -777,6 +815,37 @@ export class AiOrganizationSettingsService extends BaseService {
         return settings?.threadRetentionHours ?? null;
     }
 
+    /** Dedupes a project allow-list and rejects projects outside the org. */
+    private async normalizeProjectAccess(
+        organizationUuid: string,
+        access: McpProjectAccess | undefined,
+        invalidSelectionMessage: string,
+    ): Promise<McpProjectAccess | undefined> {
+        if (access === undefined) return undefined;
+        switch (access.mode) {
+            case 'all':
+                return { mode: 'all' };
+            case 'selected': {
+                const projectUuids = [...new Set(access.projectUuids)].sort();
+                const projects =
+                    await this.projectModel.getAllByOrganizationUuid(
+                        organizationUuid,
+                    );
+                const organizationProjects = new Set(
+                    projects.map((project) => project.projectUuid),
+                );
+                if (
+                    projectUuids.some((uuid) => !organizationProjects.has(uuid))
+                ) {
+                    throw new ParameterError(invalidSelectionMessage);
+                }
+                return { mode: 'selected', projectUuids };
+            }
+            default:
+                return assertUnreachable(access, 'Unknown project access mode');
+        }
+    }
+
     async upsertSettings(
         account: RegisteredAccount,
         aiSettingsUpdate: UpdateAiOrganizationSettings,
@@ -796,42 +865,16 @@ export class AiOrganizationSettingsService extends BaseService {
 
         await this.checkAiSettingsAccess(user, organizationUuid);
 
-        let { mcpProjectAccess } = aiSettingsUpdate;
-        if (mcpProjectAccess !== undefined) {
-            switch (mcpProjectAccess.mode) {
-                case 'all':
-                    mcpProjectAccess = { mode: 'all' };
-                    break;
-                case 'selected': {
-                    const projectUuids = [
-                        ...new Set(mcpProjectAccess.projectUuids),
-                    ].sort();
-                    const projects =
-                        await this.projectModel.getAllByOrganizationUuid(
-                            organizationUuid,
-                        );
-                    const organizationProjects = new Set(
-                        projects.map((project) => project.projectUuid),
-                    );
-                    if (
-                        projectUuids.some(
-                            (uuid) => !organizationProjects.has(uuid),
-                        )
-                    ) {
-                        throw new ParameterError(
-                            'Invalid MCP project selection',
-                        );
-                    }
-                    mcpProjectAccess = { mode: 'selected', projectUuids };
-                    break;
-                }
-                default:
-                    assertUnreachable(
-                        mcpProjectAccess,
-                        'Unknown MCP project access mode',
-                    );
-            }
-        }
+        const mcpProjectAccess = await this.normalizeProjectAccess(
+            organizationUuid,
+            aiSettingsUpdate.mcpProjectAccess,
+            'Invalid MCP project selection',
+        );
+        const dataAppAnalysisProjectAccess = await this.normalizeProjectAccess(
+            organizationUuid,
+            aiSettingsUpdate.dataAppAnalysisProjectAccess,
+            'Invalid AI analysis project selection',
+        );
 
         if (
             aiSettingsUpdate.mcpProjectAccess !== undefined ||
@@ -1110,6 +1153,9 @@ export class AiOrganizationSettingsService extends BaseService {
         const update = {
             ...aiSettingsUpdate,
             ...(mcpProjectAccess !== undefined ? { mcpProjectAccess } : {}),
+            ...(dataAppAnalysisProjectAccess !== undefined
+                ? { dataAppAnalysisProjectAccess }
+                : {}),
             ...(dataAppAnalysisLimits !== undefined
                 ? { dataAppAnalysisLimits }
                 : {}),
@@ -1129,7 +1175,8 @@ export class AiOrganizationSettingsService extends BaseService {
         );
         if (
             update.mcpEnabled !== undefined ||
-            update.mcpProjectAccess !== undefined
+            update.mcpProjectAccess !== undefined ||
+            update.dataAppAnalysisProjectAccess !== undefined
         ) {
             try {
                 logAuditEvent(
@@ -1149,6 +1196,13 @@ export class AiOrganizationSettingsService extends BaseService {
                                               settings.mcpProjectAccess,
                                       }
                                     : {}),
+                                ...(update.dataAppAnalysisProjectAccess !==
+                                undefined
+                                    ? {
+                                          dataAppAnalysisProjectAccess:
+                                              settings.dataAppAnalysisProjectAccess,
+                                      }
+                                    : {}),
                             },
                         },
                         {
@@ -1160,7 +1214,7 @@ export class AiOrganizationSettingsService extends BaseService {
                     ),
                 );
             } catch (error) {
-                this.logger.warn('Failed to log MCP settings audit event', {
+                this.logger.warn('Failed to log AI settings audit event', {
                     error: getErrorMessage(error),
                     organizationUuid,
                 });

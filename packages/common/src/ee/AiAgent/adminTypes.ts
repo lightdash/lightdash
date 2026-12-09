@@ -565,6 +565,12 @@ export type McpProjectAccess =
     | { mode: 'all' }
     | { mode: 'selected'; projectUuids: string[] };
 
+export const isProjectInAccessPolicy = (
+    policy: McpProjectAccess,
+    projectUuid: string,
+): boolean =>
+    policy.mode === 'all' || policy.projectUuids.includes(projectUuid);
+
 export type AiOrganizationSettings = {
     organizationUuid: string;
     aiAgentsVisible: boolean;
@@ -582,6 +588,8 @@ export type AiOrganizationSettings = {
     // predates dashboard analysis.
     // Optional to keep the response schema backwards-compatible for old clients.
     dataAppRuntimeAiEnabled?: boolean;
+    // Projects AI analysis runs in; optional for old clients, defaults to all.
+    dataAppAnalysisProjectAccess?: McpProjectAccess;
     // Whether viewers may carry a data-app investigation on in Ask AI.
     dataAppContinueInAskAiEnabled?: boolean;
     // Per-run ceilings and daily caps for AI analysis in data apps.
@@ -625,6 +633,7 @@ export type UpdateAiOrganizationSettings = {
     mcpContentWritesEnabled?: boolean;
     mcpAgentsEnabled?: boolean;
     dataAppRuntimeAiEnabled?: boolean;
+    dataAppAnalysisProjectAccess?: McpProjectAccess;
     dataAppContinueInAskAiEnabled?: boolean;
     dataAppAnalysisLimits?: DataAppAnalysisLimits;
     dataAppAnalysisDefaultInstructions?: string | null;
@@ -656,6 +665,8 @@ export type AiOrganizationRuntimeSettings = {
     visibleDataAppModels: DataAppClaudeModel[];
     // Whether data apps may call AI at runtime; optional for old clients.
     dataAppRuntimeAiEnabled?: boolean;
+    // Projects AI analysis runs in; optional for old clients, defaults to all.
+    dataAppAnalysisProjectAccess?: McpProjectAccess;
     // Whether viewers may continue a data-app investigation in Ask AI.
     dataAppContinueInAskAiEnabled?: boolean;
     // Effective cap on prompts and analysis instructions for this org.

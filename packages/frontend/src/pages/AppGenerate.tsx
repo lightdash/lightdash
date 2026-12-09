@@ -1144,7 +1144,7 @@ const AppGenerate: FC = () => {
     // viewer page, pushed into the preview so an app using useInsights() can
     // be exercised while it's being built. The launcher is hidden on this
     // route, so "Continue in Ask AI" opens the thread page in a new tab.
-    const analysisAvailability = useDataAppAnalysisAvailability();
+    const analysisAvailability = useDataAppAnalysisAvailability(projectUuid);
     const openAnalysisThread = useCallback(
         ({
             threadUuid,
