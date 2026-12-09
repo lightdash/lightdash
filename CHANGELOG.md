@@ -1,3 +1,10 @@
+## [3.553.2](https://github.com/lightdash/lightdash/compare/3.553.1...3.553.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **backend:** each capture attempt gets its own short-lived session ([#34442](https://github.com/lightdash/lightdash/issues/34442)) ([d1a2556](https://github.com/lightdash/lightdash/commit/d1a2556d163f2a124426992f17e55ebe3ced4b49))
+
 ## [3.553.1](https://github.com/lightdash/lightdash/compare/3.553.0...3.553.1) (2026-12-09)
 
 
