@@ -382,14 +382,14 @@ export class AiAgentReviewClassifierService extends BaseService {
             if (cached) return cached;
             const scoped = this.aiAgentModel
                 .findProviderCredentialUuid(agentUuid)
-                .then((agentCredentialUuid) =>
-                    agentCredentialUuid
-                        ? undefined
-                        : this.orgAiCopilotConfigResolver.getDecisionClient(
-                              args.organizationUuid,
-                              projectUuid,
-                          ),
-                )
+                .then((agentCredentialUuid) => {
+                    if (agentCredentialUuid) return undefined;
+                    if (projectUuid === args.projectUuid) return decisions;
+                    return this.orgAiCopilotConfigResolver.getDecisionClient(
+                        args.organizationUuid,
+                        projectUuid,
+                    );
+                })
                 .catch((error) => {
                     // One unreadable credential must not stop the rest of the batch.
                     Logger.warn(
