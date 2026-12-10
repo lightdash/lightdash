@@ -2258,9 +2258,6 @@ export class AiAgentService extends BaseService {
         }
     }
 
-    // A pinned thread may live in another project (e.g. verifying a fix in a
-    // preview environment against the original conversation), so access is
-    // checked against the source thread's own agent.
     // Reading a conversation sends it to the reading agent's AI provider.
     private async assertSameAiCredential(
         source: AiCredentialScope,
@@ -2283,7 +2280,7 @@ export class AiAgentService extends BaseService {
         );
         if (sourceCredential !== readerCredential) {
             throw new ForbiddenError(
-                'This conversation runs on a different AI provider credential than this agent, so it cannot be used as context here',
+                'This agent cannot use the conversation as context because they use different AI provider credentials.',
             );
         }
     }
@@ -2321,6 +2318,9 @@ export class AiAgentService extends BaseService {
         };
     }
 
+    // A pinned thread may live in another project (e.g. verifying a fix in a
+    // preview environment against the original conversation), so access is
+    // checked against the source thread's own agent.
     public async validateThreadContextAccess(
         user: SessionUser,
         item: { threadUuid: string },

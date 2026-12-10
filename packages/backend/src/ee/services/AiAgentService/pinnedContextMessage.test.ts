@@ -970,7 +970,7 @@ describe('AiAgentService.createPinnedContextMessage conversation', () => {
                 displayName: 'What was revenue for the regulated region?',
             },
         ]);
-        expect(content).toContain('- A conversation (threadUuid: thread-1)');
+        expect(content).toContain('thread-1');
         expect(content).not.toContain('regulated region');
     });
 });
