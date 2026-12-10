@@ -135,6 +135,7 @@ const userModel = {
     hasUsers: vi.fn<UserModel['hasUsers']>(async () => false),
     updateUser: vi.fn(async () => sessionUser),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
+    endSessions: vi.fn<UserModel['endSessions']>(async () => undefined),
     setPasswordAndEndSessions: vi.fn<UserModel['setPasswordAndEndSessions']>(
         async () => undefined,
     ),
@@ -2644,6 +2645,48 @@ describe('UserService', () => {
                     }),
                 }),
             );
+        });
+    });
+
+    describe('signOutEverywhere', () => {
+        test('ends the sessions of the user and records it with the request context', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutEverywhere(sessionUser, {
+                ip: '203.0.113.7',
+                userAgent: 'test-agent',
+            });
+
+            expect(userModel.endSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+            );
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
+        });
+
+        test('records nothing when ending the sessions fails', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.endSessions.mockRejectedValueOnce(
+                new Error('database unavailable'),
+            );
+            auditLogSpy.mockClear();
+
+            await expect(
+                service.signOutEverywhere(sessionUser),
+            ).rejects.toThrow('database unavailable');
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
         });
     });
 

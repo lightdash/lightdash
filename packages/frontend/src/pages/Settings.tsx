@@ -85,6 +85,7 @@ import ProfilePanel from '../components/UserSettings/ProfilePanel';
 import ProjectManagementPanel from '../components/UserSettings/ProjectManagementPanel';
 import UserScheduledDeliveriesPanel from '../components/UserSettings/ScheduledDeliveriesPanel';
 import SessionMaxLifetimePanel from '../components/UserSettings/SessionMaxLifetimePanel';
+import { SignOutEverywherePanel } from '../components/UserSettings/SignOutEverywherePanel';
 import SlackSettingsPanel from '../components/UserSettings/SlackSettingsPanel';
 import SocialLoginsPanel from '../components/UserSettings/SocialLoginsPanel';
 import SupportImpersonationPanel from '../components/UserSettings/SupportImpersonationPanel';
@@ -263,6 +264,17 @@ const Settings: FC = () => {
                             <ProfilePanel />
                         </SettingsGridCard>
                         {health?.hasGithub && <GithubUserSettingsPanel />}
+                        <SettingsGridCard>
+                            <Box>
+                                <Title order={5}>Sessions</Title>
+                                <Text c="dimmed" fz="xs">
+                                    Sign out of every browser and device,
+                                    including this one. Use this if you think
+                                    someone else has access to your account.
+                                </Text>
+                            </Box>
+                            <SignOutEverywherePanel />
+                        </SettingsGridCard>
                         <SettingsGridCard>
                             <Box>
                                 <Title order={5}>Danger zone</Title>

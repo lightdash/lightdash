@@ -2010,6 +2010,34 @@ export class UserModel {
         return user?.session_version;
     }
 
+    // The version outlives the rows: a late save can write a session row
+    // back, but not with the new version.
+    private static async endSessionsInTransaction(
+        trx: Knex.Transaction,
+        userUuid: string,
+    ): Promise<number> {
+        const [user] = await trx(UserTableName)
+            .where('user_uuid', userUuid)
+            .increment('session_version', 1)
+            .returning('user_id');
+        if (!user) {
+            throw new NotFoundError(`Cannot find user with uuid ${userUuid}`);
+        }
+        await trx(SessionTableName)
+            .whereRaw(`sess @> ?::jsonb`, [
+                JSON.stringify({ passport: { user: { id: userUuid } } }),
+            ])
+            .delete();
+        return user.user_id;
+    }
+
+    async endSessions(userUuid: string): Promise<void> {
+        await this.database.transaction((trx) =>
+            UserModel.endSessionsInTransaction(trx, userUuid),
+        );
+        this.invalidateSessionUserCache(userUuid);
+    }
+
     // One transaction: a failed step must not leave the new password in
     // place while the old sessions and reset links still work.
     async setPasswordAndEndSessions(
@@ -2024,31 +2052,19 @@ export class UserModel {
             await bcrypt.genSalt(),
         );
         await this.database.transaction(async (trx) => {
-            // The version outlives the rows: a late save can write a
-            // session row back, but not with the new version.
-            const [user] = await trx(UserTableName)
-                .where('user_uuid', userUuid)
-                .increment('session_version', 1)
-                .returning('user_id');
-            if (!user) {
-                throw new NotFoundError(
-                    `Cannot find user with uuid ${userUuid}`,
-                );
-            }
+            const userId = await UserModel.endSessionsInTransaction(
+                trx,
+                userUuid,
+            );
             await trx(PasswordLoginTableName)
-                .insert({ user_id: user.user_id, password_hash: passwordHash })
+                .insert({ user_id: userId, password_hash: passwordHash })
                 .onConflict('user_id')
                 .merge();
-            await trx(SessionTableName)
-                .whereRaw(`sess @> ?::jsonb`, [
-                    JSON.stringify({ passport: { user: { id: userUuid } } }),
-                ])
-                .delete();
             await trx(PasswordResetTableName)
                 .whereIn(
                     'email_id',
                     trx(EmailTableName)
-                        .where('user_id', user.user_id)
+                        .where('user_id', userId)
                         .select('email_id'),
                 )
                 .delete();

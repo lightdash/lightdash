@@ -268,7 +268,8 @@ const emitAuthAuditEvent = ({
         | 'impersonation_stop'
         | 'leave_organization'
         | 'password_reset'
-        | 'password_change';
+        | 'password_change'
+        | 'sign_out_everywhere';
     resourceType:
         | 'Session'
         | 'PersonalAccessToken'
@@ -1964,6 +1965,21 @@ export class UserService extends BaseService {
         this.analytics.track({
             userId: user.userUuid,
             event: 'password.updated',
+        });
+    }
+
+    async signOutEverywhere(
+        user: SessionUser,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        await this.userModel.endSessions(user.userUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            context,
         });
     }
 

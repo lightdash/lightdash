@@ -165,3 +165,33 @@ describe('UserModel.setPasswordAndEndSessions', () => {
         );
     });
 });
+
+describe('UserModel.endSessions', () => {
+    it('ends the sessions of that user only and keeps the password and reset links', async () => {
+        const user = await createUserWithResetLink();
+        const other = await createUserWithResetLink();
+        const sid = await insertSession(user.userUuid, 0);
+        const otherSid = await insertSession(other.userUuid, 0);
+
+        await userModel.endSessions(user.userUuid);
+
+        const sids = await sessionSids();
+        expect(sids).not.toContain(sid);
+        expect(sids).toContain(otherSid);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+        await expect(userModel.getSessionVersion(other.userUuid)).resolves.toBe(
+            0,
+        );
+        await expect(
+            database(PasswordResetTableName)
+                .innerJoin(
+                    EmailTableName,
+                    `${EmailTableName}.email_id`,
+                    `${PasswordResetTableName}.email_id`,
+                )
+                .where(`${EmailTableName}.user_id`, user.userId),
+        ).resolves.toHaveLength(1);
+    });
+});

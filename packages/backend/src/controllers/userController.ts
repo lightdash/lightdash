@@ -508,6 +508,49 @@ export class UserController extends BaseController {
     }
 
     /**
+     * Sign the current user out of every browser and device, including this
+     * one. Personal access tokens keep working.
+     * @summary Sign out everywhere
+     * @param req express request
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+    ])
+    @Post('/me/sign-out-everywhere')
+    @OperationId('SignOutEverywhere')
+    async signOutEverywhere(
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutEverywhere(toSessionUser(req.account), {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+
+        // The sessions have ended above, so a failure here must not hide that
+        await new Promise<void>((resolve) => {
+            req.session.destroy((err) => {
+                if (err) {
+                    Logger.error(
+                        'Failed to destroy session after signing out everywhere',
+                        { error: err },
+                    );
+                }
+                resolve();
+            });
+        });
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
      * Delete user
      * @summary Delete user
      * @param req express request
