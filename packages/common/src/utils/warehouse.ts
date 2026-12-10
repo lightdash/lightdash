@@ -144,7 +144,7 @@ export const getFieldQuoteChar = (
 export const quoteFieldReference = (
     reference: string,
     fieldQuoteChar: string,
-    adapterType?: SupportedDbtAdapter,
+    adapterType?: SupportedDbtAdapter | WarehouseTypes,
 ): string => {
     if (
         fieldQuoteChar === '`' &&
