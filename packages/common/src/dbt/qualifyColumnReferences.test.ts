@@ -83,6 +83,10 @@ describe('qualifyColumnReferences', () => {
         ['$$amount$$ || status', 'a dollar-quoted string'],
         ["'''amount''' || status", 'a triple-quoted string'],
         ['amount # status', 'a hash'],
+        [
+            "amount > 0 // don't\n AND 'status is paid' // isn't\n",
+            'a double-slash comment',
+        ],
         ['{{ amount }}', 'template residue'],
     ])('returns the expr unchanged for %s (%s)', (expr) => {
         expect(qualify(expr)).toBe(expr);

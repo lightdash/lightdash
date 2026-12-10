@@ -200,7 +200,7 @@ const tokenize = (sql: string): Token[] | null => {
                 // Dollar-quoted string ($$ … $$ or $tag$ … $tag$).
                 return null;
             }
-        } else if (char === '#') {
+        } else if (char === '#' || (char === '/' && next === '/')) {
             // A comment in some dialects, an operator in others.
             return null;
         } else if (char === '{') {
