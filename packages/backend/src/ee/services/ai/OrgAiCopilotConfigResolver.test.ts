@@ -559,6 +559,35 @@ describe('OrgAiCopilotConfigResolver', () => {
             expect(result.providers.bedrock?.region).toBe('ap-northeast-1');
         });
 
+        it.each([
+            ['the credential that serves the prompt', true, 'cred-tokyo'],
+            ['no credential while custom providers are off', false, null],
+        ])('reports %s', async (_case, customProvidersEnabled, expected) => {
+            const { credentialUuid } = await makeResolver({
+                orgKeys: null,
+                defaultCredential: credential(),
+                customProvidersEnabled,
+            }).getCopilotConfigWithCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-jp',
+                credentialUuid: null,
+            });
+
+            expect(credentialUuid).toBe(expected);
+        });
+
+        it('reports no credential for an organization on legacy keys only', async () => {
+            const { credentialUuid } = await makeResolver(
+                {},
+            ).getCopilotConfigWithCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-jp',
+                credentialUuid: null,
+            });
+
+            expect(credentialUuid).toBeNull();
+        });
+
         // The whole point of migrating to credentials: the old single-blob
         // region must stop being used once a credential is the default.
         it('wins over a legacy Bedrock blob', async () => {

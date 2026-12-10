@@ -110,6 +110,10 @@ const buildService = () => {
             getCopilotConfig: vi.fn().mockResolvedValue({
                 defaultProvider: 'openai',
             }),
+            getCopilotConfigWithCredential: vi.fn().mockResolvedValue({
+                config: { defaultProvider: 'openai' },
+                credentialUuid: null,
+            }),
         },
         projectModel: {
             get: vi.fn().mockResolvedValue({

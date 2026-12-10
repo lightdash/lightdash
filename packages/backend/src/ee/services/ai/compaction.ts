@@ -188,7 +188,8 @@ export class Compaction {
                 }`;
             }
             case 'thread':
-                return `conversation ${item.displayName ?? item.threadUuid} (${item.threadUuid})`;
+                // Unnamed: an untitled conversation's name is its first prompt.
+                return `conversation ${item.threadUuid}`;
             // Spell out the repo-filesystem mount path so the agent reads the
             // exact file/repo with exploreRepo and never confuses a file path
             // with an `owner/repo` repository.

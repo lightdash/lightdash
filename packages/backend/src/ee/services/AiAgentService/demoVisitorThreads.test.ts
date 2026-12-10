@@ -288,15 +288,73 @@ describe('AI agent threads in demo mode', () => {
             const { service } = buildService(LightdashMode.DEMO);
 
             await expect(
-                service.validateThreadContextAccess(visitor(VISITOR_B_KEY), {
-                    threadUuid: THREAD_UUID,
-                }),
+                service.validateThreadContextAccess(
+                    visitor(VISITOR_B_KEY),
+                    { threadUuid: THREAD_UUID },
+                    agent,
+                ),
             ).rejects.toBeInstanceOf(AiAgentNotFoundError);
             await expect(
-                service.validateThreadContextAccess(visitor(VISITOR_A_KEY), {
-                    threadUuid: THREAD_UUID,
-                }),
+                service.validateThreadContextAccess(
+                    visitor(VISITOR_A_KEY),
+                    { threadUuid: THREAD_UUID },
+                    agent,
+                ),
             ).resolves.toBeUndefined();
+        });
+
+        it.each([
+            ['a different AI credential', 'other-credential', false],
+            ['the same AI credential', 'credential', true],
+            ['no stored credential', null, false],
+        ])(
+            'attaching a thread to an agent in another project on %s',
+            async (_case, readerCredential, allowed) => {
+                const { service } = buildService(LightdashMode.DEMO);
+                const reader = { ...agent, projectUuid: 'other-project' };
+                Object.assign(service, {
+                    orgAiCopilotConfigResolver: {
+                        getCopilotConfigWithCredential: async (scope: {
+                            projectUuid: string;
+                        }) => ({
+                            credentialUuid:
+                                scope.projectUuid === reader.projectUuid
+                                    ? readerCredential
+                                    : 'credential',
+                        }),
+                    },
+                });
+
+                const attach = service.validateThreadContextAccess(
+                    visitor(VISITOR_A_KEY),
+                    { threadUuid: THREAD_UUID },
+                    reader,
+                );
+                await (allowed
+                    ? expect(attach).resolves.toBeUndefined()
+                    : expect(attach).rejects.toBeInstanceOf(ForbiddenError));
+            },
+        );
+
+        it('judges a thread by the project it ran in after its agent moved', async () => {
+            const { service, aiAgentModel } = buildService(LightdashMode.DEMO);
+            const moved = { ...agent, projectUuid: 'other-project' };
+            aiAgentModel.getAgent.mockResolvedValue(moved);
+            Object.assign(service, {
+                orgAiCopilotConfigResolver: {
+                    getCopilotConfigWithCredential: async (scope: {
+                        projectUuid: string;
+                    }) => ({ credentialUuid: scope.projectUuid }),
+                },
+            });
+
+            await expect(
+                service.validateThreadContextAccess(
+                    visitor(VISITOR_A_KEY),
+                    { threadUuid: THREAD_UUID },
+                    moved,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
         });
 
         it('refuses suggestions for another visitor thread before reading its messages', async () => {

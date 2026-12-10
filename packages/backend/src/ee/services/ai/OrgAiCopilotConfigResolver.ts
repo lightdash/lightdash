@@ -305,7 +305,7 @@ export class OrgAiCopilotConfigResolver {
      * answer — the alternative is silently processing data somewhere it is not
      * allowed. This is why the model distinguishes `none` from `unreadable`.
      */
-    private async resolveOrgProviderKeys(
+    private async resolveOrgProviderSelection(
         organizationUuid: string,
         // Named rather than positional: `projectUuid` is a nullable string and
         // `onUnreadable` a string union, so a positional mix-up between them
@@ -335,7 +335,10 @@ export class OrgAiCopilotConfigResolver {
              */
             onUnreadable?: 'fail-closed' | 'tolerate-unreadable';
         },
-    ): Promise<AiOrgProviderApiKeys | null> {
+    ): Promise<{
+        keys: AiOrgProviderApiKeys | null;
+        credentialUuid: string | null;
+    }> {
         // `pin` records that the credential was deliberately selected (an
         // agent or project pin) rather than inherited from the organization
         // default — pins fail closed where the default may degrade.
@@ -386,7 +389,7 @@ export class OrgAiCopilotConfigResolver {
                     'The AI provider credential pinned to this agent no longer exists. Repoint the agent in its settings; AI features are unavailable until then.',
                 );
             }
-            return legacyKeys;
+            return { keys: legacyKeys, credentialUuid: null };
         }
 
         if (resolution.status === 'unreadable') {
@@ -395,7 +398,7 @@ export class OrgAiCopilotConfigResolver {
                     `The AI provider credential "${resolution.label}" cannot be read with the current encryption secret. Replace its API key in organization settings; AI features are unavailable until then.`,
                 );
             }
-            return legacyKeys;
+            return { keys: legacyKeys, credentialUuid: null };
         }
         const keys =
             resolution.status === 'none'
@@ -413,7 +416,7 @@ export class OrgAiCopilotConfigResolver {
         // reroute.
         if (pin && resolution.status === 'ok') {
             if (await this.isCustomProvidersEnabled(organizationUuid)) {
-                return keys;
+                return { keys, credentialUuid: resolution.credential.uuid };
             }
             if (onUnreadable === 'fail-closed') {
                 throw new MissingConfigError(
@@ -422,12 +425,38 @@ export class OrgAiCopilotConfigResolver {
                         : 'This project is pinned to an AI provider credential, but custom AI providers are not enabled for this organization. Enable them or clear the pin in the project settings; AI features are unavailable for this project until then.',
                 );
             }
-            return this.withCustomProvidersIfEnabled(
-                organizationUuid,
-                legacyKeys,
-            );
+            return {
+                keys: await this.withCustomProvidersIfEnabled(
+                    organizationUuid,
+                    legacyKeys,
+                ),
+                credentialUuid: null,
+            };
         }
-        return this.withCustomProvidersIfEnabled(organizationUuid, keys);
+        const enabledKeys = await this.withCustomProvidersIfEnabled(
+            organizationUuid,
+            keys,
+        );
+        return {
+            keys: enabledKeys,
+            credentialUuid:
+                enabledKeys && resolution.status === 'ok'
+                    ? resolution.credential.uuid
+                    : null,
+        };
+    }
+
+    private async resolveOrgProviderKeys(
+        organizationUuid: string,
+        scope: Parameters<
+            OrgAiCopilotConfigResolver['resolveOrgProviderSelection']
+        >[1],
+    ): Promise<AiOrgProviderApiKeys | null> {
+        const { keys } = await this.resolveOrgProviderSelection(
+            organizationUuid,
+            scope,
+        );
+        return keys;
     }
 
     private async isCustomProvidersEnabled(
@@ -452,20 +481,34 @@ export class OrgAiCopilotConfigResolver {
             : null;
     }
 
-    async getCopilotConfig({
+    async getCopilotConfig(
+        scope: AiConfigScope,
+    ): Promise<ResolvedCopilotConfig> {
+        return (await this.getCopilotConfigWithCredential(scope)).config;
+    }
+
+    /** The config a prompt runs on, with the uuid of the stored credential serving it, or null. */
+    async getCopilotConfigWithCredential({
         organizationUuid,
         projectUuid,
         credentialUuid,
-    }: AiConfigScope): Promise<ResolvedCopilotConfig> {
+    }: AiConfigScope): Promise<{
+        config: ResolvedCopilotConfig;
+        credentialUuid: string | null;
+    }> {
         const base = this.lightdashConfig.ai.copilot;
         const managed: ResolvedCopilotConfig = { ...base, byoProviders: [] };
-        if (!organizationUuid) return managed;
-        const orgKeys = await this.resolveOrgProviderKeys(organizationUuid, {
-            projectUuid,
-            credentialUuid,
-        });
-        if (!orgKeys) return managed;
-        return overlayOrgProviderApiKeys(base, orgKeys);
+        if (!organizationUuid) return { config: managed, credentialUuid: null };
+        const selection = await this.resolveOrgProviderSelection(
+            organizationUuid,
+            { projectUuid, credentialUuid },
+        );
+        return {
+            config: selection.keys
+                ? overlayOrgProviderApiKeys(base, selection.keys)
+                : managed,
+            credentialUuid: selection.credentialUuid,
+        };
     }
 
     /**

@@ -816,6 +816,11 @@ import {
 } from './usageAttribution';
 import { getWritebackConnectionSupport } from './writebackConnection';
 
+type AiCredentialScope = Pick<
+    AiAgent,
+    'organizationUuid' | 'projectUuid' | 'providerCredentialUuid'
+>;
+
 /** Checks a Slack answer may read a query's results before they are shown. */
 type SlackResultAuthorizer = (args: {
     queryUuid: string;
@@ -1912,7 +1917,7 @@ export class AiAgentService extends BaseService {
                             'Pinned conversations are not available in embedded AI',
                         );
                     }
-                    await this.validateThreadContextAccess(user, item);
+                    await this.validateThreadContextAccess(user, item, agent);
                     return;
                 }
 
@@ -2074,9 +2079,11 @@ export class AiAgentService extends BaseService {
                     ) {
                         throw new NotFoundError('Pipeline node not found');
                     }
-                    await this.validateThreadContextAccess(user, {
-                        threadUuid: artifact.threadUuid,
-                    });
+                    await this.validateThreadContextAccess(
+                        user,
+                        { threadUuid: artifact.threadUuid },
+                        agent,
+                    );
                     return;
                 }
 
@@ -2251,42 +2258,117 @@ export class AiAgentService extends BaseService {
         }
     }
 
+    // The stored credential a prompt in this scope runs on, or null for none.
+    private async findPromptCredentialUuid(
+        scope: AiCredentialScope,
+    ): Promise<string | null> {
+        const { credentialUuid } =
+            await this.orgAiCopilotConfigResolver.getCopilotConfigWithCredential(
+                {
+                    organizationUuid: scope.organizationUuid,
+                    projectUuid: scope.projectUuid,
+                    credentialUuid: scope.providerCredentialUuid,
+                },
+            );
+        return credentialUuid;
+    }
+
+    // Reading a conversation sends it to the reader's AI provider.
+    private async assertConversationOnCredential(
+        source: AiCredentialScope,
+        readerCredentialUuid: string | null,
+    ): Promise<void> {
+        if (
+            (await this.findPromptCredentialUuid(source)) !==
+            readerCredentialUuid
+        ) {
+            throw new ForbiddenError(
+                'This agent cannot use the conversation as context because they use different AI provider credentials.',
+            );
+        }
+    }
+
+    // A conversation belongs to the project it ran in, wherever its agent is now.
+    private async getThreadContextSource(
+        organizationUuid: string,
+        threadUuid: string,
+    ): Promise<{
+        agent: AiAgent;
+        ownerUserUuid: string | null;
+        credentialScope: AiCredentialScope;
+    }> {
+        const ownership = await this.aiAgentModel.findThreadOwnership({
+            organizationUuid,
+            threadUuid,
+        });
+        const agent = ownership?.agentUuid
+            ? await this.aiAgentModel.getAgent({
+                  organizationUuid,
+                  agentUuid: ownership.agentUuid,
+              })
+            : undefined;
+        if (!ownership || !agent) {
+            throw new NotFoundError(`Thread not found: ${threadUuid}`);
+        }
+        return {
+            agent,
+            ownerUserUuid: ownership.ownerUserUuid,
+            credentialScope: {
+                organizationUuid,
+                projectUuid: ownership.projectUuid,
+                providerCredentialUuid: agent.providerCredentialUuid,
+            },
+        };
+    }
+
     // A pinned thread may live in another project (e.g. verifying a fix in a
     // preview environment against the original conversation), so access is
     // checked against the source thread's own agent.
-    public async validateThreadContextAccess(
+    private async getAccessibleThreadContextSource(
         user: SessionUser,
-        item: { threadUuid: string },
-    ): Promise<void> {
+        threadUuid: string,
+    ): Promise<AiCredentialScope> {
         const { organizationUuid } = user;
         if (!organizationUuid) {
             throw new ForbiddenError('Organization not found');
         }
-        const ownership = await this.aiAgentModel.findThreadOwnership({
+        const source = await this.getThreadContextSource(
             organizationUuid,
-            threadUuid: item.threadUuid,
-        });
-        if (!ownership || !ownership.agentUuid) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
-        const threadAgent = await this.aiAgentModel.getAgent({
-            organizationUuid,
-            agentUuid: ownership.agentUuid,
-        });
-        if (!threadAgent) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
+            threadUuid,
+        );
         const hasAccess = await this.checkAgentThreadAccess(
             user,
-            threadAgent,
-            ownership.ownerUserUuid ?? '',
-            item.threadUuid,
+            source.agent,
+            source.ownerUserUuid ?? '',
+            threadUuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
-                'Insufficient permissions to attach this conversation as context',
+                'Insufficient permissions to use this conversation as context',
             );
         }
+        return source.credentialScope;
+    }
+
+    public async validateThreadContextAccess(
+        user: SessionUser,
+        item: { threadUuid: string },
+        reader: AiCredentialScope,
+    ): Promise<void> {
+        const source = await this.getAccessibleThreadContextSource(
+            user,
+            item.threadUuid,
+        );
+        if (
+            source.projectUuid === reader.projectUuid &&
+            source.providerCredentialUuid === reader.providerCredentialUuid
+        ) {
+            return;
+        }
+        await this.assertConversationOnCredential(
+            source,
+            await this.findPromptCredentialUuid(reader),
+        );
     }
 
     constructor(dependencies: AiAgentServiceDependencies) {
@@ -13305,8 +13387,8 @@ export class AiAgentService extends BaseService {
                         : headline;
                 }
                 case 'thread': {
-                    const name = item.displayName ?? '(name unavailable)';
-                    return `- Conversation "${name}" (threadUuid: ${item.threadUuid}${
+                    // Unnamed: an untitled conversation's name is its first prompt.
+                    return `- A conversation (threadUuid: ${item.threadUuid}${
                         item.promptUuid
                             ? `, the referenced turn is promptUuid: ${item.promptUuid}`
                             : ''
@@ -18383,12 +18465,19 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     })),
                     source: 'custom' as const,
                 }));
-                const copilotConfig =
-                    await this.orgAiCopilotConfigResolver.getCopilotConfig({
-                        organizationUuid: promptProject.organizationUuid,
-                        projectUuid: prompt.projectUuid,
-                        credentialUuid: agentSettings.providerCredentialUuid,
-                    });
+                // The credential comes from the same resolution as the model, so the two cannot disagree.
+                const {
+                    config: copilotConfig,
+                    credentialUuid: turnCredentialUuid,
+                } =
+                    await this.orgAiCopilotConfigResolver.getCopilotConfigWithCredential(
+                        {
+                            organizationUuid: promptProject.organizationUuid,
+                            projectUuid: prompt.projectUuid,
+                            credentialUuid:
+                                agentSettings.providerCredentialUuid,
+                        },
+                    );
                 // A pinned agent whose effective model runs on another provider would
                 // make the pin inert and send the prompt outside the pinned region.
                 // Save-time validation catches the direct cases; this guards drift
@@ -18822,6 +18911,14 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                                 'This conversation is not attached as context on this thread',
                             );
                         }
+                        // Access and credentials can change after the pin was saved.
+                        await this.assertConversationOnCredential(
+                            await this.getAccessibleThreadContextSource(
+                                user,
+                                threadUuid,
+                            ),
+                            turnCredentialUuid,
+                        );
                         const messages =
                             await this.aiAgentModel.findThreadMessages({
                                 organizationUuid,
