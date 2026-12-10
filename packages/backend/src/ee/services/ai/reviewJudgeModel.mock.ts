@@ -7,4 +7,6 @@ export const createReviewJudgeConfigResolverMock =
             vi.fn<ReviewJudgeConfigResolver['getCopilotConfig']>(),
         getReviewJudgeAvailability:
             vi.fn<ReviewJudgeConfigResolver['getReviewJudgeAvailability']>(),
+        isOrgBedrockRouted:
+            vi.fn<ReviewJudgeConfigResolver['isOrgBedrockRouted']>(),
     });

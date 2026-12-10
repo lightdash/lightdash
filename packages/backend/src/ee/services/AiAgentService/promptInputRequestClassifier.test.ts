@@ -34,6 +34,7 @@ const orgAiCopilotConfigResolver = {
         canJudgeOnByoKey: false,
     }),
     getCopilotConfig: vi.fn(),
+    isOrgBedrockRouted: vi.fn().mockResolvedValue(false),
 };
 const context = {
     organizationUuid: 'organization-uuid',
@@ -202,11 +203,49 @@ describe('prompt input request classifier', () => {
             orgAiCopilotConfigResolver.getCopilotConfig,
         ).toHaveBeenCalledWith({
             organizationUuid: context.organizationUuid,
-            projectUuid: null,
+            projectUuid: context.projectUuid,
             credentialUuid: 'cred-tokyo',
         });
         expect(getModelMock).toHaveBeenCalledWith(
             pinnedConfig,
+            expect.objectContaining({
+                provider: 'bedrock',
+                useFastModel: true,
+            }),
+        );
+    });
+
+    it('classifies on the project credential when the project has its own', async () => {
+        const projectConfig = { defaultProvider: 'bedrock', providers: {} };
+        orgAiCopilotConfigResolver.isOrgBedrockRouted.mockResolvedValueOnce(
+            true,
+        );
+        orgAiCopilotConfigResolver.getCopilotConfig.mockResolvedValue(
+            projectConfig as never,
+        );
+
+        await classifyPromptInputRequest({
+            ...context,
+            response: 'Which project did you mean?',
+            orgAiCopilotConfigResolver,
+            instanceCopilotConfig: lightdashConfigMock.ai.copilot,
+        });
+
+        expect(
+            orgAiCopilotConfigResolver.isOrgBedrockRouted,
+        ).toHaveBeenCalledWith(context.organizationUuid, context.projectUuid);
+        expect(
+            orgAiCopilotConfigResolver.getReviewJudgeAvailability,
+        ).not.toHaveBeenCalled();
+        expect(
+            orgAiCopilotConfigResolver.getCopilotConfig,
+        ).toHaveBeenCalledWith({
+            organizationUuid: context.organizationUuid,
+            projectUuid: context.projectUuid,
+            credentialUuid: null,
+        });
+        expect(getModelMock).toHaveBeenCalledWith(
+            projectConfig,
             expect.objectContaining({
                 provider: 'bedrock',
                 useFastModel: true,
