@@ -910,27 +910,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.getExternalConnection': [
         AgentCapability.ReadDiscover,
     ],
-    'ExternalConnectionController.getExternalConnectionApiUsage': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getExternalConnectionRateLimitUsage': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getExternalConnectionSchema': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getLiveSourceAccess': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceContentUsage': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceFields': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceModels': [
-        AgentCapability.Administration,
-    ],
     'ExternalConnectionController.linkAppExternalConnection': [
         AgentCapability.Administration,
     ],
@@ -946,37 +925,13 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.listExternalConnections': [
         AgentCapability.ReadDiscover,
     ],
-    'ExternalConnectionController.listLiveSourceReattachCandidates': [
-        AgentCapability.Administration,
-    ],
     'ExternalConnectionController.proposeExternalConnectionConfig': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.purgeLiveSourceCache': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.reattachLiveSource': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceModelHistory': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceRefreshes': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.resetLiveSourceModel': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.refreshExternalConnectionExplores': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.rotateExternalConnectionSecret': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.saveExternalConnectionSample': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.saveLiveSourceModel': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.testExternalConnection': [
@@ -989,18 +944,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.updateExternalConnection': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceCache': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceAccess': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceFields': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceRateLimits': [
         AgentCapability.Administration,
     ],
     'ExternalSourceController.commitUpload': [
