@@ -14,20 +14,36 @@ import {
 import * as crypto from 'crypto';
 import { Knex } from 'knex';
 import { LightdashConfig } from '../../config/parseConfig';
+import { AppUserAccessTableName } from '../../database/entities/appAccess';
+import { DashboardUserAccessTableName } from '../../database/entities/dashboardAccess';
 import { OrganizationMembershipCustomRolesTableName } from '../../database/entities/organizationMembershipCustomRoles';
 import { OrganizationMembershipsTableName } from '../../database/entities/organizationMemberships';
+import { ProjectMembershipsTableName } from '../../database/entities/projectMemberships';
 import { RolesTableName } from '../../database/entities/roles';
+import { SavedChartUserAccessTableName } from '../../database/entities/savedChartAccess';
+import { SavedSqlUserAccessTableName } from '../../database/entities/savedSqlAccess';
+import { SpaceUserAccessTableName } from '../../database/entities/spaces';
 import { DbUser, UserTableName } from '../../database/entities/users';
 import { hash } from '../../utils/hash';
 import {
     findByTokenHashWithKeyring,
     reKeyTokenHash,
 } from '../../utils/tokenHashKeyring';
+import { AiAgentUserAccessTableName } from '../database/entities/aiAgent';
 import {
     DbServiceAccounts,
     DbUpdateServiceAccount,
     ServiceAccountsTableName,
 } from '../database/entities/serviceAccounts';
+
+const USER_GRANT_TABLES = [
+    SpaceUserAccessTableName,
+    DashboardUserAccessTableName,
+    SavedChartUserAccessTableName,
+    SavedSqlUserAccessTableName,
+    AppUserAccessTableName,
+    AiAgentUserAccessTableName,
+] as const;
 
 type DbServiceAccountWithRole = DbServiceAccounts & {
     role_uuid: string | null;
@@ -437,16 +453,44 @@ export class ServiceAccountModel {
         });
     }
 
-    // Tombstone semantics: delete the service-account row only. The dedicated
-    // user record persists so historical FK references (`created_by_user_uuid`
-    // on charts/dashboards/schedulers/audit log etc.) keep JOINing and the UI
-    // continues to show "Service account: <description>" for past content.
-    // Cascade in the other direction (deleting the user row → drops the SA)
-    // is enforced at the FK level for orphan prevention.
+    // The backing user row is kept so `created_by_user_uuid` references on
+    // content keep resolving; its memberships and grants go, or the deleted
+    // account would still show up in access lists.
     async delete(serviceAccountUuid: string): Promise<void> {
-        await this.database(ServiceAccountsTableName)
-            .delete()
-            .where('service_account_uuid', serviceAccountUuid);
+        await this.database.transaction(async (trx) => {
+            const [deleted] = await trx(ServiceAccountsTableName)
+                .delete()
+                .where('service_account_uuid', serviceAccountUuid)
+                .returning(['service_account_user_uuid', 'organization_uuid']);
+            const userUuid = deleted?.service_account_user_uuid;
+            if (!userUuid) {
+                return;
+            }
+            const backingUser = await trx(UserTableName)
+                .where('user_uuid', userUuid)
+                .first('user_id');
+            if (!backingUser) {
+                return;
+            }
+            // Filters on both key columns so the delete uses the primary key.
+            await trx(OrganizationMembershipsTableName)
+                .where('user_id', backingUser.user_id)
+                .whereIn(
+                    'organization_id',
+                    trx('organizations')
+                        .where('organization_uuid', deleted.organization_uuid)
+                        .select('organization_id'),
+                )
+                .delete();
+            await trx(ProjectMembershipsTableName)
+                .where('user_id', backingUser.user_id)
+                .delete();
+            await Promise.all(
+                USER_GRANT_TABLES.map((table) =>
+                    trx(table).where('user_uuid', userUuid).delete(),
+                ),
+            );
+        });
     }
 
     async updateUsedDate(serviceAccountUuid: string): Promise<void> {
