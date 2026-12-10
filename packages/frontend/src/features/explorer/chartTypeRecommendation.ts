@@ -384,6 +384,8 @@ export const applyChartRecommendation = ({
         const desiredType = chartTypeForKind(recommendation.kind);
         const desiredPivot = recommendation.pivotFieldIds;
         const currentPivot = selectPivotConfig(getState())?.columns ?? [];
+        const pivotChanged =
+            desiredPivot.length > 0 && !sameIds(currentPivot, desiredPivot);
         if (
             recommendation.kind === ChartKind.TABLE &&
             selectChartType(getState()) === desiredType &&
@@ -423,6 +425,13 @@ export const applyChartRecommendation = ({
         );
         if (origin === 'recommended') {
             dispatch(explorerActions.setChartTypeSource('recommended'));
+        }
+        // The query that produced these rows had no pivot. One re-fetch,
+        // only for the automatic apply, loads the groups. A saved chart and
+        // a chart the user has configured never reach this with origin
+        // `recommended`. The same pivot does not ask again.
+        if (origin === 'recommended' && pivotChanged) {
+            dispatch(explorerActions.requestQueryExecution());
         }
     };
 

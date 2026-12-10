@@ -332,7 +332,96 @@ describe('applyChartRecommendation', () => {
         expect(
             store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
         ).toEqual(['orders_status']);
+        expect(store.getState().explorer.queryExecution.pendingFetch).toBe(
+            true,
+        );
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
         expect(store.getState().history.past).toHaveLength(0);
+    });
+
+    it('does not re-fetch when the recommendation does not add a pivot', () => {
+        const store = createExplorerStore();
+        const [line] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: ordersQuery,
+                itemsMap: ordersItems,
+                rows: ordersRows,
+            })!,
+        );
+        applyChartRecommendation({
+            recommendation: line,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: ordersQuery,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: ordersItems,
+                columnOrder: ['orders_ordered_on', 'orders_revenue'],
+                unsavedMetricQuery: ordersQuery,
+            }),
+        });
+        expect(store.getState().explorer.queryExecution.pendingFetch).toBe(
+            false,
+        );
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+    });
+
+    it('does not ask for another query when the pivot is already applied', () => {
+        const store = createExplorerStore();
+        const status = dimension(
+            'status',
+            'Status',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_ordered_on', 'orders_status'],
+        };
+        const items: ItemsMap = { ...ordersItems, orders_status: status };
+        const [line] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: ordersRows.map((row) => ({
+                    ...row,
+                    orders_status: cell('completed'),
+                })),
+            })!,
+        );
+        store.dispatch(explorerActions.setPivotColumns(['orders_status']));
+        store.dispatch(explorerActions.clearPendingFetch());
+        applyChartRecommendation({
+            recommendation: line,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: [
+                    'orders_ordered_on',
+                    'orders_status',
+                    'orders_revenue',
+                ],
+                unsavedMetricQuery: query,
+            }),
+        });
+        expect(store.getState().explorer.queryExecution.pendingFetch).toBe(
+            false,
+        );
     });
 
     it('applies a pivoted area as a filled line on the first category', () => {
