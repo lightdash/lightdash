@@ -63,6 +63,7 @@ import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
+    interactiveBrowserSessionOnly,
     isAuthenticated,
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
@@ -399,8 +400,8 @@ export class OrganizationController extends BaseController {
     }
 
     /**
-     * Signs a member of the current user's organization out of every browser
-     * and device. Their personal access tokens keep working.
+     * Signs a member of the current user's organization out of all browser
+     * sessions. Their personal access tokens keep working.
      * @summary Sign out organization member
      * @param req express request
      * @param userUuid the uuid of the member to sign out
@@ -409,6 +410,7 @@ export class OrganizationController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
     ])
     @Post('/users/{userUuid}/sign-out')
     @OperationId('SignOutOrganizationMember')
@@ -431,8 +433,8 @@ export class OrganizationController extends BaseController {
     }
 
     /**
-     * Signs every member of the current user's organization out of every
-     * browser and device, including the current user. Personal access tokens
+     * Signs every member of the current user's organization out of all
+     * browser sessions, including the current user. Personal access tokens
      * keep working.
      * @summary Sign out all organization members
      * @param req express request
@@ -441,6 +443,7 @@ export class OrganizationController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
     ])
     @Post('/users/sign-out')
     @OperationId('SignOutAllOrganizationMembers')

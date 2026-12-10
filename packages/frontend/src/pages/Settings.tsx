@@ -268,9 +268,9 @@ const Settings: FC = () => {
                             <Box>
                                 <Title order={5}>Sessions</Title>
                                 <Text c="dimmed" fz="xs">
-                                    Sign out of every browser and device,
-                                    including this one. Use this if you think
-                                    someone else has access to your account.
+                                    Sign out of all browser sessions, including
+                                    this one. Use this if you think someone else
+                                    has access to your account.
                                 </Text>
                             </Box>
                             <SignOutEverywherePanel />

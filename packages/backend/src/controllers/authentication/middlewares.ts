@@ -323,6 +323,26 @@ export const unauthorisedWhileImpersonating: RequestHandler = (
     next();
 };
 
+/**
+ * For actions a person takes themselves in the web app. Refuses a capture
+ * session, which acts as a user without that user present, and a request
+ * another site sent with the user's cookie (SameSite=None when embedding).
+ */
+export const interactiveBrowserSessionOnly: RequestHandler = (
+    req,
+    res,
+    next,
+) => {
+    if (
+        req.session?.captureExpiresAt !== undefined ||
+        req.session?.headlessServiceAccount !== undefined ||
+        req.get('origin') !== new URL(lightdashConfig.siteUrl).origin
+    ) {
+        throw new ForbiddenError('Use the web app for this action');
+    }
+    next();
+};
+
 /** Debug routes that exist only on a local development server. */
 export const devModeOnly: RequestHandler = (req, res, next) => {
     if (lightdashConfig.mode !== LightdashMode.DEV) {

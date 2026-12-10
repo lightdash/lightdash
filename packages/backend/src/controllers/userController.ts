@@ -69,6 +69,7 @@ import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     allowOauthAuthentication,
+    interactiveBrowserSessionOnly,
     isAuthenticated,
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
@@ -508,7 +509,7 @@ export class UserController extends BaseController {
     }
 
     /**
-     * Sign the current user out of every browser and device, including this
+     * Sign the current user out of all browser sessions, including this
      * one. Personal access tokens keep working.
      * @summary Sign out everywhere
      * @param req express request
@@ -517,6 +518,7 @@ export class UserController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
     ])
     @Post('/me/sign-out-everywhere')
     @OperationId('SignOutEverywhere')
