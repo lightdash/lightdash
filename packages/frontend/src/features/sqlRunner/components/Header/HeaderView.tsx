@@ -446,6 +446,7 @@ export const HeaderView: FC = () => {
                     contentType={ContentReviewContentType.SQL_CHART}
                     contentUuid={savedSqlChart.savedSqlUuid}
                     contentName={savedSqlChart.name}
+                    spaceUuid={savedSqlChart.space.uuid}
                     requestType={contentReview.requestType}
                     opened={isRequestReviewModalOpen}
                     onClose={requestReviewModalHandlers.close}

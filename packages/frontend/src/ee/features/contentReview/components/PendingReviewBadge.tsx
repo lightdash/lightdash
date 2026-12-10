@@ -26,6 +26,8 @@ const getOutcome = (requestType: ContentReviewRequestType): string => {
             return 'It moves to the shared space once a reviewer approves.';
         case ContentReviewRequestType.VERIFY_IN_PLACE:
             return 'It is verified where it is once a reviewer approves.';
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return 'It is verified and moved to the space you picked once a reviewer approves.';
         default:
             return assertUnreachable(
                 requestType,

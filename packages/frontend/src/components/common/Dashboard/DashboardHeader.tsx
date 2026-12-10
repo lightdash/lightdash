@@ -1181,6 +1181,7 @@ const DashboardHeader = memo(
                                 contentType={ContentReviewContentType.DASHBOARD}
                                 contentUuid={dashboard.uuid}
                                 contentName={dashboard.name}
+                                spaceUuid={dashboard.spaceUuid}
                                 requestType={contentReview.requestType}
                                 opened={isRequestReviewModalOpen}
                                 onClose={requestReviewModalHandlers.close}

@@ -739,6 +739,7 @@ const ChartActionsMenu: FC<Props> = ({
                         contentType={ContentReviewContentType.CHART}
                         contentUuid={savedChart.uuid}
                         contentName={savedChart.name}
+                        spaceUuid={savedChart.spaceUuid}
                         requestType={contentReview.requestType}
                         opened={isRequestReviewModalOpen}
                         onClose={requestReviewModalHandlers.close}

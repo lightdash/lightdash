@@ -16,6 +16,7 @@ import {
     getErrorMessage,
     isDashboardChartTileType,
     isDashboardSqlChartTile,
+    isVerificationReviewRequest,
     normalizeSavedMergeDefinition,
     NotFoundError,
     ParameterError,
@@ -110,6 +111,7 @@ const toSourceSpaceType = (
         case ContentReviewRequestType.PROMOTE:
             return 'personal';
         case ContentReviewRequestType.VERIFY_IN_PLACE:
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
             return 'shared';
         default:
             return assertUnreachable(
@@ -137,6 +139,18 @@ const toDirectAccessResourceType = (
                 'Unsupported review content type',
             );
     }
+};
+
+// Personal content is promoted into the target. Shared content is verified,
+// and moved too when the requester names a target
+const getSubmittedRequestType = (
+    isPersonal: boolean,
+    hasTarget: boolean,
+): ContentReviewRequestType => {
+    if (isPersonal) return ContentReviewRequestType.PROMOTE;
+    return hasTarget
+        ? ContentReviewRequestType.VERIFY_AND_MOVE
+        : ContentReviewRequestType.VERIFY_IN_PLACE;
 };
 
 export class ContentReviewRequestService extends BaseService {
@@ -343,9 +357,12 @@ export class ContentReviewRequestService extends BaseService {
         return request;
     }
 
-    // A dashboard brings the personal-space charts its tiles use, including
-    // those in nested spaces; charts saved inside the dashboard follow it
-    // automatically. Nothing moves when content is verified in place.
+    // A promoted dashboard brings the personal-space charts its tiles use,
+    // including those in nested spaces. A dashboard moved out of a shared
+    // space brings only the tile charts saved in that same space: nested and
+    // sibling spaces hold content others work with. Charts saved inside the
+    // dashboard follow it either way. Nothing moves when content is verified
+    // in place.
     private async computeMoveSet(request: {
         contentType: ContentReviewContentType;
         contentUuid: string;
@@ -374,9 +391,11 @@ export class ContentReviewRequestService extends BaseService {
         }
         const [dashboard, sourceTreeUuids] = await Promise.all([
             this.dashboardModel.getByIdOrSlug(request.contentUuid),
-            this.getSpaceTreeUuids(request.sourceSpaceUuid),
+            request.requestType === ContentReviewRequestType.PROMOTE
+                ? this.getSpaceTreeUuids(request.sourceSpaceUuid)
+                : new Set([request.sourceSpaceUuid]),
         ]);
-        const isInSourceSpaceTree = (chart: ContentReviewContentLocation) =>
+        const isInSourceScope = (chart: ContentReviewContentLocation) =>
             !chart.deleted &&
             chart.spaceUuid !== null &&
             sourceTreeUuids.has(chart.spaceUuid);
@@ -395,7 +414,7 @@ export class ContentReviewRequestService extends BaseService {
             await this.contentReviewRequestModel.findChartLocations(
                 tileChartUuids,
             )
-        ).filter(isInSourceSpaceTree);
+        ).filter(isInSourceScope);
         // SQL runner tiles travel with the dashboard the same way
         const tileSqlChartUuids = [
             ...new Set(
@@ -412,7 +431,7 @@ export class ContentReviewRequestService extends BaseService {
             await this.contentReviewRequestModel.findSqlChartLocations(
                 tileSqlChartUuids,
             )
-        ).filter(isInSourceSpaceTree);
+        ).filter(isInSourceScope);
         const toMovedItem =
             (contentType: ContentReviewContentType) =>
             (chart: ContentReviewContentLocation): ContentReviewMovedItem => ({
@@ -752,6 +771,40 @@ export class ContentReviewRequestService extends BaseService {
         };
     }
 
+    // Approval moves content into the target with the reviewer's rights, so it
+    // has to be a shared space in this project the requester can see
+    private async getTargetSpace(
+        user: SessionUser,
+        context: ProjectContext,
+        targetSpaceUuid: string,
+    ): Promise<ContentReviewSpaceInfo> {
+        const targetSpace = await this.getSpaceInfo(targetSpaceUuid);
+        if (
+            targetSpace.projectUuid !== context.projectUuid ||
+            (await this.findPersonalSpaceRootUuid(
+                targetSpace.uuid,
+                context.projectUuid,
+            )) !== null ||
+            (await this.isPersonalSpacesParent(targetSpace, context))
+        ) {
+            throw new ParameterError(
+                'Choose a shared space in this project as the target',
+            );
+        }
+        if (
+            !(await this.spacePermissionService.can(
+                'view',
+                user,
+                targetSpace.uuid,
+            ))
+        ) {
+            throw new ForbiddenError(
+                'You do not have access to the target space',
+            );
+        }
+        return targetSpace;
+    }
+
     async submit(
         user: SessionUser,
         projectUuid: string,
@@ -788,11 +841,12 @@ export class ContentReviewRequestService extends BaseService {
             content.spaceUuid,
             projectUuid,
         );
-        const requestType =
-            personalRootUuid === null
-                ? ContentReviewRequestType.VERIFY_IN_PLACE
-                : ContentReviewRequestType.PROMOTE;
-        // Personal content moves to a shared space; shared content stays put
+        const requestType = getSubmittedRequestType(
+            personalRootUuid !== null,
+            body.targetSpaceUuid !== undefined,
+        );
+        // Personal content moves out of the whole personal tree; shared
+        // content is reviewed from the space it sits in
         const sourceSpaceUuid = personalRootUuid ?? content.spaceUuid;
         let targetSpace: ContentReviewSpaceInfo | null;
         switch (requestType) {
@@ -813,38 +867,16 @@ export class ContentReviewRequestService extends BaseService {
                         'Choose a shared space in this project to move this content into',
                     );
                 }
-                targetSpace = await this.getSpaceInfo(body.targetSpaceUuid);
-                if (
-                    targetSpace.projectUuid !== projectUuid ||
-                    (await this.findPersonalSpaceRootUuid(
-                        targetSpace.uuid,
-                        projectUuid,
-                    )) !== null ||
-                    (await this.isPersonalSpacesParent(targetSpace, context))
-                ) {
-                    throw new ParameterError(
-                        'Choose a shared space in this project as the target',
-                    );
-                }
-                if (
-                    !(await this.spacePermissionService.can(
-                        'view',
-                        user,
-                        targetSpace.uuid,
-                    ))
-                ) {
-                    throw new ForbiddenError(
-                        'You do not have access to the target space',
-                    );
-                }
+                targetSpace = await this.getTargetSpace(
+                    user,
+                    context,
+                    body.targetSpaceUuid,
+                );
                 break;
             }
-            case ContentReviewRequestType.VERIFY_IN_PLACE: {
-                if (body.targetSpaceUuid !== undefined) {
-                    throw new ParameterError(
-                        'Content in a shared space is verified where it is, so it has no target space',
-                    );
-                }
+            case ContentReviewRequestType.VERIFY_IN_PLACE:
+            case ContentReviewRequestType.VERIFY_AND_MOVE: {
+                // Approving shared-space content is its verification
                 if (
                     ContentReviewRequestService.toVerifiableContentType(
                         body.contentType,
@@ -854,7 +886,20 @@ export class ContentReviewRequestService extends BaseService {
                         'SQL charts cannot be verified yet',
                     );
                 }
-                targetSpace = null;
+                if (body.targetSpaceUuid === undefined) {
+                    targetSpace = null;
+                    break;
+                }
+                if (body.targetSpaceUuid === content.spaceUuid) {
+                    throw new ParameterError(
+                        'This content is already in that space. Leave the target out to verify it where it is',
+                    );
+                }
+                targetSpace = await this.getTargetSpace(
+                    user,
+                    context,
+                    body.targetSpaceUuid,
+                );
                 break;
             }
             default:
@@ -931,7 +976,9 @@ export class ContentReviewRequestService extends BaseService {
             requesterUuid: user.userUuid,
         });
         // In place, reviewers can already edit the space the content sits in,
-        // so nobody gets temporary access
+        // so nobody gets temporary access. Reviewers of a target space may not
+        // see where the content is now, so they get read access until the
+        // decision.
         const grantedPrincipals =
             requestType === ContentReviewRequestType.VERIFY_IN_PLACE
                 ? []
@@ -1186,13 +1233,13 @@ export class ContentReviewRequestService extends BaseService {
                 'You do not have permission to review this request',
             );
         }
-        // Approving in place does nothing but verify, so it has to verify
-        if (
-            request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE &&
-            !body.verify
-        ) {
+        // Approving shared-space content is its verification, so it has to
+        // verify
+        if (isVerificationReviewRequest(request.requestType) && !body.verify) {
             throw new ParameterError(
-                'Approving this request verifies the content where it is',
+                request.requestType === ContentReviewRequestType.VERIFY_AND_MOVE
+                    ? 'Approving this request verifies the content and moves it'
+                    : 'Approving this request verifies the content where it is',
             );
         }
         if (
@@ -1205,7 +1252,7 @@ export class ContentReviewRequestService extends BaseService {
         }
         const { targetSpaceUuid } = request;
         if (
-            request.requestType === ContentReviewRequestType.PROMOTE &&
+            request.requestType !== ContentReviewRequestType.VERIFY_IN_PLACE &&
             targetSpaceUuid === null
         ) {
             throw new ConflictError('The target space no longer exists');
@@ -1213,10 +1260,10 @@ export class ContentReviewRequestService extends BaseService {
 
         const { items: moveSet, sourceSpaceUuids } =
             await this.computeMoveSet(request);
-        // The space's editors were asked to verify it there, not wherever it
-        // has gone since
+        // The requester's edit rights were checked where the content was, and
+        // reviewers were asked about it there, not wherever it has gone since
         if (
-            request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE &&
+            isVerificationReviewRequest(request.requestType) &&
             !sourceSpaceUuids.includes(request.sourceSpaceUuid)
         ) {
             throw new ConflictError(
@@ -1224,7 +1271,7 @@ export class ContentReviewRequestService extends BaseService {
             );
         }
         // Access was checked above against the review space; the per-type move
-        // would otherwise fail on the personal source space
+        // would otherwise fail on a source space the reviewer cannot edit
         const approved = await this.contentReviewRequestModel.transaction(
             async (tx) => {
                 if (targetSpaceUuid !== null) {
@@ -1340,7 +1387,10 @@ export class ContentReviewRequestService extends BaseService {
 
         const rejected = await this.contentReviewRequestModel.reject(
             request.uuid,
-            { reviewedByUserUuid: user.userUuid, reviewNote: body.note },
+            {
+                reviewedByUserUuid: user.userUuid,
+                reviewNote: body.note,
+            },
         );
         await this.releaseRequestGrants(request, context.organizationUuid);
 

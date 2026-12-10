@@ -221,6 +221,79 @@ describe('ContentReviewRequestDetailView', () => {
         });
     });
 
+    describe('verify and move', () => {
+        const verifyAndMove: Partial<ContentReviewRequestDetail> = {
+            requestType: ContentReviewRequestType.VERIFY_AND_MOVE,
+            sourceSpaceUuid: 'finance',
+            targetSpaceUuid: 'finance-verified',
+            sourceSpaceName: 'Finance',
+            targetSpaceName: 'Finance verified',
+        };
+
+        it('approves, verifies and moves without an optional verify checkbox', async () => {
+            renderView(verifyAndMove);
+
+            expect(screen.getByText('Verify and move')).toBeInTheDocument();
+            expect(
+                screen.getByText('Dashboard in Finance'),
+            ).toBeInTheDocument();
+            expect(screen.getByText('Also moves 1 chart')).toBeInTheDocument();
+            expect(
+                screen.queryByLabelText('Verify on approve'),
+            ).not.toBeInTheDocument();
+
+            await userEvent.click(
+                screen.getByRole('button', {
+                    name: 'Approve, verify and move',
+                }),
+            );
+
+            await waitFor(() =>
+                expect(approve).toHaveBeenCalledWith({
+                    requestUuid: 'request-uuid',
+                    body: { verify: true, note: null },
+                }),
+            );
+        });
+
+        it('cannot approve without the verification permission', () => {
+            renderView({ ...verifyAndMove, canVerify: false });
+
+            expect(
+                screen.getByRole('button', {
+                    name: 'Approve, verify and move',
+                }),
+            ).toBeDisabled();
+            expect(
+                screen.getByRole('button', { name: 'Reject' }),
+            ).toBeEnabled();
+        });
+
+        it('tells the requester the content was verified and moved', () => {
+            renderView({
+                ...verifyAndMove,
+                status: ContentReviewRequestStatus.APPROVED,
+                reviewedBy: {
+                    userUuid: 'admin',
+                    firstName: 'Bob',
+                    lastName: 'K',
+                },
+                reviewedAt: new Date('2026-09-01T12:00:00Z'),
+                verifiedOnApprove: true,
+                canReview: false,
+            });
+
+            expect(
+                screen.getByText('approved, verified and moved it'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    'Dashboard verified in Finance verified, moved from Finance',
+                ),
+            ).toBeInTheDocument();
+        });
+    });
+
     it('lets a reviewer approve a Document without verifying it', async () => {
         renderView({
             contentType: ContentReviewContentType.DOCUMENT,

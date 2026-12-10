@@ -4,7 +4,7 @@ import {
     ResourceViewItemType,
     type SpaceSummary,
 } from '@lightdash/common';
-import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Radio, Stack, Text, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { IconArrowRight, IconCircleCheck, IconSend } from '@tabler/icons-react';
 import { useMemo, useState, type FC } from 'react';
@@ -33,7 +33,10 @@ type Props = {
     contentType: ContentReviewContentType;
     contentUuid: string;
     contentName: string;
-    // Promotions pick a target space first; in-place requests only need a note
+    // The space the content sits in, never offered as a target
+    spaceUuid: string;
+    // Promotions pick a target space first; shared-space content is verified
+    // in place unless the requester picks a space to move it into
     requestType: ContentReviewRequestType;
     opened: boolean;
     onClose: () => void;
@@ -41,22 +44,29 @@ type Props = {
 
 type Step = 'space' | 'note';
 
+type Destination = 'keep' | 'move';
+
 type TargetSpaceOption = Pick<
     SpaceSummary,
     'uuid' | 'name' | 'parentSpaceUuid'
 >;
 
-// Personal spaces, the folder that holds them, and anything nested under
-// either are never review targets
+// Personal spaces, the folder that holds them, anything nested under either,
+// and the content's own space are never review targets
 const getTargetSpaces = <T extends TargetSpaceOption>(
     spaces: T[],
     personalSpaceUuid: string | undefined,
+    currentSpaceUuid: string,
 ): T[] => {
     const personalSpaceUuids = getPersonalSpaceTreeUuids(
         spaces,
         personalSpaceUuid,
     );
-    return spaces.filter((space) => !personalSpaceUuids.has(space.uuid));
+    return spaces.filter(
+        (space) =>
+            !personalSpaceUuids.has(space.uuid) &&
+            space.uuid !== currentSpaceUuid,
+    );
 };
 
 const RequestReviewModal: FC<Props> = ({
@@ -64,6 +74,7 @@ const RequestReviewModal: FC<Props> = ({
     contentType,
     contentUuid,
     contentName,
+    spaceUuid,
     requestType,
     opened,
     onClose,
@@ -71,15 +82,19 @@ const RequestReviewModal: FC<Props> = ({
     const isPromote = requestType === ContentReviewRequestType.PROMOTE;
     const firstStep: Step = isPromote ? 'space' : 'note';
     const [step, setStep] = useState<Step>(firstStep);
+    const [destination, setDestination] = useState<Destination>('keep');
     const { data: personalSpace } = usePersonalSpace(projectUuid, {
-        enabled: opened && isPromote,
+        enabled: opened,
     });
     const { data: spaces = [], isInitialLoading: isLoadingSpaces } =
-        useSpaceSummaries(projectUuid, true, { enabled: opened && isPromote });
+        useSpaceSummaries(projectUuid, true, { enabled: opened });
     const targetSpaces = useMemo(
-        () => getTargetSpaces(spaces, personalSpace?.uuid),
-        [personalSpace?.uuid, spaces],
+        () => getTargetSpaces(spaces, personalSpace?.uuid, spaceUuid),
+        [personalSpace?.uuid, spaceUuid, spaces],
     );
+    const currentSpaceName = spaces.find(
+        (space) => space.uuid === spaceUuid,
+    )?.name;
     const { mutateAsync: createRequest, isLoading: isSubmitting } =
         useCreateContentReviewRequest(projectUuid);
     const { data: similarContent = [], isInitialLoading: isCheckingSimilar } =
@@ -92,20 +107,22 @@ const RequestReviewModal: FC<Props> = ({
     const form = useForm<{ targetSpaceUuid: string | null; note: string }>({
         initialValues: { targetSpaceUuid: null, note: '' },
     });
+    const movesContent = isPromote || destination === 'move';
     const targetSpace = targetSpaces.find(
         (space) => space.uuid === form.values.targetSpaceUuid,
     );
-    const hasTarget = !isPromote || form.values.targetSpaceUuid !== null;
+    const hasTarget = !movesContent || targetSpace !== undefined;
 
     const handleClose = () => {
         form.reset();
         setStep(firstStep);
+        setDestination('keep');
         onClose();
     };
 
     const handleSubmit = form.onSubmit(async (values) => {
-        const targetSpaceUuid = isPromote ? values.targetSpaceUuid : null;
-        if (isPromote && targetSpaceUuid === null) return;
+        const targetSpaceUuid = movesContent ? values.targetSpaceUuid : null;
+        if (movesContent && targetSpaceUuid === null) return;
         const note = values.note.trim();
         await createRequest({
             contentType,
@@ -124,6 +141,27 @@ const RequestReviewModal: FC<Props> = ({
             ? 'Step 1 of 2. Where it belongs'
             : 'Step 2 of 2. Why it belongs there'
         : 'Why it should be verified';
+    const spaceSelector = (
+        <SpaceSelector
+            projectUuid={projectUuid}
+            selectedSpaceUuid={form.values.targetSpaceUuid}
+            spaces={targetSpaces}
+            isLoading={isLoadingSpaces}
+            itemType={
+                contentType === ContentReviewContentType.DASHBOARD
+                    ? ResourceViewItemType.DASHBOARD
+                    : ResourceViewItemType.CHART
+            }
+            onSelectSpace={(selected) =>
+                form.setFieldValue('targetSpaceUuid', selected)
+            }
+        />
+    );
+    const destinationLabel = isPromote
+        ? (targetSpace?.name ?? 'Shared space')
+        : movesContent
+          ? `Verified in ${targetSpace?.name ?? 'the space you pick'}`
+          : 'Verified in place';
 
     return (
         <MantineModal
@@ -172,30 +210,34 @@ const RequestReviewModal: FC<Props> = ({
                             review this {typeLabel} and move it there when they
                             approve.
                         </Text>
-                        <SpaceSelector
-                            projectUuid={projectUuid}
-                            selectedSpaceUuid={form.values.targetSpaceUuid}
-                            spaces={targetSpaces}
-                            isLoading={isLoadingSpaces}
-                            itemType={
-                                contentType ===
-                                ContentReviewContentType.DASHBOARD
-                                    ? ResourceViewItemType.DASHBOARD
-                                    : ResourceViewItemType.CHART
-                            }
-                            onSelectSpace={(spaceUuid) =>
-                                form.setFieldValue('targetSpaceUuid', spaceUuid)
-                            }
-                        />
+                        {spaceSelector}
                     </Stack>
                 ) : (
                     <Stack gap="md">
                         {!isPromote && (
-                            <Text fz="sm" c="dimmed">
-                                The people who can edit this {typeLabel}&apos;s
-                                space will review it and verify it where it is
-                                when they approve. Nothing moves.
-                            </Text>
+                            <Stack gap="sm">
+                                <Radio.Group
+                                    label="When it is approved"
+                                    value={destination}
+                                    onChange={(value) =>
+                                        setDestination(value as Destination)
+                                    }
+                                >
+                                    <Stack gap="xs" mt="xs">
+                                        <Radio
+                                            value="keep"
+                                            label={`Keep it in ${currentSpaceName ?? 'its space'}`}
+                                            description="Reviewers who can edit this space verify it where it is."
+                                        />
+                                        <Radio
+                                            value="move"
+                                            label="Move it to another space"
+                                            description="Reviewers who can edit the space you pick verify it and move it there."
+                                        />
+                                    </Stack>
+                                </Radio.Group>
+                                {movesContent && spaceSelector}
+                            </Stack>
                         )}
                         <Group
                             gap="sm"
@@ -219,9 +261,7 @@ const RequestReviewModal: FC<Props> = ({
                                     color="dimmed"
                                 />
                                 <Text fz="sm" fw={500}>
-                                    {isPromote
-                                        ? (targetSpace?.name ?? 'Shared space')
-                                        : 'Verified in place'}
+                                    {destinationLabel}
                                 </Text>
                             </Group>
                         </Group>

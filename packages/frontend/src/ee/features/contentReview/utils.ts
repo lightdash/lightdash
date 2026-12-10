@@ -130,6 +130,8 @@ export const getRequestTypeLabel = (
             return 'Move to shared space';
         case ContentReviewRequestType.VERIFY_IN_PLACE:
             return 'Verify in place';
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return 'Verify and move';
         default:
             return assertUnreachable(
                 requestType,

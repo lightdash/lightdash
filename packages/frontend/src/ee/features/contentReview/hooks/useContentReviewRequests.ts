@@ -175,6 +175,10 @@ const getApprovedSubtitle = (
             return detail.sourceSpaceName
                 ? `Verified in ${detail.sourceSpaceName}`
                 : undefined;
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return detail.targetSpaceName
+                ? `Verified and moved to ${detail.targetSpaceName}`
+                : undefined;
         default:
             return assertUnreachable(
                 detail.requestType,

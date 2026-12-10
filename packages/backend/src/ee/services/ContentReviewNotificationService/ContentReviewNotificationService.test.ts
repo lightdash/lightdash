@@ -288,4 +288,48 @@ describe('ContentReviewNotificationService', () => {
             'Ada Lovelace asked for "Weekly revenue" in its space to be verified',
         );
     });
+
+    test('verify-and-move requests notify target-space editors and name both spaces', async () => {
+        const verifyAndMoveItem: ContentReviewRequestListItem = {
+            ...inPlaceItem,
+            requestType: ContentReviewRequestType.VERIFY_AND_MOVE,
+            targetSpaceUuid: 'verified-space',
+            targetSpaceName: 'Finance verified',
+        };
+        const { service, spacePermissionService } = buildService();
+
+        await service.notifySubmitted({
+            item: verifyAndMoveItem,
+            settings,
+            organizationUuid: ORG,
+        });
+
+        expect(
+            spacePermissionService.getPaginatedSpaceAccess,
+        ).toHaveBeenCalledWith('verified-space', {});
+        expect(
+            buildContentReviewNotificationMessage(
+                verifyAndMoveItem,
+                ContentReviewNotificationEvent.SUBMITTED,
+            ),
+        ).toBe(
+            'Ada Lovelace asked for "Weekly revenue" in Finance to be verified and moved to Finance verified',
+        );
+        expect(
+            buildContentReviewNotificationMessage(
+                { ...verifyAndMoveItem, verifiedOnApprove: true },
+                ContentReviewNotificationEvent.APPROVED,
+            ),
+        ).toBe(
+            '"Weekly revenue" was approved, verified and moved to Finance verified',
+        );
+        expect(
+            buildContentReviewNotificationMessage(
+                verifyAndMoveItem,
+                ContentReviewNotificationEvent.REJECTED,
+            ),
+        ).toBe(
+            '"Weekly revenue" was not approved for verification and stays in Finance',
+        );
+    });
 });

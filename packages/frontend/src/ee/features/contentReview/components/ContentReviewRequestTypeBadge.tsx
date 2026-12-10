@@ -10,6 +10,7 @@ const getTypeIcon = (requestType: ContentReviewRequestType) => {
         case ContentReviewRequestType.PROMOTE:
             return IconArrowRight;
         case ContentReviewRequestType.VERIFY_IN_PLACE:
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
             return IconCircleCheck;
         default:
             return assertUnreachable(
@@ -19,8 +20,8 @@ const getTypeIcon = (requestType: ContentReviewRequestType) => {
     }
 };
 
-// Tells a reviewer what approving does: moves the content, or verifies it
-// where it is
+// Tells a reviewer what approving does: moves the content, verifies it where
+// it is, or verifies it and moves it
 const ContentReviewRequestTypeBadge: FC<{
     requestType: ContentReviewRequestType;
 }> = ({ requestType }) => (

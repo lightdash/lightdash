@@ -495,6 +495,7 @@ const ResourceActionHandlers: FC<ResourceActionHandlersProps> = ({
                     }
                     contentUuid={action.item.data.uuid}
                     contentName={action.item.data.name}
+                    spaceUuid={action.item.data.spaceUuid}
                     requestType={action.requestType}
                     opened
                     onClose={handleReset}

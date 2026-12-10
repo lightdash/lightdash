@@ -34,6 +34,7 @@ vi.mock('../../../../hooks/useSpaces', () => ({
                 parentSpaceUuid: 'personal',
             },
             { uuid: 'finance', name: 'Finance', parentSpaceUuid: null },
+            { uuid: 'marketing', name: 'Marketing', parentSpaceUuid: null },
             {
                 uuid: 'users-root',
                 name: 'Default User Spaces',
@@ -86,6 +87,11 @@ const renderModal = (
             contentType={ContentReviewContentType.CHART}
             contentUuid="chart"
             contentName="Weekly revenue"
+            spaceUuid={
+                requestType === ContentReviewRequestType.PROMOTE
+                    ? 'personal'
+                    : 'finance'
+            }
             requestType={requestType}
             opened
             onClose={vi.fn()}
@@ -149,6 +155,9 @@ describe('RequestReviewModal', () => {
         ).not.toBeInTheDocument();
         expect(screen.getByText('Verified in place')).toBeInTheDocument();
         expect(
+            screen.getByRole('radio', { name: /Keep it in Finance/ }),
+        ).toBeChecked();
+        expect(
             screen.getByRole('button', { name: 'Request review' }),
         ).toBeEnabled();
 
@@ -167,6 +176,68 @@ describe('RequestReviewModal', () => {
                 note: 'Numbers checked against finance',
                 similarContent: [],
             }),
+        );
+    });
+
+    it('verifies shared-space content and moves it into the space the requester picks', async () => {
+        renderModal(ContentReviewRequestType.VERIFY_IN_PLACE);
+
+        await userEvent.click(
+            screen.getByRole('radio', { name: /Move it to another space/ }),
+        );
+        // The content's own space and personal spaces are never targets
+        expect(
+            screen.queryByRole('button', { name: 'Finance' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Personal' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Request review' }),
+        ).toBeDisabled();
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Marketing' }),
+        );
+        expect(screen.getByText('Verified in Marketing')).toBeInTheDocument();
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Request review' }),
+        );
+
+        await waitFor(() =>
+            expect(createRequest).toHaveBeenCalledWith({
+                contentType: ContentReviewContentType.CHART,
+                contentUuid: 'chart',
+                targetSpaceUuid: 'marketing',
+                note: null,
+                similarContent: [],
+            }),
+        );
+    });
+
+    it('drops the picked target when the requester goes back to keeping it in place', async () => {
+        renderModal(ContentReviewRequestType.VERIFY_IN_PLACE);
+
+        await userEvent.click(
+            screen.getByRole('radio', { name: /Move it to another space/ }),
+        );
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Marketing' }),
+        );
+        await userEvent.click(
+            screen.getByRole('radio', { name: /Keep it in Finance/ }),
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Marketing' }),
+        ).not.toBeInTheDocument();
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Request review' }),
+        );
+
+        await waitFor(() =>
+            expect(createRequest).toHaveBeenCalledWith(
+                expect.not.objectContaining({ targetSpaceUuid: 'marketing' }),
+            ),
         );
     });
 

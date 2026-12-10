@@ -341,17 +341,20 @@ const DocumentActions = ({
                     }
                 />
             )}
-            {isRequestReviewOpen && reviewRequestType !== null && (
-                <RequestReviewModal
-                    projectUuid={document.projectUuid}
-                    contentType={ContentReviewContentType.DOCUMENT}
-                    contentUuid={document.documentUuid}
-                    contentName={document.name}
-                    requestType={reviewRequestType}
-                    opened
-                    onClose={() => setRequestReviewOpen(false)}
-                />
-            )}
+            {isRequestReviewOpen &&
+                reviewRequestType !== null &&
+                document.spaceUuid !== null && (
+                    <RequestReviewModal
+                        projectUuid={document.projectUuid}
+                        contentType={ContentReviewContentType.DOCUMENT}
+                        contentUuid={document.documentUuid}
+                        contentName={document.name}
+                        spaceUuid={document.spaceUuid}
+                        requestType={reviewRequestType}
+                        opened
+                        onClose={() => setRequestReviewOpen(false)}
+                    />
+                )}
             {isCodeOpen && (
                 <DocumentAsCodeModal
                     document={document}

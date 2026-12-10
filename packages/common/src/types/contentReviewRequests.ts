@@ -23,12 +23,33 @@ export enum ContentReviewRequestStatus {
     CANCELLED = 'cancelled',
 }
 
-// Promote moves content from a personal space into a shared one on approval;
-// verify-in-place leaves shared-space content where it is and only verifies it
+// Promote moves content from a personal space into a shared one on approval,
+// verifying it optionally. Shared-space content is always verified on
+// approval: in place, or moved into the target space the requester picked.
 export enum ContentReviewRequestType {
     PROMOTE = 'promote',
     VERIFY_IN_PLACE = 'verify_in_place',
+    VERIFY_AND_MOVE = 'verify_and_move',
 }
+
+// Approving these requests is the verification, so they cannot be approved
+// without verifying
+export const isVerificationReviewRequest = (
+    requestType: ContentReviewRequestType,
+): boolean => {
+    switch (requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return false;
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return true;
+        default:
+            return assertUnreachable(
+                requestType,
+                'Unknown review request type',
+            );
+    }
+};
 
 export type ContentReviewUser = {
     userUuid: string;
@@ -94,8 +115,8 @@ export type ContentReviewRequest = {
     contentUuid: string;
     requestType: ContentReviewRequestType;
     sourceSpaceUuid: string;
-    // Null for verify-in-place requests, and for promote requests whose
-    // target space was deleted after submission
+    // Null for verify-in-place requests, and for requests whose target space
+    // was deleted after submission
     targetSpaceUuid: string | null;
     requestedBy: ContentReviewUser;
     requestNote: string | null;
@@ -130,8 +151,9 @@ export enum ContentReviewRequestView {
 export type CreateContentReviewRequestBody = {
     contentType: ContentReviewContentType;
     contentUuid: string;
-    // Required for content in a personal space; omitted to verify
-    // shared-space content in place
+    // Required for content in a personal space. For shared-space content it
+    // is optional: omitted to verify it in place, or the space approval
+    // moves it into as it verifies it.
     targetSpaceUuid?: string;
     note: string | null;
     similarContent: ContentReviewSimilarContentItem[];
@@ -158,8 +180,8 @@ export type ContentReviewRequestListItem = ContentReviewRequest & {
     targetSpaceName: string | null;
 };
 
-// The space whose editors review the request: the target for a promotion,
-// the content's own space when it is verified in place
+// The space whose editors review the request: the target when approval moves
+// the content, the content's own space when it is verified in place
 export const getContentReviewSpaceUuid = (
     request: Pick<
         ContentReviewRequest,
@@ -168,6 +190,7 @@ export const getContentReviewSpaceUuid = (
 ): string | null => {
     switch (request.requestType) {
         case ContentReviewRequestType.PROMOTE:
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
             return request.targetSpaceUuid;
         case ContentReviewRequestType.VERIFY_IN_PLACE:
             return request.sourceSpaceUuid;
@@ -187,6 +210,7 @@ export const getContentReviewSpaceName = (
 ): string | null => {
     switch (item.requestType) {
         case ContentReviewRequestType.PROMOTE:
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
             return item.targetSpaceName;
         case ContentReviewRequestType.VERIFY_IN_PLACE:
             return item.sourceSpaceName;

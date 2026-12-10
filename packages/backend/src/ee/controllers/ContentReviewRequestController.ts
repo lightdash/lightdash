@@ -235,7 +235,7 @@ export class ContentReviewRequestController extends BaseController {
     }
 
     /**
-     * Ask for content you can edit to be reviewed. Personal-space content moves to the chosen shared space on approval; shared-space content is verified where it is, so it takes no target
+     * Ask for content you can edit to be reviewed. Personal-space content moves to the chosen shared space on approval. Shared-space content is verified on approval: where it is, or moved into the target space when one is given
      * @summary Submit a review request
      */
     @Middlewares([
@@ -289,7 +289,7 @@ export class ContentReviewRequestController extends BaseController {
     }
 
     /**
-     * Move the content to the target space and optionally verify it; a verify-in-place request only verifies, so it must be approved with verify set
+     * Move the content to the target space and optionally verify it. Approving a shared-space request is its verification, so it must be approved with verify set
      * @summary Approve a review request
      */
     @Middlewares([

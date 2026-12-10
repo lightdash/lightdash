@@ -80,6 +80,28 @@ const buildVerifyInPlaceMessage = (
     }
 };
 
+const buildVerifyAndMoveMessage = (
+    item: ContentReviewRequestListItem,
+    event: ContentReviewNotificationEvent,
+    contentName: string,
+): string => {
+    const sourceSpaceName = item.sourceSpaceName ?? 'its space';
+    const targetSpaceName = item.targetSpaceName ?? 'another space';
+    switch (event) {
+        case ContentReviewNotificationEvent.SUBMITTED:
+            return `${requesterName(item)} asked for "${contentName}" in ${sourceSpaceName} to be verified and moved to ${targetSpaceName}`;
+        case ContentReviewNotificationEvent.APPROVED:
+            return `"${contentName}" was approved, verified and moved to ${targetSpaceName}`;
+        case ContentReviewNotificationEvent.REJECTED:
+            return `"${contentName}" was not approved for verification and stays in ${sourceSpaceName}`;
+        default:
+            return assertUnreachable(
+                event,
+                'Unknown content review notification event',
+            );
+    }
+};
+
 export const buildContentReviewNotificationMessage = (
     item: ContentReviewRequestListItem,
     event: ContentReviewNotificationEvent,
@@ -90,6 +112,8 @@ export const buildContentReviewNotificationMessage = (
             return buildPromoteMessage(item, event, contentName);
         case ContentReviewRequestType.VERIFY_IN_PLACE:
             return buildVerifyInPlaceMessage(item, event, contentName);
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return buildVerifyAndMoveMessage(item, event, contentName);
         default:
             return assertUnreachable(
                 item.requestType,

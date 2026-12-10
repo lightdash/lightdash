@@ -5,6 +5,7 @@ import {
     ContentReviewRequestType,
     getContentReviewRequestsPath,
     getContentReviewSpaceName,
+    isVerificationReviewRequest,
     type ContentReviewMovedItem,
     type ContentReviewRequestDetail,
     type ContentReviewUser,
@@ -81,6 +82,42 @@ import classes from './ContentReviewRequestPage.module.css';
 const isVerifyInPlace = (request: ContentReviewRequestDetail): boolean =>
     request.requestType === ContentReviewRequestType.VERIFY_IN_PLACE;
 
+const isVerifyAndMove = (request: ContentReviewRequestDetail): boolean =>
+    request.requestType === ContentReviewRequestType.VERIFY_AND_MOVE;
+
+// What each decision does, in the reviewer's words
+const getDecisionCopy = (
+    request: ContentReviewRequestDetail,
+    { what, space, noun }: { what: string; space: string; noun: string },
+): { approve: string; reject: string; button: string } => {
+    const requester = request.requestedBy.firstName;
+    switch (request.requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return {
+                approve: `moves ${what} into ${space}, where everyone with access to that space can find it.`,
+                reject: `keeps it in ${requester}'s personal space. They see your note and can ask again after changes.`,
+                button: 'Approve and move',
+            };
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return {
+                approve: `verifies ${what} where it is, in ${space}. It gets a verified badge and ranks first for Ask AI and search.`,
+                reject: `leaves it unverified. ${requester} sees your note and can ask again after changes.`,
+                button: 'Approve and verify',
+            };
+        case ContentReviewRequestType.VERIFY_AND_MOVE:
+            return {
+                approve: `moves ${what} into ${space} and verifies the ${noun}. It gets a verified badge and ranks first for Ask AI and search.`,
+                reject: `leaves it unverified in ${request.sourceSpaceName ?? 'its space'}. ${requester} sees your note and can ask again after changes.`,
+                button: 'Approve, verify and move',
+            };
+        default:
+            return assertUnreachable(
+                request.requestType,
+                'Unknown review request type',
+            );
+    }
+};
+
 // The space whose editors review this request, with a fallback for a space
 // deleted since
 const getReviewSpaceLabel = (request: ContentReviewRequestDetail): string =>
@@ -146,9 +183,11 @@ const DecisionCard: FC<{
     projectUuid: string;
 }> = ({ request, projectUuid }) => {
     const inPlace = isVerifyInPlace(request);
-    // Approving in place is the verification, so there is nothing to untick
+    // Approving shared-space content is the verification, so there is
+    // nothing to untick
+    const verifyRequired = isVerificationReviewRequest(request.requestType);
     const [verify, setVerify] = useState(
-        inPlace || (request.verifyByDefault && request.canVerify),
+        verifyRequired || (request.verifyByDefault && request.canVerify),
     );
     const [isRejectOpen, rejectHandlers] = useDisclosure(false);
     const { mutateAsync: approve, isLoading: isApproving } =
@@ -159,8 +198,8 @@ const DecisionCard: FC<{
     const space = getReviewSpaceLabel(request);
     const noun = getContentTypeNoun(request.contentType);
     const what = itemCount > 1 ? `these ${itemCount} items` : `this ${noun}`;
-    const requester = request.requestedBy.firstName;
-    const canApprove = !inPlace || request.canVerify;
+    const copy = getDecisionCopy(request, { what, space, noun });
+    const canApprove = !verifyRequired || request.canVerify;
 
     return (
         <Paper p="md">
@@ -178,20 +217,16 @@ const DecisionCard: FC<{
                         <Text span fw={500}>
                             Approve
                         </Text>{' '}
-                        {inPlace
-                            ? `verifies ${what} where it is, in ${space}. It gets a verified badge and ranks first for Ask AI and search.`
-                            : `moves ${what} into ${space}, where everyone with access to that space can find it.`}
+                        {copy.approve}
                     </Text>
                     <Text fz="sm">
                         <Text span fw={500}>
                             Reject
                         </Text>{' '}
-                        {inPlace
-                            ? `leaves it unverified. ${requester} sees your note and can ask again after changes.`
-                            : `keeps it in ${requester}'s personal space. They see your note and can ask again after changes.`}
+                        {copy.reject}
                     </Text>
                 </Stack>
-                {!inPlace && (
+                {!verifyRequired && (
                     <Tooltip
                         label={
                             request.contentType ===
@@ -231,9 +266,7 @@ const DecisionCard: FC<{
                                     })
                                 }
                             >
-                                {inPlace
-                                    ? 'Approve and verify'
-                                    : 'Approve and move'}
+                                {copy.button}
                             </Button>
                         </Box>
                     </Tooltip>
@@ -293,6 +326,18 @@ const WaitingCard: FC<{
     );
 };
 
+const RouteLine: FC<{ from: string; to: string }> = ({ from, to }) => (
+    <Group gap={6} wrap="nowrap">
+        <Text fz="sm" c="dimmed">
+            {from}
+        </Text>
+        <MantineIcon icon={IconArrowRight} color="dimmed" size="sm" />
+        <Text fz="sm" c="dimmed">
+            {to}
+        </Text>
+    </Group>
+);
+
 // Where the content sits and what approval does to it, shown once under the
 // title
 const RequestRoute: FC<{
@@ -329,27 +374,41 @@ const RequestRoute: FC<{
                 );
         }
     }
+    if (isVerifyAndMove(request)) {
+        const source = request.sourceSpaceName ?? 'a deleted space';
+        const target = request.targetSpaceName ?? 'a deleted space';
+        switch (request.status) {
+            case ContentReviewRequestStatus.PENDING:
+                return (
+                    <RouteLine from={`${typeLabel} in ${source}`} to={target} />
+                );
+            case ContentReviewRequestStatus.APPROVED:
+                return (
+                    <Text fz="sm" c="dimmed">
+                        {typeLabel} verified in {target}, moved from {source}
+                    </Text>
+                );
+            case ContentReviewRequestStatus.REJECTED:
+            case ContentReviewRequestStatus.CANCELLED:
+                return (
+                    <Text fz="sm" c="dimmed">
+                        {typeLabel} in {source}, not verified
+                    </Text>
+                );
+            default:
+                return assertUnreachable(
+                    request.status,
+                    'Unknown review request status',
+                );
+        }
+    }
     const owner = isRequester
         ? 'your personal space'
         : `${request.requestedBy.firstName}'s personal space`;
     const target = request.targetSpaceName ?? 'a deleted space';
     switch (request.status) {
         case ContentReviewRequestStatus.PENDING:
-            return (
-                <Group gap={6} wrap="nowrap">
-                    <Text fz="sm" c="dimmed">
-                        {typeLabel} in {owner}
-                    </Text>
-                    <MantineIcon
-                        icon={IconArrowRight}
-                        color="dimmed"
-                        size="sm"
-                    />
-                    <Text fz="sm" c="dimmed">
-                        {target}
-                    </Text>
-                </Group>
-            );
+            return <RouteLine from={`${typeLabel} in ${owner}`} to={target} />;
         case ContentReviewRequestStatus.APPROVED:
             return (
                 <Text fz="sm" c="dimmed">
@@ -386,9 +445,9 @@ const FirstReviewCallout: FC<{ userUuid: string }> = ({ userUuid }) => {
             withCloseButton
             onClose={() => setDismissed(true)}
         >
-            Editors ask for their charts and dashboards to be moved into a
-            shared space, or verified where they already are. You decide whether
-            this one is ready for everyone.
+            Editors ask for their charts and dashboards to be verified, moved
+            into a shared space, or both. You decide whether this one is ready
+            for everyone.
         </Callout>
     );
 };
@@ -400,6 +459,24 @@ const RequesterNextStep: FC<{ request: ContentReviewRequestDetail }> = ({
     const noun = getContentTypeNoun(request.contentType);
     switch (request.status) {
         case ContentReviewRequestStatus.APPROVED:
+            if (isVerifyAndMove(request)) {
+                return (
+                    <Paper p="md">
+                        <Stack gap={4}>
+                            <Title order={5}>
+                                Your {noun} is verified in{' '}
+                                {request.targetSpaceName ?? 'its new space'}
+                            </Title>
+                            <Text fz="sm" c="dimmed">
+                                It moved there from{' '}
+                                {request.sourceSpaceName ?? 'its old space'},
+                                shows a verified badge and ranks first for Ask
+                                AI and search.
+                            </Text>
+                        </Stack>
+                    </Paper>
+                );
+            }
             return isVerifyInPlace(request) ? (
                 <Paper p="md">
                     <Stack gap={4}>
@@ -503,11 +580,15 @@ const RequestMessage: FC<{
         ? 'chart'
         : 'item';
     const extrasCount = pluralise(extraItems.length, extrasNoun);
+    const moved =
+        extraItems.length > 0
+            ? `this ${noun} and ${extrasCount} it uses`
+            : `this ${noun}`;
     const action = isVerifyInPlace(request)
         ? `asked to verify this ${noun} in ${request.sourceSpaceName ?? 'its space'}`
-        : extraItems.length > 0
-          ? `asked to move this ${noun} and ${extrasCount} it uses into ${target}`
-          : `asked to move this ${noun} into ${target}`;
+        : isVerifyAndMove(request)
+          ? `asked to verify this ${noun} and move ${extraItems.length > 0 ? `it and ${extrasCount} it uses` : 'it'} into ${target}`
+          : `asked to move ${moved} into ${target}`;
 
     return (
         <ThreadMessage
@@ -586,7 +667,9 @@ const OutcomeMessage: FC<{ request: ContentReviewRequestDetail }> = ({
                             {isApproved
                                 ? isVerifyInPlace(request)
                                     ? 'approved and verified it'
-                                    : 'approved and moved it'
+                                    : isVerifyAndMove(request)
+                                      ? 'approved, verified and moved it'
+                                      : 'approved and moved it'
                                 : 'rejected this request'}
                             {request.verifiedOnApprove && (
                                 <Badge

@@ -168,6 +168,24 @@ describe('ContentReviewRequestModel PostgreSQL integration', () => {
         );
     });
 
+    test('stores a verify-and-move request with its shared source and target', async () => {
+        const verifiedSpaceUuid = await createSpace(false);
+        const request = await model.create(
+            buildRequest({
+                requestType: ContentReviewRequestType.VERIFY_AND_MOVE,
+                sourceSpaceUuid: sharedSpaceUuid,
+                targetSpaceUuid: verifiedSpaceUuid,
+            }),
+        );
+
+        const stored = await model.getByUuid(request.uuid);
+        expect(stored.requestType).toBe(
+            ContentReviewRequestType.VERIFY_AND_MOVE,
+        );
+        expect(stored.sourceSpaceUuid).toBe(sharedSpaceUuid);
+        expect(stored.targetSpaceUuid).toBe(verifiedSpaceUuid);
+    });
+
     test('rejects a request type the queue does not know', async () => {
         await expect(
             model.create(

@@ -17,7 +17,7 @@ export async function up(knex: Knex): Promise<void> {
     await knex.raw(`
         ALTER TABLE ${REQUESTS_TABLE}
         ADD CONSTRAINT ${CHECK_CONSTRAINT}
-        CHECK (${COLUMN} IN ('promote', 'verify_in_place'))
+        CHECK (${COLUMN} IN ('promote', 'verify_in_place', 'verify_and_move'))
     `);
 }
 
