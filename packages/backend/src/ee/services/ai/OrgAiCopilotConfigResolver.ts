@@ -813,6 +813,12 @@ export class OrgAiCopilotConfigResolver {
         return Boolean(orgKeys?.bedrock);
     }
 
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
+        return this.aiOrganizationProviderCredentialModel.anyProjectHasOwnCredential(
+            projectUuids,
+        );
+    }
+
     /**
      * Whether review turns may run for an org while honoring BYO isolation.
      * Reviews run on a fast Anthropic model, so an org with its own key can only

@@ -110,9 +110,10 @@ export const ProjectAiRegionPanel: FC<Props> = ({ projectUuid }) => {
                 <Text fz="sm">
                     This covers Ask AI, agent conversations and generated
                     content in this project. It cannot cover Slack agent
-                    routing, which asks a model which project a message belongs
-                    to before any project is known — that call uses the
-                    organization default.
+                    routing, which asks a model which agent a message belongs to
+                    before any project is known. When a Slack channel offers
+                    several agents and any of them, or its project, uses its own
+                    AI provider credential, people choose which one answers.
                 </Text>
             </Callout>
 

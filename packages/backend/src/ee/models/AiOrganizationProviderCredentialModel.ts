@@ -362,6 +362,18 @@ export class AiOrganizationProviderCredentialModel {
             });
     }
 
+    /** True when any of these projects has a credential of its own. */
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
+        const row = await this.database<ProjectAiSettingsTable>(
+            ProjectAiSettingsTableName,
+        )
+            .select('project_uuid')
+            .whereIn('project_uuid', projectUuids)
+            .whereNotNull('ai_organization_provider_credential_uuid')
+            .first();
+        return row !== undefined;
+    }
+
     /**
      * Projects pinned to a credential. The delete path reports these instead of
      * letting the FK error surface, so an admin is told which projects to
