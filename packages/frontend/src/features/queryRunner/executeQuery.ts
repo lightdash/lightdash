@@ -137,13 +137,16 @@ export const executeSqlQuery = async (
 export const getPivotQueryResults = async (
     lightdashApi: LightdashApi,
     projectUuid: string,
-    queryUuid: string,
-) =>
-    readPivotQueryResults(
+    { queryUuid, cacheMetadata }: ApiExecuteAsyncSqlQueryResults,
+) => {
+    const query = await pollForResults(lightdashApi, projectUuid, queryUuid);
+    const results = await readPivotQueryResults(
         lightdashApi,
         projectUuid,
-        await pollForResults(lightdashApi, projectUuid, queryUuid),
+        query,
     );
+    return { ...results, cacheMetadata };
+};
 
 /** Reads a polled pivot query's results; throws when it did not finish ready. */
 export const readPivotQueryResults = async (
@@ -198,7 +201,7 @@ export const executeSqlPivotQuery = async (
         version: 'v2',
     });
 
-    return getPivotQueryResults(lightdashApi, projectUuid, response.queryUuid);
+    return getPivotQueryResults(lightdashApi, projectUuid, response);
 };
 
 export const executeSqlChartPivotQuery = async (
@@ -213,7 +216,7 @@ export const executeSqlChartPivotQuery = async (
         version: 'v2',
     });
 
-    return getPivotQueryResults(lightdashApi, projectUuid, response.queryUuid);
+    return getPivotQueryResults(lightdashApi, projectUuid, response);
 };
 
 export const executeDashboardSqlChartPivotQuery = async (
@@ -232,7 +235,7 @@ export const executeDashboardSqlChartPivotQuery = async (
     return getPivotQueryResults(
         lightdashApi,
         projectUuid,
-        executeQueryResponse.queryUuid,
+        executeQueryResponse,
     );
 };
 
@@ -264,6 +267,6 @@ export const executeEmbedDashboardSqlChartPivotQuery = async (
     return getPivotQueryResults(
         lightdashApi,
         projectUuid,
-        executeQueryResponse.queryUuid,
+        executeQueryResponse,
     );
 };

@@ -131,6 +131,9 @@ const SqlChartTile: FC<Props> = ({
     const addParameterReferences = useDashboardContext(
         (c) => c.addParameterReferences,
     );
+    const addResultsCacheTime = useDashboardTileStatusContext(
+        (c) => c.addResultsCacheTime,
+    );
     const markTileScreenshotReady = useDashboardTileStatusContext(
         (c) => c.markTileScreenshotReady,
     );
@@ -190,6 +193,11 @@ const SqlChartTile: FC<Props> = ({
               },
     );
     const connections = useConnectionBadges(effectiveProjectUuid);
+
+    const cacheMetadata = chartResultsData?.cacheMetadata;
+    useEffect(() => {
+        addResultsCacheTime(cacheMetadata);
+    }, [cacheMetadata, addResultsCacheTime]);
 
     // Publish this tile's query as an AI analysis source once it settles.
     const sqlQueryUuid = chartResultsData?.queryUuid ?? null;

@@ -3,6 +3,7 @@ import {
     isVizTableConfig,
     MAX_SAFE_INTEGER,
     type ApiError,
+    type CacheMetadata,
     type DashboardFilters,
     type IResultsRunner,
     type ParametersValuesMap,
@@ -87,6 +88,7 @@ const isRegisteredDashboardArgs = (
     isDashboardArgs(args) && !args.isEmbed;
 
 type UseSavedSqlChartResults = {
+    cacheMetadata: CacheMetadata;
     queryUuid: string;
     chartSpec: Record<string, any>;
     resultsRunner: IResultsRunner;
@@ -203,7 +205,8 @@ export const useSavedSqlChartResults = (
                         },
                     );
                 }
-                const { originalColumns, ...pivotChartData } = pivotResult;
+                const { originalColumns, cacheMetadata, ...pivotChartData } =
+                    pivotResult;
 
                 const vizConfig = isVizTableConfig(chart.config)
                     ? chart.config.columns
@@ -228,6 +231,7 @@ export const useSavedSqlChartResults = (
                 const chartUnderlyingData = vizDataModel.getPivotedTableData();
                 return {
                     queryUuid: pivotChartData.queryUuid,
+                    cacheMetadata,
                     chartSpec:
                         vizDataModel.getSpec(
                             chart.config.display,

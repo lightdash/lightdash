@@ -47,19 +47,16 @@ export const useDocumentSqlChartResults = ({
             palette.data?.colors,
         ],
         queryFn: async ({ signal }) => {
-            const { queryUuid } =
-                await lightdashApi<ApiExecuteAsyncSqlQueryResults>({
+            const response = await lightdashApi<ApiExecuteAsyncSqlQueryResults>(
+                {
                     url: `/projects/${projectUuid}/documents/${documentUuid}/charts/${encodeURIComponent(chartId)}/query`,
                     method: 'POST',
                     body: JSON.stringify({ versionUuid }),
                     signal,
-                });
+                },
+            );
             const { originalColumns, ...pivotResults } =
-                await getPivotQueryResults(
-                    lightdashApi,
-                    projectUuid,
-                    queryUuid,
-                );
+                await getPivotQueryResults(lightdashApi, projectUuid, response);
             const resultsRunner = new SqlChartResultsRunner({
                 pivotChartData: {
                     ...pivotResults,

@@ -1,5 +1,6 @@
 import {
     VIZ_DEFAULT_AGGREGATION,
+    type CacheMetadata,
     type DashboardFilters,
     type ParametersValuesMap,
     type PivotChartData,
@@ -150,6 +151,12 @@ export const getPivotQueryFunctionForSqlQuery = (
     };
 };
 
+type SqlChartPivotData = PivotChartData & {
+    queryUuid: string;
+    originalColumns: ResultColumns;
+    cacheMetadata: CacheMetadata;
+};
+
 export const getSqlChartPivotChartData = async (
     lightdashApi: LightdashApi,
     {
@@ -165,9 +172,7 @@ export const getSqlChartPivotChartData = async (
         context?: QueryExecutionContext;
         parameters?: ParametersValuesMap;
     },
-): Promise<
-    PivotChartData & { queryUuid: string; originalColumns: ResultColumns }
-> => {
+): Promise<SqlChartPivotData> => {
     const pivotResults = await executeSqlChartPivotQuery(
         lightdashApi,
         projectUuid,
@@ -212,9 +217,7 @@ export const getDashboardSqlChartPivotChartData = async (
         excludedParameterKeys?: string[];
         invalidateCache?: boolean;
     },
-): Promise<
-    PivotChartData & { queryUuid: string; originalColumns: ResultColumns }
-> => {
+): Promise<SqlChartPivotData> => {
     const pivotResults = await executeDashboardSqlChartPivotQuery(
         lightdashApi,
         projectUuid,
@@ -259,9 +262,7 @@ export const getEmbedDashboardSqlChartPivotChartData = async (
         excludedParameterKeys?: string[];
         invalidateCache?: boolean;
     },
-): Promise<
-    PivotChartData & { queryUuid: string; originalColumns: ResultColumns }
-> => {
+): Promise<SqlChartPivotData> => {
     const pivotResults = await executeEmbedDashboardSqlChartPivotQuery(
         lightdashApi,
         projectUuid,

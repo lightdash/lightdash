@@ -4,6 +4,7 @@ import { sharedLightdashApi } from '../../api';
 import { mockedLightdashApi } from '../../testing/mockedLightdashApi';
 import { getResultsFromStream } from '../../utils/request';
 import { executeSqlPivotQuery, executeSqlQuery } from './executeQuery';
+import { getDashboardSqlChartPivotChartData } from './sqlRunnerPivotQueries';
 
 vi.mock('../../api');
 
@@ -14,6 +15,39 @@ vi.mock('../../utils/request', () => ({
 describe('executeQuery', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('preserves the cache timestamp from dashboard SQL chart execution', async () => {
+        const cacheMetadata = {
+            cacheHit: true,
+            cacheUpdatedTime: new Date('2026-01-02T10:00:00Z'),
+        };
+        mockedLightdashApi
+            .mockResolvedValueOnce({ queryUuid: 'query', cacheMetadata })
+            .mockResolvedValueOnce({
+                status: QueryHistoryStatus.READY,
+                queryUuid: 'query',
+                columns: {},
+            });
+        mockedLightdashApi.getResultsFromStream.mockResolvedValueOnce([]);
+
+        const result = await getDashboardSqlChartPivotChartData(
+            sharedLightdashApi,
+            {
+                projectUuid: 'project',
+                dashboardUuid: 'dashboard',
+                tileUuid: 'tile',
+                savedSqlUuid: 'chart',
+                dashboardFilters: {
+                    dimensions: [],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+                dashboardSorts: [],
+            },
+        );
+
+        expect(result).toHaveProperty('cacheMetadata', cacheMetadata);
     });
 
     it('surfaces expired errors for SQL queries', async () => {
