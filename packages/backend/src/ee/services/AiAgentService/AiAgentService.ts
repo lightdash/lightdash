@@ -8607,9 +8607,8 @@ export class AiAgentService extends BaseService {
             );
         }
 
-        // Validate what the agent will hold after this update, so "pin a
-        // credential", "change the model while pinned" and "move a pinned
-        // agent" are all checked. Only when one of them actually changes: an already-broken pin (flag
+        // Validate the credential, model and project the agent will hold after
+        // this update. Only when one of them changes: an already-broken pin (flag
         // turned off, credential unreadable) must not block unrelated edits —
         // the escape hatch is clearing the pin, which skips validation.
         const nextProviderCredentialUuid =

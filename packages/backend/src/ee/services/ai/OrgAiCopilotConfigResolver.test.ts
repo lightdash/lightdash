@@ -745,6 +745,30 @@ describe('OrgAiCopilotConfigResolver', () => {
                 expect(bedrockApiKey(result)).toBe('cred-bedrock-key');
             });
 
+            it('wins over the organization default in a project with no credential of its own', async () => {
+                const result = await makeResolver({
+                    orgKeys: null,
+                    projectCredential: null,
+                    defaultCredential: credential({
+                        uuid: 'cred-osaka',
+                        label: 'Japan (Osaka)',
+                        config: {
+                            apiKey: 'default-bedrock-key',
+                            region: 'ap-northeast-3',
+                            allowedModels: ['claude-sonnet-4-5'],
+                        },
+                    }),
+                    explicitCredential: credential({ isDefault: false }),
+                }).getCopilotConfig({
+                    organizationUuid: 'org-uuid',
+                    projectUuid: 'project-jp',
+                    credentialUuid: 'cred-tokyo',
+                });
+
+                expect(result.providers.bedrock?.region).toBe('ap-northeast-1');
+                expect(bedrockApiKey(result)).toBe('cred-bedrock-key');
+            });
+
             it("fails closed when it differs from the project's own credential", async () => {
                 await expect(
                     makeResolver({
