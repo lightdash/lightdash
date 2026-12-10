@@ -194,6 +194,12 @@ export const SchedulerPreviewPanel: FC<Props> = ({
         format === SchedulerFormat.IMAGE || format === SchedulerFormat.PDF;
     const canRender = isImageLike && isDashboard && !isThresholdAlert;
     const withAi = form.values.aiAugmentation !== null;
+    const previewGoogleChatImage =
+        !isThresholdAlert &&
+        format === SchedulerFormat.IMAGE &&
+        form.values.googleChatTargets.length > 0;
+    const pdfAttachment = format === SchedulerFormat.IMAGE &&
+        form.values.options.withPdf && <AttachmentChip filename="data.pdf" />;
     const placeholderIcon =
         format === SchedulerFormat.PDF
             ? IconFileTypePdf
@@ -238,7 +244,9 @@ export const SchedulerPreviewPanel: FC<Props> = ({
     return (
         <aside className={classes.preview}>
             <div className={classes.previewHeader}>
-                <span className={classes.previewLabel}>Preview</span>
+                <span className={classes.previewLabel}>
+                    {previewGoogleChatImage ? 'Google Chat preview' : 'Preview'}
+                </span>
                 {canRender && previewUrl && (
                     <Button
                         variant="subtle"
@@ -263,6 +271,14 @@ export const SchedulerPreviewPanel: FC<Props> = ({
                                 {form.values.name || 'Your scheduled delivery'}
                             </Text>
                             {withAi && <AiSummaryChip />}
+                            {previewGoogleChatImage &&
+                                !withAi &&
+                                form.values.message?.trim() && (
+                                    <Text size="sm" lineClamp={4}>
+                                        {form.values.message}
+                                    </Text>
+                                )}
+                            {previewGoogleChatImage && pdfAttachment}
                             {isImageLike ? (
                                 previewUrl ? (
                                     <Image
@@ -333,10 +349,7 @@ export const SchedulerPreviewPanel: FC<Props> = ({
                                         filename={`data.${format}`}
                                     />
                                 )}
-                            {format === SchedulerFormat.IMAGE &&
-                                form.values.options.withPdf && (
-                                    <AttachmentChip filename="data.pdf" />
-                                )}
+                            {!previewGoogleChatImage && pdfAttachment}
                         </Stack>
                     </Paper>
                 )}

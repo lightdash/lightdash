@@ -499,6 +499,10 @@ host = "api.linkedin.com"           # LinkedIn Ads live source
 port = 443
 
 [[egress.allow]]
+host = "chat.googleapis.com"        # Google Chat scheduled delivery webhooks
+port = 443
+
+[[egress.allow]]
 host = "analyticsdata.googleapis.com" # Google Analytics 4 live source
 port = 443
 
