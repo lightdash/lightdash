@@ -190,6 +190,7 @@ import {
     AiPromptTableName,
     AiThreadTableName,
     AiWebAppThreadTableName,
+    ProjectAiSettingsTableName,
 } from '../../ee/database/entities/ai';
 import {
     AiAgentGroupAccessTableName,
@@ -1568,6 +1569,24 @@ export class ProjectModel {
                         : {}),
                 })
                 .returning('*');
+
+            // The AI settings table only exists on Enterprise Edition installs.
+            if (
+                project.copied_from_project_uuid &&
+                (await trx.schema.hasTable(ProjectAiSettingsTableName))
+            ) {
+                await trx.raw(
+                    `INSERT INTO ?? (project_uuid, ai_organization_provider_credential_uuid)
+                     SELECT ?, ai_organization_provider_credential_uuid
+                     FROM ?? WHERE project_uuid = ?`,
+                    [
+                        ProjectAiSettingsTableName,
+                        project.project_uuid,
+                        ProjectAiSettingsTableName,
+                        project.copied_from_project_uuid,
+                    ],
+                );
+            }
 
             if (data.warehouseConnection) {
                 await this.upsertWarehouseConnection(
