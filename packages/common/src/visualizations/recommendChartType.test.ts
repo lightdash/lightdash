@@ -718,4 +718,375 @@ describe('recommendChartTypes', () => {
             }),
         ).toEqual([ChartKind.TABLE]);
     });
+
+    // Same selections as chartTypeRecommender.spec.ts. The browser spec asserts
+    // the applied config; this table asserts the ranking those configs come from.
+    const date = dimension(
+        'orders_order_date',
+        DimensionType.DATE,
+        'Order date',
+    );
+    const status = dimension('orders_status', DimensionType.STRING, 'Status');
+    const shipping = dimension(
+        'orders_shipping_method',
+        DimensionType.STRING,
+        'Shipping method',
+    );
+    const promo = dimension(
+        'orders_promo_code',
+        DimensionType.STRING,
+        'Promo code',
+    );
+    const orders = metric('orders_unique_order_count');
+    const amount = metric('orders_total_order_amount');
+
+    it.each<{
+        name: string;
+        input: ChartRecommendationInput;
+        kinds: ChartKind[];
+        pivot: string[];
+        areaMap?: ChartRecommendation['areaMap'];
+        scatterMap?: ChartRecommendation['scatterMap'];
+    }>([
+        {
+            name: 'one metric',
+            input: { dimensions: [], metrics: [orders] },
+            kinds: [ChartKind.BIG_NUMBER, ChartKind.GAUGE, ChartKind.TABLE],
+            pivot: [],
+        },
+        {
+            name: 'two metrics',
+            input: { dimensions: [], metrics: [orders, amount] },
+            kinds: [ChartKind.TABLE, ChartKind.BIG_NUMBER, ChartKind.SCATTER],
+            pivot: [],
+        },
+        {
+            name: 'date and one metric',
+            input: { dimensions: [date], metrics: [orders] },
+            kinds: [
+                ChartKind.LINE,
+                ChartKind.AREA,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TABLE,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'date and two metrics',
+            input: { dimensions: [date], metrics: [orders, amount] },
+            kinds: [
+                ChartKind.LINE,
+                ChartKind.AREA,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TABLE,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'date, status and one metric',
+            input: {
+                dimensions: [date, status],
+                metrics: [orders],
+                distinctCounts: { orders_status: 5 },
+            },
+            kinds: [
+                ChartKind.LINE,
+                ChartKind.AREA,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TABLE,
+            ],
+            pivot: ['orders_status'],
+        },
+        {
+            name: 'date, status, shipping and one metric',
+            input: {
+                dimensions: [date, status, shipping],
+                metrics: [orders],
+                distinctCounts: { orders_status: 5, orders_shipping_method: 3 },
+            },
+            kinds: [ChartKind.LINE, ChartKind.AREA, ChartKind.TABLE],
+            pivot: ['orders_status'],
+        },
+        {
+            name: 'date and a category with more than five values',
+            input: {
+                dimensions: [date, promo],
+                metrics: [orders],
+                distinctCounts: { orders_promo_code: 6 },
+            },
+            kinds: [
+                ChartKind.TABLE,
+                ChartKind.LINE,
+                ChartKind.AREA,
+                ChartKind.VERTICAL_BAR,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'one category with few values',
+            input: {
+                dimensions: [status],
+                metrics: [orders],
+                distinctCounts: { orders_status: 5 },
+            },
+            kinds: [
+                ChartKind.VERTICAL_BAR,
+                ChartKind.PIE,
+                ChartKind.TREEMAP,
+                ChartKind.TABLE,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'one category with many values',
+            input: {
+                dimensions: [
+                    dimension(
+                        'customers_last_name',
+                        DimensionType.STRING,
+                        'Last name',
+                    ),
+                ],
+                metrics: [metric('customers_unique_customer_count')],
+                distinctCounts: { customers_last_name: 20 },
+            },
+            kinds: [
+                ChartKind.HORIZONTAL_BAR,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TREEMAP,
+                ChartKind.TABLE,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'one category and two metrics',
+            input: { dimensions: [status], metrics: [orders, amount] },
+            kinds: [ChartKind.VERTICAL_BAR, ChartKind.TABLE],
+            pivot: [],
+        },
+        {
+            name: 'two categories and one metric',
+            input: {
+                dimensions: [status, shipping],
+                metrics: [orders],
+                distinctCounts: { orders_shipping_method: 3 },
+            },
+            kinds: [
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TREEMAP,
+                ChartKind.SANKEY,
+                ChartKind.TABLE,
+            ],
+            pivot: ['orders_shipping_method'],
+        },
+        {
+            name: 'two categories when the second has more than five values',
+            input: {
+                dimensions: [status, promo],
+                metrics: [orders],
+                distinctCounts: { orders_promo_code: 6 },
+            },
+            kinds: [
+                ChartKind.TREEMAP,
+                ChartKind.TABLE,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.SANKEY,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'three categories and one metric',
+            input: {
+                dimensions: [
+                    status,
+                    shipping,
+                    dimension(
+                        'orders_order_source',
+                        DimensionType.STRING,
+                        'Order source',
+                    ),
+                ],
+                metrics: [orders],
+            },
+            kinds: [ChartKind.TREEMAP, ChartKind.TABLE, ChartKind.SANKEY],
+            pivot: [],
+        },
+        {
+            name: 'one numeric dimension and one metric',
+            input: {
+                dimensions: [
+                    dimension(
+                        'orders_estimated_delivery_days',
+                        DimensionType.NUMBER,
+                        'Estimated delivery days',
+                    ),
+                ],
+                metrics: [orders],
+            },
+            kinds: [ChartKind.SCATTER, ChartKind.TABLE, ChartKind.VERTICAL_BAR],
+            pivot: [],
+        },
+        {
+            name: 'dimensions and no metric',
+            input: { dimensions: [status, shipping], metrics: [] },
+            kinds: [ChartKind.TABLE],
+            pivot: [],
+        },
+        {
+            name: 'country codes',
+            input: {
+                dimensions: [
+                    dimension(
+                        'world_country_metrics_country_code',
+                        DimensionType.STRING,
+                        'Country code',
+                        'country_code',
+                    ),
+                ],
+                metrics: [
+                    metric('world_country_metrics_total_country_revenue'),
+                ],
+                columnValues: {
+                    world_country_metrics_country_code: [
+                        'AFG',
+                        'AGO',
+                        'USA',
+                        'GBR',
+                        'FRA',
+                        'DEU',
+                        'JPN',
+                        'BRA',
+                        'CAN',
+                        'AUS',
+                        'IND',
+                    ],
+                },
+                distinctCounts: { world_country_metrics_country_code: 11 },
+            },
+            kinds: [ChartKind.MAP, ChartKind.HORIZONTAL_BAR, ChartKind.TABLE],
+            pivot: [],
+            areaMap: {
+                locationFieldId: 'world_country_metrics_country_code',
+                valueFieldId: 'world_country_metrics_total_country_revenue',
+                mapType: MapChartLocation.WORLD,
+            },
+        },
+        {
+            name: 'country names',
+            input: {
+                dimensions: [
+                    dimension(
+                        'world_country_metrics_country_name',
+                        DimensionType.STRING,
+                        'Country name',
+                        'country_name',
+                    ),
+                ],
+                metrics: [
+                    metric('world_country_metrics_total_country_revenue'),
+                ],
+                columnValues: {
+                    world_country_metrics_country_name: [
+                        'France',
+                        'Germany',
+                        'Spain',
+                    ],
+                },
+                distinctCounts: { world_country_metrics_country_name: 20 },
+            },
+            kinds: [
+                ChartKind.HORIZONTAL_BAR,
+                ChartKind.VERTICAL_BAR,
+                ChartKind.TREEMAP,
+                ChartKind.TABLE,
+            ],
+            pivot: [],
+        },
+        {
+            name: 'lat, lon, one category and one metric',
+            input: {
+                dimensions: [
+                    dimension('world_cities_lat', DimensionType.NUMBER, 'Lat'),
+                    dimension('world_cities_lon', DimensionType.NUMBER, 'Lon'),
+                    dimension(
+                        'world_cities_country_code',
+                        DimensionType.STRING,
+                        'Country code',
+                    ),
+                ],
+                metrics: [metric('world_cities_total_population')],
+            },
+            kinds: [ChartKind.MAP, ChartKind.TABLE],
+            pivot: [],
+            scatterMap: {
+                latitudeFieldId: 'world_cities_lat',
+                longitudeFieldId: 'world_cities_lon',
+                sizeFieldId: 'world_cities_total_population',
+                valueFieldId: 'world_cities_country_code',
+            },
+        },
+        {
+            name: 'lat, lon and two metrics',
+            input: {
+                dimensions: [
+                    dimension('world_cities_lat', DimensionType.NUMBER, 'Lat'),
+                    dimension('world_cities_lon', DimensionType.NUMBER, 'Lon'),
+                ],
+                metrics: [
+                    metric('world_cities_total_population'),
+                    metric('world_cities_average_population'),
+                ],
+            },
+            kinds: [ChartKind.MAP, ChartKind.TABLE],
+            pivot: [],
+            scatterMap: {
+                latitudeFieldId: 'world_cities_lat',
+                longitudeFieldId: 'world_cities_lon',
+                sizeFieldId: 'world_cities_total_population',
+                valueFieldId: 'world_cities_average_population',
+            },
+        },
+        {
+            name: 'lat, lon, two categories and one metric',
+            input: {
+                dimensions: [
+                    dimension('world_cities_lat', DimensionType.NUMBER, 'Lat'),
+                    dimension('world_cities_lon', DimensionType.NUMBER, 'Lon'),
+                    dimension(
+                        'world_cities_country_code',
+                        DimensionType.STRING,
+                        'Country code',
+                    ),
+                    dimension(
+                        'world_cities_name',
+                        DimensionType.STRING,
+                        'Name',
+                    ),
+                ],
+                metrics: [metric('world_cities_total_population')],
+            },
+            kinds: [ChartKind.MAP, ChartKind.TABLE],
+            pivot: [],
+            scatterMap: null,
+        },
+    ])('$name', ({ input, kinds: expected, pivot, areaMap, scatterMap }) => {
+        const ranked = recommendChartTypes(input);
+        expect(ranked.map((item) => item.kind)).toEqual(expected);
+        expect(ranked[0]?.pivotFieldIds).toEqual(pivot);
+        expect(ranked.map((item) => item.kind)).not.toContain(ChartKind.FUNNEL);
+        expect(ranked[0]?.areaMap ?? null).toEqual(areaMap ?? null);
+        if (scatterMap !== undefined) {
+            expect(ranked[0]?.scatterMap ?? null).toEqual(scatterMap);
+        }
+        if (expected.includes(ChartKind.PIE) === false) {
+            expect(ranked.map((item) => item.kind)).not.toContain(
+                ChartKind.PIE,
+            );
+        }
+        if (input.dimensions.some((item) => item.type === DimensionType.DATE)) {
+            expect(ranked.map((item) => item.kind)).not.toContain(
+                ChartKind.MAP,
+            );
+        }
+    });
 });
