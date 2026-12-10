@@ -160,13 +160,19 @@ test.describe('Explore', () => {
         await expect(tablePressed).toBeVisible();
 
         const selectChartType = async (chartType: string) => {
-            await page
-                .getByRole('button', {
-                    name: chartType,
-                    exact: true,
-                    pressed: false,
-                })
-                .click();
+            const button = page.getByRole('button', {
+                name: chartType,
+                exact: true,
+                pressed: false,
+            });
+            // Types outside the recommendation sit behind More chart types.
+            if (!(await button.isVisible())) {
+                const more = page.getByRole('button', {
+                    name: 'More chart types',
+                });
+                if (await more.isVisible()) await more.click();
+            }
+            await button.click();
             await expect(
                 page.getByRole('button', {
                     name: chartType,
