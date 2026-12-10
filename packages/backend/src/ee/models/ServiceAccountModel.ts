@@ -22,6 +22,7 @@ import { ProjectMembershipsTableName } from '../../database/entities/projectMemb
 import { RolesTableName } from '../../database/entities/roles';
 import { SavedChartUserAccessTableName } from '../../database/entities/savedChartAccess';
 import { SavedSqlUserAccessTableName } from '../../database/entities/savedSqlAccess';
+import { SchedulerTableName } from '../../database/entities/scheduler';
 import { SpaceUserAccessTableName } from '../../database/entities/spaces';
 import { DbUser, UserTableName } from '../../database/entities/users';
 import { hash } from '../../utils/hash';
@@ -44,6 +45,9 @@ const USER_GRANT_TABLES = [
     AppUserAccessTableName,
     AiAgentUserAccessTableName,
 ] as const;
+
+const DELETED_SERVICE_ACCOUNT_SCHEDULER_REASON =
+    'The service account that created this scheduled delivery was deleted.';
 
 type DbServiceAccountWithRole = DbServiceAccounts & {
     role_uuid: string | null;
@@ -490,6 +494,16 @@ export class ServiceAccountModel {
                     trx(table).where('user_uuid', userUuid).delete(),
                 ),
             );
+            // Without access its scheduled deliveries could only fail.
+            await trx(SchedulerTableName)
+                .where('created_by', userUuid)
+                .andWhere('enabled', true)
+                .update({
+                    enabled: false,
+                    automatically_disabled_reason:
+                        DELETED_SERVICE_ACCOUNT_SCHEDULER_REASON,
+                    updated_at: new Date(),
+                });
         });
     }
 
