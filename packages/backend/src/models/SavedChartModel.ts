@@ -3255,10 +3255,17 @@ export class SavedChartModel {
     }
 
     /** uuid → slug for the given charts; deleted charts are omitted. */
-    async getSlugsByUuids(uuids: string[]): Promise<Record<string, string>> {
+    async getSlugsByUuids(
+        uuids: string[],
+        projectUuid?: string,
+    ): Promise<Record<string, string>> {
         if (uuids.length === 0) return {};
         const charts = await this.database(SavedChartsTableName)
             .whereIn(`${SavedChartsTableName}.saved_query_uuid`, uuids)
+            .modify((query) => {
+                if (projectUuid !== undefined)
+                    void query.where('project_uuid', projectUuid);
+            })
             .whereNull(`${SavedChartsTableName}.deleted_at`)
             .select({
                 uuid: `${SavedChartsTableName}.saved_query_uuid`,

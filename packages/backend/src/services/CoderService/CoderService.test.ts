@@ -263,7 +263,7 @@ describe('CoderService', () => {
         });
     });
 
-    describe('draft space overlays', () => {
+    describe('draft overlays', () => {
         const publishedChart = {
             uuid: 'chart-uuid',
             slug: 'chart-slug',
@@ -289,6 +289,7 @@ describe('CoderService', () => {
             updatedAt: new Date('2026-08-27T00:00:00Z'),
         };
         const publishedDashboard = {
+            projectUuid: 'project-uuid',
             uuid: 'dashboard-uuid',
             slug: 'dashboard-slug',
             name: 'Dashboard',
@@ -311,6 +312,14 @@ describe('CoderService', () => {
             directAccessService: {} as AnyType,
             savedChartModel: {
                 get: vi.fn().mockResolvedValue(publishedChart),
+                getSlugsByUuids: vi
+                    .fn()
+                    .mockResolvedValue({ 'chart-uuid': 'orders-count' }),
+            },
+            savedSqlModel: {
+                getSlugsByUuids: vi
+                    .fn()
+                    .mockResolvedValue({ 'sql-uuid': 'order-totals' }),
             },
             dashboardModel: {
                 getByIdOrSlug: vi.fn().mockResolvedValue(publishedDashboard),
@@ -395,6 +404,86 @@ describe('CoderService', () => {
                     },
                 ),
             ).rejects.toThrow('Invalid saved merge definition');
+        });
+
+        it('exports portable chart and tile slugs for charts added in a draft', async () => {
+            const result = await service.getDashboardAsCodeWithOverlay(
+                defaultSessionUser,
+                publishedDashboard.uuid,
+                {
+                    tiles: [
+                        {
+                            uuid: 'existing',
+                            x: 0,
+                            y: 0,
+                            type: DashboardTileTypes.SAVED_CHART,
+                            properties: {
+                                savedChartUuid: 'chart-uuid',
+                                chartSlug: 'orders-count',
+                            },
+                        },
+                        {
+                            uuid: 'new',
+                            x: 0,
+                            y: 8,
+                            type: DashboardTileTypes.SAVED_CHART,
+                            properties: {
+                                savedChartUuid: 'chart-uuid',
+                                chartName: 'Renamed orders',
+                            },
+                        },
+                        {
+                            uuid: 'new-sql',
+                            x: 0,
+                            y: 16,
+                            type: DashboardTileTypes.SQL_CHART,
+                            properties: {
+                                savedSqlUuid: 'sql-uuid',
+                                chartName: 'Totals',
+                            },
+                        },
+                        {
+                            uuid: 'missing',
+                            x: 0,
+                            y: 24,
+                            type: DashboardTileTypes.SAVED_CHART,
+                            properties: {
+                                savedChartUuid: 'missing-uuid',
+                                chartName: 'Renamed orders',
+                            },
+                        },
+                    ],
+                },
+            );
+
+            expect(result.tiles).toMatchObject([
+                {
+                    tileSlug: 'orders-count-1',
+                    properties: { chartSlug: 'orders-count' },
+                },
+                {
+                    tileSlug: 'orders-count-2',
+                    properties: {
+                        chartSlug: 'orders-count',
+                        chartName: 'Renamed orders',
+                    },
+                },
+                {
+                    tileSlug: 'order-totals',
+                    properties: { chartSlug: 'order-totals' },
+                },
+                { properties: { chartSlug: null } },
+            ]);
+            expect(
+                service.savedChartModel.getSlugsByUuids,
+            ).toHaveBeenCalledWith(
+                ['chart-uuid', 'missing-uuid'],
+                publishedDashboard.projectUuid,
+            );
+            expect(service.savedSqlModel.getSlugsByUuids).toHaveBeenCalledWith(
+                ['sql-uuid'],
+                publishedDashboard.projectUuid,
+            );
         });
 
         it('renders a dashboard draft move as the target space slug', async () => {

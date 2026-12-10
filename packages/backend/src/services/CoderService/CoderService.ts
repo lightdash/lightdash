@@ -4544,6 +4544,70 @@ export class CoderService extends BaseService {
         return settings ?? null;
     }
 
+    private async resolveDraftTileChartSlugs(
+        projectUuid: string,
+        tiles: DashboardDAO['tiles'],
+    ): Promise<DashboardDAO['tiles']> {
+        const savedChartUuids = new Set<string>();
+        const savedSqlUuids = new Set<string>();
+        for (const tile of tiles) {
+            if (
+                tile.type === DashboardTileTypes.SAVED_CHART &&
+                tile.properties.chartSlug == null &&
+                tile.properties.savedChartUuid
+            ) {
+                savedChartUuids.add(tile.properties.savedChartUuid);
+            }
+            if (
+                tile.type === DashboardTileTypes.SQL_CHART &&
+                tile.properties.chartSlug == null &&
+                tile.properties.savedSqlUuid
+            ) {
+                savedSqlUuids.add(tile.properties.savedSqlUuid);
+            }
+        }
+        if (!savedChartUuids.size && !savedSqlUuids.size) return tiles;
+        const [chartSlugs, sqlSlugs] = await Promise.all([
+            this.savedChartModel.getSlugsByUuids(
+                [...savedChartUuids],
+                projectUuid,
+            ),
+            this.savedSqlModel.getSlugsByUuids([...savedSqlUuids], projectUuid),
+        ]);
+
+        return tiles.map((tile) => {
+            if (
+                tile.type === DashboardTileTypes.SAVED_CHART &&
+                tile.properties.savedChartUuid &&
+                tile.properties.chartSlug == null
+            ) {
+                return {
+                    ...tile,
+                    properties: {
+                        ...tile.properties,
+                        chartSlug:
+                            chartSlugs[tile.properties.savedChartUuid] ?? null,
+                    },
+                };
+            }
+            if (
+                tile.type === DashboardTileTypes.SQL_CHART &&
+                tile.properties.savedSqlUuid &&
+                tile.properties.chartSlug == null
+            ) {
+                return {
+                    ...tile,
+                    properties: {
+                        ...tile.properties,
+                        chartSlug:
+                            sqlSlugs[tile.properties.savedSqlUuid] ?? null,
+                    },
+                };
+            }
+            return tile;
+        });
+    }
+
     // Drafts review: render the dashboard's as-code document with an
     // unpublished draft's fields applied on top of the published version
     async getDashboardAsCodeWithOverlay(
@@ -4560,7 +4624,13 @@ export class CoderService extends BaseService {
             ...(fields.description !== undefined && {
                 description: fields.description,
             }),
-            ...(fields.tiles !== undefined && { tiles: fields.tiles }),
+            tiles:
+                fields.tiles === undefined
+                    ? dashboard.tiles
+                    : await this.resolveDraftTileChartSlugs(
+                          dashboard.projectUuid,
+                          fields.tiles,
+                      ),
             ...(fields.filters !== undefined && { filters: fields.filters }),
             ...(fields.parameters !== undefined && {
                 parameters: fields.parameters,

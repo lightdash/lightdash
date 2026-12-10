@@ -319,6 +319,21 @@ export class SavedSqlModel {
             .orderBy(`${SavedSqlVersionsTableName}.created_at`, 'desc');
     }
 
+    async getSlugsByUuids(
+        uuids: string[],
+        projectUuid: string,
+    ): Promise<Record<string, string>> {
+        if (uuids.length === 0) return {};
+        const charts = await this.database(SavedSqlTableName)
+            .where('project_uuid', projectUuid)
+            .whereIn('saved_sql_uuid', uuids)
+            .whereNull('deleted_at')
+            .select('saved_sql_uuid', 'slug');
+        return Object.fromEntries(
+            charts.map((chart) => [chart.saved_sql_uuid, chart.slug]),
+        );
+    }
+
     async getBySlug(
         projectUuid: string,
         slug: string,
