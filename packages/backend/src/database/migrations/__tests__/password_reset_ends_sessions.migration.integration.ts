@@ -1,3 +1,4 @@
+import { OrganizationMemberRole } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import { KnexSessionStore } from '../../../auth/KnexSessionStore';
@@ -193,5 +194,41 @@ describe('UserModel.endSessions', () => {
                 )
                 .where(`${EmailTableName}.user_id`, user.userId),
         ).resolves.toHaveLength(1);
+    });
+});
+
+describe('UserModel.endSessionsOfOrganization', () => {
+    const createOrganizationWithMember = async () => {
+        const [organization] = await database('organizations')
+            .insert({ organization_name: 'Sign out all' })
+            .returning(['organization_id', 'organization_uuid']);
+        const user = await createUserWithResetLink();
+        await database('organization_memberships').insert({
+            user_id: user.userId,
+            organization_id: organization.organization_id,
+            role: OrganizationMemberRole.MEMBER,
+        });
+        return { ...user, organizationUuid: organization.organization_uuid };
+    };
+
+    it('ends the sessions of the members of that organization only', async () => {
+        const member = await createOrganizationWithMember();
+        const outsider = await createOrganizationWithMember();
+        const sid = await insertSession(member.userUuid, 0);
+        const outsiderSid = await insertSession(outsider.userUuid, 0);
+
+        await expect(
+            userModel.endSessionsOfOrganization(member.organizationUuid),
+        ).resolves.toBe(1);
+
+        const sids = await sessionSids();
+        expect(sids).not.toContain(sid);
+        expect(sids).toContain(outsiderSid);
+        await expect(
+            userModel.getSessionVersion(member.userUuid),
+        ).resolves.toBe(1);
+        await expect(
+            userModel.getSessionVersion(outsider.userUuid),
+        ).resolves.toBe(0);
     });
 });

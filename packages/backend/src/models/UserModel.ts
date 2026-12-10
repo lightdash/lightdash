@@ -2038,6 +2038,39 @@ export class UserModel {
         this.invalidateSessionUserCache(userUuid);
     }
 
+    async endSessionsOfOrganization(organizationUuid: string): Promise<number> {
+        const userUuids = await this.database.transaction(async (trx) => {
+            const users = await trx(UserTableName)
+                .whereIn(
+                    'user_id',
+                    trx(OrganizationMembershipsTableName)
+                        .innerJoin(
+                            OrganizationTableName,
+                            `${OrganizationTableName}.organization_id`,
+                            `${OrganizationMembershipsTableName}.organization_id`,
+                        )
+                        .where(
+                            `${OrganizationTableName}.organization_uuid`,
+                            organizationUuid,
+                        )
+                        .select(`${OrganizationMembershipsTableName}.user_id`),
+                )
+                .increment('session_version', 1)
+                .returning('user_uuid');
+            const uuids = users.map((user) => user.user_uuid);
+            if (uuids.length > 0) {
+                await trx(SessionTableName)
+                    .whereRaw(`sess #>> '{passport,user,id}' = ANY(?)`, [uuids])
+                    .delete();
+            }
+            return uuids;
+        });
+        userUuids.forEach((userUuid) =>
+            this.invalidateSessionUserCache(userUuid),
+        );
+        return userUuids.length;
+    }
+
     // One transaction: a failed step must not leave the new password in
     // place while the old sessions and reset links still work.
     async setPasswordAndEndSessions(

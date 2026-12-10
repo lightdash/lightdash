@@ -136,6 +136,9 @@ const userModel = {
     updateUser: vi.fn(async () => sessionUser),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
     endSessions: vi.fn<UserModel['endSessions']>(async () => undefined),
+    endSessionsOfOrganization: vi.fn<UserModel['endSessionsOfOrganization']>(
+        async () => 3,
+    ),
     setPasswordAndEndSessions: vi.fn<UserModel['setPasswordAndEndSessions']>(
         async () => undefined,
     ),
@@ -2687,6 +2690,96 @@ describe('UserService', () => {
             ).rejects.toThrow('database unavailable');
 
             expect(auditLogSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('admin sign-out', () => {
+        const admin: SessionUser = {
+            ...sessionUser,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'OrganizationMemberProfile', action: ['manage'] },
+            ]),
+        };
+        const memberUuid = 'c1f0a3a2-6f0a-4b62-9c57-3c5a3b1d8e10';
+        const context = { ip: '203.0.113.7', userAgent: 'test-agent' };
+
+        beforeEach(() => {
+            userModel.endSessions.mockClear();
+            userModel.endSessionsOfOrganization.mockClear();
+            auditLogSpy.mockClear();
+        });
+
+        test('ends the sessions of a member and records who was signed out', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutOrganizationMember(admin, memberUuid, context);
+
+            expect(
+                organizationMemberProfileModel.getOrganizationMemberByUuid,
+            ).toHaveBeenCalledWith(admin.organizationUuid, memberUuid);
+            expect(userModel.endSessions).toHaveBeenCalledWith(memberUuid);
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    status: 'allowed',
+                    actor: expect.objectContaining({ uuid: admin.userUuid }),
+                    resource: expect.objectContaining({
+                        metadata: { targetUserUuid: memberUuid },
+                    }),
+                    context: expect.objectContaining(context),
+                }),
+            );
+        });
+
+        test('refuses to sign out a member without permission', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.signOutOrganizationMember(sessionUser, memberUuid),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            expect(userModel.endSessions).not.toHaveBeenCalled();
+        });
+
+        test('ends no sessions when the user is not a member of the organization', async () => {
+            const service = createUserService(lightdashConfigMock);
+            organizationMemberProfileModel.getOrganizationMemberByUuid.mockRejectedValueOnce(
+                new NotFoundError('No matching member found in organization'),
+            );
+
+            await expect(
+                service.signOutOrganizationMember(admin, memberUuid),
+            ).rejects.toBeInstanceOf(NotFoundError);
+
+            expect(userModel.endSessions).not.toHaveBeenCalled();
+        });
+
+        test('ends the sessions of every member and records the count', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutAllOrganizationMembers(admin, context);
+
+            expect(userModel.endSessionsOfOrganization).toHaveBeenCalledWith(
+                admin.organizationUuid,
+            );
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    resource: expect.objectContaining({
+                        metadata: { allMembers: true, usersSignedOut: 3 },
+                    }),
+                }),
+            );
+        });
+
+        test('refuses to sign out every member without permission', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.signOutAllOrganizationMembers(sessionUser),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            expect(userModel.endSessionsOfOrganization).not.toHaveBeenCalled();
         });
     });
 

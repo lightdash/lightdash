@@ -1983,6 +1983,72 @@ export class UserService extends BaseService {
         });
     }
 
+    async signOutOrganizationMember(
+        user: SessionUser,
+        memberUserUuid: string,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isUserWithOrg(user)) {
+            throw new ForbiddenError('User is not part of an organization');
+        }
+        const { organizationUuid } = user;
+        if (
+            this.createAuditedAbility(user).cannot(
+                'update',
+                subject('OrganizationMemberProfile', {
+                    organizationUuid,
+                    metadata: { userUuid: memberUserUuid },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        // Throws when the user is not a member of this organization
+        await this.organizationMemberProfileModel.getOrganizationMemberByUuid(
+            organizationUuid,
+            memberUserUuid,
+        );
+        await this.userModel.endSessions(memberUserUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid,
+            metadata: { targetUserUuid: memberUserUuid },
+            context,
+        });
+    }
+
+    async signOutAllOrganizationMembers(
+        user: SessionUser,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isUserWithOrg(user)) {
+            throw new ForbiddenError('User is not part of an organization');
+        }
+        const { organizationUuid } = user;
+        if (
+            this.createAuditedAbility(user).cannot(
+                'manage',
+                subject('OrganizationMemberProfile', { organizationUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const usersSignedOut =
+            await this.userModel.endSessionsOfOrganization(organizationUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid,
+            metadata: { allMembers: true, usersSignedOut },
+            context,
+        });
+    }
+
     async updateUser(
         user: SessionUser,
         data: Partial<UpdateUserArgs>,

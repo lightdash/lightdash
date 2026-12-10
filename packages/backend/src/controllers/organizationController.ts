@@ -59,11 +59,13 @@ import {
 import express from 'express';
 import { toSessionUser } from '../auth/account';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
     isAuthenticated,
     unauthorisedInDemo,
+    unauthorisedWhileImpersonating,
 } from './authentication';
 import { BaseController } from './baseController';
 
@@ -389,6 +391,69 @@ export class OrganizationController extends BaseController {
         await this.services
             .getUserService()
             .delete(toSessionUser(req.account), userUuid);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
+     * Signs a member of the current user's organization out of every browser
+     * and device. Their personal access tokens keep working.
+     * @summary Sign out organization member
+     * @param req express request
+     * @param userUuid the uuid of the member to sign out
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+    ])
+    @Post('/users/{userUuid}/sign-out')
+    @OperationId('SignOutOrganizationMember')
+    async signOutOrganizationMember(
+        @Request() req: express.Request,
+        @Path() userUuid: string,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutOrganizationMember(toSessionUser(req.account), userUuid, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
+     * Signs every member of the current user's organization out of every
+     * browser and device, including the current user. Personal access tokens
+     * keep working.
+     * @summary Sign out all organization members
+     * @param req express request
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+    ])
+    @Post('/users/sign-out')
+    @OperationId('SignOutAllOrganizationMembers')
+    async signOutAllOrganizationMembers(
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutAllOrganizationMembers(toSessionUser(req.account), {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         this.setStatus(200);
         return {
             status: 'ok',
