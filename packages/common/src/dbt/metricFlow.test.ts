@@ -151,28 +151,48 @@ describe('translateMetricFlowMetrics', () => {
         });
     });
 
-    it('qualifies bare column exprs and passes complex exprs through', () => {
-        const result = translateMetricFlowMetrics({
+    const translateMeasureExpr = (
+        expr: string,
+        modelColumnNamesByUniqueId?: Record<string, string[]>,
+    ) =>
+        translateMetricFlowMetrics({
             semanticModels: {
                 sm: {
                     ...ordersSemanticModel,
                     measures: [
-                        {
-                            name: 'completed_total',
-                            agg: MetricFlowAggregation.SUM,
-                            expr: "case when status = 'completed' then amount else 0 end",
-                        },
+                        { name: 'm', agg: MetricFlowAggregation.SUM, expr },
                     ],
                 },
             },
-            metrics: {
-                m: simpleMetric('completed_revenue', 'completed_total'),
-            },
+            metrics: { m: simpleMetric('metric', 'm') },
             modelNamesByUniqueId,
-        });
-        expect(result.metricsByModel.orders.completed_revenue.sql).toBe(
-            "case when status = 'completed' then amount else 0 end",
+            modelColumnNamesByUniqueId,
+        }).metricsByModel.orders.metric.sql;
+
+    it('qualifies the model columns inside a complex expr', () => {
+        // customer_id is an entity and status a dimension of the semantic model
+        expect(
+            translateMeasureExpr(
+                "case when status = 'completed' then customer_id end",
+            ),
+        ).toBe(
+            "case when ${TABLE}.status = 'completed' then ${TABLE}.customer_id end",
         );
+    });
+
+    it('qualifies columns documented on the dbt model', () => {
+        const expr = 'amount - discount';
+        expect(translateMeasureExpr(expr)).toBe(expr);
+        expect(
+            translateMeasureExpr(expr, {
+                'model.jaffle.orders': ['amount', 'discount'],
+            }),
+        ).toBe('${TABLE}.amount - ${TABLE}.discount');
+    });
+
+    it('passes through an expr whose words are not known columns', () => {
+        const expr = 'coalesce(net_total, gross_total)';
+        expect(translateMeasureExpr(expr)).toBe(expr);
     });
 
     it('defaults sql to the measure name when expr is missing', () => {
@@ -521,6 +541,35 @@ describe('translateMetricFlowMetrics', () => {
             });
             expect(result.metricsByModel.orders.completed_revenue.sql).toBe(
                 "CASE WHEN ((lower(raw_status || '')) = 'completed') THEN (${TABLE}.amount) END",
+            );
+        });
+
+        it('qualifies the model columns inside a complex dimension expr', () => {
+            const result = translateMetricFlowMetrics({
+                semanticModels: {
+                    sm: {
+                        ...ordersSemanticModel,
+                        dimensions: [
+                            {
+                                name: 'is_kept',
+                                type: 'categorical',
+                                expr: "customer_id is not null and state <> 'returned'",
+                            },
+                        ],
+                    },
+                },
+                metrics: {
+                    m: simpleMetric('kept_revenue', 'order_total', {
+                        filter: "{{ Dimension('order__is_kept') }}",
+                    }),
+                },
+                modelNamesByUniqueId,
+                modelColumnNamesByUniqueId: {
+                    'model.jaffle.orders': ['state'],
+                },
+            });
+            expect(result.metricsByModel.orders.kept_revenue.sql).toBe(
+                "CASE WHEN ((${TABLE}.customer_id is not null and ${TABLE}.state <> 'returned')) THEN (${TABLE}.amount) END",
             );
         });
 
@@ -1354,6 +1403,28 @@ describe('applyMetricFlowMetricsToModels', () => {
             skippedCount: 0,
             error: null,
         });
+    });
+
+    it("qualifies the dbt model's documented columns inside a complex expr", () => {
+        const result = applyMetricFlowMetricsToModels([ordersModel], {
+            semantic_models: {
+                sm: {
+                    ...ordersSemanticModel,
+                    measures: [
+                        {
+                            name: 'doubled',
+                            agg: MetricFlowAggregation.SUM,
+                            expr: 'myColumnName * 2',
+                            create_metric: true,
+                        },
+                    ],
+                },
+            },
+            metrics: {},
+        });
+        expect(result.models[0].meta.metrics?.doubled.sql).toBe(
+            '${TABLE}.myColumnName * 2',
+        );
     });
 
     it('merges translated metrics into model meta, YAML metrics winning on collision', () => {

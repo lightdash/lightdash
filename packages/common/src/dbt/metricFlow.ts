@@ -14,6 +14,7 @@ import {
 } from '../types/dbtSemanticLayer';
 import { MetricType } from '../types/field';
 import { getManifestNamespaceKey, qualifyManifestNames } from './qualifiedName';
+import { qualifyColumnReferences } from './qualifyColumnReferences';
 
 /**
  * Translation for dbt's MetricFlow semantic layer as it appears in the dbt
@@ -64,22 +65,69 @@ const measuresOf = (semanticModel: DbtSemanticModel): DbtSemanticMeasure[] =>
     Array.isArray(semanticModel.measures) ? semanticModel.measures : [];
 
 /**
- * Build the Lightdash metric `sql` for a MetricFlow measure. The measure `expr`
- * (or the measure name when `expr` is null) is SQL evaluated against the
- * underlying model's columns. A bare column reference is qualified with
- * `${TABLE}` so it resolves unambiguously; anything more complex is passed
- * through verbatim. `sum_boolean` maps the boolean expression to 1/0 so it can
- * compile as a plain `sum`.
+ * SQL for a MetricFlow `expr`, which is evaluated against the underlying
+ * model's columns. A bare column is qualified with `${TABLE}`; in anything more
+ * complex only references to `knownColumns` are.
  */
-const measureSql = (measure: DbtSemanticMeasure): string => {
-    const expr = measure.expr ?? measure.name;
-    const qualified = SIMPLE_COLUMN_REGEX.test(expr)
+const qualifyExpr = (expr: string, knownColumns: ReadonlySet<string>): string =>
+    SIMPLE_COLUMN_REGEX.test(expr)
         ? `\${TABLE}.${expr}`
-        : expr;
+        : qualifyColumnReferences(expr, knownColumns);
+
+/**
+ * Lowercased column names a semantic model's exprs can refer to: the dbt
+ * model's documented columns plus every entity, dimension and measure that
+ * maps straight to a column.
+ */
+const getKnownColumns = (
+    semanticModel: DbtSemanticModel,
+    modelColumnNames: string[],
+): Set<string> => {
+    const columnBacked = [
+        ...(Array.isArray(semanticModel.entities)
+            ? semanticModel.entities
+            : []),
+        ...(Array.isArray(semanticModel.dimensions)
+            ? semanticModel.dimensions
+            : []),
+        ...measuresOf(semanticModel),
+    ]
+        .map((item) => item.expr ?? item.name)
+        .filter(
+            (expr): expr is string =>
+                typeof expr === 'string' && SIMPLE_COLUMN_REGEX.test(expr),
+        );
+    return new Set(
+        [...modelColumnNames, ...columnBacked].map((name) =>
+            name.toLowerCase(),
+        ),
+    );
+};
+
+/**
+ * Build the Lightdash metric `sql` for a MetricFlow measure. The measure `expr`
+ * defaults to the measure name. `sum_boolean` maps the boolean expression to
+ * 1/0 so it can compile as a plain `sum`.
+ */
+const measureSql = (
+    measure: DbtSemanticMeasure,
+    knownColumns: ReadonlySet<string>,
+): string => {
+    const qualified = qualifyExpr(measure.expr ?? measure.name, knownColumns);
     if (measure.agg === MetricFlowAggregation.SUM_BOOLEAN) {
         return `CASE WHEN (${qualified}) THEN 1 ELSE 0 END`;
     }
     return qualified;
+};
+
+/** The compiled `model.*` node a semantic model is built on. */
+const resolveModelNodeId = (
+    semanticModel: DbtSemanticModel,
+): string | undefined => {
+    const dependsOnNodes = Array.isArray(semanticModel.depends_on?.nodes)
+        ? semanticModel.depends_on.nodes
+        : [];
+    return dependsOnNodes.find((node) => node.startsWith('model.'));
 };
 
 /**
@@ -91,12 +139,7 @@ const resolveModelName = (
     semanticModel: DbtSemanticModel,
     modelNamesByUniqueId: Record<string, string>,
 ): string | null => {
-    const dependsOnNodes = Array.isArray(semanticModel.depends_on?.nodes)
-        ? semanticModel.depends_on.nodes
-        : [];
-    const modelNodeId = dependsOnNodes.find((node) =>
-        node.startsWith('model.'),
-    );
+    const modelNodeId = resolveModelNodeId(semanticModel);
     if (modelNodeId && modelNamesByUniqueId[modelNodeId]) {
         return modelNamesByUniqueId[modelNodeId];
     }
@@ -142,6 +185,7 @@ const extractWhereTemplates = (filter: DbtSemanticFilter): string[] | null => {
 const resolveDimensionSql = (
     path: string,
     semanticModel: DbtSemanticModel,
+    knownColumns: ReadonlySet<string>,
 ): string | null => {
     const entities = Array.isArray(semanticModel.entities)
         ? semanticModel.entities
@@ -160,8 +204,8 @@ const resolveDimensionSql = (
             if (dimension) {
                 const expr = dimension.expr ?? dimension.name;
                 return SIMPLE_COLUMN_REGEX.test(expr)
-                    ? `\${TABLE}.${expr}`
-                    : `(${expr})`;
+                    ? qualifyExpr(expr, knownColumns)
+                    : `(${qualifyExpr(expr, knownColumns)})`;
             }
         }
     }
@@ -184,6 +228,7 @@ type FilterTranslation = { conditions: string[] } | { error: string };
 const translateWhereFilters = (
     filters: DbtSemanticFilter[],
     semanticModel: DbtSemanticModel,
+    knownColumns: ReadonlySet<string>,
 ): FilterTranslation => {
     const conditions: string[] = [];
     for (let i = 0; i < filters.length; i += 1) {
@@ -201,6 +246,7 @@ const translateWhereFilters = (
                         const dimensionSql = resolveDimensionSql(
                             path,
                             semanticModel,
+                            knownColumns,
                         );
                         if (dimensionSql === null) {
                             unresolvedPath = path;
@@ -234,6 +280,8 @@ export type TranslateMetricFlowArgs = {
     metrics: Record<string, AnyType>;
     /** dbt model `unique_id` -> Lightdash table name, for models being deployed. */
     modelNamesByUniqueId: Record<string, string>;
+    /** dbt model `unique_id` -> its documented column names. */
+    modelColumnNamesByUniqueId?: Record<string, string[]>;
 };
 
 export type TranslateMetricFlowResult = {
@@ -259,8 +307,21 @@ export const translateMetricFlowMetrics = ({
     semanticModels,
     metrics,
     modelNamesByUniqueId,
+    modelColumnNamesByUniqueId = {},
 }: TranslateMetricFlowArgs): TranslateMetricFlowResult => {
     const warnings: string[] = [];
+    const knownColumnsCache = new Map<DbtSemanticModel, Set<string>>();
+    const knownColumnsOf = (semanticModel: DbtSemanticModel): Set<string> => {
+        const cached = knownColumnsCache.get(semanticModel);
+        if (cached) return cached;
+        const modelNodeId = resolveModelNodeId(semanticModel);
+        const knownColumns = getKnownColumns(
+            semanticModel,
+            (modelNodeId && modelColumnNamesByUniqueId[modelNodeId]) || [],
+        );
+        knownColumnsCache.set(semanticModel, knownColumns);
+        return knownColumns;
+    };
     const metricsByModel: Record<
         string,
         Record<string, DbtModelLightdashMetric>
@@ -464,7 +525,7 @@ export const translateMetricFlowMetrics = ({
             };
         }
 
-        const baseSql = measureSql(measure);
+        const baseSql = measureSql(measure, knownColumnsOf(semanticModel));
         const sql =
             filterConditions.length > 0
                 ? `CASE WHEN ${filterConditions
@@ -619,6 +680,7 @@ export const translateMetricFlowMetrics = ({
         const filterTranslation = translateWhereFilters(
             resolved.filters,
             resolved.semanticModel,
+            knownColumnsOf(resolved.semanticModel),
         );
         if ('error' in filterTranslation) {
             skip(metric.name, filterTranslation.error);
@@ -777,6 +839,7 @@ export const translateMetricFlowMetrics = ({
         const filterTranslation = translateWhereFilters(
             [...resolved.filters, ...extraFilters],
             resolved.semanticModel,
+            knownColumnsOf(resolved.semanticModel),
         );
         if ('error' in filterTranslation) {
             return {
@@ -1043,6 +1106,12 @@ export const applyMetricFlowMetricsToModels = (
             semanticModels,
             metrics: manifest.metrics ?? {},
             modelNamesByUniqueId,
+            modelColumnNamesByUniqueId: Object.fromEntries(
+                models.map((model) => [
+                    model.unique_id,
+                    Object.keys(model.columns ?? {}),
+                ]),
+            ),
         });
     } catch (e) {
         return {
