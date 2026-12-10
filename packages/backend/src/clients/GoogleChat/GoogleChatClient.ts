@@ -87,17 +87,7 @@ export class GoogleChatClient {
     }): Promise<void> {
         Logger.info('Sending image to Google Chat via webhook');
 
-        const widgets: AnyType[] = [
-            {
-                image: {
-                    imageUrl: image,
-                    altText: name,
-                    onClick: {
-                        openLink: { url: image },
-                    },
-                },
-            },
-        ];
+        const widgets: AnyType[] = [];
 
         if (description !== undefined) {
             widgets.push({
@@ -156,6 +146,16 @@ export class GoogleChatClient {
 
         widgets.push({
             buttonList: { buttons },
+        });
+
+        widgets.push({
+            image: {
+                imageUrl: image,
+                altText: name,
+                onClick: {
+                    openLink: { url: image },
+                },
+            },
         });
 
         const payload = {

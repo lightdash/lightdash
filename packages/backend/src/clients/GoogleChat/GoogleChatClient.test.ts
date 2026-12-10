@@ -47,6 +47,28 @@ describe('webhook delivery', () => {
         );
     });
 
+    it.each([
+        { message: 'Weekly summary', pdfUrl: 'https://example.com/chart.pdf' },
+        { message: undefined, pdfUrl: undefined },
+    ])('puts the clickable image last with options %j', async (options) => {
+        mockedPostSchedulerWebhook.mockResolvedValueOnce(
+            successfulWebhookResponse,
+        );
+
+        await client.postImageWithWebhook({ ...args, ...options });
+
+        const [, payload] = mockedPostSchedulerWebhook.mock.calls[0];
+        const { widgets } = payload.cardsV2[0].card.sections[0];
+        expect(widgets.at(-2)).toHaveProperty('buttonList');
+        expect(widgets.at(-1)).toEqual({
+            image: {
+                imageUrl: args.image,
+                altText: args.name,
+                onClick: { openLink: { url: args.image } },
+            },
+        });
+    });
+
     it('preserves provider errors for non-success responses', async () => {
         mockedPostSchedulerWebhook.mockResolvedValueOnce({
             ...successfulWebhookResponse,
