@@ -372,7 +372,7 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                             : user.email}
                     </Text>{' '}
                     is signed out of all browser sessions and has to sign in
-                    again. Their personal access tokens keep working.
+                    again.
                 </Text>
             </MantineModal>
 

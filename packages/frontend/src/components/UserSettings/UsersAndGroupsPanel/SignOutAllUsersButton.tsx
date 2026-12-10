@@ -38,8 +38,7 @@ export const SignOutAllUsersButton: FC = () => {
             >
                 <Text fz="sm">
                     Everyone in your organization, including you, is signed out
-                    of all browser sessions and has to sign in again. Personal
-                    access tokens keep working.
+                    of all browser sessions and has to sign in again.
                 </Text>
             </MantineModal>
         </>
