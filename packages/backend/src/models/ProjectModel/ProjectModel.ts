@@ -1570,8 +1570,7 @@ export class ProjectModel {
                 })
                 .returning('*');
 
-            // A preview keeps its upstream project's AI credential. The table
-            // only exists on Enterprise Edition installs.
+            // The AI settings table only exists on Enterprise Edition installs.
             if (
                 project.copied_from_project_uuid &&
                 (await trx.schema.hasTable(ProjectAiSettingsTableName))
