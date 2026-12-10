@@ -7,7 +7,8 @@ import { US_STATE_CODES, WORLD_ISO3_CODES } from './areaMapCodes';
  *
  * The ranking follows the data-to-viz decision tree. Two cutoffs are
  * heuristics and are not from data-to-viz: {@link MANY_CATEGORIES_THRESHOLD}
- * and {@link FEW_CATEGORIES_THRESHOLD}.
+ * and {@link FEW_CATEGORIES_THRESHOLD}. {@link MAX_SPLIT_GROUPS} follows the
+ * spaghetti-plot guideline on data-to-viz.
  */
 
 /**
@@ -21,6 +22,14 @@ export const MANY_CATEGORIES_THRESHOLD = 10;
  * are at most this many categories. Not from data-to-viz.
  */
 export const FEW_CATEGORIES_THRESHOLD = 6;
+
+/**
+ * A line or bar split by more groups than this is hard to read.
+ * From the data-to-viz spaghetti-plot caveat: "With more than a few (~5?)
+ * groups this kind of graphic gets really hard to read."
+ * https://www.data-to-viz.com/caveat/spaghetti.html
+ */
+export const MAX_SPLIT_GROUPS = 5;
 
 /**
  * Labels recognised as latitude or longitude. Same list as `findFieldIdByName`
@@ -185,6 +194,12 @@ const cardinalityOf = (
     return undefined;
 };
 
+/** True only when the loaded rows show more groups than a split can show clearly. */
+const splitIsTooWide = (fieldId: string, input: ChartRecommendationInput) => {
+    const count = cardinalityOf(fieldId, input);
+    return count !== undefined && count > MAX_SPLIT_GROUPS;
+};
+
 const dedupe = (items: ChartRecommendation[]): ChartRecommendation[] => {
     const seen = new Set<ChartKind>();
     return items.filter((item) => {
@@ -308,17 +323,14 @@ export const recommendChartTypes = (
         numberCount === 0 &&
         metricCount === 1
     ) {
-        return [
-            recommend(ChartKind.LINE, {
-                pivotFieldIds: [categories[0].fieldId],
-                stacked: false,
-            }),
-            recommend(ChartKind.AREA, {
-                pivotFieldIds: [categories[0].fieldId],
-                stacked: true,
-            }),
-            recommend(ChartKind.TABLE),
+        const pivotFieldIds = [categories[0].fieldId];
+        const split = [
+            recommend(ChartKind.LINE, { pivotFieldIds, stacked: false }),
+            recommend(ChartKind.AREA, { pivotFieldIds, stacked: true }),
         ];
+        return splitIsTooWide(categories[0].fieldId, input)
+            ? [recommend(ChartKind.TABLE), ...split]
+            : [...split, recommend(ChartKind.TABLE)];
     }
 
     if (
@@ -328,12 +340,14 @@ export const recommendChartTypes = (
         metricCount >= 1
     ) {
         const pivotFieldIds = [categories[0].fieldId];
-        return [
+        const split = [
             recommend(ChartKind.LINE, { pivotFieldIds, stacked: false }),
             recommend(ChartKind.AREA, { pivotFieldIds, stacked: true }),
             recommend(ChartKind.VERTICAL_BAR, { pivotFieldIds, stacked: true }),
-            recommend(ChartKind.TABLE),
         ];
+        return splitIsTooWide(categories[0].fieldId, input)
+            ? [recommend(ChartKind.TABLE), ...split]
+            : [...split, recommend(ChartKind.TABLE)];
     }
 
     if (
@@ -399,15 +413,23 @@ export const recommendChartTypes = (
         numberCount === 0 &&
         dimensions.length === 2
     ) {
-        return [
-            recommend(ChartKind.VERTICAL_BAR, {
-                pivotFieldIds: [categories[1].fieldId],
-                stacked: false,
-            }),
-            recommend(ChartKind.TREEMAP),
-            recommend(ChartKind.SANKEY),
-            recommend(ChartKind.TABLE),
-        ];
+        const groupedBar = recommend(ChartKind.VERTICAL_BAR, {
+            pivotFieldIds: [categories[1].fieldId],
+            stacked: false,
+        });
+        return splitIsTooWide(categories[1].fieldId, input)
+            ? [
+                  recommend(ChartKind.TREEMAP),
+                  recommend(ChartKind.TABLE),
+                  groupedBar,
+                  recommend(ChartKind.SANKEY),
+              ]
+            : [
+                  groupedBar,
+                  recommend(ChartKind.TREEMAP),
+                  recommend(ChartKind.SANKEY),
+                  recommend(ChartKind.TABLE),
+              ];
     }
 
     if (categoryCount >= 3 && metricCount >= 1) {

@@ -4,6 +4,7 @@ import { ChartKind, MapChartLocation } from '../types/savedCharts';
 import {
     FEW_CATEGORIES_THRESHOLD,
     MANY_CATEGORIES_THRESHOLD,
+    MAX_SPLIT_GROUPS,
     recommendChartTypes,
     type ChartRecommendation,
     type ChartRecommendationInput,
@@ -32,6 +33,69 @@ describe('recommendChartTypes', () => {
     it('keeps the category thresholds as named heuristics', () => {
         expect(MANY_CATEGORIES_THRESHOLD).toBe(10);
         expect(FEW_CATEGORIES_THRESHOLD).toBe(6);
+        expect(MAX_SPLIT_GROUPS).toBe(5);
+    });
+
+    const dateAndCategory = (groupCount: number | undefined) => ({
+        dimensions: [
+            dimension('orders_date', DimensionType.DATE, 'Order date'),
+            dimension('orders_status', DimensionType.STRING, 'Status'),
+        ],
+        metrics: [metric('orders_total')],
+        ...(groupCount === undefined
+            ? {}
+            : { distinctCounts: { orders_status: groupCount } }),
+    });
+
+    it('splits a date and a category by the category when there are 5 groups', () => {
+        const ranked = recommendChartTypes(dateAndCategory(5));
+        expect(ranked.map((item) => item.kind)).toEqual([
+            ChartKind.LINE,
+            ChartKind.AREA,
+            ChartKind.VERTICAL_BAR,
+            ChartKind.TABLE,
+        ]);
+        expect(ranked[0].pivotFieldIds).toEqual(['orders_status']);
+    });
+
+    it('puts a table first when a date is split by more than 5 groups', () => {
+        const ranked = recommendChartTypes(dateAndCategory(6));
+        expect(ranked.map((item) => item.kind)).toEqual([
+            ChartKind.TABLE,
+            ChartKind.LINE,
+            ChartKind.AREA,
+            ChartKind.VERTICAL_BAR,
+        ]);
+        expect(ranked[0].pivotFieldIds).toEqual([]);
+        expect(ranked[1].pivotFieldIds).toEqual(['orders_status']);
+    });
+
+    it('keeps the line split when the group count is unknown', () => {
+        const ranked = recommendChartTypes(dateAndCategory(undefined));
+        expect(ranked[0].kind).toBe(ChartKind.LINE);
+        expect(ranked[0].pivotFieldIds).toEqual(['orders_status']);
+    });
+
+    it('puts a treemap first when two categories are grouped by more than 5 values', () => {
+        const ranked = recommendChartTypes({
+            dimensions: [
+                dimension('orders_status', DimensionType.STRING, 'Status'),
+                dimension(
+                    'orders_shipping',
+                    DimensionType.STRING,
+                    'Shipping method',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            distinctCounts: { orders_shipping: 6 },
+        });
+        expect(ranked.map((item) => item.kind)).toEqual([
+            ChartKind.TREEMAP,
+            ChartKind.TABLE,
+            ChartKind.VERTICAL_BAR,
+            ChartKind.SANKEY,
+        ]);
+        expect(ranked[2].pivotFieldIds).toEqual(['orders_shipping']);
     });
 
     it('returns nothing when no fields are selected', () => {

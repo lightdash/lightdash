@@ -424,6 +424,64 @@ describe('applyChartRecommendation', () => {
         );
     });
 
+    it('does not re-fetch when too many groups make the top pick a table', () => {
+        const store = createExplorerStore();
+        const status = dimension(
+            'status',
+            'Status',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_ordered_on', 'orders_status'],
+        };
+        const items: ItemsMap = { ...ordersItems, orders_status: status };
+        const rows = Array.from({ length: 6 }, (_, index) => ({
+            orders_ordered_on: cell(`2024-01-0${index + 1}`),
+            orders_status: cell(`status-${index}`),
+            orders_revenue: cell(index),
+        }));
+        const [top] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows,
+            })!,
+        );
+        expect(top.kind).toBe(ChartKind.TABLE);
+        expect(top.pivotFieldIds).toEqual([]);
+        applyChartRecommendation({
+            recommendation: top,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: [
+                    'orders_ordered_on',
+                    'orders_status',
+                    'orders_revenue',
+                ],
+                unsavedMetricQuery: query,
+            }),
+        });
+        expect(store.getState().explorer.queryExecution.pendingFetch).toBe(
+            false,
+        );
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(
+            store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
+        ).toBeUndefined();
+    });
+
     it('applies a pivoted area as a filled line on the first category', () => {
         const store = createExplorerStore();
         const status = dimension(
