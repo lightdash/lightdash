@@ -89,6 +89,9 @@ const userModel = {
     getOpenIdIssuers: vi.fn<UserModel['getOpenIdIssuers']>(async () => []),
     hasOpenIdIdentity: vi.fn<UserModel['hasOpenIdIdentity']>(async () => false),
     hasPassword: vi.fn<UserModel['hasPassword']>(async () => false),
+    getUserByUuidAndPassword: vi.fn<UserModel['getUserByUuidAndPassword']>(
+        async () => userWithoutOrg,
+    ),
     hasPasswordByEmail: vi.fn<UserModel['hasPasswordByEmail']>(
         async () => false,
     ),
@@ -132,9 +135,9 @@ const userModel = {
     hasUsers: vi.fn<UserModel['hasUsers']>(async () => false),
     updateUser: vi.fn(async () => sessionUser),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
-    resetPasswordAndEndSessions: vi.fn<
-        UserModel['resetPasswordAndEndSessions']
-    >(async () => undefined),
+    setPasswordAndEndSessions: vi.fn<UserModel['setPasswordAndEndSessions']>(
+        async () => undefined,
+    ),
     getUserDetailsByUuid: vi.fn<UserModel['getUserDetailsByUuid']>(
         async () => userWithoutOrg,
     ),
@@ -2501,7 +2504,7 @@ describe('UserService', () => {
                 newPassword: 'new-password1!',
             });
 
-            expect(userModel.resetPasswordAndEndSessions).toHaveBeenCalledWith(
+            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
                 sessionUser.userUuid,
                 'new-password1!',
             );
@@ -2534,7 +2537,7 @@ describe('UserService', () => {
         test('records nothing when the reset fails', async () => {
             const service = createResetService(validResetLink);
             userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
-            userModel.resetPasswordAndEndSessions.mockRejectedValueOnce(
+            userModel.setPasswordAndEndSessions.mockRejectedValueOnce(
                 new Error('database unavailable'),
             );
             auditLogSpy.mockClear();
@@ -2554,7 +2557,7 @@ describe('UserService', () => {
                 ...validResetLink,
                 isExpired: true,
             });
-            userModel.resetPasswordAndEndSessions.mockClear();
+            userModel.setPasswordAndEndSessions.mockClear();
 
             await expect(
                 service.resetPassword({
@@ -2563,9 +2566,84 @@ describe('UserService', () => {
                 }),
             ).rejects.toThrow(NotFoundError);
 
-            expect(
-                userModel.resetPasswordAndEndSessions,
-            ).not.toHaveBeenCalled();
+            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('updatePassword', () => {
+        const passwords = {
+            password: 'old-password1!',
+            newPassword: 'new-password1!',
+        };
+
+        test('sets the password and ends the sessions of the user in one step', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.hasPassword.mockResolvedValueOnce(true);
+
+            await service.updatePassword(sessionUser, passwords);
+
+            expect(userModel.getUserByUuidAndPassword).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                passwords.password,
+            );
+            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                passwords.newPassword,
+            );
+        });
+
+        test('changes nothing when the current password is wrong', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.hasPassword.mockResolvedValueOnce(true);
+            userModel.getUserByUuidAndPassword.mockRejectedValueOnce(
+                new NotFoundError('Password not recognized.'),
+            );
+            userModel.setPasswordAndEndSessions.mockClear();
+            auditLogSpy.mockClear();
+
+            await expect(
+                service.updatePassword(sessionUser, passwords),
+            ).rejects.toThrow(NotFoundError);
+
+            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
+            expect(auditLogSpy).not.toHaveBeenCalled();
+        });
+
+        test('sets a first password without asking for a current one', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.hasPassword.mockResolvedValueOnce(false);
+            userModel.getUserByUuidAndPassword.mockClear();
+
+            await service.updatePassword(sessionUser, passwords);
+
+            expect(userModel.getUserByUuidAndPassword).not.toHaveBeenCalled();
+            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                passwords.newPassword,
+            );
+        });
+
+        test('records the change in the audit log with the request context', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.updatePassword(sessionUser, passwords, {
+                ip: '203.0.113.7',
+                userAgent: 'test-agent',
+            });
+
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'password_change',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
         });
     });
 

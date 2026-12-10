@@ -2012,7 +2012,7 @@ export class UserModel {
 
     // One transaction: a failed step must not leave the new password in
     // place while the old sessions and reset links still work.
-    async resetPasswordAndEndSessions(
+    async setPasswordAndEndSessions(
         userUuid: string,
         password: string,
     ): Promise<void> {
@@ -2136,19 +2136,6 @@ export class UserModel {
         };
         PatSessionCache.set(token, data);
         return { data, cacheHit: false };
-    }
-
-    async createPassword(userId: number, newPassword: string): Promise<void> {
-        if (!validatePassword(newPassword)) {
-            throw new ParameterError("Password doesn't meet requirements");
-        }
-        return UserModel.createPasswordLogin(this.database, {
-            user_id: userId,
-            password_hash: await bcrypt.hash(
-                newPassword,
-                await bcrypt.genSalt(),
-            ),
-        });
     }
 
     async updatePassword(userUuid: string, newPassword: string): Promise<void> {

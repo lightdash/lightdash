@@ -88,14 +88,14 @@ const insertSession = async (userUuid: string, sessionVersion: number) => {
 const sessionSids = async () =>
     (await database(SessionTableName).select('sid')).map((row) => row.sid);
 
-describe('UserModel.resetPasswordAndEndSessions', () => {
+describe('UserModel.setPasswordAndEndSessions', () => {
     it('sets the password, ends the sessions and uses up the reset links of that user only', async () => {
         const user = await createUserWithResetLink();
         const other = await createUserWithResetLink();
         const sid = await insertSession(user.userUuid, 0);
         const otherSid = await insertSession(other.userUuid, 0);
 
-        await userModel.resetPasswordAndEndSessions(
+        await userModel.setPasswordAndEndSessions(
             user.userUuid,
             'new-password1!',
         );
@@ -130,7 +130,7 @@ describe('UserModel.resetPasswordAndEndSessions', () => {
         const store = new KnexSessionStore(database, { cleanupInterval: 0 });
         await store.ready;
 
-        await userModel.resetPasswordAndEndSessions(
+        await userModel.setPasswordAndEndSessions(
             user.userUuid,
             'new-password1!',
         );
@@ -156,7 +156,7 @@ describe('UserModel.resetPasswordAndEndSessions', () => {
         const sid = await insertSession(user.userUuid, 0);
 
         await expect(
-            userModel.resetPasswordAndEndSessions(user.userUuid, 'short'),
+            userModel.setPasswordAndEndSessions(user.userUuid, 'short'),
         ).rejects.toThrow();
 
         expect(await sessionSids()).toContain(sid);

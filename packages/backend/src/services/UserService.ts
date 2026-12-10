@@ -267,7 +267,8 @@ const emitAuthAuditEvent = ({
         | 'impersonation_start'
         | 'impersonation_stop'
         | 'leave_organization'
-        | 'password_reset';
+        | 'password_reset'
+        | 'password_change';
     resourceType:
         | 'Session'
         | 'PersonalAccessToken'
@@ -1936,6 +1937,7 @@ export class UserService extends BaseService {
     async updatePassword(
         user: SessionUser,
         data: { password: string; newPassword: string },
+        context?: AuthAuditContext,
     ): Promise<void> {
         const hasPassword = await this.userModel.hasPassword(user.userUuid);
         if (hasPassword) {
@@ -1944,13 +1946,21 @@ export class UserService extends BaseService {
                 user.userUuid,
                 data.password,
             );
-            await this.userModel.updatePassword(
-                user.userUuid,
-                data.newPassword,
-            );
-        } else {
-            await this.userModel.createPassword(user.userId, data.newPassword);
         }
+        // A copied session must not outlive the password it was made with
+        await this.userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            data.newPassword,
+        );
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'password_change',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            metadata: { sessionsEnded: true },
+            context,
+        });
         this.analytics.track({
             userId: user.userUuid,
             event: 'password.updated',
@@ -2405,7 +2415,7 @@ export class UserService extends BaseService {
         const user = await this.userModel.findUserByEmail(link.email);
         if (user) {
             // Whoever held a session before the reset must sign in again
-            await this.userModel.resetPasswordAndEndSessions(
+            await this.userModel.setPasswordAndEndSessions(
                 user.userUuid,
                 data.newPassword,
             );

@@ -48,7 +48,10 @@ userRouter.post(
     async (req, res, next) =>
         req.services
             .getUserService()
-            .updatePassword(req.user!, req.body)
+            .updatePassword(req.user!, req.body, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            })
             .then(() => {
                 req.logout((err) => {
                     if (err) {
