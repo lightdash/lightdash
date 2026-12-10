@@ -813,12 +813,8 @@ export class OrgAiCopilotConfigResolver {
         return Boolean(orgKeys?.bedrock);
     }
 
-    /**
-     * True when any of these projects selected its own AI credential. A call
-     * that runs before a project is known cannot honor that selection.
-     */
     async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
-        return this.aiOrganizationProviderCredentialModel.hasAnyProjectCredential(
+        return this.aiOrganizationProviderCredentialModel.anyProjectHasOwnCredential(
             projectUuids,
         );
     }

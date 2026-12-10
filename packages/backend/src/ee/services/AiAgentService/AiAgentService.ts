@@ -22781,8 +22781,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             };
         }
 
-        // Routing asks a model before any project is known, so it cannot
-        // honor a project's or agent's own AI credential: the user picks.
+        // Routing asks a model before any project is known, so the user picks instead.
         if (
             availableAgents.some((agent) => agent.providerCredentialUuid) ||
             (await this.orgAiCopilotConfigResolver.anyProjectHasOwnCredential(

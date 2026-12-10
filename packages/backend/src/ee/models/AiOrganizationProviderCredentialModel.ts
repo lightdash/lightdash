@@ -363,7 +363,7 @@ export class AiOrganizationProviderCredentialModel {
     }
 
     /** True when any of these projects has a credential of its own. */
-    async hasAnyProjectCredential(projectUuids: string[]): Promise<boolean> {
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
         const row = await this.database<ProjectAiSettingsTable>(
             ProjectAiSettingsTableName,
         )
