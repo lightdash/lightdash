@@ -816,12 +816,12 @@ import {
 } from './usageAttribution';
 import { getWritebackConnectionSupport } from './writebackConnection';
 
-/** Checks a Slack answer may read a query's results before they are shown. */
 type AiCredentialScope = Pick<
     AiAgent,
     'organizationUuid' | 'projectUuid' | 'providerCredentialUuid'
 >;
 
+/** Checks a Slack answer may read a query's results before they are shown. */
 type SlackResultAuthorizer = (args: {
     queryUuid: string;
     exploreNames: string[];
@@ -18886,9 +18886,15 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                             organizationUuid,
                             threadUuid,
                         );
+                        // The model runs in the prompt's project, wherever the agent is now.
                         await this.assertSameAiCredential(
                             source.credentialScope,
-                            agentSettings,
+                            {
+                                organizationUuid,
+                                projectUuid: prompt.projectUuid,
+                                providerCredentialUuid:
+                                    agentSettings.providerCredentialUuid,
+                            },
                         );
                         const messages =
                             await this.aiAgentModel.findThreadMessages({
