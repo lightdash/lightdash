@@ -97,6 +97,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         },
     };
     const analytics = { track: vi.fn() };
+    const anyProjectHasOwnCredential = vi.fn().mockResolvedValue(false);
     const service = new AppGenerateService({
         lightdashConfig: config,
         appModel,
@@ -104,6 +105,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         orgAiCopilotConfigResolver: {
             getClaudeCodeConfig: vi.fn().mockResolvedValue(copilot),
             getCodexConfig: vi.fn().mockResolvedValue(copilot),
+            anyProjectHasOwnCredential,
         },
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ enabled: false }),
@@ -141,6 +143,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         sandbox,
         version,
         analytics,
+        anyProjectHasOwnCredential,
         logger,
         suspendSandbox,
     };
@@ -207,6 +210,29 @@ describe('data app pipeline setup failures', () => {
         expect(ctx.version.statusMessage).toBe(APP_VERSION_CANCELLED_BY_USER);
         expect(ctx.analytics.track).not.toHaveBeenCalled();
         expect(ctx.suspendSandbox).toHaveBeenCalledOnce();
+    });
+});
+
+describe('data app builds in a project with its own AI credential', () => {
+    it('stops the build before resolving a coding-agent key', async () => {
+        const ctx = buildService();
+        ctx.anyProjectHasOwnCredential.mockResolvedValue(true);
+        const getCodingAgentConfig = vi.spyOn(
+            ctx.service as never,
+            'getCodingAgentConfig',
+        );
+
+        await ctx.service.runPipeline(PAYLOAD, 10);
+
+        expect(ctx.anyProjectHasOwnCredential).toHaveBeenCalledWith([
+            PAYLOAD.projectUuid,
+        ]);
+        expect(getCodingAgentConfig).not.toHaveBeenCalled();
+        expect(ctx.version.status).toBe('error');
+        expect(ctx.version.statusMessage).toBe(
+            'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+        );
+        expect(ctx.service['createSandbox']).not.toHaveBeenCalled();
     });
 });
 

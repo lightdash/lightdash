@@ -1565,6 +1565,25 @@ export class AppGenerateService extends BaseService {
         });
     }
 
+    private async projectHasOwnAiCredential(
+        projectUuid: string,
+    ): Promise<boolean> {
+        return this.orgAiCopilotConfigResolver.anyProjectHasOwnCredential([
+            projectUuid,
+        ]);
+    }
+
+    /** The coding agent resolves its key per organization, so it cannot honor a project's own AI credential. */
+    private async assertProjectCanRunCodingAgent(
+        projectUuid: string,
+    ): Promise<void> {
+        if (await this.projectHasOwnAiCredential(projectUuid)) {
+            throw new ForbiddenError(
+                'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+            );
+        }
+    }
+
     private async getCodingAgentConfig(
         organizationUuid: string | null | undefined,
     ): Promise<CodingAgentConfig> {
@@ -6117,6 +6136,7 @@ export class AppGenerateService extends BaseService {
         let s3Client: S3Client;
         let bucket: string;
         try {
+            await this.assertProjectCanRunCodingAgent(projectUuid);
             copilot = await this.getCodingAgentConfig(payload.organizationUuid);
             codingAgentEnv = this.getCodingAgentEnv(copilot);
             if (this.dataAppCodingAgent === 'codex') {
@@ -6135,7 +6155,8 @@ export class AppGenerateService extends BaseService {
             // misconfigured instead of a generic "something went wrong". Other
             // errors stay generic.
             const userMessage =
-                error instanceof MissingConfigError
+                error instanceof MissingConfigError ||
+                error instanceof ForbiddenError
                     ? error.message
                     : 'Something went wrong. Please try again.';
             const marked = await this.markError(
@@ -7958,6 +7979,7 @@ export class AppGenerateService extends BaseService {
                 spaceContext,
             );
         }
+        await this.assertProjectCanRunCodingAgent(projectUuid);
 
         AppGenerateService.validateFileIds(fileIds);
         const permittedFileIds = await this.permittedFileIds(
@@ -8234,6 +8256,7 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
         });
         AppGenerateService.assertNotRegistryManaged(app, 'edited');
+        await this.assertProjectCanRunCodingAgent(projectUuid);
         await this.assertDataAppCreditsAvailable(user);
         const permittedFileIds = await this.permittedFileIds(
             organizationUuid,
@@ -8687,6 +8710,7 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
         });
         AppGenerateService.assertNotRegistryManaged(app, 'upgraded here');
+        await this.assertProjectCanRunCodingAgent(projectUuid);
 
         const latestVersion = await this.appModel.getLatestVersion(appUuid);
         if (
@@ -8905,9 +8929,13 @@ export class AppGenerateService extends BaseService {
                             appUuid,
                         },
                     });
+                // The breadcrumb is a model turn: skip it when the project has its own credential, or that cannot be checked.
                 if (
                     this.dataAppCodingAgent === 'claude' &&
-                    sessionStart.kind !== 'new'
+                    sessionStart.kind !== 'new' &&
+                    !(await this.projectHasOwnAiCredential(projectUuid).catch(
+                        () => true,
+                    ))
                 ) {
                     await this.notifyClaudeOfRestore(
                         sandbox,

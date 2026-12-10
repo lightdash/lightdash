@@ -57,7 +57,11 @@ const VIZ_SCHEMA = {
 };
 
 function buildService(
-    opts: { canManage?: boolean; template?: 'data_app' | 'data_app_viz' } = {},
+    opts: {
+        canManage?: boolean;
+        template?: 'data_app' | 'data_app_viz';
+        projectHasOwnAiCredential?: boolean;
+    } = {},
 ) {
     const appModel = {
         getApp: vi
@@ -144,7 +148,10 @@ function buildService(
         promoteService: {} as never,
         externalConnectionModel: {} as never,
         sandboxRegistryModel: {} as never,
-        orgAiCopilotConfigResolver: {} as never,
+        orgAiCopilotConfigResolver: {
+            anyProjectHasOwnCredential: async () =>
+                opts.projectHasOwnAiCredential ?? false,
+        } as never,
         sandboxManager: null,
         appRuntimeS3: null,
         appThumbnailClient: buildAppThumbnailClientMock(),
@@ -430,6 +437,22 @@ describe('upgradeApp', () => {
         await expect(
             service.upgradeApp(makeUser(), PROJECT_UUID, APP_UUID, {}),
         ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('refuses before writing anything in a project that uses its own AI credential', async () => {
+        const { service, appModel, schedulerClient } = buildService({
+            projectHasOwnAiCredential: true,
+        });
+
+        await expect(
+            service.upgradeApp(makeUser(), PROJECT_UUID, APP_UUID, {}),
+        ).rejects.toThrow(
+            new ForbiddenError(
+                'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+            ),
+        );
+        expect(appModel.createVersion).not.toHaveBeenCalled();
+        expect(schedulerClient.appGeneratePipeline).not.toHaveBeenCalled();
     });
 });
 

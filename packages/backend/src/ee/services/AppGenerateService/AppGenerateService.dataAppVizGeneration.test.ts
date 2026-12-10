@@ -31,6 +31,7 @@ function buildService(
         sampleDataEnabled?: boolean;
         dataAppsEnabled?: boolean;
         chartStudioAvailable?: boolean;
+        projectHasOwnAiCredential?: boolean;
     } = {},
 ) {
     const analytics = { track: vi.fn() };
@@ -114,6 +115,8 @@ function buildService(
             // generateApp resolves the Claude model through this; null means
             // the org has no Data App model restrictions.
             getDataAppModelVisibility: async () => null,
+            anyProjectHasOwnCredential: async () =>
+                overrides.projectHasOwnAiCredential ?? false,
         } as never,
         sandboxManager: null,
         appRuntimeS3: null,
@@ -205,6 +208,28 @@ describe('Chart Studio and data app gates', () => {
         expect(appModel.createVersion).not.toHaveBeenCalled();
         expect(schedulerClient.appGeneratePipeline).not.toHaveBeenCalled();
     });
+
+    it.each([DATA_APP_VIZ_TEMPLATE, 'dashboard'] as const)(
+        'refuses a %s build before writing anything in a project that uses its own AI credential',
+        async (template) => {
+            const appModel = storedApp(template);
+            const { service, schedulerClient } = buildService({
+                appModel,
+                projectHasOwnAiCredential: true,
+            });
+            const unsupported = new ForbiddenError(
+                'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+            );
+
+            await expect(generate(service, template)).rejects.toThrow(
+                unsupported,
+            );
+            await expect(iterate(service)).rejects.toThrow(unsupported);
+            expect(appModel.createWithVersion).not.toHaveBeenCalled();
+            expect(appModel.createVersion).not.toHaveBeenCalled();
+            expect(schedulerClient.appGeneratePipeline).not.toHaveBeenCalled();
+        },
+    );
 
     it('still refuses data app builds with data apps off, even when Chart Studio is available', async () => {
         const appModel = storedApp('dashboard');
