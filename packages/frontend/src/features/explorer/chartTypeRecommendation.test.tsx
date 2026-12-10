@@ -1,0 +1,443 @@
+import {
+    CartesianSeriesType,
+    ChartKind,
+    ChartType,
+    CustomDimensionType,
+    DimensionType,
+    FieldType,
+    MetricType,
+    recommendChartTypes,
+    type Dimension,
+    type ItemsMap,
+    type Metric,
+    type MetricQuery,
+    type ResultRow,
+    type SavedChart,
+} from '@lightdash/common';
+import { render } from '@testing-library/react';
+import { type ReactNode } from 'react';
+import { Provider } from 'react-redux';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultState } from '../../providers/Explorer/defaultState';
+import ApplyRecommendedChartType from './ApplyRecommendedChartType';
+import {
+    applyChartRecommendation,
+    buildChartRecommendationInput,
+} from './chartTypeRecommendation';
+import { createExplorerStore, explorerActions } from './store';
+import { buildInitialExplorerState } from './store/buildInitialState';
+
+const dimension = (
+    name: string,
+    label: string,
+    type: DimensionType,
+    table: string,
+): Dimension => ({
+    fieldType: FieldType.DIMENSION,
+    type,
+    name,
+    label,
+    table,
+    tableLabel: table,
+    sql: `\${TABLE}.${name}`,
+    hidden: false,
+});
+
+const metric = (name: string, label: string, table: string): Metric => ({
+    fieldType: FieldType.METRIC,
+    type: MetricType.SUM,
+    name,
+    label,
+    table,
+    tableLabel: table,
+    sql: `\${TABLE}.${name}`,
+    hidden: false,
+});
+
+const cell = (raw: unknown) => ({
+    value: { raw, formatted: String(raw) },
+});
+
+const productName = dimension(
+    'product_name',
+    'Product name',
+    DimensionType.STRING,
+    'products',
+);
+const itemProfit = metric('item_profit', 'Item Profit', 'products');
+const orderedOn = dimension(
+    'ordered_on',
+    'Ordered on',
+    DimensionType.DATE,
+    'orders',
+);
+const revenue = metric('revenue', 'Revenue', 'orders');
+
+const productQuery: MetricQuery = {
+    exploreName: 'products',
+    dimensions: ['products_product_name'],
+    metrics: ['products_item_profit'],
+    filters: {},
+    sorts: [],
+    limit: 500,
+    tableCalculations: [],
+    additionalMetrics: [],
+};
+
+const productRows: ResultRow[] = Array.from({ length: 40 }, (_, index) => ({
+    products_product_name: cell(`Product ${index}`),
+    products_item_profit: cell(index),
+}));
+
+const productItems: ItemsMap = {
+    products_product_name: productName,
+    products_item_profit: itemProfit,
+};
+
+const ordersQuery: MetricQuery = {
+    exploreName: 'orders',
+    dimensions: ['orders_ordered_on'],
+    metrics: ['orders_revenue'],
+    filters: {},
+    sorts: [],
+    limit: 500,
+    tableCalculations: [],
+    additionalMetrics: [],
+};
+
+const ordersRows: ResultRow[] = [
+    { orders_ordered_on: cell('2024-01-01'), orders_revenue: cell(10) },
+    { orders_ordered_on: cell('2024-01-02'), orders_revenue: cell(12) },
+];
+
+const ordersItems: ItemsMap = {
+    orders_ordered_on: orderedOn,
+    orders_revenue: revenue,
+};
+
+const viz = vi.hoisted(() => ({
+    current: {
+        resultsData: {
+            rows: [] as ResultRow[],
+            metricQuery: undefined as MetricQuery | undefined,
+            hasFetchedAllRows: false,
+            fields: {} as ItemsMap,
+        },
+        itemsMap: {} as ItemsMap,
+        columnOrder: [] as string[],
+        isLoading: false,
+    },
+    setCartesianType: vi.fn(),
+    setStacking: vi.fn(),
+}));
+
+vi.mock(
+    '../../components/LightdashVisualization/useVisualizationContext',
+    () => ({
+        useVisualizationInputs: () => ({
+            resultsData: viz.current.resultsData,
+            itemsMap: viz.current.itemsMap,
+            isLoading: viz.current.isLoading,
+        }),
+        useVisualizationServices: () => ({
+            setCartesianType: viz.setCartesianType,
+            setStacking: viz.setStacking,
+            getInputs: () => ({
+                resultsData: viz.current.resultsData,
+                itemsMap: viz.current.itemsMap,
+                columnOrder: viz.current.columnOrder,
+                unsavedMetricQuery: viz.current.resultsData.metricQuery,
+            }),
+        }),
+    }),
+);
+
+const renderApplier = (store: ReturnType<typeof createExplorerStore>) => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+        <Provider store={store}>{children}</Provider>
+    );
+    return render(<ApplyRecommendedChartType />, { wrapper });
+};
+
+describe('buildChartRecommendationInput', () => {
+    it('counts table calculations as metrics and custom dimensions as categories', () => {
+        const input = buildChartRecommendationInput({
+            metricQuery: {
+                ...productQuery,
+                dimensions: ['custom_region'],
+                metrics: [],
+                tableCalculations: [
+                    {
+                        name: 'profit_margin',
+                        displayName: 'Profit margin',
+                        sql: '1',
+                    },
+                ],
+                customDimensions: [
+                    {
+                        id: 'custom_region',
+                        name: 'Region group',
+                        table: 'products',
+                        type: CustomDimensionType.SQL,
+                        sql: 'region',
+                        dimensionType: DimensionType.NUMBER,
+                    },
+                ],
+            },
+            itemsMap: {
+                custom_region: {
+                    id: 'custom_region',
+                    name: 'Region group',
+                    table: 'products',
+                    type: CustomDimensionType.SQL,
+                    sql: 'region',
+                    dimensionType: DimensionType.NUMBER,
+                },
+            } as ItemsMap,
+            rows: Array.from({ length: 12 }, (_, index) => ({
+                custom_region: cell(`Region ${index}`),
+            })),
+        });
+        expect(input?.dimensions).toEqual([
+            {
+                fieldId: 'custom_region',
+                type: 'custom',
+                label: 'Region group',
+            },
+        ]);
+        expect(input?.metrics).toEqual([{ fieldId: 'profit_margin' }]);
+        expect(recommendChartTypes(input!).map((item) => item.kind)).toEqual([
+            ChartKind.HORIZONTAL_BAR,
+            ChartKind.VERTICAL_BAR,
+            ChartKind.TREEMAP,
+            ChartKind.TABLE,
+        ]);
+    });
+});
+
+describe('applyChartRecommendation', () => {
+    it('sets a line series instead of falling back to bar', () => {
+        const store = createExplorerStore();
+        const [line] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: ordersQuery,
+                itemsMap: ordersItems,
+                rows: ordersRows,
+            })!,
+        );
+        const setCartesianType = vi.fn();
+        applyChartRecommendation({
+            recommendation: line,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType,
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: ordersQuery,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: ordersItems,
+                columnOrder: ['orders_ordered_on', 'orders_revenue'],
+                unsavedMetricQuery: ordersQuery,
+            }),
+        });
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig.type).toBe(ChartType.CARTESIAN);
+        if (chartConfig.type !== ChartType.CARTESIAN) return;
+        expect(chartConfig.config?.layout.flipAxes).toBe(false);
+        expect(chartConfig.config?.eChartsConfig.series?.[0]?.type).toBe(
+            CartesianSeriesType.LINE,
+        );
+        expect(chartConfig.config?.eChartsConfig.series?.[0]?.areaStyle).toBe(
+            undefined,
+        );
+        expect(setCartesianType).toHaveBeenCalledWith({
+            type: CartesianSeriesType.LINE,
+            flipAxes: false,
+            hasAreaStyle: false,
+        });
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(store.getState().history.past).toHaveLength(0);
+    });
+
+    it('pivots a time series on the category after the chart type is set', () => {
+        const store = createExplorerStore();
+        const status = dimension(
+            'status',
+            'Status',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_ordered_on', 'orders_status'],
+        };
+        const items: ItemsMap = { ...ordersItems, orders_status: status };
+        const [line] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: ordersRows.map((row) => ({
+                    ...row,
+                    orders_status: cell('completed'),
+                })),
+            })!,
+        );
+        applyChartRecommendation({
+            recommendation: line,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: [
+                    'orders_ordered_on',
+                    'orders_status',
+                    'orders_revenue',
+                ],
+                unsavedMetricQuery: query,
+            }),
+        });
+        expect(
+            store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
+        ).toEqual(['orders_status']);
+        expect(store.getState().history.past).toHaveLength(0);
+    });
+});
+
+describe('ApplyRecommendedChartType', () => {
+    beforeEach(() => {
+        viz.setCartesianType.mockClear();
+        viz.setStacking.mockClear();
+        viz.current = {
+            resultsData: {
+                rows: [],
+                metricQuery: undefined,
+                hasFetchedAllRows: false,
+                fields: productItems,
+            },
+            itemsMap: productItems,
+            columnOrder: ['products_product_name', 'products_item_profit'],
+            isLoading: false,
+        };
+    });
+
+    const withFields = () => {
+        const store = createExplorerStore();
+        store.dispatch(explorerActions.setDimensions(productQuery.dimensions));
+        store.dispatch(explorerActions.setMetrics(productQuery.metrics));
+        return store;
+    };
+
+    const showResults = () => {
+        viz.current = {
+            ...viz.current,
+            resultsData: {
+                rows: productRows,
+                metricQuery: productQuery,
+                hasFetchedAllRows: true,
+                fields: productItems,
+            },
+        };
+    };
+
+    it('applies the top pick on the first complete result and not again', () => {
+        const store = withFields();
+        const stepsBeforeResults = store.getState().history.past.length;
+        const view = renderApplier(store);
+        expect(viz.setCartesianType).not.toHaveBeenCalled();
+
+        showResults();
+        view.rerender(
+            <Provider store={store}>
+                <ApplyRecommendedChartType />
+            </Provider>,
+        );
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig.type).toBe(ChartType.CARTESIAN);
+        if (chartConfig.type === ChartType.CARTESIAN) {
+            expect(chartConfig.config?.layout.flipAxes).toBe(true);
+            expect(chartConfig.config?.eChartsConfig.series?.[0]?.type).toBe(
+                CartesianSeriesType.BAR,
+            );
+            expect(
+                chartConfig.config?.eChartsConfig.series?.[0]?.areaStyle,
+            ).toBe(undefined);
+        }
+        expect(viz.setCartesianType).toHaveBeenCalledTimes(1);
+        expect(viz.setCartesianType).toHaveBeenCalledWith({
+            type: CartesianSeriesType.BAR,
+            flipAxes: true,
+            hasAreaStyle: false,
+        });
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(store.getState().history.past).toHaveLength(stepsBeforeResults);
+
+        viz.current = {
+            ...viz.current,
+            resultsData: {
+                ...viz.current.resultsData,
+                rows: [...productRows],
+            },
+        };
+        view.rerender(
+            <Provider store={store}>
+                <ApplyRecommendedChartType />
+            </Provider>,
+        );
+        expect(viz.setCartesianType).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not switch after the user edits the chart config', () => {
+        const store = withFields();
+        store.dispatch(
+            explorerActions.setChartConfig({
+                chartConfig: {
+                    type: ChartType.PIE,
+                    config: { showLegend: false, valueLabel: 'outside' },
+                },
+            }),
+        );
+        showResults();
+        renderApplier(store);
+        expect(viz.setCartesianType).not.toHaveBeenCalled();
+        expect(store.getState().explorer.chartTypeSource).toBe('user');
+        expect(
+            store.getState().explorer.unsavedChartVersion.chartConfig.type,
+        ).toBe(ChartType.PIE);
+    });
+
+    it('does not switch a saved chart that is reopened', () => {
+        const store = createExplorerStore({
+            explorer: buildInitialExplorerState({
+                savedChart: {
+                    tableName: 'products',
+                    chartConfig: defaultState.unsavedChartVersion.chartConfig,
+                    metricQuery: productQuery,
+                    tableConfig: { columnOrder: [] },
+                } as unknown as SavedChart,
+            }),
+        });
+        expect(store.getState().explorer.chartTypeSource).toBe('user');
+        showResults();
+        renderApplier(store);
+        expect(viz.setCartesianType).not.toHaveBeenCalled();
+        expect(
+            store.getState().explorer.unsavedChartVersion.chartConfig.type,
+        ).toBe(ChartType.TABLE);
+    });
+});

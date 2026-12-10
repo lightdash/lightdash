@@ -31,6 +31,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import ErrorBoundary from '../../../features/errorBoundary/ErrorBoundary';
+import ApplyRecommendedChartType from '../../../features/explorer/ApplyRecommendedChartType';
 import {
     explorerActions,
     selectChartConfig,
@@ -542,6 +543,7 @@ const VisualizationCard: FC<Props> = memo((props) => {
                 isEditMode={isEditMode}
                 invalidateCache={validQueryArgs?.invalidateCache}
             >
+                <ApplyRecommendedChartType />
                 <CollapsableCard
                     title="Chart"
                     dropProps={isEditMode ? fieldDrop.dropProps : undefined}

@@ -42,6 +42,10 @@ import {
     explorerActions,
     useExplorerDispatch,
 } from '../../../features/explorer/store';
+import {
+    useApplyChartRecommendation,
+    useChartRecommendations,
+} from '../../../features/explorer/useChartTypeRecommendation';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useTracking from '../../../providers/Tracking/useTracking';
 import Bolt from '../../../svgs/grey-icon-logo.svg?react';
@@ -323,6 +327,14 @@ type GalleryProps = {
     disabledReason: string | null;
     /** Opens the chart type library; null hides the tile. */
     onBrowseLibrary: (() => void) | null;
+    /**
+     * Keys, in rank order, for the Suggested section. Null shows every item
+     * in one grid. Other items stay behind the reveal tile until
+     * `restRevealed`.
+     */
+    suggestedKeys?: readonly string[] | null;
+    restRevealed?: boolean;
+    onRevealRest?: () => void;
 };
 
 export const ChartTypeGallery: FC<GalleryProps> = ({
@@ -338,8 +350,24 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
     loadingMore,
     disabledReason,
     onBrowseLibrary,
+    suggestedKeys = null,
+    restRevealed = false,
+    onRevealRest,
 }) => {
     const gridRef = useRef<HTMLDivElement | null>(null);
+    const suggestedItems =
+        suggestedKeys === null
+            ? null
+            : suggestedKeys.flatMap((key) => {
+                  const item = items.find((candidate) => candidate.key === key);
+                  return item ? [item] : [];
+              });
+    const suggesting = suggestedItems !== null && suggestedItems.length > 0;
+    const suggestedKeySet = new Set(suggestedItems?.map((item) => item.key));
+    const restItems = suggesting
+        ? items.filter((item) => !suggestedKeySet.has(item.key))
+        : items;
+    const collapseRest = suggesting && !restRevealed && restItems.length > 0;
     const pendingFocusKeys = useRef<Set<string> | null>(null);
     const hasScrolledToSelection = useRef(false);
     const itemCount = items.length;
@@ -411,84 +439,143 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                         </Text>
                     ) : null}
 
-                    <Box
-                        ref={gridRef}
-                        className={classes.grid}
-                        role="group"
-                        aria-label="Chart types"
-                    >
-                        {items.map((item) => (
-                            <GalleryCard key={item.key} item={item} />
-                        ))}
-                        {/* Stands in for the pages not fetched yet, so it keeps
+                    <Stack ref={gridRef} gap="sm">
+                        {suggesting && suggestedItems !== null ? (
+                            <Stack gap="xs">
+                                <Text fz="xs" fw={500} c="dimmed">
+                                    Suggested
+                                </Text>
+                                <Box
+                                    className={classes.grid}
+                                    role="group"
+                                    aria-label="Suggested chart types"
+                                >
+                                    {suggestedItems.map((item) => (
+                                        <GalleryCard
+                                            key={item.key}
+                                            item={item}
+                                        />
+                                    ))}
+                                    {collapseRest ? (
+                                        <UnstyledButton
+                                            className={clsx(
+                                                classes.card,
+                                                classes.moreCard,
+                                            )}
+                                            aria-label="More chart types"
+                                            onClick={() => onRevealRest?.()}
+                                        >
+                                            <Box className={classes.cardIcon}>
+                                                <MantineIcon
+                                                    className={classes.icon}
+                                                    icon={IconPlus}
+                                                    size="xl"
+                                                    stroke={1.5}
+                                                    color="dimmed"
+                                                />
+                                            </Box>
+                                            <Text
+                                                className={classes.cardLabel}
+                                                fz="xs"
+                                                fw={500}
+                                                lh={1.2}
+                                            >
+                                                More chart types
+                                            </Text>
+                                        </UnstyledButton>
+                                    ) : null}
+                                </Box>
+                            </Stack>
+                        ) : null}
+                        {collapseRest ? null : (
+                            <Box
+                                className={classes.grid}
+                                role="group"
+                                aria-label="Chart types"
+                            >
+                                {restItems.map((item) => (
+                                    <GalleryCard key={item.key} item={item} />
+                                ))}
+                                {/* Stands in for the pages not fetched yet, so it keeps
                             the card material; the count is the informative
                             part. */}
-                        {onLoadMore !== null ? (
-                            <UnstyledButton
-                                className={clsx(classes.card, classes.moreCard)}
-                                aria-label={
-                                    moreCount === null
-                                        ? 'Load more chart types'
-                                        : `Show ${moreCount} more chart types`
-                                }
-                                disabled={loadingMore}
-                                onClick={() => {
-                                    pendingFocusKeys.current = new Set(
-                                        items.map(({ key }) => key),
-                                    );
-                                    onLoadMore();
-                                }}
-                            >
-                                <Box className={classes.cardIcon}>
-                                    {loadingMore ? (
-                                        <Loader size="sm" color="ldGray.6" />
-                                    ) : (
-                                        <MantineIcon
-                                            className={classes.icon}
-                                            icon={IconDots}
-                                            size="xl"
-                                            stroke={1.5}
-                                            color="dimmed"
-                                        />
-                                    )}
-                                </Box>
-                                <Text
-                                    className={classes.cardLabel}
-                                    fz="xs"
-                                    fw={500}
-                                    lh={1.2}
-                                >
-                                    {moreCount === null
-                                        ? 'Load more'
-                                        : `+${moreCount} more`}
-                                </Text>
-                            </UnstyledButton>
-                        ) : null}
-                        {onBrowseLibrary !== null ? (
-                            <UnstyledButton
-                                className={clsx(classes.card, classes.moreCard)}
-                                onClick={onBrowseLibrary}
-                            >
-                                <Box className={classes.cardIcon}>
-                                    <MantineIcon
-                                        className={classes.icon}
-                                        icon={IconPlus}
-                                        size="xl"
-                                        stroke={1.5}
-                                        color="dimmed"
-                                    />
-                                </Box>
-                                <Text
-                                    className={classes.cardLabel}
-                                    fz="xs"
-                                    fw={500}
-                                    lh={1.2}
-                                >
-                                    More chart types
-                                </Text>
-                            </UnstyledButton>
-                        ) : null}
-                    </Box>
+                                {onLoadMore !== null ? (
+                                    <UnstyledButton
+                                        className={clsx(
+                                            classes.card,
+                                            classes.moreCard,
+                                        )}
+                                        aria-label={
+                                            moreCount === null
+                                                ? 'Load more chart types'
+                                                : `Show ${moreCount} more chart types`
+                                        }
+                                        disabled={loadingMore}
+                                        onClick={() => {
+                                            pendingFocusKeys.current = new Set(
+                                                items.map(({ key }) => key),
+                                            );
+                                            onLoadMore();
+                                        }}
+                                    >
+                                        <Box className={classes.cardIcon}>
+                                            {loadingMore ? (
+                                                <Loader
+                                                    size="sm"
+                                                    color="ldGray.6"
+                                                />
+                                            ) : (
+                                                <MantineIcon
+                                                    className={classes.icon}
+                                                    icon={IconDots}
+                                                    size="xl"
+                                                    stroke={1.5}
+                                                    color="dimmed"
+                                                />
+                                            )}
+                                        </Box>
+                                        <Text
+                                            className={classes.cardLabel}
+                                            fz="xs"
+                                            fw={500}
+                                            lh={1.2}
+                                        >
+                                            {moreCount === null
+                                                ? 'Load more'
+                                                : `+${moreCount} more`}
+                                        </Text>
+                                    </UnstyledButton>
+                                ) : null}
+                                {onBrowseLibrary !== null ? (
+                                    <UnstyledButton
+                                        className={clsx(
+                                            classes.card,
+                                            classes.moreCard,
+                                        )}
+                                        onClick={onBrowseLibrary}
+                                    >
+                                        <Box className={classes.cardIcon}>
+                                            <MantineIcon
+                                                className={classes.icon}
+                                                icon={IconPlus}
+                                                size="xl"
+                                                stroke={1.5}
+                                                color="dimmed"
+                                            />
+                                        </Box>
+                                        <Text
+                                            className={classes.cardLabel}
+                                            fz="xs"
+                                            fw={500}
+                                            lh={1.2}
+                                        >
+                                            More chart types
+                                        </Text>
+                                    </UnstyledButton>
+                                ) : null}
+                            </Box>
+                        )}
+                    </Stack>
 
                     {loading ? (
                         <Group gap="xs" role="status">
@@ -568,6 +655,15 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
     const isEmbedded = useIsEmbedded();
     const [forkTarget, setForkTarget] = useState<DataAppViz | null>(null);
     const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+    const [restRevealed, setRestRevealed] = useState(false);
+    const recommendations = useChartRecommendations();
+    const applyRecommendation = useApplyChartRecommendation();
+    const recommendationByKind = new Map(
+        recommendations.map((recommendation) => [
+            recommendation.kind,
+            recommendation,
+        ]),
+    );
     const libraryAvailable = chartTypesEnabled && !isEmbedded;
     const { data: registry } = useRegistryChartTypes(
         projectUuid,
@@ -610,7 +706,14 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
             provenance: null,
             onEdit: null,
             onFork: null,
-            select: option.select,
+            select: () => {
+                const recommendation = recommendationByKind.get(id);
+                if (recommendation) {
+                    applyRecommendation(recommendation, 'user');
+                    return;
+                }
+                option.select();
+            },
             onConfigure: option.selected ? onConfigure : null,
         }));
     const toProjectItem = (dataAppViz: DataAppViz): ChartTypeGalleryItem => {
@@ -684,6 +787,16 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
           )
         : [];
     const items = [...builtInItems, ...projectItems];
+    const searching = debouncedSearch !== '';
+    const suggestedKeys: string[] | null =
+        !searching && recommendations.length > 0
+            ? recommendations.map((recommendation) => recommendation.kind)
+            : null;
+    const selectedIsHidden =
+        suggestedKeys !== null &&
+        items.some(
+            (item) => item.selected && !suggestedKeys.includes(item.key),
+        );
 
     // Server total for the current search, so the tile counts pages that are
     // not fetched yet.
@@ -721,6 +834,9 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
                             ? () => setIsLibraryOpen(true)
                             : null
                     }
+                    suggestedKeys={suggestedKeys}
+                    restRevealed={restRevealed || selectedIsHidden}
+                    onRevealRest={() => setRestRevealed(true)}
                 />
                 {chartTypesEnabled &&
                 selectedProjectUuid !== null &&

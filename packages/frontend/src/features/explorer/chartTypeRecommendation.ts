@@ -1,0 +1,401 @@
+import {
+    CartesianSeriesType,
+    ChartKind,
+    ChartType,
+    MERGE_TABLE_NAME,
+    assertUnreachable,
+    getItemLabelWithoutTableName,
+    isCompleteLayout,
+    isCustomDimension,
+    isDimension,
+    recommendChartTypes,
+    type ChartConfig,
+    type ChartRecommendation,
+    type ChartRecommendationInput,
+    type ItemsMap,
+    type MetricQuery,
+    type RecommendationDimension,
+    type ResultRow,
+    type Series,
+} from '@lightdash/common';
+import {
+    EMPTY_CARTESIAN_CHART_CONFIG,
+    buildCartesianSeries,
+    buildValidCartesianConfig,
+    getAvailableCartesianFields,
+    repairCartesianLayout,
+    toStackType,
+    type CartesianTypeOptions,
+} from '@lightdash/visualization/editor';
+import { derived } from '../../utils/changeOrigin';
+import {
+    explorerActions,
+    selectChartType,
+    selectPivotConfig,
+    type ExplorerStoreDispatch,
+    type ExplorerStoreState,
+} from './store';
+
+const sameIds = (left: string[], right: string[]) =>
+    left.length === right.length &&
+    left.every((id, index) => id === right[index]);
+
+/** The result set belongs to the query currently being edited. */
+export const selectionMatches = (
+    query: MetricQuery,
+    resultsQuery: MetricQuery,
+) =>
+    sameIds(query.dimensions, resultsQuery.dimensions) &&
+    sameIds(query.metrics, resultsQuery.metrics) &&
+    sameIds(
+        query.tableCalculations.map(({ name }) => name),
+        resultsQuery.tableCalculations.map(({ name }) => name),
+    );
+
+const countDistinct = (rows: ResultRow[], fieldId: string): number => {
+    const seen = new Set<string>();
+    for (const row of rows) {
+        const raw = row[fieldId]?.value?.raw;
+        if (raw === null || raw === undefined || raw === '') continue;
+        const key =
+            raw instanceof Date
+                ? raw.toISOString()
+                : typeof raw === 'object'
+                  ? JSON.stringify(raw)
+                  : String(raw);
+        seen.add(key);
+    }
+    return seen.size;
+};
+
+/**
+ * Selected fields, plus cardinality from the result rows when they are loaded.
+ * Returns null when a selected dimension cannot be classified yet.
+ */
+export const buildChartRecommendationInput = ({
+    metricQuery,
+    itemsMap,
+    rows,
+}: {
+    metricQuery: MetricQuery | undefined;
+    itemsMap: ItemsMap | undefined;
+    rows: ResultRow[] | undefined;
+}): ChartRecommendationInput | null => {
+    if (!metricQuery || !itemsMap) return null;
+    if (metricQuery.exploreName === MERGE_TABLE_NAME) return null;
+
+    const dimensions: RecommendationDimension[] = [];
+    for (const fieldId of metricQuery.dimensions) {
+        const item = itemsMap[fieldId];
+        if (!item) return null;
+        if (isCustomDimension(item)) {
+            dimensions.push({
+                fieldId,
+                type: 'custom',
+                label: getItemLabelWithoutTableName(item),
+            });
+            continue;
+        }
+        if (!isDimension(item)) return null;
+        dimensions.push({
+            fieldId,
+            type: item.type,
+            label: getItemLabelWithoutTableName(item),
+        });
+    }
+
+    const distinctCounts: Record<string, number> = {};
+    if (rows) {
+        for (const dimension of dimensions) {
+            distinctCounts[dimension.fieldId] = countDistinct(
+                rows,
+                dimension.fieldId,
+            );
+        }
+    }
+
+    return {
+        dimensions,
+        metrics: [
+            ...metricQuery.metrics.map((fieldId) => ({ fieldId })),
+            ...metricQuery.tableCalculations.map(({ name }) => ({
+                fieldId: name,
+            })),
+        ],
+        rowCount: rows?.length,
+        distinctCounts: rows ? distinctCounts : undefined,
+    };
+};
+
+export const chartRecommendationsFor = (
+    args: Parameters<typeof buildChartRecommendationInput>[0],
+): ChartRecommendation[] => {
+    const input = buildChartRecommendationInput(args);
+    return input === null ? [] : recommendChartTypes(input);
+};
+
+const chartTypeForKind = (kind: ChartKind): ChartType => {
+    switch (kind) {
+        case ChartKind.TABLE:
+            return ChartType.TABLE;
+        case ChartKind.BIG_NUMBER:
+            return ChartType.BIG_NUMBER;
+        case ChartKind.PIE:
+            return ChartType.PIE;
+        case ChartKind.FUNNEL:
+            return ChartType.FUNNEL;
+        case ChartKind.TREEMAP:
+            return ChartType.TREEMAP;
+        case ChartKind.GAUGE:
+            return ChartType.GAUGE;
+        case ChartKind.MAP:
+            return ChartType.MAP;
+        case ChartKind.SANKEY:
+            return ChartType.SANKEY;
+        case ChartKind.CUSTOM:
+            return ChartType.CUSTOM;
+        case ChartKind.DATA_APP_VIZ:
+            return ChartType.DATA_APP_VIZ;
+        case ChartKind.LINE:
+        case ChartKind.AREA:
+        case ChartKind.HORIZONTAL_BAR:
+        case ChartKind.VERTICAL_BAR:
+        case ChartKind.SCATTER:
+        case ChartKind.MIXED:
+            return ChartType.CARTESIAN;
+        default:
+            return assertUnreachable(kind, 'Unknown chart kind');
+    }
+};
+
+const cartesianOptionsFor = (
+    recommendation: ChartRecommendation,
+): CartesianTypeOptions | null => {
+    switch (recommendation.kind) {
+        case ChartKind.HORIZONTAL_BAR:
+            return {
+                type: CartesianSeriesType.BAR,
+                flipAxes: true,
+                hasAreaStyle: false,
+            };
+        case ChartKind.VERTICAL_BAR:
+            return {
+                type: CartesianSeriesType.BAR,
+                flipAxes: false,
+                hasAreaStyle: false,
+            };
+        case ChartKind.LINE:
+            return {
+                type: CartesianSeriesType.LINE,
+                flipAxes: false,
+                hasAreaStyle: false,
+            };
+        case ChartKind.AREA:
+            // Area is a line series with a fill. A bare cartesian config
+            // otherwise falls back to bar inside buildCartesianSeries.
+            return {
+                type: CartesianSeriesType.LINE,
+                flipAxes: false,
+                hasAreaStyle: true,
+            };
+        case ChartKind.SCATTER:
+            return {
+                type: CartesianSeriesType.SCATTER,
+                flipAxes: false,
+                hasAreaStyle: false,
+            };
+        default:
+            return null;
+    }
+};
+
+type RecommendationResults = {
+    rows: ResultRow[];
+    metricQuery?: MetricQuery;
+    hasFetchedAllRows?: boolean;
+    fieldOrigins?: Parameters<
+        typeof buildCartesianSeries
+    >[0]['resultsData']['fieldOrigins'];
+};
+
+type ApplyChartRecommendationArgs = {
+    recommendation: ChartRecommendation;
+    /** `recommended` is the automatic first-result apply and is not an undo step. */
+    origin: 'user' | 'recommended';
+    dispatch: ExplorerStoreDispatch;
+    getState: () => ExplorerStoreState;
+    setCartesianType: (value: CartesianTypeOptions | undefined) => void;
+    setStacking: (value: boolean | undefined) => void;
+    getInputs: () => {
+        resultsData: RecommendationResults | undefined;
+        itemsMap: ItemsMap | undefined;
+        columnOrder: string[];
+        unsavedMetricQuery?: MetricQuery;
+    };
+};
+
+// Area is a filled line, and the chart builder stacks any series that has a
+// fill. Apply that the same way the Area tile does.
+const stacksSeries = (recommendation: ChartRecommendation) =>
+    recommendation.kind === ChartKind.AREA || recommendation.stacked === true;
+
+const cartesianConfigFor = (
+    recommendation: ChartRecommendation,
+    cartesian: CartesianTypeOptions,
+    inputs: ReturnType<ApplyChartRecommendationArgs['getInputs']>,
+): ChartConfig | null => {
+    const metricQuery =
+        inputs.unsavedMetricQuery ?? inputs.resultsData?.metricQuery;
+    const itemsMap = inputs.itemsMap;
+    const fields = getAvailableCartesianFields({
+        metricQuery,
+        itemsMap,
+        columnOrder: inputs.columnOrder,
+    });
+    const pivot = new Set(recommendation.pivotFieldIds);
+    const measureIds = [
+        ...(metricQuery?.metrics ?? []),
+        ...(metricQuery?.tableCalculations.map(({ name }) => name) ?? []),
+    ];
+    const xField =
+        fields.sortedDimensions.find((fieldId) => !pivot.has(fieldId)) ??
+        fields.sortedDimensions[0];
+    const yField =
+        measureIds.length > 0
+            ? measureIds.slice(0, 4)
+            : fields.sortedDimensions
+                  .filter((fieldId) => fieldId !== xField)
+                  .slice(0, 1);
+    const repaired = repairCartesianLayout({
+        layout: {
+            ...EMPTY_CARTESIAN_CHART_CONFIG.layout,
+            xField,
+            yField,
+            flipAxes: cartesian.flipAxes,
+        },
+        availableFields: fields.availableFields,
+        availableDimensions: fields.availableDimensions,
+        availableMetrics:
+            fields.availableMetrics.length > 0
+                ? fields.availableMetrics
+                : measureIds,
+    });
+    const layout = {
+        ...repaired,
+        flipAxes: cartesian.flipAxes,
+        stack: toStackType(stacksSeries(recommendation)),
+    };
+    const results = inputs.resultsData;
+    if (
+        !isCompleteLayout(layout) ||
+        !results ||
+        results.hasFetchedAllRows === false ||
+        results.rows.length === 0
+    ) {
+        return null;
+    }
+
+    // Unpivoted rows have no pivot groups yet. Build the series for the
+    // kind anyway so line and area do not fall back to bar, then let the
+    // cartesian editor refill the groups once the pivoted query returns.
+    const build = (pivotKeys: string[] | undefined): Series[] =>
+        buildCartesianSeries({
+            layout,
+            existingSeries: undefined,
+            isStacked: stacksSeries(recommendation),
+            pivotKeys,
+            resultsData: results,
+            itemsMap,
+            columnLimit: undefined,
+            referenceLines: [],
+            cartesianType: cartesian,
+        });
+    let series = build(
+        recommendation.pivotFieldIds.length > 0
+            ? recommendation.pivotFieldIds
+            : undefined,
+    );
+    if (series.length === 0) series = build(undefined);
+    if (series.length === 0) return null;
+
+    return {
+        type: ChartType.CARTESIAN,
+        config: buildValidCartesianConfig({
+            layout,
+            eChartsConfig: {
+                ...EMPTY_CARTESIAN_CHART_CONFIG.eChartsConfig,
+                series,
+            },
+            conditionalFormattings: [],
+            metadata: undefined,
+            tooltip: undefined,
+            tooltipSort: undefined,
+            rowLimit: undefined,
+            columnLimit: undefined,
+        }),
+    };
+};
+
+/**
+ * Move the chart onto a recommendation: series type and axis direction via
+ * the cartesian intent and a config built with `repairCartesianLayout` and
+ * `buildCartesianSeries`, then the pivot. `setChartType` restores a cached
+ * pivot, so the pivot is written after it.
+ */
+export const applyChartRecommendation = ({
+    recommendation,
+    origin,
+    dispatch,
+    getState,
+    setCartesianType,
+    setStacking,
+    getInputs,
+}: ApplyChartRecommendationArgs) => {
+    const run = () => {
+        const desiredType = chartTypeForKind(recommendation.kind);
+        const desiredPivot = recommendation.pivotFieldIds;
+        const currentPivot = selectPivotConfig(getState())?.columns ?? [];
+        if (
+            recommendation.kind === ChartKind.TABLE &&
+            selectChartType(getState()) === desiredType &&
+            sameIds(currentPivot, desiredPivot)
+        ) {
+            if (origin === 'recommended') {
+                dispatch(explorerActions.setChartTypeSource('recommended'));
+            }
+            return;
+        }
+
+        const cartesian = cartesianOptionsFor(recommendation);
+        if (cartesian) {
+            setCartesianType(cartesian);
+            setStacking(stacksSeries(recommendation));
+        } else {
+            setCartesianType(undefined);
+            setStacking(undefined);
+        }
+
+        dispatch(explorerActions.setChartType({ chartType: desiredType }));
+        if (cartesian) {
+            const chartConfig = cartesianConfigFor(
+                recommendation,
+                cartesian,
+                getInputs(),
+            );
+            if (chartConfig) {
+                dispatch(explorerActions.setChartConfig({ chartConfig }));
+            }
+        }
+
+        const restoredPivot = selectPivotConfig(getState())?.columns ?? [];
+        if (!sameIds(restoredPivot, desiredPivot)) {
+            dispatch(explorerActions.setPivotColumns(desiredPivot));
+        }
+        if (origin === 'recommended') {
+            dispatch(explorerActions.setChartTypeSource('recommended'));
+        }
+    };
+
+    if (origin === 'recommended') derived(run);
+    else run();
+};

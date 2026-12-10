@@ -282,6 +282,9 @@ export const selectChartConfig = createSelector(
 export const selectChartType = (state: ExplorerStoreState) =>
     selectChartConfig(state).type;
 
+export const selectChartTypeSource = (state: ExplorerStoreState) =>
+    state.explorer.chartTypeSource;
+
 // Pivot config selector
 export const selectPivotConfig = createSelector(
     [selectUnsavedChartVersion],

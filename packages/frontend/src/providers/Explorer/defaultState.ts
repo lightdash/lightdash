@@ -26,6 +26,7 @@ export const defaultState: ExplorerSliceState = {
     previouslyFetchedState: undefined,
     cachedChartConfigs: {},
     expandedSections: [ExplorerSection.RESULTS, ExplorerSection.PARAMETERS],
+    chartTypeSource: 'default',
     unsavedChartVersion: {
         tableName: '',
         metricQuery: {

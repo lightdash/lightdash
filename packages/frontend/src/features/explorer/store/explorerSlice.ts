@@ -40,13 +40,27 @@ import {
     type ExplorerReduceState,
     type ExplorerSection,
     type MapExtent,
+    type ChartTypeSource,
     type PendingQueryCostConfirmation,
 } from '../../../providers/Explorer/types';
 import {
     getCachedPivotConfig,
     getValidChartConfig,
 } from '../../../providers/Explorer/utils';
+import { changeOriginOf } from '../../../utils/changeOrigin';
 import { calcColumnOrder, reorderColumnOrderSlots } from './utils';
+
+// A chart-type or config edit by the user. Derived repairs must not count:
+// they run while the recommendation is being applied.
+const noteUserChartConfig = (
+    state: ExplorerReduceState,
+    action: Parameters<typeof changeOriginOf>[0],
+) => {
+    const origin = changeOriginOf(action);
+    if (origin === null || !origin.isDerived) {
+        state.chartTypeSource = 'user';
+    }
+};
 
 export type ExplorerSliceState = ExplorerReduceState;
 
@@ -327,6 +341,7 @@ const explorerSlice = createSlice({
             state,
             action: PayloadAction<SavedChart['pivotConfig']>,
         ) => {
+            noteUserChartConfig(state, action);
             state.unsavedChartVersion.pivotConfig = action.payload;
             if (!action.payload?.columns.length) {
                 state.unsavedChartVersion.metricQuery.sorts =
@@ -337,6 +352,7 @@ const explorerSlice = createSlice({
         },
 
         setPivotColumns: (state, action: PayloadAction<string[]>) => {
+            noteUserChartConfig(state, action);
             const rows = state.unsavedChartVersion.pivotConfig?.rows;
             state.unsavedChartVersion.pivotConfig = {
                 columns: action.payload,
@@ -352,6 +368,7 @@ const explorerSlice = createSlice({
         },
 
         setPivotRows: (state, action: PayloadAction<string[] | undefined>) => {
+            noteUserChartConfig(state, action);
             const columns =
                 state.unsavedChartVersion.pivotConfig?.columns ?? [];
             // Without pivot columns the table follows columnOrder, so reorder it instead
@@ -700,6 +717,7 @@ const explorerSlice = createSlice({
                 action.payload.chartType,
                 plainCache,
             );
+            noteUserChartConfig(state, action);
         },
 
         setChartConfig: (
@@ -713,6 +731,18 @@ const explorerSlice = createSlice({
                 state.cachedChartConfigs,
                 action.payload.chartConfig,
             );
+            noteUserChartConfig(state, action);
+        },
+
+        setChartTypeSource: (state, action: PayloadAction<ChartTypeSource>) => {
+            // A late recommendation must not unlock a chart the user edited.
+            if (
+                action.payload === 'recommended' &&
+                state.chartTypeSource !== 'default'
+            ) {
+                return;
+            }
+            state.chartTypeSource = action.payload;
         },
 
         // Table calculation changes must run even when auto-fetch is disabled,

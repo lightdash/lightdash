@@ -1,4 +1,5 @@
 import {
+    ChartType,
     type CreateSavedChartVersion,
     type SavedChart,
 } from '@lightdash/common';
@@ -120,5 +121,29 @@ export const buildInitialExplorerState = ({
         },
     };
 
+    // A saved chart, a non-table config, or a query that already has fields
+    // was configured before this session. Only a fresh table stays `default`,
+    // so the first result can still recommend a chart type.
+    if (
+        (stateToUse.chartTypeSource ?? 'default') === 'default' &&
+        chartWasConfigured(stateToUse)
+    ) {
+        stateToUse = { ...stateToUse, chartTypeSource: 'user' };
+    }
+
     return stateToUse;
+};
+
+const chartWasConfigured = (state: ExplorerReduceState): boolean => {
+    if (state.savedChart) return true;
+    const version = state.unsavedChartVersion;
+    if (version.chartConfig.type !== ChartType.TABLE) return true;
+    if ((version.pivotConfig?.columns.length ?? 0) > 0) return true;
+    const { metricQuery } = version;
+    return (
+        metricQuery.dimensions.length > 0 ||
+        metricQuery.metrics.length > 0 ||
+        metricQuery.tableCalculations.length > 0 ||
+        (metricQuery.customDimensions?.length ?? 0) > 0
+    );
 };

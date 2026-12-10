@@ -1,0 +1,321 @@
+import { DimensionType } from '../types/field';
+import { ChartKind } from '../types/savedCharts';
+
+/**
+ * Chart-type recommendation from the shape of the selected fields.
+ *
+ * The ranking follows the data-to-viz decision tree. Two cutoffs are
+ * heuristics and are not from data-to-viz: {@link MANY_CATEGORIES_THRESHOLD}
+ * and {@link FEW_CATEGORIES_THRESHOLD}.
+ */
+
+/**
+ * A single category plus one metric is drawn as a horizontal bar once there
+ * are more categories than this. Not from data-to-viz.
+ */
+export const MANY_CATEGORIES_THRESHOLD = 10;
+
+/**
+ * A pie chart is only compatible with one category and one metric when there
+ * are at most this many categories. Not from data-to-viz.
+ */
+export const FEW_CATEGORIES_THRESHOLD = 6;
+
+/**
+ * Labels recognised as latitude or longitude. Same list as `findFieldIdByName`
+ * in `packages/frontend/src/features/visualization/store/mapSelectors.ts`.
+ */
+const LATITUDE_LABELS = ['latitude', 'lat'];
+const LONGITUDE_LABELS = ['longitude', 'lon', 'long'];
+
+export type RecommendationDimension = {
+    fieldId: string;
+    /**
+     * A warehouse dimension type, or `custom` for a custom dimension.
+     * Custom dimensions are treated as categories (string-like).
+     */
+    type: DimensionType | 'custom';
+    /** Item label without the table name, for latitude and longitude. */
+    label: string;
+};
+
+export type RecommendationMetric = {
+    fieldId: string;
+};
+
+export type ChartRecommendationInput = {
+    dimensions: RecommendationDimension[];
+    /**
+     * Metrics and table calculations. Table calculations count as numeric
+     * measures, so callers should pass them here rather than as dimensions.
+     */
+    metrics: RecommendationMetric[];
+    /**
+     * Result row count. When a column has no distinct count, this stands in
+     * for it: a column cannot have more distinct values than there are rows,
+     * so it can only overestimate cardinality.
+     */
+    rowCount?: number;
+    /** Distinct value counts for the result set, keyed by field id. */
+    distinctCounts?: Record<string, number>;
+};
+
+export type ChartRecommendation = {
+    kind: ChartKind;
+    /** Pivot column field ids. Empty when the chart is not split. */
+    pivotFieldIds: string[];
+    /**
+     * Whether cartesian series should stack. Null when the kind is not a
+     * stacked or grouped cartesian chart.
+     */
+    stacked: boolean | null;
+};
+
+const recommend = (
+    kind: ChartKind,
+    options: { pivotFieldIds?: string[]; stacked?: boolean | null } = {},
+): ChartRecommendation => ({
+    kind,
+    pivotFieldIds: options.pivotFieldIds ?? [],
+    stacked: options.stacked ?? null,
+});
+
+const isCategory = (dimension: RecommendationDimension) =>
+    dimension.type === 'custom' ||
+    dimension.type === DimensionType.STRING ||
+    dimension.type === DimensionType.BOOLEAN;
+
+const isTime = (dimension: RecommendationDimension) =>
+    dimension.type === DimensionType.DATE ||
+    dimension.type === DimensionType.TIMESTAMP;
+
+const isNumericDimension = (dimension: RecommendationDimension) =>
+    dimension.type === DimensionType.NUMBER;
+
+const labelOf = (dimension: RecommendationDimension) =>
+    dimension.label.trim().toLowerCase();
+
+/**
+ * Distinct values when the caller counted them, otherwise the row count as
+ * an upper bound. Undefined when neither is known.
+ */
+const cardinalityOf = (
+    fieldId: string,
+    input: ChartRecommendationInput,
+): number | undefined => {
+    const distinct = input.distinctCounts?.[fieldId];
+    if (typeof distinct === 'number' && Number.isFinite(distinct)) {
+        return distinct;
+    }
+    if (typeof input.rowCount === 'number' && Number.isFinite(input.rowCount)) {
+        return input.rowCount;
+    }
+    return undefined;
+};
+
+const dedupe = (items: ChartRecommendation[]): ChartRecommendation[] => {
+    const seen = new Set<ChartKind>();
+    return items.filter((item) => {
+        if (seen.has(item.kind)) return false;
+        seen.add(item.kind);
+        return true;
+    });
+};
+
+/**
+ * Ranked native chart kinds that can draw this selection. The first entry is
+ * the one to apply automatically. Funnel is never included. Gauge is included
+ * only as an alternate for a single metric, never as the top pick. Library
+ * chart types are not part of this list.
+ *
+ * Grouped and stacked bars are both {@link ChartKind.VERTICAL_BAR}. The list
+ * keeps one bar, and `stacked` says which form to apply (grouped is the
+ * default when both would fit).
+ */
+export const recommendChartTypes = (
+    input: ChartRecommendationInput,
+): ChartRecommendation[] => {
+    const { dimensions, metrics } = input;
+    if (dimensions.length === 0 && metrics.length === 0) return [];
+
+    const hasLatitude = dimensions.some((dimension) =>
+        LATITUDE_LABELS.includes(labelOf(dimension)),
+    );
+    const hasLongitude = dimensions.some((dimension) =>
+        LONGITUDE_LABELS.includes(labelOf(dimension)),
+    );
+    if (hasLatitude && hasLongitude) {
+        return [recommend(ChartKind.MAP), recommend(ChartKind.TABLE)];
+    }
+
+    const times = dimensions.filter(isTime);
+    const categories = dimensions.filter(isCategory);
+    const numbers = dimensions.filter(isNumericDimension);
+    const metricCount = metrics.length;
+    const timeCount = times.length;
+    const categoryCount = categories.length;
+    const numberCount = numbers.length;
+
+    if (metricCount === 0) {
+        if (
+            numberCount === 2 &&
+            categoryCount === 0 &&
+            timeCount === 0 &&
+            dimensions.length === 2
+        ) {
+            return [
+                recommend(ChartKind.SCATTER),
+                recommend(ChartKind.TABLE),
+                recommend(ChartKind.VERTICAL_BAR, { stacked: false }),
+            ];
+        }
+        return [recommend(ChartKind.TABLE)];
+    }
+
+    if (timeCount === 0 && categoryCount === 0 && numberCount === 0) {
+        if (metricCount === 1) {
+            return [
+                recommend(ChartKind.BIG_NUMBER),
+                recommend(ChartKind.GAUGE),
+                recommend(ChartKind.TABLE),
+            ];
+        }
+        return [
+            recommend(ChartKind.TABLE),
+            recommend(ChartKind.BIG_NUMBER),
+            recommend(ChartKind.SCATTER),
+        ];
+    }
+
+    if (
+        numberCount === 1 &&
+        metricCount === 1 &&
+        categoryCount === 0 &&
+        timeCount === 0 &&
+        dimensions.length === 1
+    ) {
+        return [
+            recommend(ChartKind.SCATTER),
+            recommend(ChartKind.TABLE),
+            recommend(ChartKind.VERTICAL_BAR, { stacked: false }),
+        ];
+    }
+
+    if (
+        timeCount >= 1 &&
+        categoryCount === 2 &&
+        numberCount === 0 &&
+        metricCount === 1
+    ) {
+        return [
+            recommend(ChartKind.LINE, {
+                pivotFieldIds: [categories[0].fieldId],
+                stacked: false,
+            }),
+            recommend(ChartKind.AREA, {
+                pivotFieldIds: [categories[0].fieldId],
+                stacked: true,
+            }),
+            recommend(ChartKind.TABLE),
+        ];
+    }
+
+    if (
+        timeCount >= 1 &&
+        categoryCount === 1 &&
+        numberCount === 0 &&
+        metricCount >= 1
+    ) {
+        const pivotFieldIds = [categories[0].fieldId];
+        return [
+            recommend(ChartKind.LINE, { pivotFieldIds, stacked: false }),
+            recommend(ChartKind.AREA, { pivotFieldIds, stacked: true }),
+            recommend(ChartKind.VERTICAL_BAR, { pivotFieldIds, stacked: true }),
+            recommend(ChartKind.TABLE),
+        ];
+    }
+
+    if (
+        timeCount >= 1 &&
+        categoryCount === 0 &&
+        numberCount === 0 &&
+        metricCount >= 1
+    ) {
+        return [
+            recommend(ChartKind.LINE, { stacked: false }),
+            recommend(ChartKind.AREA, { stacked: false }),
+            recommend(ChartKind.VERTICAL_BAR, { stacked: false }),
+            recommend(ChartKind.TABLE),
+        ];
+    }
+
+    if (
+        categoryCount === 1 &&
+        metricCount === 1 &&
+        timeCount === 0 &&
+        numberCount === 0 &&
+        dimensions.length === 1
+    ) {
+        const cardinality = cardinalityOf(categories[0].fieldId, input);
+        const many =
+            cardinality !== undefined &&
+            cardinality > MANY_CATEGORIES_THRESHOLD;
+        const few =
+            cardinality !== undefined &&
+            cardinality <= FEW_CATEGORIES_THRESHOLD;
+        const bar = many ? ChartKind.HORIZONTAL_BAR : ChartKind.VERTICAL_BAR;
+        const otherBar = many ? ChartKind.VERTICAL_BAR : null;
+        return dedupe([
+            recommend(bar, { stacked: false }),
+            ...(otherBar === null
+                ? []
+                : [recommend(otherBar, { stacked: false })]),
+            ...(few ? [recommend(ChartKind.PIE)] : []),
+            recommend(ChartKind.TREEMAP),
+            recommend(ChartKind.TABLE),
+        ]);
+    }
+
+    if (
+        categoryCount === 1 &&
+        metricCount >= 2 &&
+        timeCount === 0 &&
+        numberCount === 0 &&
+        dimensions.length === 1
+    ) {
+        // Grouped and stacked bars are one kind. Apply grouped; stacking stays
+        // available from the chart config.
+        return [
+            recommend(ChartKind.VERTICAL_BAR, { stacked: false }),
+            recommend(ChartKind.TABLE),
+        ];
+    }
+
+    if (
+        categoryCount === 2 &&
+        metricCount === 1 &&
+        timeCount === 0 &&
+        numberCount === 0 &&
+        dimensions.length === 2
+    ) {
+        return [
+            recommend(ChartKind.VERTICAL_BAR, {
+                pivotFieldIds: [categories[1].fieldId],
+                stacked: false,
+            }),
+            recommend(ChartKind.TREEMAP),
+            recommend(ChartKind.SANKEY),
+            recommend(ChartKind.TABLE),
+        ];
+    }
+
+    if (categoryCount >= 3 && metricCount >= 1) {
+        return [
+            recommend(ChartKind.TREEMAP),
+            recommend(ChartKind.TABLE),
+            recommend(ChartKind.SANKEY),
+        ];
+    }
+
+    return [recommend(ChartKind.TABLE)];
+};

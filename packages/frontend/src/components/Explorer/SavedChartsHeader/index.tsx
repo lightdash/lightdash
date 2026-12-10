@@ -366,6 +366,8 @@ const SavedChartsHeader: FC = () => {
                 preAggregate: defaultState.preAggregate,
                 chartSidebarStep: defaultState.chartSidebarStep,
                 chartTypeAuthoring: null,
+                // Cancelling returns to the saved chart, which is not re-recommended.
+                chartTypeSource: 'user' as const,
             };
             dispatch(explorerActions.reset(resetState));
         }

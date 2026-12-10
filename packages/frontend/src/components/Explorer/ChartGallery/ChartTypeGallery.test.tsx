@@ -1,9 +1,16 @@
 import {
     ChartType,
+    DimensionType,
     FeatureFlags,
+    FieldType,
+    MetricType,
     type ApiError,
     type DataAppViz,
+    type Dimension,
     type ItemsMap,
+    type Metric,
+    type MetricQuery,
+    type ResultRow,
 } from '@lightdash/common';
 import { IconChartBar } from '@tabler/icons-react';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -27,7 +34,22 @@ const licensedAppMocks = {
     health: { license: { hasLicenseKey: true, valid: true } },
 };
 
-const { mocks, visualizationConfig } = vi.hoisted(() => ({
+const { mocks, visualizationConfig, galleryInputs } = vi.hoisted(() => ({
+    galleryInputs: {
+        current: {
+            resultsData: {
+                rows: [{}] as Record<string, unknown>[],
+                metricQuery: undefined as unknown,
+                hasFetchedAllRows: undefined as boolean | undefined,
+                fields: undefined as unknown,
+            },
+            itemsMap: { orders_status: { name: 'status' } } as Record<
+                string,
+                unknown
+            >,
+            columnOrder: [] as string[],
+        },
+    },
     mocks: {
         setChartType: vi.fn(),
         setCartesianType: vi.fn(),
@@ -123,9 +145,18 @@ vi.mock('../../LightdashVisualization/useVisualizationContext', () => {
         setCartesianType: mocks.setCartesianType,
         setStacking: mocks.setStacking,
         isLoading: false,
-        resultsData: { rows: [{}] },
+        resultsData: galleryInputs.current.resultsData,
         pivotDimensions: undefined,
-        itemsMap,
+        itemsMap: galleryInputs.current.itemsMap,
+        columnOrder: galleryInputs.current.columnOrder,
+        getInputs: () => ({
+            resultsData: galleryInputs.current.resultsData,
+            itemsMap: galleryInputs.current.itemsMap,
+            columnOrder: galleryInputs.current.columnOrder,
+            unsavedMetricQuery: (
+                galleryInputs.current.resultsData as { metricQuery?: unknown }
+            ).metricQuery,
+        }),
     });
     return {
         useVisualizationContext,
@@ -158,9 +189,45 @@ vi.mock('../../../providers/Tracking/useTracking', () => ({
 }));
 vi.mock('../../../features/explorer/store', () => ({
     useExplorerDispatch: () => mocks.dispatch,
+    useExplorerStore: () => ({
+        getState: () => ({
+            explorer: {
+                chartTypeSource: 'default',
+                unsavedChartVersion: {
+                    chartConfig: { type: 'table', config: {} },
+                    pivotConfig: undefined,
+                },
+            },
+        }),
+    }),
+    selectChartType: (state: {
+        explorer: {
+            unsavedChartVersion: { chartConfig: { type: string } };
+        };
+    }) => state.explorer.unsavedChartVersion.chartConfig.type,
+    selectPivotConfig: (state: {
+        explorer: {
+            unsavedChartVersion: {
+                pivotConfig?: { columns: string[] };
+            };
+        };
+    }) => state.explorer.unsavedChartVersion.pivotConfig,
     explorerActions: {
         startChartTypeAuthoring: (payload: unknown) => ({
             type: 'startChartTypeAuthoring',
+            payload,
+        }),
+        setChartType: (payload: unknown) => ({ type: 'setChartType', payload }),
+        setChartConfig: (payload: unknown) => ({
+            type: 'setChartConfig',
+            payload,
+        }),
+        setPivotColumns: (payload: unknown) => ({
+            type: 'setPivotColumns',
+            payload,
+        }),
+        setChartTypeSource: (payload: unknown) => ({
+            type: 'setChartTypeSource',
             payload,
         }),
     },
@@ -862,6 +929,16 @@ describe('ExplorerChartTypeGallery', () => {
         // match; edit-affordance tests opt in explicitly.
         mocks.canEditChartType.mockReturnValue(false);
         mocks.canFork.mockReturnValue(false);
+        galleryInputs.current = {
+            resultsData: {
+                rows: [{}],
+                metricQuery: undefined,
+                hasFetchedAllRows: undefined,
+                fields: undefined,
+            },
+            itemsMap,
+            columnOrder: [],
+        };
         setProjectQuery();
         setRegistryStates([]);
         embedded.current = false;
@@ -906,6 +983,126 @@ describe('ExplorerChartTypeGallery', () => {
                 { health: { license: { hasLicenseKey: false, valid: false } } },
             );
             expect(moreTile()).not.toBeInTheDocument();
+        });
+    });
+
+    describe('suggested chart types', () => {
+        const dimension = (name: string, label: string): Dimension => ({
+            fieldType: FieldType.DIMENSION,
+            type: DimensionType.STRING,
+            name,
+            label,
+            table: 'products',
+            tableLabel: 'Products',
+            sql: `\${TABLE}.${name}`,
+            hidden: false,
+        });
+        const profit = {
+            fieldType: FieldType.METRIC,
+            type: MetricType.SUM,
+            name: 'item_profit',
+            label: 'Item Profit',
+            table: 'products',
+            tableLabel: 'Products',
+            sql: '${TABLE}.item_profit',
+            hidden: false,
+        } satisfies Metric;
+        const productName = dimension('product_name', 'Product name');
+        const metricQuery = {
+            exploreName: 'products',
+            dimensions: ['products_product_name'],
+            metrics: ['products_item_profit'],
+            filters: {},
+            sorts: [],
+            limit: 500,
+            tableCalculations: [],
+            additionalMetrics: [],
+        } satisfies MetricQuery;
+        const rows: ResultRow[] = Array.from({ length: 40 }, (_, index) => ({
+            products_product_name: {
+                value: {
+                    raw: `Product ${index}`,
+                    formatted: `Product ${index}`,
+                },
+            },
+            products_item_profit: {
+                value: { raw: index, formatted: String(index) },
+            },
+        }));
+
+        beforeEach(() => {
+            setProjectItems([projectChartType]);
+            galleryInputs.current = {
+                resultsData: {
+                    rows,
+                    metricQuery,
+                    hasFetchedAllRows: true,
+                    fields: {
+                        products_product_name: productName,
+                        products_item_profit: profit,
+                    },
+                },
+                itemsMap: {
+                    products_product_name: productName,
+                    products_item_profit: profit,
+                },
+                columnOrder: ['products_product_name', 'products_item_profit'],
+            };
+        });
+
+        const suggestedLabels = () =>
+            within(screen.getByRole('group', { name: 'Suggested chart types' }))
+                .getAllByRole('button')
+                .filter((button) => button.hasAttribute('aria-pressed'))
+                .map((button) => button.textContent);
+
+        it('shows the ranked picks and hides the rest behind one tile', async () => {
+            renderGallery();
+
+            expect(suggestedLabels()).toEqual([
+                'Horizontal bar chart',
+                'Bar chart',
+                'Treemap',
+                'Table',
+            ]);
+            expect(
+                screen.queryByRole('button', { name: 'Pie chart' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: /Event pulse/ }),
+            ).not.toBeInTheDocument();
+
+            await userEvent.click(
+                screen.getByRole('button', { name: 'More chart types' }),
+            );
+
+            expect(
+                screen.getByRole('button', { name: 'Pie chart' }),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: /Event pulse/ }),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Funnel chart' }),
+            ).toBeInTheDocument();
+        });
+
+        it('still finds every chart from search', async () => {
+            renderGallery();
+
+            await userEvent.type(
+                screen.getByRole('textbox', { name: 'Search chart types' }),
+                'pie',
+            );
+
+            await waitFor(() =>
+                expect(
+                    screen.getByRole('button', { name: 'Pie chart' }),
+                ).toBeInTheDocument(),
+            );
+            expect(
+                screen.queryByRole('button', { name: 'Horizontal bar chart' }),
+            ).not.toBeInTheDocument();
         });
     });
 
