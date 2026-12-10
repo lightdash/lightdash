@@ -9,14 +9,16 @@ import {
 import { IconSearch, IconX } from '@tabler/icons-react';
 import { memo, type FC } from 'react';
 import MantineIcon from '../../common/MantineIcon';
+import { SignOutAllUsersButton } from './SignOutAllUsersButton';
 
 type UsersTopToolbarProps = GroupProps & {
     search: string;
     setSearch: (value: string) => void;
+    canSignOutAllUsers?: boolean;
 };
 
 export const UsersTopToolbar: FC<UsersTopToolbarProps> = memo(
-    ({ search, setSearch, ...props }) => {
+    ({ search, setSearch, canSignOutAllUsers = false, ...props }) => {
         const theme = useMantineTheme();
 
         return (
@@ -63,6 +65,7 @@ export const UsersTopToolbar: FC<UsersTopToolbarProps> = memo(
                         />
                     </Tooltip>
                 </Group>
+                {canSignOutAllUsers && <SignOutAllUsersButton />}
             </Group>
         );
     },

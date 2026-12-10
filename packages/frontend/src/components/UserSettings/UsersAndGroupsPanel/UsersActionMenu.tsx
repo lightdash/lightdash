@@ -22,12 +22,14 @@ import {
     IconDots,
     IconEye,
     IconInfoCircle,
+    IconLogout,
     IconMail,
     IconTrash,
 } from '@tabler/icons-react';
 import React, { useCallback, useEffect, type FC } from 'react';
 import useHealth from '../../../hooks/health/useHealth';
 import type { useCreateInviteLinkMutation } from '../../../hooks/useInviteLink';
+import { useSignOutOrganizationMemberMutation } from '../../../hooks/useOrganizationSignOut';
 import {
     useDeleteOrganizationUserMutation,
     useReassignUserDashboardsMutation,
@@ -121,6 +123,11 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
         user.isActive &&
         !user.isPending &&
         currentUser.data?.userUuid !== user.userUuid;
+
+    // Same permission as deleting: managing the members of the organization
+    const canSignOut = canDelete && user.isActive && !user.isPending;
+    const { mutate: signOutUser, isLoading: isSigningOut } =
+        useSignOutOrganizationMemberMutation();
 
     const { mutateAsync: deleteUser, isLoading: isDeleting } =
         useDeleteOrganizationUserMutation();
@@ -302,6 +309,20 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                                 disabled={isStartingImpersonation}
                             >
                                 Impersonate user
+                            </Menu.Item>
+                            <Menu.Divider />
+                        </>
+                    )}
+                    {canSignOut && (
+                        <>
+                            <Menu.Item
+                                component="button"
+                                role="menuitem"
+                                leftSection={<MantineIcon icon={IconLogout} />}
+                                onClick={() => signOutUser(user.userUuid)}
+                                disabled={isSigningOut}
+                            >
+                                Sign out everywhere
                             </Menu.Item>
                             <Menu.Divider />
                         </>

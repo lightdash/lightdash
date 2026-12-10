@@ -481,7 +481,11 @@ const UsersTable: FC = () => {
             px: isCompact ? 'md' : 'xl',
         },
         renderTopToolbar: () => (
-            <UsersTopToolbar search={search} setSearch={setSearch} />
+            <UsersTopToolbar
+                search={search}
+                setSearch={setSearch}
+                canSignOutAllUsers={canManageUsers}
+            />
         ),
         renderBottomToolbar: () => (
             <Box
