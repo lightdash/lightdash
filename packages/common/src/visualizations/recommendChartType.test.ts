@@ -569,15 +569,85 @@ describe('recommendChartTypes', () => {
     });
 
     it('ranks latitude and longitude as a map, then a table', () => {
-        expect(
-            kinds({
-                dimensions: [
-                    dimension('users_lat', DimensionType.NUMBER, 'Latitude'),
-                    dimension('users_lng', DimensionType.NUMBER, 'lon'),
-                ],
-                metrics: [metric('orders_total')],
-            }),
-        ).toEqual([ChartKind.MAP, ChartKind.TABLE]);
+        const ranked = recommendChartTypes({
+            dimensions: [
+                dimension('users_lat', DimensionType.NUMBER, 'Latitude'),
+                dimension('users_lng', DimensionType.NUMBER, 'lon'),
+            ],
+            metrics: [metric('orders_total')],
+        });
+        expect(ranked.map((item) => item.kind)).toEqual([
+            ChartKind.MAP,
+            ChartKind.TABLE,
+        ]);
+        expect(ranked[0].scatterMap).toBeNull();
+    });
+
+    it('sizes a scatter map by the metric and colours it by the other dimension', () => {
+        const [map] = recommendChartTypes({
+            dimensions: [
+                dimension('cities_lat', DimensionType.NUMBER, 'Lat'),
+                dimension('cities_lon', DimensionType.NUMBER, 'Lon'),
+                dimension(
+                    'cities_country',
+                    DimensionType.STRING,
+                    'Country code',
+                ),
+            ],
+            metrics: [metric('cities_total_population')],
+        });
+        expect(map.scatterMap).toEqual({
+            latitudeFieldId: 'cities_lat',
+            longitudeFieldId: 'cities_lon',
+            sizeFieldId: 'cities_total_population',
+            valueFieldId: 'cities_country',
+        });
+    });
+
+    it('sizes a scatter map by the first metric and colours it by the second', () => {
+        const [map] = recommendChartTypes({
+            dimensions: [
+                dimension('cities_lat', DimensionType.NUMBER, 'Latitude'),
+                dimension('cities_lon', DimensionType.NUMBER, 'Longitude'),
+            ],
+            metrics: [
+                metric('cities_total_population'),
+                metric('cities_average_population'),
+            ],
+        });
+        expect(map.scatterMap).toEqual({
+            latitudeFieldId: 'cities_lat',
+            longitudeFieldId: 'cities_lon',
+            sizeFieldId: 'cities_total_population',
+            valueFieldId: 'cities_average_population',
+        });
+    });
+
+    it('does not guess scatter size or colour for any other lat long selection', () => {
+        const withBoth = recommendChartTypes({
+            dimensions: [
+                dimension('cities_lat', DimensionType.NUMBER, 'Lat'),
+                dimension('cities_lon', DimensionType.NUMBER, 'Lon'),
+                dimension(
+                    'cities_country',
+                    DimensionType.STRING,
+                    'Country code',
+                ),
+            ],
+            metrics: [
+                metric('cities_total_population'),
+                metric('cities_average_population'),
+            ],
+        });
+        expect(withBoth[0].scatterMap).toBeNull();
+        const coordinatesOnly = recommendChartTypes({
+            dimensions: [
+                dimension('cities_lat', DimensionType.NUMBER, 'Lat'),
+                dimension('cities_lon', DimensionType.NUMBER, 'Lon'),
+            ],
+            metrics: [],
+        });
+        expect(coordinatesOnly[0].scatterMap).toBeNull();
     });
 
     it('accepts lat and long as the short labels', () => {

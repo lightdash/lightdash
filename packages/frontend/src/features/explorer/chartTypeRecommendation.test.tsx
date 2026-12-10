@@ -339,6 +339,91 @@ describe('applyChartRecommendation', () => {
         expect(store.getState().history.past).toHaveLength(0);
     });
 
+    it('writes scatter size and colour only on the automatic apply', () => {
+        const latitude = dimension('lat', 'Lat', DimensionType.NUMBER, 'cities');
+        const longitude = dimension(
+            'lon',
+            'Lon',
+            DimensionType.NUMBER,
+            'cities',
+        );
+        const country = dimension(
+            'country_code',
+            'Country code',
+            DimensionType.STRING,
+            'cities',
+        );
+        const population = metric(
+            'total_population',
+            'Total population',
+            'cities',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            exploreName: 'world_cities',
+            dimensions: ['cities_lat', 'cities_lon', 'cities_country_code'],
+            metrics: ['cities_total_population'],
+        };
+        const items: ItemsMap = {
+            cities_lat: latitude,
+            cities_lon: longitude,
+            cities_country_code: country,
+            cities_total_population: population,
+        };
+        const [map] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: [
+                    {
+                        cities_lat: cell(1),
+                        cities_lon: cell(2),
+                        cities_country_code: cell('US'),
+                        cities_total_population: cell(10),
+                    },
+                ],
+            })!,
+        );
+        const apply = (origin: 'recommended' | 'user') => {
+            const store = createExplorerStore();
+            applyChartRecommendation({
+                recommendation: map,
+                origin,
+                dispatch: store.dispatch,
+                getState: store.getState,
+                setCartesianType: vi.fn(),
+                setStacking: vi.fn(),
+                getInputs: () => ({
+                    resultsData: {
+                        rows: [],
+                        metricQuery: query,
+                        hasFetchedAllRows: true,
+                    },
+                    itemsMap: items,
+                    columnOrder: query.dimensions,
+                    unsavedMetricQuery: query,
+                }),
+            });
+            return store.getState().explorer.unsavedChartVersion.chartConfig;
+        };
+        expect(apply('recommended')).toMatchObject({
+            type: ChartType.MAP,
+            config: {
+                locationType: MapChartType.SCATTER,
+                latitudeFieldId: 'cities_lat',
+                longitudeFieldId: 'cities_lon',
+                sizeFieldId: 'cities_total_population',
+                valueFieldId: 'cities_country_code',
+            },
+        });
+        const chosen = apply('user');
+        expect(chosen.type).toBe(ChartType.MAP);
+        if (chosen.type === ChartType.MAP) {
+            expect(chosen.config?.sizeFieldId).toBeUndefined();
+            expect(chosen.config?.valueFieldId).toBeUndefined();
+        }
+    });
+
     it('does not re-fetch when the recommendation does not add a pivot', () => {
         const store = createExplorerStore();
         const [line] = recommendChartTypes(

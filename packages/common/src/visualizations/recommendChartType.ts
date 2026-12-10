@@ -65,6 +65,18 @@ export type RecommendedAreaMap = {
     mapType: MapChartLocation.WORLD | MapChartLocation.USA;
 };
 
+/**
+ * Scatter map size and colour. `valueFieldId` is "Color based on" and
+ * `sizeFieldId` is "Size based on". Null when the selection is not one of
+ * the two layouts that have an obvious assignment.
+ */
+export type RecommendedScatterMap = {
+    latitudeFieldId: string;
+    longitudeFieldId: string;
+    sizeFieldId: string;
+    valueFieldId: string;
+};
+
 export type RecommendationMetric = {
     fieldId: string;
 };
@@ -102,6 +114,8 @@ export type ChartRecommendation = {
     stacked: boolean | null;
     /** Set when the top pick is an area map. Null for every other kind. */
     areaMap: RecommendedAreaMap | null;
+    /** Set when a scatter map has an obvious size and colour. Null otherwise. */
+    scatterMap: RecommendedScatterMap | null;
 };
 
 const recommend = (
@@ -110,12 +124,14 @@ const recommend = (
         pivotFieldIds?: string[];
         stacked?: boolean | null;
         areaMap?: RecommendedAreaMap | null;
+        scatterMap?: RecommendedScatterMap | null;
     } = {},
 ): ChartRecommendation => ({
     kind,
     pivotFieldIds: options.pivotFieldIds ?? [],
     stacked: options.stacked ?? null,
     areaMap: options.areaMap ?? null,
+    scatterMap: options.scatterMap ?? null,
 });
 
 const isCategory = (dimension: RecommendationDimension) =>
@@ -232,7 +248,46 @@ export const recommendChartTypes = (
         LONGITUDE_LABELS.includes(labelOf(dimension)),
     );
     if (hasLatitude && hasLongitude) {
-        return [recommend(ChartKind.MAP), recommend(ChartKind.TABLE)];
+        const latitude = dimensions.find((dimension) =>
+            LATITUDE_LABELS.includes(labelOf(dimension)),
+        );
+        const longitude = dimensions.find((dimension) =>
+            LONGITUDE_LABELS.includes(labelOf(dimension)),
+        );
+        const others = dimensions.filter(
+            (dimension) => dimension !== latitude && dimension !== longitude,
+        );
+        // Size and colour only when the assignment is unambiguous.
+        let scatterMap: RecommendedScatterMap | null = null;
+        if (
+            latitude &&
+            longitude &&
+            others.length === 1 &&
+            metrics.length === 1
+        ) {
+            scatterMap = {
+                latitudeFieldId: latitude.fieldId,
+                longitudeFieldId: longitude.fieldId,
+                sizeFieldId: metrics[0].fieldId,
+                valueFieldId: others[0].fieldId,
+            };
+        } else if (
+            latitude &&
+            longitude &&
+            others.length === 0 &&
+            metrics.length === 2
+        ) {
+            scatterMap = {
+                latitudeFieldId: latitude.fieldId,
+                longitudeFieldId: longitude.fieldId,
+                sizeFieldId: metrics[0].fieldId,
+                valueFieldId: metrics[1].fieldId,
+            };
+        }
+        return [
+            recommend(ChartKind.MAP, { scatterMap }),
+            recommend(ChartKind.TABLE),
+        ];
     }
 
     // One country or US-state field, and the loaded values are codes.

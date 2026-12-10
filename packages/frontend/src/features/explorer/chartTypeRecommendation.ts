@@ -367,6 +367,30 @@ const areaMapConfigFor = (
 };
 
 /**
+ * Scatter size and colour. Only the automatic apply writes them; choosing
+ * the map later leaves those fields unset.
+ */
+const mapConfigFor = (
+    recommendation: ChartRecommendation,
+    origin: 'user' | 'recommended',
+): ChartConfig | null => {
+    const area = areaMapConfigFor(recommendation);
+    if (area) return area;
+    const scatterMap = recommendation.scatterMap;
+    if (origin !== 'recommended' || !scatterMap) return null;
+    return {
+        type: ChartType.MAP,
+        config: {
+            locationType: MapChartType.SCATTER,
+            latitudeFieldId: scatterMap.latitudeFieldId,
+            longitudeFieldId: scatterMap.longitudeFieldId,
+            sizeFieldId: scatterMap.sizeFieldId,
+            valueFieldId: scatterMap.valueFieldId,
+        },
+    };
+};
+
+/**
  * Move the chart onto a recommendation. The series type, the built config
  * and the pivot are one update: `setChartType` restores a cached config,
  * and a later update does not reseed an editor that already has an owner.
@@ -411,7 +435,7 @@ export const applyChartRecommendation = ({
         // so the chart is seeded without a series type.
         const chartConfig = cartesian
             ? cartesianConfigFor(recommendation, cartesian, getInputs())
-            : areaMapConfigFor(recommendation);
+            : mapConfigFor(recommendation, origin);
         dispatch(
             explorerActions.setChartType({
                 chartType: desiredType,
