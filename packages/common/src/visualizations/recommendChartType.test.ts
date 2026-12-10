@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DimensionType } from '../types/field';
-import { ChartKind } from '../types/savedCharts';
+import { ChartKind, MapChartLocation } from '../types/savedCharts';
 import {
     FEW_CATEGORIES_THRESHOLD,
     MANY_CATEGORIES_THRESHOLD,
@@ -14,7 +14,8 @@ const dimension = (
     fieldId: string,
     type: RecommendationDimension['type'],
     label = fieldId,
-): RecommendationDimension => ({ fieldId, type, label });
+    name = label,
+): RecommendationDimension => ({ fieldId, type, label, name });
 
 const metric = (fieldId: string) => ({ fieldId });
 
@@ -322,6 +323,185 @@ describe('recommendChartTypes', () => {
                 metrics: [],
             }),
         ).toEqual([ChartKind.SCATTER, ChartKind.TABLE, ChartKind.VERTICAL_BAR]);
+    });
+
+    it('ranks a country code field as an area map of the world, then a bar, then a table', () => {
+        const recommendation = first({
+            dimensions: [
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            columnValues: { orders_country: ['USA', 'GBR', 'FRA'] },
+            distinctCounts: { orders_country: 3 },
+        });
+        expect(recommendation).toMatchObject({
+            kind: ChartKind.MAP,
+            areaMap: {
+                locationFieldId: 'orders_country',
+                valueFieldId: 'orders_total',
+                mapType: MapChartLocation.WORLD,
+            },
+        });
+        expect(
+            kinds({
+                dimensions: [
+                    dimension(
+                        'orders_country',
+                        DimensionType.STRING,
+                        'Country',
+                        'country',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_country: ['USA', 'GBR', 'FRA'] },
+                distinctCounts: { orders_country: 3 },
+            }),
+        ).toEqual([ChartKind.MAP, ChartKind.VERTICAL_BAR, ChartKind.TABLE]);
+    });
+
+    it('picks a US area map from state abbreviations, including a field named country', () => {
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_us_state',
+                        DimensionType.STRING,
+                        'US state',
+                        'us_state',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_us_state: ['CA', 'NY', 'ca'] },
+            }).areaMap,
+        ).toMatchObject({ mapType: MapChartLocation.USA });
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_country',
+                        DimensionType.STRING,
+                        'Country',
+                        'country',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_country: ['CA', 'NY'] },
+            }).areaMap?.mapType,
+        ).toBe(MapChartLocation.USA);
+    });
+
+    it('does not recommend a map for full country names', () => {
+        const ranked = kinds({
+            dimensions: [
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country_name',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            columnValues: {
+                orders_country: ['United Kingdom', 'France', 'Germany'],
+            },
+        });
+        expect(ranked).not.toContain(ChartKind.MAP);
+        expect(ranked[0]).toBe(ChartKind.VERTICAL_BAR);
+    });
+
+    it('does not recommend a map when the result rows are not loaded', () => {
+        expect(
+            kinds({
+                dimensions: [
+                    dimension(
+                        'orders_country',
+                        DimensionType.STRING,
+                        'Country',
+                        'country',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+            }),
+        ).not.toContain(ChartKind.MAP);
+    });
+
+    it('does not treat status, statement ids, regions or provinces as area maps', () => {
+        const codes = ['USA', 'GBR', 'FRA'];
+        for (const name of ['status', 'statement_id', 'region', 'province']) {
+            expect(
+                kinds({
+                    dimensions: [
+                        dimension(
+                            'orders_field',
+                            DimensionType.STRING,
+                            name,
+                            name,
+                        ),
+                    ],
+                    metrics: [metric('orders_total')],
+                    columnValues: { orders_field: codes },
+                }),
+            ).not.toContain(ChartKind.MAP);
+        }
+    });
+
+    it('keeps the date rules when a country code is combined with a date', () => {
+        const ranked = kinds({
+            dimensions: [
+                dimension(
+                    'orders_ordered_on',
+                    DimensionType.DATE,
+                    'Order date',
+                    'ordered_on',
+                ),
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            columnValues: { orders_country: ['USA', 'GBR'] },
+        });
+        expect(ranked[0]).toBe(ChartKind.LINE);
+        expect(ranked).not.toContain(ChartKind.MAP);
+    });
+
+    it('uses a horizontal bar after the map when there are more than 10 region codes', () => {
+        const codes = [
+            'USA',
+            'GBR',
+            'FRA',
+            'DEU',
+            'ITA',
+            'ESP',
+            'CAN',
+            'AUS',
+            'JPN',
+            'BRA',
+            'IND',
+        ];
+        expect(
+            kinds({
+                dimensions: [
+                    dimension(
+                        'orders_country',
+                        DimensionType.STRING,
+                        'Country',
+                        'country',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_country: codes },
+                distinctCounts: { orders_country: codes.length },
+            }),
+        ).toEqual([ChartKind.MAP, ChartKind.HORIZONTAL_BAR, ChartKind.TABLE]);
     });
 
     it('ranks latitude and longitude as a map, then a table', () => {

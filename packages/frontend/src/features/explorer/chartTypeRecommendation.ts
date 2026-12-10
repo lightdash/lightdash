@@ -2,6 +2,8 @@ import {
     CartesianSeriesType,
     ChartKind,
     ChartType,
+    MapChartLocation,
+    MapChartType,
     MERGE_TABLE_NAME,
     assertUnreachable,
     getItemLabelWithoutTableName,
@@ -92,6 +94,7 @@ export const buildChartRecommendationInput = ({
             dimensions.push({
                 fieldId,
                 type: 'custom',
+                name: item.name,
                 label: getItemLabelWithoutTableName(item),
             });
             continue;
@@ -100,16 +103,21 @@ export const buildChartRecommendationInput = ({
         dimensions.push({
             fieldId,
             type: item.type,
+            name: item.name,
             label: getItemLabelWithoutTableName(item),
         });
     }
 
     const distinctCounts: Record<string, number> = {};
+    const columnValues: Record<string, unknown[]> = {};
     if (rows) {
         for (const dimension of dimensions) {
             distinctCounts[dimension.fieldId] = countDistinct(
                 rows,
                 dimension.fieldId,
+            );
+            columnValues[dimension.fieldId] = rows.map(
+                (row) => row[dimension.fieldId]?.value?.raw,
             );
         }
     }
@@ -124,6 +132,7 @@ export const buildChartRecommendationInput = ({
         ],
         rowCount: rows?.length,
         distinctCounts: rows ? distinctCounts : undefined,
+        columnValues: rows ? columnValues : undefined,
     };
 };
 
@@ -336,6 +345,27 @@ const cartesianConfigFor = (
     };
 };
 
+/** Area map config for a region-code recommendation. Null for every other kind. */
+const areaMapConfigFor = (
+    recommendation: ChartRecommendation,
+): ChartConfig | null => {
+    const areaMap = recommendation.areaMap;
+    if (!areaMap) return null;
+    return {
+        type: ChartType.MAP,
+        config: {
+            locationType: MapChartType.AREA,
+            mapType: areaMap.mapType,
+            locationFieldId: areaMap.locationFieldId,
+            valueFieldId: areaMap.valueFieldId,
+            geoJsonPropertyKey:
+                areaMap.mapType === MapChartLocation.USA
+                    ? 'code'
+                    : 'ISO3166-1-Alpha-3',
+        },
+    };
+};
+
 /**
  * Move the chart onto a recommendation. The series type, the built config
  * and the pivot are one update: `setChartType` restores a cached config,
@@ -379,7 +409,7 @@ export const applyChartRecommendation = ({
         // so the chart is seeded without a series type.
         const chartConfig = cartesian
             ? cartesianConfigFor(recommendation, cartesian, getInputs())
-            : null;
+            : areaMapConfigFor(recommendation);
         dispatch(
             explorerActions.setChartType({
                 chartType: desiredType,

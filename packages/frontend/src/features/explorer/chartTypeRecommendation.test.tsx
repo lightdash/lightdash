@@ -2,6 +2,8 @@ import {
     CartesianSeriesType,
     ChartKind,
     ChartType,
+    MapChartLocation,
+    MapChartType,
     CustomDimensionType,
     DimensionType,
     FieldType,
@@ -202,6 +204,7 @@ describe('buildChartRecommendationInput', () => {
             {
                 fieldId: 'custom_region',
                 type: 'custom',
+                name: 'Region group',
                 label: 'Region group',
             },
         ]);
@@ -461,6 +464,75 @@ describe('applyChartRecommendation', () => {
         expect(
             store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
         ).toEqual(['orders_status']);
+    });
+
+    it('applies an area map when country values are ISO3 codes', () => {
+        const store = createExplorerStore();
+        const country = dimension(
+            'country',
+            'Country',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_country'],
+            metrics: ['orders_revenue'],
+        };
+        const items: ItemsMap = {
+            orders_country: country,
+            orders_revenue: revenue,
+        };
+        const rows = [
+            {
+                orders_country: cell('USA'),
+                orders_revenue: cell(10),
+            },
+            {
+                orders_country: cell('GBR'),
+                orders_revenue: cell(12),
+            },
+        ];
+        const [map] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows,
+            })!,
+        );
+        expect(map.kind).toBe(ChartKind.MAP);
+        applyChartRecommendation({
+            recommendation: map,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: ['orders_country', 'orders_revenue'],
+                unsavedMetricQuery: query,
+            }),
+        });
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig).toMatchObject({
+            type: ChartType.MAP,
+            config: {
+                locationType: MapChartType.AREA,
+                mapType: MapChartLocation.WORLD,
+                locationFieldId: 'orders_country',
+                valueFieldId: 'orders_revenue',
+                geoJsonPropertyKey: 'ISO3166-1-Alpha-3',
+            },
+        });
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
     });
 });
 

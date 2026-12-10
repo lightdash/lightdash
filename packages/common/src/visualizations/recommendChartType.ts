@@ -1,5 +1,6 @@
 import { DimensionType } from '../types/field';
-import { ChartKind } from '../types/savedCharts';
+import { ChartKind, MapChartLocation } from '../types/savedCharts';
+import { US_STATE_CODES, WORLD_ISO3_CODES } from './areaMapCodes';
 
 /**
  * Chart-type recommendation from the shape of the selected fields.
@@ -28,6 +29,13 @@ export const FEW_CATEGORIES_THRESHOLD = 6;
 const LATITUDE_LABELS = ['latitude', 'lat'];
 const LONGITUDE_LABELS = ['longitude', 'lon', 'long'];
 
+/**
+ * Whole words that can name a country or US-state code field. `region` and
+ * `province` are omitted: the built-in shapes only join countries and US states.
+ * Matched as tokens, so `status` and `statement_id` do not qualify.
+ */
+const REGION_NAME_TOKENS = new Set(['country', 'nation', 'state']);
+
 export type RecommendationDimension = {
     fieldId: string;
     /**
@@ -35,8 +43,17 @@ export type RecommendationDimension = {
      * Custom dimensions are treated as categories (string-like).
      */
     type: DimensionType | 'custom';
+    /** Warehouse or custom-dimension name, without the table. */
+    name: string;
     /** Item label without the table name, for latitude and longitude. */
     label: string;
+};
+
+/** Area map to apply when the values are region codes the built-in shapes join. */
+export type RecommendedAreaMap = {
+    locationFieldId: string;
+    valueFieldId: string;
+    mapType: MapChartLocation.WORLD | MapChartLocation.USA;
 };
 
 export type RecommendationMetric = {
@@ -58,6 +75,11 @@ export type ChartRecommendationInput = {
     rowCount?: number;
     /** Distinct value counts for the result set, keyed by field id. */
     distinctCounts?: Record<string, number>;
+    /**
+     * Raw column values, including nulls, only when every result row is loaded.
+     * Absent until then, so a region field cannot be classified as codes.
+     */
+    columnValues?: Record<string, unknown[]>;
 };
 
 export type ChartRecommendation = {
@@ -69,15 +91,22 @@ export type ChartRecommendation = {
      * stacked or grouped cartesian chart.
      */
     stacked: boolean | null;
+    /** Set when the top pick is an area map. Null for every other kind. */
+    areaMap: RecommendedAreaMap | null;
 };
 
 const recommend = (
     kind: ChartKind,
-    options: { pivotFieldIds?: string[]; stacked?: boolean | null } = {},
+    options: {
+        pivotFieldIds?: string[];
+        stacked?: boolean | null;
+        areaMap?: RecommendedAreaMap | null;
+    } = {},
 ): ChartRecommendation => ({
     kind,
     pivotFieldIds: options.pivotFieldIds ?? [],
     stacked: options.stacked ?? null,
+    areaMap: options.areaMap ?? null,
 });
 
 const isCategory = (dimension: RecommendationDimension) =>
@@ -94,6 +123,49 @@ const isNumericDimension = (dimension: RecommendationDimension) =>
 
 const labelOf = (dimension: RecommendationDimension) =>
     dimension.label.trim().toLowerCase();
+
+const nameTokens = (value: string): string[] =>
+    value
+        .trim()
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((token) => token.length > 0);
+
+/** Country or US-state field, by name or label. Not `region` or `province`. */
+const looksLikeRegionField = (dimension: RecommendationDimension) =>
+    [dimension.name, dimension.label].some((value) =>
+        nameTokens(value).some((token) => REGION_NAME_TOKENS.has(token)),
+    );
+
+/**
+ * World or US when most non-null values are codes that shape joins.
+ * The map lowercases both sides of the join, so the check is case-insensitive.
+ * Names, alpha-2 codes and a missing column fall through.
+ */
+const areaMapForValues = (
+    values: unknown[] | undefined,
+): MapChartLocation.WORLD | MapChartLocation.USA | null => {
+    if (!values) return null;
+    const present = values.filter(
+        (value) => value !== null && value !== undefined && value !== '',
+    );
+    if (present.length === 0) return null;
+    let world = 0;
+    let usa = 0;
+    for (const value of present) {
+        const text =
+            typeof value === 'string' || typeof value === 'number'
+                ? String(value).trim()
+                : '';
+        const code = /^[A-Za-z]{2,3}$/.test(text) ? text.toUpperCase() : '';
+        if (code.length === 3 && WORLD_ISO3_CODES.has(code)) world += 1;
+        else if (code.length === 2 && US_STATE_CODES.has(code)) usa += 1;
+    }
+    // More than half of the non-null values. A tie is not a majority.
+    if (world * 2 > present.length) return MapChartLocation.WORLD;
+    if (usa * 2 > present.length) return MapChartLocation.USA;
+    return null;
+};
 
 /**
  * Distinct values when the caller counted them, otherwise the row count as
@@ -146,6 +218,35 @@ export const recommendChartTypes = (
     );
     if (hasLatitude && hasLongitude) {
         return [recommend(ChartKind.MAP), recommend(ChartKind.TABLE)];
+    }
+
+    // One country or US-state field, and the loaded values are codes.
+    if (metrics.length >= 1 && dimensions.length === 1) {
+        const [only] = dimensions;
+        const shape = isCategory(only)
+            ? areaMapForValues(input.columnValues?.[only.fieldId])
+            : null;
+        if (only && looksLikeRegionField(only) && shape) {
+            const cardinality = cardinalityOf(only.fieldId, input);
+            const many =
+                metrics.length === 1 &&
+                cardinality !== undefined &&
+                cardinality > MANY_CATEGORIES_THRESHOLD;
+            const bar = many
+                ? ChartKind.HORIZONTAL_BAR
+                : ChartKind.VERTICAL_BAR;
+            return [
+                recommend(ChartKind.MAP, {
+                    areaMap: {
+                        locationFieldId: only.fieldId,
+                        valueFieldId: metrics[0].fieldId,
+                        mapType: shape,
+                    },
+                }),
+                recommend(bar, { stacked: false }),
+                recommend(ChartKind.TABLE),
+            ];
+        }
     }
 
     const times = dimensions.filter(isTime);
