@@ -3260,17 +3260,17 @@ export class SavedChartModel {
         projectUuid?: string,
     ): Promise<Record<string, string>> {
         if (uuids.length === 0) return {};
-        const charts = await this.database(SavedChartsTableName)
+        const query = this.database(SavedChartsTableName)
             .whereIn(`${SavedChartsTableName}.saved_query_uuid`, uuids)
-            .modify((query) => {
-                if (projectUuid !== undefined)
-                    void query.where('project_uuid', projectUuid);
-            })
             .whereNull(`${SavedChartsTableName}.deleted_at`)
             .select({
                 uuid: `${SavedChartsTableName}.saved_query_uuid`,
                 slug: `${SavedChartsTableName}.slug`,
             });
+        if (projectUuid !== undefined) {
+            void query.where('project_uuid', projectUuid);
+        }
+        const charts = await query;
         return Object.fromEntries(
             charts.map((chart) => [chart.uuid, chart.slug]),
         );
