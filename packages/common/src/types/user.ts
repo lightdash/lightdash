@@ -5,6 +5,7 @@ import { type AnyType } from './any';
 import { type ManagedSignIn } from './managedSignIn';
 import { OpenIdIdentityIssuerType } from './openIdIdentity';
 import { type OrganizationMemberRole } from './organizationMemberProfile';
+import { type PersonalAccessTokenContext } from './personalAccessToken';
 import { type PromotionAction } from './promotion';
 import { type UserAvatarColorValue } from './userAvatars';
 
@@ -196,9 +197,7 @@ export interface SessionUser extends LightdashUserWithAbilityRules {
      * token. Carries the token flags for code paths that receive
      * `SessionUser` rather than `Account`.
      */
-    personalAccessToken?: {
-        cliOAuthPatCompat: boolean;
-    };
+    personalAccessToken?: PersonalAccessTokenContext;
 }
 
 export interface ImpersonationContext {

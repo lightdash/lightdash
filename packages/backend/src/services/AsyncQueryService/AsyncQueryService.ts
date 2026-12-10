@@ -3548,8 +3548,18 @@ export class AsyncQueryService extends ProjectService {
             ? account.authentication.source
             : undefined;
 
+        const personalAccessToken =
+            account.authentication.type === 'pat'
+                ? account.authentication.reference
+                : undefined;
+        if (account.authentication.type === 'pat' && !personalAccessToken)
+            throw new ForbiddenError(
+                'Unable to verify the token for this download',
+            );
+
         return this.schedulerClient.downloadAsyncQueryResults({
             ...payload,
+            personalAccessToken,
             organizationUuid,
             userUuid,
             encodedJwt,

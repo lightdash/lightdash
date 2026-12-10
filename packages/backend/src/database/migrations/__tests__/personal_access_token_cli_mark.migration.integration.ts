@@ -157,7 +157,7 @@ describe('personal access token CLI mark on the migrated schema', () => {
         'carries the mark %s from the token row to the account',
         async (cliOAuthPatCompat) => {
             const user = await createUser();
-            const { token } = await patModel.create(
+            const { token, uuid } = await patModel.create(
                 { userId: user.userId },
                 tokenData,
                 { cliOAuthPatCompat },
@@ -177,6 +177,7 @@ describe('personal access token CLI mark on the migrated schema', () => {
             const sessionUser = await users.loginWithPersonalAccessToken(token);
             expect(sessionUser.personalAccessToken).toEqual({
                 cliOAuthPatCompat,
+                reference: { uuid, rotatedAt: null },
             });
             expect(
                 fromApiKey(sessionUser, `ApiKey ${token}`).authentication,
@@ -184,9 +185,34 @@ describe('personal access token CLI mark on the migrated schema', () => {
                 type: 'pat',
                 source: `ApiKey ${token}`,
                 cliOAuthPatCompat,
+                reference: { uuid, rotatedAt: null },
             });
         },
     );
+
+    it('restricts a queued download to the original token generation', async () => {
+        const user = await createUser();
+        const token = await patModel.create({ userId: user.userId }, tokenData);
+        const owner = { userUuid: user.userUuid, tokenUuid: token.uuid };
+        await expect(
+            patModel.getUserToken({ ...owner, expectedRotation: null }),
+        ).resolves.toMatchObject({ uuid: token.uuid });
+        const rotated = await patModel.rotate({
+            personalAccessTokenUuid: token.uuid,
+            expiresAt: new Date(Date.now() + 60_000),
+        });
+        await expect(
+            patModel.getUserToken({ ...owner, expectedRotation: null }),
+        ).rejects.toThrow('Personal access token not found');
+        const lookup = await userModel.findSessionUserByPersonalAccessToken(
+            rotated.token,
+        );
+        const expectedRotation =
+            lookup!.data.personalAccessToken.rotatedAt!.toISOString();
+        await expect(
+            patModel.getUserToken({ ...owner, expectedRotation }),
+        ).resolves.toMatchObject({ uuid: token.uuid });
+    });
 
     it('drops the column on down and adds it back on up', async () => {
         await database.transaction(async (trx) => {

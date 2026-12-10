@@ -11066,6 +11066,46 @@ describe('AsyncQueryService', () => {
                 ...overrides,
             }) as QueryHistory;
 
+        it('queues the authenticated PAT reference without its bearer', async () => {
+            const reference = { uuid: 'token-1', rotatedAt: null };
+            const account = fromApiKey(
+                {
+                    ...defaultSessionUser,
+                    personalAccessToken: {
+                        reference,
+                        cliOAuthPatCompat: false,
+                    },
+                },
+                'test-bearer',
+            );
+            const enqueue =
+                vi.fn<SchedulerClient['downloadAsyncQueryResults']>();
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            service.schedulerClient.downloadAsyncQueryResults = enqueue;
+            service.queryHistoryModel.get = vi.fn().mockResolvedValue(
+                baseReadyQueryHistory({
+                    createdBy: account.user.id,
+                    createdByUserUuid: account.user.id,
+                    createdByActorType: 'pat',
+                }),
+            );
+            await service.scheduleDownloadAsyncQueryResults({
+                account,
+                projectUuid,
+                queryUuid: 'test-query-uuid',
+                type: DownloadFileType.CSV,
+            });
+            expect(enqueue).toHaveBeenCalledWith({
+                personalAccessToken: reference,
+                projectUuid,
+                queryUuid: 'test-query-uuid',
+                type: DownloadFileType.CSV,
+                userUuid: account.user.id,
+                organizationUuid: account.organization.organizationUuid,
+                encodedJwt: undefined,
+            });
+        });
+
         it('falls back to a flat CSV export when a pivotConfig is requested but the query stored no pivot details', async () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock);
             const internals = asInternals(service);

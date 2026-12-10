@@ -7856,10 +7856,17 @@ export default class SchedulerTask {
                 },
             },
             async () => {
-                const account = await this.userService.getAccountByUserUuid(
-                    payload.userUuid,
-                );
-                const { fileAccessMode, ...downloadArgs } = payload;
+                const { fileAccessMode, personalAccessToken, ...downloadArgs } =
+                    payload;
+                const account = personalAccessToken
+                    ? await this.userService.getAccountForScheduledPatDownload(
+                          payload.userUuid,
+                          payload.organizationUuid,
+                          personalAccessToken,
+                      )
+                    : await this.userService.getAccountByUserUuid(
+                          payload.userUuid,
+                      );
                 return this.asyncQueryService.download({
                     account,
                     accessMode:

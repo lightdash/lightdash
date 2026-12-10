@@ -95,6 +95,7 @@ import {
     validateOrganizationNameOrThrow,
     validateUserName,
     WarehouseTypes,
+    type PersonalAccessTokenReference,
     type RegisteredAccount,
     type UserWarehouseCredentialsWithAgentStatus,
 } from '@lightdash/common';
@@ -108,7 +109,7 @@ import {
     type OneTimePasscodePurpose,
 } from '../analytics/LightdashAnalytics';
 import { trackSafely } from '../analytics/trackSafely';
-import * as AccountFactory from '../auth/account';
+import * as AccountFactory from '../auth/account/account';
 import {
     requestOAuthRefreshWithDeadline,
     type OAuthRefreshCallback,
@@ -2412,6 +2413,50 @@ export class UserService extends BaseService {
         }
     }
 
+    private canUsePersonalAccessToken(user: SessionUser, tokenUuid: string) {
+        return this.createAuditedAbility(user).can(
+            'view',
+            subject('PersonalAccessToken', {
+                organizationUuid: user.organizationUuid!,
+                metadata: { personalAccessTokenUuid: tokenUuid },
+            }),
+        );
+    }
+
+    async getAccountForScheduledPatDownload(
+        userUuid: string,
+        organizationUuid: string,
+        reference: PersonalAccessTokenReference,
+    ) {
+        if (!this.lightdashConfig.auth.pat.enabled)
+            throw new AuthorizationError();
+        const token = await this.personalAccessTokenModel.getUserToken({
+            userUuid,
+            tokenUuid: reference.uuid,
+            expectedRotation: reference.rotatedAt,
+        });
+        if (token.expiresAt !== null && token.expiresAt <= new Date())
+            throw new AuthorizationError();
+
+        const user = await this.getSessionByUserUuidAndOrg(
+            userUuid,
+            organizationUuid,
+        );
+        if (!user.isActive) throw new DeactivatedAccountError();
+        if (!this.canUsePersonalAccessToken(user, token.uuid))
+            throw new ForbiddenError();
+        return AccountFactory.fromApiKey(
+            {
+                ...user,
+                personalAccessToken: {
+                    reference,
+                    cliOAuthPatCompat: token.cliOAuthPatCompat,
+                },
+            },
+            '',
+        );
+    }
+
     async loginWithPersonalAccessToken(
         token: string,
         context?: AuthAuditContext,
@@ -2453,18 +2498,7 @@ export class UserService extends BaseService {
             emitDenied('Account is deactivated', user);
             throw new DeactivatedAccountError();
         }
-        const auditedAbility = this.createAuditedAbility(user);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('PersonalAccessToken', {
-                    organizationUuid: user.organizationUuid!,
-                    metadata: {
-                        personalAccessTokenUuid: personalAccessToken.uuid,
-                    },
-                }),
-            )
-        ) {
+        if (!this.canUsePersonalAccessToken(user, personalAccessToken.uuid)) {
             emitDenied(
                 'User lacks permission to login with personal access tokens',
                 user,
@@ -2480,7 +2514,14 @@ export class UserService extends BaseService {
         const userWithOrganization: SessionUser = {
             ...user,
             ...organization,
-            personalAccessToken: { cliOAuthPatCompat },
+            personalAccessToken: {
+                cliOAuthPatCompat,
+                reference: {
+                    uuid: personalAccessToken.uuid,
+                    rotatedAt:
+                        personalAccessToken.rotatedAt?.toISOString() ?? null,
+                },
+            },
         };
 
         const now = new Date();

@@ -6708,7 +6708,104 @@ describe('UserService', () => {
             const result = await service.loginWithPersonalAccessToken('token');
 
             expect(result.userUuid).toEqual(sessionUser.userUuid);
+            expect(result.personalAccessToken?.reference).toEqual({
+                uuid: 'pat-uuid',
+                rotatedAt: null,
+            });
             expect(patModel.updateUsedDate).toHaveBeenCalledWith('pat-uuid');
+        });
+
+        describe('scheduled PAT downloads', () => {
+            const reference = { uuid: 'pat-uuid', rotatedAt: null };
+            const setup = () => {
+                const token = {
+                    ...patLookup().data.personalAccessToken,
+                    cliOAuthPatCompat: true,
+                };
+                const getUserToken = vi.fn(async () => token);
+                const service = createUserService(
+                    {
+                        ...lightdashConfigMock,
+                        auth: {
+                            ...lightdashConfigMock.auth,
+                            pat: {
+                                ...lightdashConfigMock.auth.pat,
+                                enabled: true,
+                            },
+                        },
+                    },
+                    {
+                        personalAccessTokenModel: {
+                            getUserToken,
+                        } as unknown as PersonalAccessTokenModel,
+                    },
+                );
+                const fresh = vi
+                    .spyOn(service, 'getSessionByUserUuidAndOrg')
+                    .mockResolvedValue({
+                        ...sessionUser,
+                        ability: patAbility,
+                    });
+                const restore = () =>
+                    service.getAccountForScheduledPatDownload(
+                        sessionUser.userUuid,
+                        'org-uuid',
+                        reference,
+                    );
+                return { getUserToken, token, restore, fresh };
+            };
+
+            it('restores a current PAT for its owner and organization without its bearer', async () => {
+                const { restore, getUserToken, fresh } = setup();
+                expect((await restore()).authentication).toEqual({
+                    type: 'pat',
+                    reference,
+                    source: '',
+                    cliOAuthPatCompat: true,
+                });
+                expect(getUserToken).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    tokenUuid: reference.uuid,
+                    expectedRotation: reference.rotatedAt,
+                });
+                expect(fresh).toHaveBeenCalledWith(
+                    sessionUser.userUuid,
+                    'org-uuid',
+                );
+            });
+
+            it('refuses an expired token', async () => {
+                const { restore, getUserToken, token } = setup();
+                getUserToken.mockResolvedValue({
+                    ...token,
+                    expiresAt: new Date(0),
+                });
+                await expect(restore()).rejects.toThrow(AuthorizationError);
+            });
+
+            it('refuses a deleted token', async () => {
+                const { restore, getUserToken } = setup();
+                getUserToken.mockRejectedValue(
+                    new NotFoundError('Token not found'),
+                );
+                await expect(restore()).rejects.toThrow(NotFoundError);
+            });
+
+            it('rechecks the user can still authenticate with the token', async () => {
+                const { restore, fresh } = setup();
+                fresh.mockResolvedValueOnce({
+                    ...sessionUser,
+                    isActive: false,
+                });
+                await expect(restore()).rejects.toThrow(
+                    DeactivatedAccountError,
+                );
+                fresh.mockResolvedValueOnce({
+                    ...sessionUser,
+                    ability: new Ability<PossibleAbilities>([]),
+                });
+                await expect(restore()).rejects.toThrow(ForbiddenError);
+            });
         });
 
         it('rejects a deactivated account', async () => {

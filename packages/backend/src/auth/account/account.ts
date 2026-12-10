@@ -221,14 +221,15 @@ export const fromApiKey = (
     sessionUser: SessionUser,
     source: string,
 ): ApiKeyAccount => {
-    const [organization, user] = extractOrganizationFromUser(sessionUser);
+    const { personalAccessToken, ...session } = sessionUser;
+    const [organization, user] = extractOrganizationFromUser(session);
 
     return createAccount({
         authentication: {
             type: 'pat',
             source,
-            cliOAuthPatCompat:
-                sessionUser.personalAccessToken?.cliOAuthPatCompat === true,
+            reference: personalAccessToken?.reference,
+            cliOAuthPatCompat: personalAccessToken?.cliOAuthPatCompat === true,
         },
         organization,
         user: {

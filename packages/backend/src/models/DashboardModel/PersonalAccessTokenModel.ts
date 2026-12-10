@@ -48,9 +48,11 @@ export class PersonalAccessTokenModel {
     async getUserToken({
         userUuid,
         tokenUuid,
+        expectedRotation,
     }: {
         userUuid: string;
         tokenUuid: string;
+        expectedRotation?: string | null;
     }): Promise<PersonalAccessToken & { cliOAuthPatCompat: boolean }> {
         const row = await this.database(PersonalAccessTokenTableName)
             .leftJoin(
@@ -59,6 +61,14 @@ export class PersonalAccessTokenModel {
                 'users.user_id',
             )
             .select('personal_access_tokens.*')
+            .modify((query) => {
+                if (expectedRotation !== undefined) {
+                    void query.whereRaw(
+                        "(personal_access_tokens.rotated_at AT TIME ZONE 'UTC') IS NOT DISTINCT FROM ?::timestamptz",
+                        [expectedRotation],
+                    );
+                }
+            })
             .where('users.user_uuid', userUuid)
             .andWhere(
                 'personal_access_tokens.personal_access_token_uuid',

@@ -202,9 +202,11 @@ it.each(
                 type: 'pat',
                 source: 'ApiKey pat',
                 cliOAuthPatCompat,
+                reference: { uuid: 'pat-uuid', rotatedAt: null },
             });
             expect(f.req.user!.personalAccessToken).toEqual({
                 cliOAuthPatCompat,
+                reference: { uuid: 'pat-uuid', rotatedAt: null },
             });
             expect(
                 toSessionUser(f.req.account as ApiKeyAccount)

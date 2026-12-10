@@ -47,6 +47,7 @@ import {
     type DashboardParameters,
     type DashboardScheduler,
     type DeliveryCaptureManifest,
+    type DownloadAsyncQueryResultsPayload,
     type EmailNotificationPayload,
     type ExportContentPayload,
     type Filters,
@@ -1040,6 +1041,14 @@ describe('uploadGsheetFromQuery', () => {
 type TaskDeps = ConstructorParameters<typeof SchedulerTask>[0];
 
 class TestSchedulerTask extends SchedulerTask {
+    public downloadResultsForTest(payload: DownloadAsyncQueryResultsPayload) {
+        return this.downloadAsyncQueryResults(
+            'download-job',
+            new Date(),
+            payload,
+        );
+    }
+
     public exportContentForTest(
         payload: ExportContentPayload,
         overrideAccount?: Account,
@@ -1084,6 +1093,38 @@ const makeTaskWithDeps = (overrides: Partial<TaskDeps> = {}) =>
 
 const asDep = <K extends keyof TaskDeps>(value: unknown): TaskDeps[K] =>
     value as TaskDeps[K];
+
+test('downloads as the verified PAT owner and preserves creator-only file access', async () => {
+    const reference = { uuid: 'token-1', rotatedAt: null };
+    const account = { authentication: { type: 'pat' } };
+    const restore = vi.fn().mockResolvedValue(account);
+    const download = vi.fn();
+    const task = makeTaskWithDeps({
+        userService: asDep<'userService'>({
+            getAccountForScheduledPatDownload: restore,
+        }),
+        asyncQueryService: asDep<'asyncQueryService'>({ download }),
+        schedulerService: asDep<'schedulerService'>({
+            logSchedulerJob: vi.fn(),
+        }),
+    });
+    const payload = {
+        projectUuid: 'project',
+        userUuid: 'user',
+        organizationUuid: 'org',
+        queryUuid: 'query',
+    };
+    await task.downloadResultsForTest({
+        ...payload,
+        personalAccessToken: reference,
+    });
+    expect(restore).toHaveBeenCalledWith('user', 'org', reference);
+    expect(download).toHaveBeenCalledWith({
+        ...payload,
+        account,
+        accessMode: PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+    });
+});
 
 test.each([false, true])(
     'restores catalog annotations using execution-time metadata when requested: %s',

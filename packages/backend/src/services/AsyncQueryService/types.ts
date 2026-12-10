@@ -161,7 +161,10 @@ export type ScheduleDownloadAsyncQueryResultsArgs = Omit<
     CommonAsyncQueryArgs,
     'invalidateCache' | 'context' | 'parameters'
 > &
-    Omit<DownloadAsyncQueryResultsPayload, 'userUuid' | 'organizationUuid'>;
+    Omit<
+        DownloadAsyncQueryResultsPayload,
+        'userUuid' | 'organizationUuid' | 'personalAccessToken'
+    >;
 
 export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     table: string;

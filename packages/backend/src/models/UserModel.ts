@@ -2047,6 +2047,10 @@ export class UserModel {
                 .select<(DbUserDetails & DbPersonalAccessToken)[]>(
                     '*',
                     'organizations.created_at as organization_created_at',
+                    // Read the stored generation consistently even if the worker has another TZ.
+                    this.database.raw(
+                        "personal_access_tokens.rotated_at AT TIME ZONE 'UTC' as rotated_at",
+                    ),
                 );
         const match = await findByTokenHashWithKeyring(
             token,
