@@ -2339,6 +2339,12 @@ export type AppRuntimeConfig = {
      */
     lambdaMicroVmAiWritebackImageArn: string | null;
     /**
+     * Image version each pipeline launches. Null runs the latest active
+     * version, so a rebuild changes what runs without a deploy.
+     */
+    lambdaMicroVmDataAppImageVersion: string | null;
+    lambdaMicroVmAiWritebackImageVersion: string | null;
+    /**
      * Shared config for the `azure-sandboxes` provider (subscription / resource
      * group / region + ADC data-plane API version, Entra token scope, and sandbox
      * resource tier). The per-feature sandbox group + disk image are separate
@@ -3006,6 +3012,10 @@ const parseAppRuntimeConfig = (siteUrl: string): AppRuntimeConfig => {
             process.env.LAMBDA_MICROVM_DATA_APP_IMAGE_ARN || null,
         lambdaMicroVmAiWritebackImageArn:
             process.env.LAMBDA_MICROVM_AI_WRITEBACK_IMAGE_ARN || null,
+        lambdaMicroVmDataAppImageVersion:
+            process.env.LAMBDA_MICROVM_DATA_APP_IMAGE_VERSION || null,
+        lambdaMicroVmAiWritebackImageVersion:
+            process.env.LAMBDA_MICROVM_AI_WRITEBACK_IMAGE_VERSION || null,
         azureSandboxes: {
             subscriptionId: process.env.AZURE_SANDBOXES_SUBSCRIPTION_ID || null,
             resourceGroup: process.env.AZURE_SANDBOXES_RESOURCE_GROUP || null,

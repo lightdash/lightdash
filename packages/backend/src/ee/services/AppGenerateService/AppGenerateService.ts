@@ -1689,7 +1689,12 @@ export class AppGenerateService extends BaseService {
                 provider: sandboxProvider,
                 e2bApiKey: this.lightdashConfig.appRuntime.e2bApiKey,
                 dockerImage: this.lightdashConfig.appRuntime.sandboxDockerImage,
-                lambdaMicroVm: this.lightdashConfig.appRuntime.lambdaMicroVm,
+                lambdaMicroVm: {
+                    ...this.lightdashConfig.appRuntime.lambdaMicroVm,
+                    imageVersion:
+                        this.lightdashConfig.appRuntime
+                            .lambdaMicroVmDataAppImageVersion,
+                },
                 azureSandboxes:
                     sandboxProvider === 'azure-sandboxes'
                         ? this.getAzureSandboxesConfig()

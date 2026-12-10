@@ -1530,7 +1530,12 @@ export class AiWritebackService extends BaseService {
                 dockerImage:
                     this.lightdashConfig.appRuntime
                         .sandboxAiWritebackDockerImage,
-                lambdaMicroVm: this.lightdashConfig.appRuntime.lambdaMicroVm,
+                lambdaMicroVm: {
+                    ...this.lightdashConfig.appRuntime.lambdaMicroVm,
+                    imageVersion:
+                        this.lightdashConfig.appRuntime
+                            .lambdaMicroVmAiWritebackImageVersion,
+                },
                 azureSandboxes:
                     sandboxProvider === 'azure-sandboxes'
                         ? this.getAzureSandboxesConfig()

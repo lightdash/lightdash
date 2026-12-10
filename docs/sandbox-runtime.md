@@ -278,6 +278,7 @@ The full operator reference is on the public docs site. The values are parsed in
 | `E2B_API_KEY`, `E2B_*_TEMPLATE_NAME/TAG` | e2b | Separate data-app vs writeback templates |
 | `SANDBOX_DOCKER_IMAGE`, `SANDBOX_AI_WRITEBACK_DOCKER_IMAGE` | docker | Local images built from `sandboxes/<feature>/` |
 | `LAMBDA_MICROVM_*` (region, role, connectors, image ARNs) | lambda-microvm | Image ARNs are separate per feature |
+| `LAMBDA_MICROVM_{DATA_APP,AI_WRITEBACK}_IMAGE_VERSION` | lambda-microvm | Optional. Pins the image version to launch; unset runs the latest active version |
 | `AZURE_SANDBOXES_SUBSCRIPTION_ID`, `AZURE_SANDBOXES_RESOURCE_GROUP`, `AZURE_SANDBOXES_REGION` | azure-sandboxes | Locate the sandbox groups (ADC data plane is regional) |
 | `AZURE_SANDBOXES_{DATA_APP,AI_WRITEBACK}_GROUP`, `AZURE_SANDBOXES_{DATA_APP,AI_WRITEBACK}_DISK_IMAGE` | azure-sandboxes | One sandbox group + disk image per feature |
 | `AZURE_SANDBOXES_PYTHON_GROUP`, `AZURE_SANDBOXES_PYTHON_DISK_IMAGE` | azure-sandboxes | Sandbox group + disk image for python query nodes (python-runner image) |

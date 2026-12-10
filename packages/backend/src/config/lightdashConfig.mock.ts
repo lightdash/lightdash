@@ -569,6 +569,8 @@ export const lightdashConfigMock: LightdashConfig = {
         },
         lambdaMicroVmDataAppImageArn: null,
         lambdaMicroVmAiWritebackImageArn: null,
+        lambdaMicroVmDataAppImageVersion: null,
+        lambdaMicroVmAiWritebackImageVersion: null,
         azureSandboxes: {
             subscriptionId: null,
             resourceGroup: null,

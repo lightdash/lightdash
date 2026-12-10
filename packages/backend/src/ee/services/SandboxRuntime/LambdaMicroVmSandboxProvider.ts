@@ -48,6 +48,7 @@ export interface MicrovmDescription {
 export interface MicrovmControlPlane {
     runMicrovm(input: {
         imageIdentifier: string;
+        imageVersion: string | null;
         executionRoleArn: string | null;
         ingressNetworkConnectors: string[];
         egressNetworkConnectors: string[];
@@ -81,6 +82,7 @@ export class AwsMicrovmControlPlane implements MicrovmControlPlane {
     ): Promise<{ microVmId: string; endpoint: string; state: string }> {
         const response = await this.client.runMicrovm({
             imageIdentifier: input.imageIdentifier,
+            ...(input.imageVersion ? { imageVersion: input.imageVersion } : {}),
             ...(input.executionRoleArn
                 ? { executionRoleArn: input.executionRoleArn }
                 : {}),
@@ -155,6 +157,8 @@ export class AwsMicrovmControlPlane implements MicrovmControlPlane {
 
 /** Static config the provider needs that does not vary per sandbox. */
 export interface LambdaMicroVmConfig {
+    /** Image version to launch; null runs the latest active version. */
+    imageVersion: string | null;
     executionRoleArn: string | null;
     ingressConnectorArn: string;
     egressConnectorArn: string;
@@ -198,6 +202,7 @@ export class LambdaMicroVmSandboxProvider implements SandboxProvider {
     async create(spec: SandboxSpec): Promise<SandboxHandle> {
         const { microVmId, state } = await this.controlPlane.runMicrovm({
             imageIdentifier: spec.templateRef,
+            imageVersion: this.config.imageVersion,
             executionRoleArn: this.config.executionRoleArn,
             ingressNetworkConnectors: [this.config.ingressConnectorArn],
             egressNetworkConnectors: [this.config.egressConnectorArn],
