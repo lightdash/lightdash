@@ -322,9 +322,14 @@ const computeLeafletSeriesAndLegend = ({
                 .map((row) => {
                     if (!locationFieldId) return null;
 
-                    const locationName = String(
-                        row[locationFieldId]?.value.raw || '',
-                    );
+                    const locationCell = row[locationFieldId]?.value;
+                    const locationRaw =
+                        locationCell?.raw ?? locationCell?.formatted;
+                    const locationName =
+                        typeof locationRaw === 'string' ||
+                        typeof locationRaw === 'number'
+                            ? String(locationRaw).trim()
+                            : '';
                     const rawRegionValue = valueFieldId
                         ? row[valueFieldId]?.value.raw
                         : 1;

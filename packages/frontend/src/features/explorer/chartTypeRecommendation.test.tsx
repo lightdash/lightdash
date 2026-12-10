@@ -21,6 +21,11 @@ import { type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultState } from '../../providers/Explorer/defaultState';
+import {
+    buildInitialVisualizationState,
+    createVisualizationStore,
+} from '../visualization/store';
+import { selectMapEditor } from '../visualization/store/selectors';
 import ApplyRecommendedChartType from './ApplyRecommendedChartType';
 import {
     applyChartRecommendation,
@@ -533,6 +538,19 @@ describe('applyChartRecommendation', () => {
             },
         });
         expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+
+        const viz = createVisualizationStore(
+            buildInitialVisualizationState(chartConfig, {
+                itemsMap: items,
+                hasConfigOwner: true,
+            }),
+        );
+        const editor = selectMapEditor(viz.getState());
+        expect(editor.locationType).toBe(MapChartType.AREA);
+        expect(editor.mapType).toBe(MapChartLocation.WORLD);
+        expect(editor.locationFieldId).toBe('orders_country');
+        expect(editor.valueFieldId).toBe('orders_revenue');
+        expect(editor.geoJsonPropertyKey).toBe('ISO3166-1-Alpha-3');
     });
 });
 

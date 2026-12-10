@@ -2076,6 +2076,7 @@ describe('a pivoted line keeps its series type before pivot groups exist', () =>
     };
     const base = (
         pivotDetails: ReturnType<typeof buildPivotDetails> | null = null,
+        hasFetchedAllRows = true,
     ): CartesianHookParams => ({
         itemsMap: undefined,
         stacking: undefined,
@@ -2113,6 +2114,7 @@ describe('a pivoted line keeps its series type before pivot groups exist', () =>
                     },
                 ],
                 pivotDetails,
+                hasFetchedAllRows,
             }),
             metricQuery,
         },
@@ -2190,6 +2192,30 @@ describe('a pivoted line keeps its series type before pivot groups exist', () =>
             expect(serie.encode.yRef.pivotValues?.[0]?.field).toBe(
                 'orders_status',
             );
+        });
+        expect(result.current.dirtyChartType).toBe(CartesianSeriesType.LINE);
+    });
+
+    test('builds one line per group from the first pivoted page', () => {
+        const { result } = renderCartesianConfig(
+            base(
+                buildPivotDetails(
+                    'orders_status',
+                    ['completed', 'returned'],
+                    ['orders_total_order_amount'],
+                ),
+                false,
+            ),
+        );
+
+        const series = result.current.validConfig!.eChartsConfig.series!.filter(
+            (serie) => !serie.isFilteredOut,
+        );
+        expect(
+            series.map((serie) => serie.encode.yRef.pivotValues?.[0]?.value),
+        ).toEqual(['completed', 'returned']);
+        series.forEach((serie) => {
+            expect(serie.type).toBe(CartesianSeriesType.LINE);
         });
         expect(result.current.dirtyChartType).toBe(CartesianSeriesType.LINE);
     });

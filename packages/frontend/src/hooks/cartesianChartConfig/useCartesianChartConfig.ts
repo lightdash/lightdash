@@ -340,42 +340,54 @@ export const useCartesianEditorSync = () => {
         const editor = selectCartesianEditor(store.getState());
         const layout = editor.dirtyLayout;
         const existingSeries = editor.dirtyEchartsConfig?.series;
-        // A chart that already has unpivoted series, and a pivot whose groups
-        // have not arrived, keeps those series. Building with the pivot keys
-        // returns none, which clears the series type and the next build is a bar.
-        // A chart with no series, or with pivoted series, still builds against
-        // the pivot keys so it matches a pivot with no groups yet.
-        const waitingOnPivotGroups =
-            !!pivotKeys?.length &&
-            (resultsData?.pivotDetails?.valuesColumns?.length ?? 0) === 0;
+        const pivotValueColumns = resultsData?.pivotDetails?.valuesColumns;
+        // The group list is on the first results page. Waiting until every
+        // row has loaded leaves the unpivoted series on screen.
+        const pivotGroupsReady = (pivotValueColumns?.length ?? 0) > 0;
+        const pivotKeysFromDetails =
+            resultsData?.pivotDetails?.groupByColumns
+                ?.map((column) => column.reference)
+                .filter((reference) => reference.length > 0) ?? [];
+        const seriesPivotKeys = pivotKeys?.length
+            ? pivotKeys
+            : pivotGroupsReady
+              ? pivotKeysFromDetails
+              : pivotKeys;
+        // No groups yet, and the chart already has an unpivoted series: keep
+        // it. Building with the pivot keys returns none, which clears the
+        // series type and the next build is a bar. A chart with no series, or
+        // with pivoted series, still builds against the pivot keys.
         const keepUnpivotedSeries =
-            waitingOnPivotGroups &&
+            !!seriesPivotKeys?.length &&
+            !pivotGroupsReady &&
             !!existingSeries?.some(
                 (serie) =>
                     !serie.isFilteredOut &&
                     !serie.encode.yRef.pivotValues?.length,
             );
+        const canBuildSeries =
+            isCompleteLayout(layout) &&
+            !!resultsData &&
+            (resultsData.hasFetchedAllRows || pivotGroupsReady);
         derived(() =>
             dispatch(
                 cartesianEditorActions.seriesReconciled({
-                    expectedSeries:
-                        isCompleteLayout(layout) &&
-                        resultsData?.hasFetchedAllRows
-                            ? buildCartesianSeries({
-                                  layout,
-                                  existingSeries,
-                                  cartesianType,
-                                  isStacked: editor.isStacked,
-                                  pivotKeys: keepUnpivotedSeries
-                                      ? undefined
-                                      : pivotKeys,
-                                  resultsData,
-                                  itemsMap,
-                                  columnLimit: editor.columnLimit,
-                                  referenceLines: editor.referenceLines,
-                              })
-                            : undefined,
-                    pivotKeys,
+                    expectedSeries: canBuildSeries
+                        ? buildCartesianSeries({
+                              layout,
+                              existingSeries,
+                              cartesianType,
+                              isStacked: editor.isStacked,
+                              pivotKeys: keepUnpivotedSeries
+                                  ? undefined
+                                  : seriesPivotKeys,
+                              resultsData,
+                              itemsMap,
+                              columnLimit: editor.columnLimit,
+                              referenceLines: editor.referenceLines,
+                          })
+                        : undefined,
+                    pivotKeys: seriesPivotKeys,
                 }),
             ),
         );
