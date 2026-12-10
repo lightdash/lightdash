@@ -97,6 +97,7 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
     onInviteSent,
 }) => {
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
+    const [isSignOutDialogOpen, setIsSignOutDialogOpen] = React.useState(false);
     const [schedulerAction, setSchedulerAction] =
         React.useState<SchedulerAction>(SchedulerAction.REASSIGN);
     const [selectedNewOwner, setSelectedNewOwner] = React.useState<
@@ -319,8 +320,7 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                                 component="button"
                                 role="menuitem"
                                 leftSection={<MantineIcon icon={IconLogout} />}
-                                onClick={() => signOutUser(user.userUuid)}
-                                disabled={isSigningOut}
+                                onClick={() => setIsSignOutDialogOpen(true)}
                             >
                                 Sign out everywhere
                             </Menu.Item>
@@ -341,6 +341,40 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                     )}
                 </Menu.Dropdown>
             </Menu>
+
+            <MantineModal
+                opened={isSignOutDialogOpen}
+                onClose={() =>
+                    !isSigningOut ? setIsSignOutDialogOpen(false) : undefined
+                }
+                role="alertdialog"
+                title="Sign out user?"
+                icon={IconLogout}
+                cancelDisabled={isSigningOut}
+                actions={
+                    <Button
+                        color="red"
+                        loading={isSigningOut}
+                        onClick={() =>
+                            signOutUser(user.userUuid, {
+                                onSettled: () => setIsSignOutDialogOpen(false),
+                            })
+                        }
+                    >
+                        Sign out everywhere
+                    </Button>
+                }
+            >
+                <Text fz="sm">
+                    <Text span fw={600}>
+                        {user.firstName
+                            ? `${user.firstName} ${user.lastName}`
+                            : user.email}
+                    </Text>{' '}
+                    is signed out of all browser sessions and has to sign in
+                    again. Their personal access tokens keep working.
+                </Text>
+            </MantineModal>
 
             <MantineModal
                 opened={isDeleteDialogOpen}
