@@ -259,6 +259,9 @@ describe('AiAgentReviewClassifierService', () => {
     } as unknown as import('vitest').Mocked<AiAgentReviewClassifierModel>;
     const aiAgentModel = {
         getAgent: vi.fn(),
+        findProviderCredentialUuid: vi.fn(
+            async (): Promise<string | null> => null,
+        ),
     };
     const aiAgentSkillModel = {
         findBoundToAgent: vi.fn().mockResolvedValue([]),
@@ -277,8 +280,9 @@ describe('AiAgentReviewClassifierService', () => {
     const orgAiCopilotConfigResolver = {
         getReviewJudgeAvailability: vi.fn(),
         isOrgBedrockRouted: vi.fn(),
-        getDecisionClient: vi.fn(async () =>
-            resolveAiDecisionClient(decisionConfig),
+        getDecisionClient: vi.fn(
+            async (_organizationUuid: string, _projectUuid: string | null) =>
+                resolveAiDecisionClient(decisionConfig),
         ),
     };
     const catalogModel = {
@@ -436,30 +440,77 @@ describe('AiAgentReviewClassifierService', () => {
         }
     });
 
-    it('does not rank a turn from a project on its own keys in an org-wide batch', async () => {
-        decisionConfig.apiKey = 'test';
-        // The batch has no project; the candidate's own project has no client.
-        orgAiCopilotConfigResolver.getDecisionClient
-            .mockResolvedValueOnce(resolveAiDecisionClient(decisionConfig))
-            .mockResolvedValueOnce(undefined);
-        const candidate = makeCandidate({
-            supportingEvidence: Array.from({ length: 8 }, (_, index) => ({
+    describe('an org-wide batch with a turn that must stay on its own keys', () => {
+        const unrankedInput = async () => {
+            decisionConfig.apiKey = 'test';
+            const evidence = Array.from({ length: 8 }, (_, index) => ({
                 ...makeWritebackEvidence('Some result'),
                 toolCallId: `tool-${index}`,
-            })),
+                toolName: 'runQuery',
+            }));
+            evidence[7] = {
+                ...makeWritebackEvidence('Opened a pull request'),
+                toolCallId: 'writeback',
+            };
+            model.listTurnReviewCandidates.mockResolvedValue([
+                makeCandidate({ supportingEvidence: evidence }),
+            ]);
+            const evaluate = vi.spyOn(AiDecisionClient.prototype, 'evaluate');
+            try {
+                const input = await service.captureJudgeReplayInput({
+                    organizationUuid: ORGANIZATION_UUID,
+                    promptUuid: PROMPT_UUID,
+                });
+                expect(evaluate).not.toHaveBeenCalled();
+                return input?.candidate.supportingEvidence.map(
+                    (row) => row.toolCallId,
+                );
+            } finally {
+                evaluate.mockRestore();
+            }
+        };
+        const UNRANKED = ['tool-0', 'tool-1', 'tool-2', 'tool-3', 'writeback'];
+
+        it('does not rank a turn from a project on its own keys, and keeps its writeback', async () => {
+            orgAiCopilotConfigResolver.getDecisionClient.mockImplementation(
+                async (_organizationUuid: string, projectUuid: string | null) =>
+                    projectUuid === null
+                        ? resolveAiDecisionClient(decisionConfig)
+                        : undefined,
+            );
+
+            expect(await unrankedInput()).toEqual(UNRANKED);
+            expect(
+                orgAiCopilotConfigResolver.getDecisionClient,
+            ).toHaveBeenLastCalledWith(ORGANIZATION_UUID, PROJECT_UUID);
         });
-        model.listTurnReviewCandidates.mockResolvedValue([candidate]);
-        const evaluate = vi.spyOn(AiDecisionClient.prototype, 'evaluate');
-        try {
-            const input = await service.captureJudgeReplayInput({
-                organizationUuid: ORGANIZATION_UUID,
-                promptUuid: PROMPT_UUID,
-            });
-            expect(evaluate).not.toHaveBeenCalled();
-            expect(input?.candidate.supportingEvidence).toHaveLength(5);
-        } finally {
-            evaluate.mockRestore();
-        }
+
+        it('does not rank a turn from an agent on its own credential', async () => {
+            aiAgentModel.findProviderCredentialUuid.mockResolvedValue(
+                'agent-credential',
+            );
+
+            expect(await unrankedInput()).toEqual(UNRANKED);
+            expect(
+                orgAiCopilotConfigResolver.getDecisionClient,
+            ).toHaveBeenCalledExactlyOnceWith(ORGANIZATION_UUID, null);
+        });
+
+        it('does not rank a turn whose project credential cannot be read', async () => {
+            orgAiCopilotConfigResolver.getDecisionClient.mockImplementation(
+                async (
+                    _organizationUuid: string,
+                    projectUuid: string | null,
+                ) => {
+                    if (projectUuid === null) {
+                        return resolveAiDecisionClient(decisionConfig);
+                    }
+                    throw new Error('unreadable credential');
+                },
+            );
+
+            expect(await unrankedInput()).toEqual(UNRANKED);
+        });
     });
 
     it('loads a bounded larger evidence pool and preserves a successful writeback through semantic ranking', async () => {

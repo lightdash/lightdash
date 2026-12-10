@@ -7,6 +7,7 @@ import {
     ForbiddenError,
     getAiAgentConfigSnapshotHash,
     getAiAgentReviewItemFingerprint,
+    getErrorMessage,
     isExploreError,
     isHiddenAiAgentReviewRootCause,
     ProjectType,
@@ -367,40 +368,51 @@ export class AiAgentReviewClassifierService extends BaseService {
                 ...(decisions ? { supportingEvidenceLimit: 30 } : {}),
             });
         if (!decisions) return candidates;
-        // An org-wide batch can hold turns from a project on its own keys.
-        const clientByProject = new Map<
+        // An org-wide batch can hold turns from a project or agent on its own keys.
+        const clientByScope = new Map<
             string,
             ReturnType<OrgAiCopilotConfigResolver['getDecisionClient']>
         >();
-        const getProjectClient = (projectUuid: string) => {
-            const cached = clientByProject.get(projectUuid);
+        const getCandidateClient = ({
+            projectUuid,
+            agentUuid,
+        }: AiAgentReviewClassifierTurnCandidate['subject']) => {
+            const scope = `${projectUuid}:${agentUuid}`;
+            const cached = clientByScope.get(scope);
             if (cached) return cached;
-            const projectClient =
-                this.orgAiCopilotConfigResolver.getDecisionClient(
-                    args.organizationUuid,
-                    projectUuid,
-                );
-            clientByProject.set(projectUuid, projectClient);
-            return projectClient;
+            const scoped = this.aiAgentModel
+                .findProviderCredentialUuid(agentUuid)
+                .then((agentCredentialUuid) =>
+                    agentCredentialUuid
+                        ? undefined
+                        : this.orgAiCopilotConfigResolver.getDecisionClient(
+                              args.organizationUuid,
+                              projectUuid,
+                          ),
+                )
+                .catch((error) => {
+                    // One unreadable credential must not stop the rest of the batch.
+                    Logger.warn(
+                        `[AiAgentReview] Skipping evidence ranking for project ${projectUuid}: ${getErrorMessage(error)}`,
+                    );
+                    return undefined;
+                });
+            clientByScope.set(scope, scoped);
+            return scoped;
         };
         const limit = pLimit(4);
         return Promise.all(
             candidates.map((candidate) =>
                 limit(async () => {
-                    const projectDecisions = await getProjectClient(
-                        candidate.subject.projectUuid,
+                    const candidateDecisions = await getCandidateClient(
+                        candidate.subject,
                     );
-                    if (!projectDecisions) {
-                        return {
-                            ...candidate,
-                            supportingEvidence:
-                                candidate.supportingEvidence.slice(0, 5),
-                        };
-                    }
-                    const supportingEvidence = await rankReviewEvidence(
-                        projectDecisions,
-                        candidate,
-                    );
+                    const supportingEvidence = candidateDecisions
+                        ? await rankReviewEvidence(
+                              candidateDecisions,
+                              candidate,
+                          )
+                        : candidate.supportingEvidence.slice(0, 5);
                     const successfulWriteback =
                         AiAgentReviewClassifierService.getSuccessfulWritebackEvidence(
                             candidate,
