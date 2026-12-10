@@ -39,7 +39,7 @@ if [[ "$FEATURE" == "data-app" ]]; then
     LOCAL_TAG="${2:-lightdash-sandbox:local}"
     LOCAL_DIR="../data-apps"
     ECR_TAG="data-app"
-    IMAGE_NAME="lightdash-data-app-microvm"
+    IMAGE_NAME="${LD_MICROVM_IMAGE_NAME:-lightdash-data-app-microvm}"
     HOME_DIR="/app"
     # agent.js execs as root here, but e2b.Dockerfile chowns /app to `user`
     # (E2B's exec user). Codex's bwrap sandbox runs in a user namespace where
@@ -50,7 +50,7 @@ else
     LOCAL_TAG="${2:-lightdash-ai-writeback:local}"
     LOCAL_DIR="../ai-writeback"
     ECR_TAG="writeback"
-    IMAGE_NAME="lightdash-ai-writeback-microvm"
+    IMAGE_NAME="${LD_MICROVM_IMAGE_NAME:-lightdash-ai-writeback-microvm}"
     HOME_DIR="/home/user"
     WORKSPACE_CHOWN=""
 fi
@@ -75,8 +75,13 @@ ensure_ecr() {
 
 ensure_bucket() {
     if ! aws s3api head-bucket --bucket "$STAGING_BUCKET" >/dev/null 2>&1; then
-        aws s3api create-bucket --bucket "$STAGING_BUCKET" --region "$REGION" \
-            --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
+        # us-east-1 rejects an explicit LocationConstraint.
+        if [[ "$REGION" == "us-east-1" ]]; then
+            aws s3api create-bucket --bucket "$STAGING_BUCKET" --region "$REGION" >/dev/null
+        else
+            aws s3api create-bucket --bucket "$STAGING_BUCKET" --region "$REGION" \
+                --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
+        fi
     fi
 }
 

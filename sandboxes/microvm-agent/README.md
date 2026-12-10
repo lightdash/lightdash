@@ -48,3 +48,9 @@ hook ENABLED; polls the build to a terminal state; marks the version `ACTIVE`;
 and prints the image ARN to feed the `LAMBDA_MICROVM_*` env.
 
 Region defaults to **eu-west-1** (the EU MicroVMs launch region).
+
+The image is named `lightdash-data-app-microvm` or
+`lightdash-ai-writeback-microvm`. Two environments in one account and region
+would share it, so a rebuild for one changes what the other runs. Set
+`LD_MICROVM_IMAGE_NAME` to give an environment its own image, for example
+`LD_MICROVM_IMAGE_NAME=lightdash-staging-data-app-microvm`.

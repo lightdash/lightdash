@@ -19,6 +19,8 @@ import {
 /** Token TTL for the data-plane bearer. AWS caps this at 60 minutes, which
  * matches our per-turn sandbox ceiling; the channel re-mints on a 401/403. */
 const AUTH_TOKEN_TTL_MINUTES = 60;
+/** The only port the in-microVM exec agent serves; the token grants no other. */
+const AGENT_PORT = 8080;
 /** AWS hard cap on a microVM's total lifetime (8 hours). */
 const MAX_DURATION_SECONDS = 28_800;
 /** Poll cadence + ceiling while waiting for `PENDING`/`SUSPENDED` → `RUNNING`.
@@ -139,7 +141,7 @@ export class AwsMicrovmControlPlane implements MicrovmControlPlane {
         const response = await this.client.createMicrovmAuthToken({
             microvmIdentifier: microVmId,
             expirationInMinutes: AUTH_TOKEN_TTL_MINUTES,
-            allowedPorts: [{ allPorts: {} }],
+            allowedPorts: [{ port: AGENT_PORT }],
         });
         const token = response.authToken?.['X-aws-proxy-auth'];
         if (!token) {
