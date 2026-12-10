@@ -686,7 +686,13 @@ const explorerSlice = createSlice({
 
         setChartType: (
             state,
-            action: PayloadAction<{ chartType: ChartType }>,
+            action: PayloadAction<{
+                chartType: ChartType;
+                /** Written in the same update as the type, so the chart is not seeded from the empty cached config. */
+                chartConfig?: ChartConfig;
+                /** Written after the cached pivot is restored. */
+                pivotColumns?: string[];
+            }>,
         ) => {
             const before = state.unsavedChartVersion.chartConfig;
             const beforePivotConfig = state.unsavedChartVersion.pivotConfig;
@@ -717,6 +723,20 @@ const explorerSlice = createSlice({
                 action.payload.chartType,
                 plainCache,
             );
+            if (action.payload.chartConfig?.type === action.payload.chartType) {
+                state.unsavedChartVersion.chartConfig = getValidChartConfig(
+                    action.payload.chartType,
+                    plainCache,
+                    action.payload.chartConfig,
+                );
+            }
+            if (action.payload.pivotColumns !== undefined) {
+                const rows = state.unsavedChartVersion.pivotConfig?.rows;
+                state.unsavedChartVersion.pivotConfig = {
+                    columns: action.payload.pivotColumns,
+                    ...(rows !== undefined && { rows }),
+                };
+            }
             noteUserChartConfig(state, action);
         },
 

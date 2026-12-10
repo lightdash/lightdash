@@ -310,10 +310,157 @@ describe('applyChartRecommendation', () => {
                 unsavedMetricQuery: query,
             }),
         });
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig.type).toBe(ChartType.CARTESIAN);
+        if (chartConfig.type !== ChartType.CARTESIAN) return;
+        expect(chartConfig.config?.layout.xField).toBe('orders_ordered_on');
+        expect(chartConfig.config?.eChartsConfig.series?.[0]?.type).toBe(
+            CartesianSeriesType.LINE,
+        );
+        expect(chartConfig.config?.eChartsConfig.series?.[0]?.areaStyle).toBe(
+            undefined,
+        );
         expect(
             store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
         ).toEqual(['orders_status']);
         expect(store.getState().history.past).toHaveLength(0);
+    });
+
+    it('applies a pivoted area as a filled line on the first category', () => {
+        const store = createExplorerStore();
+        const status = dimension(
+            'status',
+            'Status',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_ordered_on', 'orders_status'],
+        };
+        const items: ItemsMap = { ...ordersItems, orders_status: status };
+        const area = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: ordersRows.map((row) => ({
+                    ...row,
+                    orders_status: cell('completed'),
+                })),
+            })!,
+        ).find((item) => item.kind === ChartKind.AREA);
+        expect(area?.pivotFieldIds).toEqual(['orders_status']);
+        applyChartRecommendation({
+            recommendation: area!,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: [
+                    'orders_ordered_on',
+                    'orders_status',
+                    'orders_revenue',
+                ],
+                unsavedMetricQuery: query,
+            }),
+        });
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig.type).toBe(ChartType.CARTESIAN);
+        if (chartConfig.type !== ChartType.CARTESIAN) return;
+        const series = chartConfig.config?.eChartsConfig.series ?? [];
+        expect(series.length).toBeGreaterThan(0);
+        expect(series[0]?.type).toBe(CartesianSeriesType.LINE);
+        expect(series[0]?.areaStyle).toEqual({});
+        expect(
+            store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
+        ).toEqual(['orders_status']);
+    });
+
+    it('splits a time series by the first string dimension, not the second', () => {
+        const store = createExplorerStore();
+        const status = dimension(
+            'status',
+            'Status',
+            DimensionType.STRING,
+            'orders',
+        );
+        const shipping = dimension(
+            'shipping_method',
+            'Shipping method',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: [
+                'orders_ordered_on',
+                'orders_status',
+                'orders_shipping_method',
+            ],
+        };
+        const items: ItemsMap = {
+            ...ordersItems,
+            orders_status: status,
+            orders_shipping_method: shipping,
+        };
+        const [line] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: ordersRows.map((row) => ({
+                    ...row,
+                    orders_status: cell('completed'),
+                    orders_shipping_method: cell('express'),
+                })),
+            })!,
+        );
+        expect(line.kind).toBe(ChartKind.LINE);
+        expect(line.pivotFieldIds).toEqual(['orders_status']);
+        applyChartRecommendation({
+            recommendation: line,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: ordersRows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: [
+                    'orders_ordered_on',
+                    'orders_status',
+                    'orders_shipping_method',
+                    'orders_revenue',
+                ],
+                unsavedMetricQuery: query,
+            }),
+        });
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig.type).toBe(ChartType.CARTESIAN);
+        if (chartConfig.type !== ChartType.CARTESIAN) return;
+        expect(chartConfig.config?.eChartsConfig.series?.[0]?.type).toBe(
+            CartesianSeriesType.LINE,
+        );
+        expect(
+            store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
+        ).toEqual(['orders_status']);
     });
 });
 

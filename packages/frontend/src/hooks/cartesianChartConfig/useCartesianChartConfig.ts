@@ -339,6 +339,12 @@ export const useCartesianEditorSync = () => {
         }
         const editor = selectCartesianEditor(store.getState());
         const layout = editor.dirtyLayout;
+        // Pivot keys with no pivot groups make buildCartesianSeries return
+        // no series. Writing that wipes the series type, the chart is blank,
+        // and the next build falls back to bar.
+        const pivotGroupsReady =
+            !pivotKeys?.length ||
+            (resultsData?.pivotDetails?.valuesColumns?.length ?? 0) > 0;
         derived(() =>
             dispatch(
                 cartesianEditorActions.seriesReconciled({
@@ -351,7 +357,9 @@ export const useCartesianEditorSync = () => {
                                       editor.dirtyEchartsConfig?.series,
                                   cartesianType,
                                   isStacked: editor.isStacked,
-                                  pivotKeys,
+                                  pivotKeys: pivotGroupsReady
+                                      ? pivotKeys
+                                      : undefined,
                                   resultsData,
                                   itemsMap,
                                   columnLimit: editor.columnLimit,

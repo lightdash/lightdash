@@ -337,10 +337,9 @@ const cartesianConfigFor = (
 };
 
 /**
- * Move the chart onto a recommendation: series type and axis direction via
- * the cartesian intent and a config built with `repairCartesianLayout` and
- * `buildCartesianSeries`, then the pivot. `setChartType` restores a cached
- * pivot, so the pivot is written after it.
+ * Move the chart onto a recommendation. The series type, the built config
+ * and the pivot are one update: `setChartType` restores a cached config,
+ * and a later update does not reseed an editor that already has an owner.
  */
 export const applyChartRecommendation = ({
     recommendation,
@@ -375,22 +374,23 @@ export const applyChartRecommendation = ({
             setStacking(undefined);
         }
 
-        dispatch(explorerActions.setChartType({ chartType: desiredType }));
-        if (cartesian) {
-            const chartConfig = cartesianConfigFor(
-                recommendation,
-                cartesian,
-                getInputs(),
-            );
-            if (chartConfig) {
-                dispatch(explorerActions.setChartConfig({ chartConfig }));
-            }
-        }
-
-        const restoredPivot = selectPivotConfig(getState())?.columns ?? [];
-        if (!sameIds(restoredPivot, desiredPivot)) {
-            dispatch(explorerActions.setPivotColumns(desiredPivot));
-        }
+        // One update: setChartType otherwise restores an empty cartesian
+        // config and notifies listeners before the series and pivot land,
+        // so the chart is seeded without a series type.
+        const chartConfig = cartesian
+            ? cartesianConfigFor(recommendation, cartesian, getInputs())
+            : null;
+        dispatch(
+            explorerActions.setChartType({
+                chartType: desiredType,
+                ...(chartConfig ? { chartConfig } : {}),
+                // Only a recommendation that splits the chart sets columns.
+                // An empty list would turn "no pivot" into a stored pivot.
+                ...(desiredPivot.length > 0
+                    ? { pivotColumns: desiredPivot }
+                    : {}),
+            }),
+        );
         if (origin === 'recommended') {
             dispatch(explorerActions.setChartTypeSource('recommended'));
         }

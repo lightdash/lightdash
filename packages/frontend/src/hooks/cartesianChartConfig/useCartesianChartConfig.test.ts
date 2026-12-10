@@ -2050,3 +2050,111 @@ describe('picking a cartesian type before any series exists', () => {
         );
     });
 });
+
+describe('a pivoted line keeps its series type before pivot groups exist', () => {
+    // No gallery intent: the type has to survive on the series themselves.
+    // Passing pivot keys before pivotDetails used to replace them with [].
+    const lineSeries: Series[] = [
+        {
+            type: CartesianSeriesType.LINE,
+            yAxisIndex: 0,
+            encode: {
+                xRef: { field: 'orders_ordered_on' },
+                yRef: { field: 'orders_total_order_amount' },
+            },
+        },
+    ];
+    const metricQuery: MetricQuery = {
+        exploreName: 'orders',
+        dimensions: ['orders_ordered_on', 'orders_status'],
+        metrics: ['orders_total_order_amount'],
+        filters: {},
+        sorts: [],
+        limit: 500,
+        tableCalculations: [],
+        additionalMetrics: [],
+    };
+    const base = (
+        pivotDetails: ReturnType<typeof buildPivotDetails> | null = null,
+    ): CartesianHookParams => ({
+        itemsMap: undefined,
+        stacking: undefined,
+        cartesianType: undefined,
+        colorPalette: [],
+        pivotKeys: ['orders_status'],
+        columnOrder: [
+            'orders_ordered_on',
+            'orders_status',
+            'orders_total_order_amount',
+        ],
+        initialChartConfig: {
+            layout: {
+                xField: 'orders_ordered_on',
+                yField: ['orders_total_order_amount'],
+            },
+            eChartsConfig: { series: lineSeries },
+        },
+        resultsData: {
+            ...buildInfiniteQueryResults({
+                rows: [
+                    {
+                        orders_ordered_on: {
+                            value: {
+                                raw: '2024-01-01',
+                                formatted: '2024-01-01',
+                            },
+                        },
+                        orders_status: {
+                            value: { raw: 'completed', formatted: 'completed' },
+                        },
+                        orders_total_order_amount: {
+                            value: { raw: 10, formatted: '10' },
+                        },
+                    },
+                ],
+                pivotDetails,
+            }),
+            metricQuery,
+        },
+    });
+
+    test('draws the line instead of clearing the series', () => {
+        const { result } = renderCartesianConfig(base());
+
+        const series = result.current.validConfig!.eChartsConfig.series!.filter(
+            (serie) => !serie.isFilteredOut,
+        );
+        expect(series.length).toBeGreaterThan(0);
+        series.forEach((serie) =>
+            expect(serie.type).toBe(CartesianSeriesType.LINE),
+        );
+        expect(result.current.dirtyChartType).toBe(CartesianSeriesType.LINE);
+    });
+
+    test('builds line series for each pivot group once the groups arrive', () => {
+        const { result, rerender } = renderCartesianConfig(base());
+
+        rerender(
+            base(
+                buildPivotDetails(
+                    'orders_status',
+                    ['completed', 'returned'],
+                    ['orders_total_order_amount'],
+                ),
+            ),
+        );
+
+        const series = result.current.validConfig!.eChartsConfig.series!.filter(
+            (serie) => !serie.isFilteredOut,
+        );
+        expect(series.length).toBe(2);
+        series.forEach((serie) => {
+            expect(serie.type).toBe(CartesianSeriesType.LINE);
+            expect(serie.areaStyle).toBeUndefined();
+            expect(serie.encode.yRef.pivotValues?.[0]?.field).toBe(
+                'orders_status',
+            );
+        });
+        expect(result.current.dirtyChartType).toBe(CartesianSeriesType.LINE);
+    });
+});
