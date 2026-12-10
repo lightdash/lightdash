@@ -17,9 +17,9 @@ const CHART_NAME = "What's our total revenue to date?";
 const openUnderlyingDataModal = async (
     page: Page,
     api: TrackedApi,
-    viewportHeight: number,
+    viewport: { width: number; height: number },
 ) => {
-    await page.setViewportSize({ width: 1280, height: viewportHeight });
+    await page.setViewportSize(viewport);
     const chartsResponse = await api.get(
         `/api/v1/projects/${SEED_PROJECT.project_uuid}/charts`,
     );
@@ -51,7 +51,10 @@ test.describe('Fullscreen modal', () => {
             page,
             api,
         }) => {
-            await openUnderlyingDataModal(page, api, viewportHeight);
+            await openUnderlyingDataModal(page, api, {
+                width: 1280,
+                height: viewportHeight,
+            });
 
             const modal = page.locator('section[role="dialog"]');
             await expect(modal).toBeVisible();
@@ -77,4 +80,25 @@ test.describe('Fullscreen modal', () => {
             await expect(modal).toHaveCount(0);
         });
     }
+
+    test('can scroll wide results sideways from the first row', async ({
+        page,
+        api,
+    }) => {
+        await openUnderlyingDataModal(page, api, { width: 850, height: 600 });
+
+        const table = page.getByRole('dialog').getByRole('table');
+        await expect(table.locator('tbody tr').first()).toBeVisible();
+        const scroller = table.locator('..');
+        await expect(scroller).toBeInViewport({ ratio: 1 });
+        const scrollLeft = await scroller.evaluate((element) => {
+            element.scrollTo({
+                left: element.scrollWidth,
+                behavior: 'instant',
+            });
+            return element.scrollLeft;
+        });
+        expect(scrollLeft).toBeGreaterThan(0);
+        await expect(table.locator('tbody tr').first()).toBeInViewport();
+    });
 });
