@@ -168,6 +168,9 @@ const ChartActionsMenu: FC<Props> = ({
     const savedChart = useExplorerSelector(selectSavedChart);
     const isEditMode = useExplorerSelector(selectIsEditMode);
     const hasUnsavedChanges = useExplorerSelector(selectHasUnsavedChanges);
+    // The store can report changes on the view page, where nothing can be
+    // edited, so only edits in progress hold back a review of the saved chart
+    const hasPendingEdits = hasUnsavedChanges && isEditMode;
     const unsavedChartVersion = useExplorerSelector(selectUnsavedChartVersion);
     const { query } = useExplorerQuery();
     const itemsMap = query.data?.fields;
@@ -372,7 +375,7 @@ const ChartActionsMenu: FC<Props> = ({
                             Move to space
                         </Menu.Item>
                     )}
-                    {contentReview.canRequest && !hasUnsavedChanges && (
+                    {contentReview.canRequest && !hasPendingEdits && (
                         <Menu.Item
                             leftSection={<MantineIcon icon={IconSend} />}
                             onClick={requestReviewModalHandlers.open}

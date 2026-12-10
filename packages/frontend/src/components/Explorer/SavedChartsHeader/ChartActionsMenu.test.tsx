@@ -1,12 +1,17 @@
 import { Ability } from '@casl/ability';
-import { type PossibleAbilities } from '@lightdash/common';
+import {
+    ContentReviewRequestType,
+    type PossibleAbilities,
+} from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as ContentReview from '../../../ee/features/contentReview';
 import { createExplorerStore } from '../../../features/explorer/store';
+import type * as ExplorerSelectors from '../../../features/explorer/store/selectors';
 import { AbilityContext } from '../../../providers/Ability/context';
 import { mockedLightdashApi } from '../../../testing/mockedLightdashApi';
 import { mockViewport } from '../../../testing/mockViewport';
@@ -24,6 +29,8 @@ vi.mock('../../../hooks/useIsPhoneDevice', () => ({
 }));
 afterEach(() => {
     device.isPhone = false;
+    explorerState.dirty = false;
+    explorerState.editing = false;
     vi.restoreAllMocks();
 });
 
@@ -39,6 +46,23 @@ vi.mock(
         AskAiAgentMenuItem: () => <button type="button">Ask AI Agent</button>,
     }),
 );
+
+const explorerState = vi.hoisted(() => ({ dirty: false, editing: false }));
+vi.mock('../../../features/explorer/store/selectors', async (importActual) => ({
+    ...(await importActual<typeof ExplorerSelectors>()),
+    selectHasUnsavedChanges: () => explorerState.dirty,
+    selectIsEditMode: () => explorerState.editing,
+}));
+
+vi.mock('../../../ee/features/contentReview', async (importActual) => ({
+    ...(await importActual<typeof ContentReview>()),
+    useContentReviewEligibility: () => ({
+        isAvailable: true,
+        requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+        pendingRequest: null,
+        canRequest: true,
+    }),
+}));
 
 vi.mock('../../../hooks/useProjectRoute', () => ({
     useOptionalProjectRoute: () => undefined,
@@ -198,6 +222,30 @@ describe('ChartActionsMenu', () => {
         await user.click(screen.getByText('Version history'));
         expect(onOpenVersionHistory).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+        { editing: false, dirty: false, shown: true },
+        // The store can flag changes on the view page, where nothing is edited
+        { editing: false, dirty: true, shown: true },
+        { editing: true, dirty: false, shown: true },
+        { editing: true, dirty: true, shown: false },
+    ])(
+        'offers Request review unless edits are in progress: %j',
+        async ({ editing, dirty, shown }) => {
+            explorerState.editing = editing;
+            explorerState.dirty = dirty;
+            renderMenu('page', { ...chart, dashboardUuid: null });
+            await userEvent.click(
+                await screen.findByRole('button', { name: 'Chart actions' }),
+            );
+
+            const item = screen.queryByRole('menuitem', {
+                name: 'Request review',
+            });
+            if (shown) expect(item).toBeVisible();
+            else expect(item).toBeNull();
+        },
+    );
 
     it('on the chart page keeps the dashboard chart move', async () => {
         const user = userEvent.setup();
