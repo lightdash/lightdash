@@ -682,7 +682,7 @@ describe('ProjectModel preview AI credential', () => {
             .delete();
     });
 
-    test('a new preview runs on its upstream project AI credential', async () => {
+    test('copies the upstream AI credential to the new preview', async () => {
         const { db } = getTestContext();
         const model = new ProjectModel({
             database: db,
