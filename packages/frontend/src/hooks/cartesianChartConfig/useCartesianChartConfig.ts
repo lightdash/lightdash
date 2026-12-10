@@ -339,12 +339,22 @@ export const useCartesianEditorSync = () => {
         }
         const editor = selectCartesianEditor(store.getState());
         const layout = editor.dirtyLayout;
-        // Pivot keys with no pivot groups make buildCartesianSeries return
-        // no series. Writing that wipes the series type, the chart is blank,
-        // and the next build falls back to bar.
-        const pivotGroupsReady =
-            !pivotKeys?.length ||
-            (resultsData?.pivotDetails?.valuesColumns?.length ?? 0) > 0;
+        const existingSeries = editor.dirtyEchartsConfig?.series;
+        // A chart that already has unpivoted series, and a pivot whose groups
+        // have not arrived, keeps those series. Building with the pivot keys
+        // returns none, which clears the series type and the next build is a bar.
+        // A chart with no series, or with pivoted series, still builds against
+        // the pivot keys so it matches a pivot with no groups yet.
+        const waitingOnPivotGroups =
+            !!pivotKeys?.length &&
+            (resultsData?.pivotDetails?.valuesColumns?.length ?? 0) === 0;
+        const keepUnpivotedSeries =
+            waitingOnPivotGroups &&
+            !!existingSeries?.some(
+                (serie) =>
+                    !serie.isFilteredOut &&
+                    !serie.encode.yRef.pivotValues?.length,
+            );
         derived(() =>
             dispatch(
                 cartesianEditorActions.seriesReconciled({
@@ -353,13 +363,12 @@ export const useCartesianEditorSync = () => {
                         resultsData?.hasFetchedAllRows
                             ? buildCartesianSeries({
                                   layout,
-                                  existingSeries:
-                                      editor.dirtyEchartsConfig?.series,
+                                  existingSeries,
                                   cartesianType,
                                   isStacked: editor.isStacked,
-                                  pivotKeys: pivotGroupsReady
-                                      ? pivotKeys
-                                      : undefined,
+                                  pivotKeys: keepUnpivotedSeries
+                                      ? undefined
+                                      : pivotKeys,
                                   resultsData,
                                   itemsMap,
                                   columnLimit: editor.columnLimit,

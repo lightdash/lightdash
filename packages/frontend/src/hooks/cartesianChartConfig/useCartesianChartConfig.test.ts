@@ -2131,6 +2131,42 @@ describe('a pivoted line keeps its series type before pivot groups exist', () =>
         expect(result.current.dirtyChartType).toBe(CartesianSeriesType.LINE);
     });
 
+    test('leaves a chart that is already pivoted empty until pivot groups exist', () => {
+        const params = base();
+        const { result } = renderCartesianConfig({
+            ...params,
+            initialChartConfig: {
+                ...params.initialChartConfig!,
+                eChartsConfig: {
+                    series: [
+                        {
+                            type: CartesianSeriesType.LINE,
+                            yAxisIndex: 0,
+                            encode: {
+                                xRef: { field: 'orders_ordered_on' },
+                                yRef: {
+                                    field: 'orders_total_order_amount',
+                                    pivotValues: [
+                                        {
+                                            field: 'orders_status',
+                                            value: 'completed',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    ],
+                },
+            },
+        });
+
+        expect(
+            result.current.validConfig!.eChartsConfig.series?.filter(
+                (serie) => !serie.isFilteredOut,
+            ) ?? [],
+        ).toEqual([]);
+    });
+
     test('builds line series for each pivot group once the groups arrive', () => {
         const { result, rerender } = renderCartesianConfig(base());
 
