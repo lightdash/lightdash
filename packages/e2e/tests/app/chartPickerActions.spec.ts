@@ -31,16 +31,32 @@ test.describe('Chart picker actions', () => {
         );
         await page.getByRole('button', { name: 'Run query' }).first().click();
         await page.getByTestId('Chart-card-expand').click();
+        await expect(
+            page.getByText('Loading chart', { exact: true }),
+        ).toHaveCount(0);
         await page
             .getByRole('button', { name: 'Configure', exact: true })
             .click();
-        // On a new chart Configure opens the gallery; this button appears
-        // once a type is being configured
+        // The recommender has already chosen a type, so Configure opens that
+        // config. Change chart type opens the gallery the test selects from.
         const changeChartType = page.getByRole('button', {
             name: 'Change chart type',
             exact: true,
         });
-
+        if (await changeChartType.isVisible()) await changeChartType.click();
+        const moreTypes = page.getByRole('button', {
+            name: 'More chart types',
+        });
+        const pieInSuggested = page
+            .getByRole('group', { name: 'Suggested chart types' })
+            .locator('button')
+            .filter({ hasText: /^Pie chart$/ });
+        if (
+            (await pieInSuggested.count()) === 0 &&
+            (await moreTypes.isVisible())
+        ) {
+            await moreTypes.click();
+        }
         const pieButton = page
             .locator('button')
             .filter({ hasText: /^Pie chart$/ })

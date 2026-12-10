@@ -139,11 +139,25 @@ test.describe('Explore', () => {
         // wait for the chart to finish loading
         await expect(page.getByText('Loading chart')).toHaveCount(0);
 
-        // on a new chart Configure opens the chart gallery
+        // Configure opens the gallery. The recommender has already pressed a
+        // chart, so select Table before cycling through the other types.
         await page.getByText('Configure', { exact: true }).click();
-        await expect(
-            page.getByRole('button', { name: 'Table', pressed: true }),
-        ).toBeVisible();
+        const changeType = page.getByRole('button', {
+            name: 'Change chart type',
+            exact: true,
+        });
+        if (await changeType.isVisible()) await changeType.click();
+        const tablePressed = page.getByRole('button', {
+            name: 'Table',
+            exact: true,
+            pressed: true,
+        });
+        if (!(await tablePressed.isVisible())) {
+            await page
+                .getByRole('button', { name: 'Table', exact: true })
+                .click();
+        }
+        await expect(tablePressed).toBeVisible();
 
         const selectChartType = async (chartType: string) => {
             await page

@@ -49,19 +49,25 @@ test.describe('Explorer undo and redo', () => {
         await redoButton.click();
         expect((await settledExplorer(page)).chart).toBe(twoFields.chart);
 
-        // A chart type is one step, with the layout the chart derives for it
+        // The recommendation is derived, so it is not an undo step. Choosing
+        // another type is the step. Status plus a metric is already a bar.
         await runQuery(page);
         await page.getByText('Chart', { exact: true }).click();
+        const recommended = await settledExplorer(page);
+        expect(recommended.past).toBe(2);
         await page
             .getByRole('button', { name: 'Configure', exact: true })
             .first()
             .click();
-        await page
-            .getByRole('button', { name: 'Bar chart', exact: true })
-            .click();
+        const changeType = page.getByRole('button', {
+            name: 'Change chart type',
+            exact: true,
+        });
+        if (await changeType.isVisible()) await changeType.click();
+        await page.getByRole('button', { name: 'Table', exact: true }).click();
         const bar = await settledExplorer(page);
         expect(bar.past).toBe(3);
-        expect((await undoExplorer(page)).chart).toBe(twoFields.chart);
+        expect((await undoExplorer(page)).chart).toBe(recommended.chart);
         expect((await redoExplorer(page)).chart).toBe(bar.chart);
 
         // Text being typed keeps the keys
