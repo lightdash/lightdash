@@ -84,7 +84,12 @@ describe('Slack automatic agent routing', () => {
             organizationUuid: 'organization',
             userUuid: 'user',
         });
-        return { result, picker, postMessage };
+        return {
+            result,
+            picker,
+            postMessage,
+            getDecisionClient: vi.mocked(service.getDecisionClient),
+        };
     };
 
     afterEach(() => {
@@ -137,21 +142,27 @@ describe('Slack automatic agent routing', () => {
     });
 
     it('shows the picker without asking a model when a project has its own AI credential', async () => {
-        const { result, picker } = await route(
-            false,
+        // Only the last candidate's project has its own credential.
+        const agents = [
+            ...availableAgents,
+            { uuid: 'ops', name: 'Ops', projectUuid: 'project-b' },
+        ] as AiAgentWithContext[];
+        const { result, picker, getDecisionClient } = await route(
+            true,
             {},
             routerWith({}),
-            availableAgents,
-            ['project-a'],
+            agents,
+            ['project-b'],
         );
         expect(result).toBeUndefined();
         expect(picker).toHaveBeenCalledWith(
             expect.objectContaining({
-                availableAgents,
+                availableAgents: agents,
                 shouldSkipForwardingQuery: false,
             }),
         );
         expect(selectAgent).not.toHaveBeenCalled();
+        expect(getDecisionClient).not.toHaveBeenCalled();
     });
 
     it('shows the picker without asking a model when an agent has its own AI credential', async () => {
@@ -159,8 +170,8 @@ describe('Slack automatic agent routing', () => {
             availableAgents[0],
             { ...availableAgents[1], providerCredentialUuid: 'credential' },
         ];
-        const { result, picker } = await route(
-            false,
+        const { result, picker, getDecisionClient } = await route(
+            true,
             {},
             routerWith({}),
             agents,
@@ -168,6 +179,7 @@ describe('Slack automatic agent routing', () => {
         expect(result).toBeUndefined();
         expect(picker).toHaveBeenCalled();
         expect(selectAgent).not.toHaveBeenCalled();
+        expect(getDecisionClient).not.toHaveBeenCalled();
     });
 
     const instructionsPassed = () =>

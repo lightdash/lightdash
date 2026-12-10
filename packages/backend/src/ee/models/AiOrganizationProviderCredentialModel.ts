@@ -362,11 +362,6 @@ export class AiOrganizationProviderCredentialModel {
             });
     }
 
-    /**
-     * Projects pinned to a credential. The delete path reports these instead of
-     * letting the FK error surface, so an admin is told which projects to
-     * repoint rather than seeing a constraint violation.
-     */
     /** True when any of these projects has a credential of its own. */
     async hasAnyProjectCredential(projectUuids: string[]): Promise<boolean> {
         const row = await this.database<ProjectAiSettingsTable>(
@@ -379,6 +374,11 @@ export class AiOrganizationProviderCredentialModel {
         return row !== undefined;
     }
 
+    /**
+     * Projects pinned to a credential. The delete path reports these instead of
+     * letting the FK error surface, so an admin is told which projects to
+     * repoint rather than seeing a constraint violation.
+     */
     async findProjectUuidsUsingCredential(
         credentialUuid: string,
         database: Knex = this.database,
