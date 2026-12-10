@@ -38,6 +38,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
+import { getObservedSessionVersion } from '../auth/observedSessionVersion';
 import { limitAbility } from '../auth/operationAccess/accessLimit';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
@@ -89,9 +90,6 @@ const userModel = {
     getOpenIdIssuers: vi.fn<UserModel['getOpenIdIssuers']>(async () => []),
     hasOpenIdIdentity: vi.fn<UserModel['hasOpenIdIdentity']>(async () => false),
     hasPassword: vi.fn<UserModel['hasPassword']>(async () => false),
-    getUserByUuidAndPassword: vi.fn<UserModel['getUserByUuidAndPassword']>(
-        async () => userWithoutOrg,
-    ),
     hasPasswordByEmail: vi.fn<UserModel['hasPasswordByEmail']>(
         async () => false,
     ),
@@ -119,7 +117,7 @@ const userModel = {
     ),
     getUserByPrimaryEmailAndPassword: vi.fn<
         UserModel['getUserByPrimaryEmailAndPassword']
-    >(async () => userWithoutOrg),
+    >(async () => ({ ...userWithoutOrg, sessionVersion: 7 })),
     findUserByEmail: vi.fn<UserModel['findUserByEmail']>(async () => undefined),
     createPendingUser: vi.fn<UserModel['createPendingUser']>(
         async () => newUser,
@@ -2482,6 +2480,21 @@ describe('UserService', () => {
         });
     });
 
+    test('a password sign-in carries the session version its password was checked at', async () => {
+        const service = createUserService(lightdashConfigMock);
+        vi.spyOn(service, 'loginToOrganization').mockResolvedValueOnce({
+            organizationUuid: sessionUser.organizationUuid,
+        } as Awaited<ReturnType<UserService['loginToOrganization']>>);
+
+        const user = await service.loginWithPassword(
+            'user@example.com',
+            'password1!',
+        );
+
+        expect(getObservedSessionVersion(user)).toBe(7);
+        expect(user).not.toHaveProperty('sessionVersion');
+    });
+
     describe('resetPassword', () => {
         const createResetService = (resetLink: PasswordResetLink) =>
             createUserService(lightdashConfigMock, {
@@ -2511,6 +2524,7 @@ describe('UserService', () => {
             expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
                 sessionUser.userUuid,
                 'new-password1!',
+                { resetCode: validResetLink.code },
             );
         });
 
@@ -2580,51 +2594,30 @@ describe('UserService', () => {
             newPassword: 'new-password1!',
         };
 
-        test('sets the password and ends the sessions of the user in one step', async () => {
+        test('hands the current password to the model to check and set in one step', async () => {
             const service = createUserService(lightdashConfigMock);
-            userModel.hasPassword.mockResolvedValueOnce(true);
 
             await service.updatePassword(sessionUser, passwords);
 
-            expect(userModel.getUserByUuidAndPassword).toHaveBeenCalledWith(
-                sessionUser.userUuid,
-                passwords.password,
-            );
             expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
                 sessionUser.userUuid,
                 passwords.newPassword,
+                { currentPassword: passwords.password },
             );
         });
 
-        test('changes nothing when the current password is wrong', async () => {
+        test('records nothing when the current password is wrong', async () => {
             const service = createUserService(lightdashConfigMock);
-            userModel.hasPassword.mockResolvedValueOnce(true);
-            userModel.getUserByUuidAndPassword.mockRejectedValueOnce(
+            userModel.setPasswordAndEndSessions.mockRejectedValueOnce(
                 new NotFoundError('Password not recognized.'),
             );
-            userModel.setPasswordAndEndSessions.mockClear();
             auditLogSpy.mockClear();
 
             await expect(
                 service.updatePassword(sessionUser, passwords),
             ).rejects.toThrow(NotFoundError);
 
-            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
             expect(auditLogSpy).not.toHaveBeenCalled();
-        });
-
-        test('sets a first password without asking for a current one', async () => {
-            const service = createUserService(lightdashConfigMock);
-            userModel.hasPassword.mockResolvedValueOnce(false);
-            userModel.getUserByUuidAndPassword.mockClear();
-
-            await service.updatePassword(sessionUser, passwords);
-
-            expect(userModel.getUserByUuidAndPassword).not.toHaveBeenCalled();
-            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
-                sessionUser.userUuid,
-                passwords.newPassword,
-            );
         });
 
         test('records the change in the audit log with the request context', async () => {

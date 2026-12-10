@@ -48,6 +48,7 @@ import {
 import bcrypt from 'bcrypt';
 import { Knex } from 'knex';
 import NodeCache from 'node-cache';
+import { createHash } from 'node:crypto';
 import { LightdashConfig } from '../config/parseConfig';
 import {
     createEmail,
@@ -504,10 +505,12 @@ export class UserModel {
         );
     }
 
+    // sessionVersion is read under the password row lock, so it belongs to
+    // the password that was checked and not to one set in the meantime.
     async getUserByPrimaryEmailAndPassword(
         email: string,
         password: string,
-    ): Promise<LightdashUser> {
+    ): Promise<LightdashUser & { sessionVersion: number }> {
         const result = await this.database.transaction(async (trx) => {
             const passwordLogin = await trx(PasswordLoginTableName)
                 .innerJoin(
@@ -600,10 +603,13 @@ export class UserModel {
                 throw new NotFoundError(`Cannot find user with email ${email}`);
             }
             return {
-                user: mapDbUserDetailsToLightdashUser(
-                    user,
-                    await this.hasAuthentication(user.user_uuid, trx),
-                ),
+                user: {
+                    ...mapDbUserDetailsToLightdashUser(
+                        user,
+                        await this.hasAuthentication(user.user_uuid, trx),
+                    ),
+                    sessionVersion: user.session_version,
+                },
                 error: null,
             };
         });
@@ -635,34 +641,6 @@ export class UserModel {
             .andWhere('emails.is_primary', true)
             .select('password_logins.user_id');
         return results.length > 0;
-    }
-
-    async getUserByUuidAndPassword(
-        userUuid: string,
-        password: string,
-    ): Promise<LightdashUser> {
-        const [user] = await userDetailsQueryBuilder(this.database)
-            .leftJoin(
-                'password_logins',
-                'users.user_id',
-                'password_logins.user_id',
-            )
-            .where('users.user_uuid', userUuid)
-            .select<(DbUserDetails & { password_hash: string })[]>(
-                '*',
-                'organizations.created_at as organization_created_at',
-            );
-        if (user === undefined) {
-            throw new NotFoundError(`No user found with uuid ${userUuid}`);
-        }
-        const match = await bcrypt.compare(password, user.password_hash || '');
-        if (!match) {
-            throw new NotFoundError('Password not recognized.');
-        }
-        return mapDbUserDetailsToLightdashUser(
-            user,
-            await this.hasAuthentication(user.user_uuid),
-        );
     }
 
     async updateUser(
@@ -2072,10 +2050,13 @@ export class UserModel {
     }
 
     // One transaction: a failed step must not leave the new password in
-    // place while the old sessions and reset links still work.
+    // place while the old sessions and reset links still work. The proof is
+    // checked after the user row is locked, so two overlapping requests
+    // cannot both pass with a proof that the first one uses up.
     async setPasswordAndEndSessions(
         userUuid: string,
         password: string,
+        proof: { currentPassword: string } | { resetCode: string },
     ): Promise<void> {
         if (!validatePassword(password)) {
             throw new ParameterError("Password doesn't meet requirements");
@@ -2089,17 +2070,45 @@ export class UserModel {
                 trx,
                 userUuid,
             );
+            const userEmailIds = trx(EmailTableName)
+                .where('user_id', userId)
+                .select('email_id');
+            if ('resetCode' in proof) {
+                const usedLinks = await trx(PasswordResetTableName)
+                    .where(
+                        'code_hash',
+                        createHash('sha256')
+                            .update(proof.resetCode)
+                            .digest('hex'),
+                    )
+                    .where('expires_at', '>', new Date())
+                    .whereIn('email_id', userEmailIds)
+                    .delete()
+                    .returning('email_id');
+                if (usedLinks.length === 0) {
+                    throw new NotFoundError('Password reset link expired');
+                }
+            } else {
+                const current = await trx(PasswordLoginTableName)
+                    .where('user_id', userId)
+                    .first('password_hash');
+                // A user without a password sets their first one
+                if (
+                    current &&
+                    !(await bcrypt.compare(
+                        proof.currentPassword,
+                        current.password_hash,
+                    ))
+                ) {
+                    throw new NotFoundError('Password not recognized.');
+                }
+            }
             await trx(PasswordLoginTableName)
                 .insert({ user_id: userId, password_hash: passwordHash })
                 .onConflict('user_id')
                 .merge();
             await trx(PasswordResetTableName)
-                .whereIn(
-                    'email_id',
-                    trx(EmailTableName)
-                        .where('user_id', userId)
-                        .select('email_id'),
-                )
+                .whereIn('email_id', userEmailIds)
                 .delete();
         });
         this.invalidateSessionUserCache(userUuid);

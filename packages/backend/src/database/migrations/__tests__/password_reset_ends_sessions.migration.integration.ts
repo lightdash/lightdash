@@ -1,6 +1,6 @@
 import { OrganizationMemberRole } from '@lightdash/common';
 import { type Knex } from 'knex';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { KnexSessionStore } from '../../../auth/KnexSessionStore';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { FeatureFlagModel } from '../../../models/FeatureFlagModel/FeatureFlagModel';
@@ -54,13 +54,19 @@ const createUserWithResetLink = async () => {
             email: `${randomUUID()}@example.com`,
             is_primary: true,
         })
-        .returning('email_id');
+        .returning(['email_id', 'email']);
+    const resetCode = randomUUID();
     await database(PasswordResetTableName).insert({
         email_id: email.email_id,
-        code_hash: randomUUID(),
+        code_hash: createHash('sha256').update(resetCode).digest('hex'),
         expires_at: new Date(Date.now() + DAY_MS),
     });
-    return { userId: user.user_id, userUuid: user.user_uuid };
+    return {
+        userId: user.user_id,
+        userUuid: user.user_uuid,
+        email: email.email as string,
+        resetCode,
+    };
 };
 
 // Mirrors what express-session and passport.serializeUser write
@@ -99,6 +105,7 @@ describe('UserModel.setPasswordAndEndSessions', () => {
         await userModel.setPasswordAndEndSessions(
             user.userUuid,
             'new-password1!',
+            { resetCode: user.resetCode },
         );
 
         const sids = await sessionSids();
@@ -134,6 +141,7 @@ describe('UserModel.setPasswordAndEndSessions', () => {
         await userModel.setPasswordAndEndSessions(
             user.userUuid,
             'new-password1!',
+            { resetCode: user.resetCode },
         );
         // A request that loaded the session before the reset saves it after
         const stale = sessionData(user.userUuid, staleVersion ?? 0);
@@ -157,12 +165,155 @@ describe('UserModel.setPasswordAndEndSessions', () => {
         const sid = await insertSession(user.userUuid, 0);
 
         await expect(
-            userModel.setPasswordAndEndSessions(user.userUuid, 'short'),
+            userModel.setPasswordAndEndSessions(user.userUuid, 'short', {
+                resetCode: user.resetCode,
+            }),
         ).rejects.toThrow();
 
         expect(await sessionSids()).toContain(sid);
         await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
             0,
+        );
+    });
+});
+
+describe('proof checked with the write', () => {
+    const passwordHash = async (userId: number) =>
+        (
+            await database(PasswordLoginTableName)
+                .where('user_id', userId)
+                .first('password_hash')
+        )?.password_hash;
+
+    it('refuses a reset code that an earlier reset used up', async () => {
+        const user = await createUserWithResetLink();
+        const proof = { resetCode: user.resetCode };
+        await userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            'first-password1!',
+            proof,
+        );
+        const hash = await passwordHash(user.userId);
+
+        await expect(
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'second-password1!',
+                proof,
+            ),
+        ).rejects.toThrow('Password reset link expired');
+
+        expect(await passwordHash(user.userId)).toBe(hash);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+    });
+
+    it('lets only one of two overlapping resets with the same code through', async () => {
+        const user = await createUserWithResetLink();
+        const proof = { resetCode: user.resetCode };
+
+        const results = await Promise.allSettled([
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'first-password1!',
+                proof,
+            ),
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'second-password1!',
+                proof,
+            ),
+        ]);
+
+        expect(results.map((result) => result.status).sort()).toEqual([
+            'fulfilled',
+            'rejected',
+        ]);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+    });
+
+    it('refuses the reset code of another user and an expired one', async () => {
+        const user = await createUserWithResetLink();
+        const other = await createUserWithResetLink();
+        await expect(
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'new-password1!',
+                { resetCode: other.resetCode },
+            ),
+        ).rejects.toThrow('Password reset link expired');
+
+        await database.raw(
+            `update ${PasswordResetTableName}
+             set created_at = now() - interval '2 days', expires_at = now() - interval '1 second'
+             where code_hash = ?`,
+            [createHash('sha256').update(user.resetCode).digest('hex')],
+        );
+        await expect(
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'new-password1!',
+                { resetCode: user.resetCode },
+            ),
+        ).rejects.toThrow('Password reset link expired');
+        expect(await passwordHash(user.userId)).toBeUndefined();
+    });
+
+    it('checks the current password against the one stored at write time', async () => {
+        const user = await createUserWithResetLink();
+        // A user without a password sets their first one
+        await userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            'first-password1!',
+            { currentPassword: '' },
+        );
+        const hash = await passwordHash(user.userId);
+
+        await expect(
+            userModel.setPasswordAndEndSessions(
+                user.userUuid,
+                'second-password1!',
+                { currentPassword: 'wrong-password1!' },
+            ),
+        ).rejects.toThrow('Password not recognized.');
+        expect(await passwordHash(user.userId)).toBe(hash);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+
+        await userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            'second-password1!',
+            { currentPassword: 'first-password1!' },
+        );
+        expect(await passwordHash(user.userId)).not.toBe(hash);
+    });
+
+    it('gives a password sign-in the session version its password was checked at', async () => {
+        const user = await createUserWithResetLink();
+        await userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            'first-password1!',
+            { resetCode: user.resetCode },
+        );
+
+        const signedIn = await userModel.getUserByPrimaryEmailAndPassword(
+            user.email,
+            'first-password1!',
+        );
+        expect(signedIn.sessionVersion).toBe(1);
+
+        // A change that commits after the check makes that version stale
+        await userModel.setPasswordAndEndSessions(
+            user.userUuid,
+            'second-password1!',
+            { currentPassword: 'first-password1!' },
+        );
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            2,
         );
     });
 });

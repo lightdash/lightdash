@@ -113,6 +113,7 @@ import {
     requestOAuthRefreshWithDeadline,
     type OAuthRefreshCallback,
 } from '../auth/oauthRequestDeadline';
+import { setObservedSessionVersion } from '../auth/observedSessionVersion';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfig as configuredLightdashConfig } from '../config/lightdashConfig';
 import { LightdashConfig } from '../config/parseConfig';
@@ -1878,10 +1879,11 @@ export class UserService extends BaseService {
         try {
             // TODO: move to authorization service layer
             // TODO we should probably remove the organization from the model
-            const user = await this.userModel.getUserByPrimaryEmailAndPassword(
-                email,
-                password,
-            );
+            const { sessionVersion, ...user } =
+                await this.userModel.getUserByPrimaryEmailAndPassword(
+                    email,
+                    password,
+                );
             if (!user.isActive) {
                 throw new DeactivatedAccountError();
             }
@@ -1893,6 +1895,8 @@ export class UserService extends BaseService {
                 ...user,
                 ...userOrganization,
             };
+            // A password changed after this check must end the new session
+            setObservedSessionVersion(userWithOrganization, sessionVersion);
             this.identifyUser(userWithOrganization);
             this.analytics.track({
                 userId: user.userUuid,
@@ -1940,18 +1944,11 @@ export class UserService extends BaseService {
         data: { password: string; newPassword: string },
         context?: AuthAuditContext,
     ): Promise<void> {
-        const hasPassword = await this.userModel.hasPassword(user.userUuid);
-        if (hasPassword) {
-            // confirm old password
-            await this.userModel.getUserByUuidAndPassword(
-                user.userUuid,
-                data.password,
-            );
-        }
         // A copied session must not outlive the password it was made with
         await this.userModel.setPasswordAndEndSessions(
             user.userUuid,
             data.newPassword,
+            { currentPassword: data.password },
         );
         emitAuthAuditEvent({
             actor: createActorFromUser(user),
@@ -2500,6 +2497,7 @@ export class UserService extends BaseService {
             await this.userModel.setPasswordAndEndSessions(
                 user.userUuid,
                 data.newPassword,
+                { resetCode: data.code },
             );
             emitAuthAuditEvent({
                 actor: createActorFromUser(user),

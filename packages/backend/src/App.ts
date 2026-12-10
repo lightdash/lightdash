@@ -44,6 +44,7 @@ import { EventStreamSink } from './analytics/eventStream/EventStreamSink';
 import { eventStreamRegistry } from './analytics/eventStream/registry';
 import { LightdashAnalytics } from './analytics/LightdashAnalytics';
 import { KnexSessionStore } from './auth/KnexSessionStore';
+import { getObservedSessionVersion } from './auth/observedSessionVersion';
 import { getFrontendBuildHash } from './buildHash';
 import {
     ClientProviderMap,
@@ -1173,8 +1174,12 @@ export default class App {
 
         passport.serializeUser((user, done) => {
             // On login (user changes), user.userUuid is written to the session store in the `sess.passport.data` field
-            userService
-                .getSessionVersion(user.userUuid)
+            // A password sign-in keeps the version its password was checked at
+            const observedVersion = getObservedSessionVersion(user);
+            (observedVersion === undefined
+                ? userService.getSessionVersion(user.userUuid)
+                : Promise.resolve(observedVersion)
+            )
                 .then((sessionVersion) =>
                     done(null, {
                         id: user.userUuid,
