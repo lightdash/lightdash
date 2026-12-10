@@ -16,9 +16,9 @@ import {
     type SnapshotRef,
 } from './types';
 
-/** Token TTL for the data-plane bearer. AWS caps this at 60 minutes, which
- * matches our per-turn sandbox ceiling; the channel re-mints on a 401/403. */
-const AUTH_TOKEN_TTL_MINUTES = 60;
+/** Token TTL for the data-plane bearer. AWS checks it when a request starts,
+ * so a long exec stream outlives it; the channel re-mints on a 401/403. */
+const AUTH_TOKEN_TTL_MINUTES = 15;
 /** The only port the in-microVM exec agent serves; the token grants no other. */
 const AGENT_PORT = 8080;
 /** AWS hard cap on a microVM's total lifetime (8 hours). */

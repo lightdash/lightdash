@@ -18,6 +18,7 @@ describe('AwsMicrovmControlPlane', () => {
                 expect.objectContaining({
                     microvmIdentifier: 'mvm-1',
                     allowedPorts: [{ port: 8080 }],
+                    expirationInMinutes: 15,
                 }),
             );
         });
