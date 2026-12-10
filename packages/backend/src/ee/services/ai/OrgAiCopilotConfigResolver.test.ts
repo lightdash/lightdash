@@ -783,7 +783,7 @@ describe('OrgAiCopilotConfigResolver', () => {
                         projectUuid: 'project-jp',
                         credentialUuid: 'cred-tokyo',
                     }),
-                ).rejects.toThrow(/different AI provider credential/);
+                ).rejects.toThrow(/use different AI provider credentials/);
             });
 
             // A pinned uuid that resolves to nothing is an org mismatch or a

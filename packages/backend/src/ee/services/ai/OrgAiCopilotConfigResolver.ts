@@ -242,8 +242,9 @@ export type AiConfigScope = {
     organizationUuid: string | null | undefined;
     projectUuid: string | null;
     /**
-     * Explicit credential pin (an agent-level selection), winning over the
-     * project and organization-default selection. Required for the same
+     * Explicit credential pin (an agent-level selection). It must match the
+     * project's own credential when the project has one, and wins over the
+     * organization default. Required for the same
      * reason as `projectUuid`: an agent-scoped caller must state its pin — or
      * state that it has none — so a forgotten pin is a compile error, not a
      * silent resolve to another region's credential.
@@ -355,7 +356,7 @@ export class OrgAiCopilotConfigResolver {
                         projectCredentialUuid !== credentialUuid
                     ) {
                         throw new MissingConfigError(
-                            "This agent is set to a different AI provider credential than its project. Clear the agent's credential or change it to the project's; AI features are unavailable for this agent until then.",
+                            "This agent and its project use different AI provider credentials. Clear the agent's credential or select the same credential as the project.",
                         );
                     }
                 }

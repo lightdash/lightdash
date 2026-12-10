@@ -1658,7 +1658,7 @@ export class AiOrganizationSettingsService extends BaseService {
             );
         if (projectCredentialUuid && projectCredentialUuid !== credentialUuid) {
             throw new ParameterError(
-                "This agent's project runs on its own AI provider credential, so the agent cannot use a different one. Clear the agent's credential or pick the project's.",
+                "This agent and its project use different AI provider credentials. Clear the agent's credential or select the same credential as the project.",
             );
         }
         if (!modelConfig) return;

@@ -1478,7 +1478,7 @@ describe('validating an agent credential pin', () => {
             await (accepted
                 ? expect(validation).resolves.toBeUndefined()
                 : expect(validation).rejects.toThrow(
-                      /cannot use a different one/,
+                      /use different AI provider credentials/,
                   ));
         },
     );
