@@ -34,6 +34,7 @@ import {
     registerCustomCompletionProvider,
     registerMonacoLanguage,
 } from '../utils/monaco';
+import { type SqlSuggestionData } from '../utils/sqlCompletion/suggest';
 import { getSqlFunctions } from '../utils/sqlCompletion/vocabulary';
 import {
     inferSqlEditorPreferences,
@@ -228,7 +229,6 @@ export const SqlEditorView: FC<
     const monaco = useMonaco();
     const decorationsCollectionRef =
         useRef<editor.IEditorDecorationsCollection | null>(null); // Ref to store the decorations collection
-    const completionProviderRef = useRef<{ dispose: () => void } | null>(null); // Ref to store the completion provider
 
     const onMount: OnMount = useCallback(
         (editorObj, monacoObj) => {
@@ -271,58 +271,32 @@ export const SqlEditorView: FC<
         [onSubmit],
     );
 
-    // Register completion provider reactively when data changes
-    useEffect(() => {
-        // Setup logic only runs when all dependencies are available
-        if (monaco && quoteChar) {
-            // Dispose of the previous completion provider
-            if (completionProviderRef.current) {
-                completionProviderRef.current.dispose();
-                completionProviderRef.current = null;
-            }
-            // Transform current table fields to include context and combine with detected table fields
-            const currentTableFieldsWithContext = (tableFieldsData || []).map(
-                (field) => ({
-                    ...field,
-                    table: currentTable || '',
-                    schema: currentSchema || '',
-                }),
-            );
-            const allFieldsData = [
+    const suggestionData: SqlSuggestionData | null = useMemo(() => {
+        if (!quoteChar) return null;
+        const currentTableFieldsWithContext = (tableFieldsData || []).map(
+            (field) => ({
+                ...field,
+                table: currentTable || '',
+                schema: currentSchema || '',
+            }),
+        );
+        return {
+            quoteChar,
+            catalog: transformedData,
+            fields: [
                 ...currentTableFieldsWithContext,
                 ...(detectedTablesFieldData || []),
-            ];
-
-            // Always register completion provider, even without tables
-            const provider = registerCustomCompletionProvider(
-                monaco,
-                language,
-                {
-                    quoteChar,
-                    catalog: transformedData,
-                    fields: allFieldsData,
-                    parameters: availableParameters ?? {},
-                    functions: getSqlFunctions(warehouseConnectionType),
-                    settings,
-                    activeTable:
-                        currentTable && currentSchema
-                            ? { table: currentTable, schema: currentSchema }
-                            : null,
-                    liveTables: liveTables ?? [],
-                },
-            );
-            completionProviderRef.current = provider;
-        }
-        // Cleanup function always runs on unmount regardless of conditions
-        return () => {
-            if (completionProviderRef.current) {
-                completionProviderRef.current.dispose();
-                completionProviderRef.current = null;
-            }
+            ],
+            parameters: availableParameters ?? {},
+            functions: getSqlFunctions(warehouseConnectionType),
+            settings,
+            activeTable:
+                currentTable && currentSchema
+                    ? { table: currentTable, schema: currentSchema }
+                    : null,
+            liveTables: liveTables ?? [],
         };
     }, [
-        monaco,
-        language,
         quoteChar,
         transformedData,
         tableFieldsData,
@@ -334,6 +308,24 @@ export const SqlEditorView: FC<
         availableParameters,
         liveTables,
     ]);
+
+    // The provider reads the latest data through this ref: re-registering it
+    // makes Monaco refresh an open suggestion list and reset its selection.
+    const suggestionDataRef = useRef(suggestionData);
+    useEffect(() => {
+        suggestionDataRef.current = suggestionData;
+    }, [suggestionData]);
+
+    const canSuggest = suggestionData !== null;
+    useEffect(() => {
+        if (!monaco || !canSuggest) return undefined;
+        const provider = registerCustomCompletionProvider(
+            monaco,
+            language,
+            () => suggestionDataRef.current,
+        );
+        return () => provider.dispose();
+    }, [monaco, language, canSuggest]);
 
     useEffect(() => {
         // remove any existing decorations

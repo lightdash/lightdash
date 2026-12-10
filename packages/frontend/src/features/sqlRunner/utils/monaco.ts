@@ -168,7 +168,7 @@ export const getLightdashMonacoTheme = (colorScheme: 'light' | 'dark') => {
 export const registerCustomCompletionProvider = (
     monaco: Monaco,
     language: string,
-    data: SqlSuggestionData,
+    getData: () => SqlSuggestionData | null,
 ) => {
     const { CompletionItemKind, CompletionItemInsertTextRule } =
         monaco.languages;
@@ -185,6 +185,8 @@ export const registerCustomCompletionProvider = (
     return monaco.languages.registerCompletionItemProvider(language, {
         triggerCharacters: ['.', '{', ' ', '$'],
         provideCompletionItems: (model, position, completionContext) => {
+            const data = getData();
+            if (!data) return { suggestions: [] };
             const line = model.getLineContent(position.lineNumber);
             const context = analyzeCompletionContext(
                 model.getValue(),
