@@ -340,7 +340,12 @@ describe('applyChartRecommendation', () => {
     });
 
     it('writes scatter size and colour only on the automatic apply', () => {
-        const latitude = dimension('lat', 'Lat', DimensionType.NUMBER, 'cities');
+        const latitude = dimension(
+            'lat',
+            'Lat',
+            DimensionType.NUMBER,
+            'cities',
+        );
         const longitude = dimension(
             'lon',
             'Lon',
