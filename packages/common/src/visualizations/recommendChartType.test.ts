@@ -580,7 +580,28 @@ describe('recommendChartTypes', () => {
             ChartKind.MAP,
             ChartKind.TABLE,
         ]);
-        expect(ranked[0].scatterMap).toBeNull();
+        expect(ranked[0].scatterMap).toEqual({
+            latitudeFieldId: 'users_lat',
+            longitudeFieldId: 'users_lng',
+            sizeFieldId: 'orders_total',
+        });
+        expect(ranked[0].scatterMap?.valueFieldId).toBeUndefined();
+    });
+
+    it('sizes a scatter map by the only metric and leaves colour unset', () => {
+        const [map] = recommendChartTypes({
+            dimensions: [
+                dimension('cities_lat', DimensionType.NUMBER, 'Lat'),
+                dimension('cities_lon', DimensionType.NUMBER, 'Lon'),
+            ],
+            metrics: [metric('cities_total_population')],
+        });
+        expect(map.scatterMap).toEqual({
+            latitudeFieldId: 'cities_lat',
+            longitudeFieldId: 'cities_lon',
+            sizeFieldId: 'cities_total_population',
+        });
+        expect(map.scatterMap?.valueFieldId).toBeUndefined();
     });
 
     it('sizes a scatter map by the metric and colours it by the other dimension', () => {
@@ -1023,6 +1044,23 @@ describe('recommendChartTypes', () => {
                 longitudeFieldId: 'world_cities_lon',
                 sizeFieldId: 'world_cities_total_population',
                 valueFieldId: 'world_cities_country_code',
+            },
+        },
+        {
+            name: 'lat, lon and one metric',
+            input: {
+                dimensions: [
+                    dimension('world_cities_lat', DimensionType.NUMBER, 'Lat'),
+                    dimension('world_cities_lon', DimensionType.NUMBER, 'Lon'),
+                ],
+                metrics: [metric('world_cities_total_population')],
+            },
+            kinds: [ChartKind.MAP, ChartKind.TABLE],
+            pivot: [],
+            scatterMap: {
+                latitudeFieldId: 'world_cities_lat',
+                longitudeFieldId: 'world_cities_lon',
+                sizeFieldId: 'world_cities_total_population',
             },
         },
         {

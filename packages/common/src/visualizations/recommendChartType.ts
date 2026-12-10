@@ -67,14 +67,14 @@ export type RecommendedAreaMap = {
 
 /**
  * Scatter map size and colour. `valueFieldId` is "Color based on" and
- * `sizeFieldId` is "Size based on". Null when the selection is not one of
- * the two layouts that have an obvious assignment.
+ * `sizeFieldId` is "Size based on". Colour is omitted when the map keeps
+ * the default single colour. Null when the selection has no obvious assignment.
  */
 export type RecommendedScatterMap = {
     latitudeFieldId: string;
     longitudeFieldId: string;
     sizeFieldId: string;
-    valueFieldId: string;
+    valueFieldId?: string;
 };
 
 export type RecommendationMetric = {
@@ -282,6 +282,17 @@ export const recommendChartTypes = (
                 longitudeFieldId: longitude.fieldId,
                 sizeFieldId: metrics[0].fieldId,
                 valueFieldId: metrics[1].fieldId,
+            };
+        } else if (
+            latitude &&
+            longitude &&
+            others.length === 0 &&
+            metrics.length === 1
+        ) {
+            scatterMap = {
+                latitudeFieldId: latitude.fieldId,
+                longitudeFieldId: longitude.fieldId,
+                sizeFieldId: metrics[0].fieldId,
             };
         }
         return [

@@ -385,7 +385,10 @@ const mapConfigFor = (
             latitudeFieldId: scatterMap.latitudeFieldId,
             longitudeFieldId: scatterMap.longitudeFieldId,
             sizeFieldId: scatterMap.sizeFieldId,
-            valueFieldId: scatterMap.valueFieldId,
+            // Absent colour keeps the map's default single colour.
+            ...(scatterMap.valueFieldId !== undefined
+                ? { valueFieldId: scatterMap.valueFieldId }
+                : {}),
         },
     };
 };

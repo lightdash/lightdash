@@ -288,6 +288,21 @@ const cases: Case[] = [
         },
     },
     {
+        name: 'lat, lon and one metric size the scatter map and leave colour unset',
+        table: 'World cities',
+        fields: [orders('Lat'), orders('Lon'), orders('Total population')],
+        chartType: 'map',
+        pivot: [],
+        suggested: ['Map', 'Table'],
+        map: {
+            locationType: 'scatter',
+            latitudeIncludes: 'lat',
+            longitudeIncludes: 'lon',
+            sizeIncludes: 'total_population',
+            colorIncludes: null,
+        },
+    },
+    {
         name: 'lat, lon and two metrics size and colour the scatter map',
         table: 'World cities',
         fields: [

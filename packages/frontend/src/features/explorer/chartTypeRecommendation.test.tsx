@@ -429,6 +429,89 @@ describe('applyChartRecommendation', () => {
         }
     });
 
+    it('sizes a scatter map by the only metric and leaves colour unset', () => {
+        const latitude = dimension(
+            'lat',
+            'Lat',
+            DimensionType.NUMBER,
+            'cities',
+        );
+        const longitude = dimension(
+            'lon',
+            'Lon',
+            DimensionType.NUMBER,
+            'cities',
+        );
+        const population = metric(
+            'total_population',
+            'Total population',
+            'cities',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            exploreName: 'world_cities',
+            dimensions: ['cities_lat', 'cities_lon'],
+            metrics: ['cities_total_population'],
+        };
+        const items: ItemsMap = {
+            cities_lat: latitude,
+            cities_lon: longitude,
+            cities_total_population: population,
+        };
+        const [map] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows: [
+                    {
+                        cities_lat: cell(1),
+                        cities_lon: cell(2),
+                        cities_total_population: cell(10),
+                    },
+                ],
+            })!,
+        );
+        expect(map.scatterMap).toEqual({
+            latitudeFieldId: 'cities_lat',
+            longitudeFieldId: 'cities_lon',
+            sizeFieldId: 'cities_total_population',
+        });
+        const store = createExplorerStore();
+        applyChartRecommendation({
+            recommendation: map,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows: [],
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: query.dimensions,
+                unsavedMetricQuery: query,
+            }),
+        });
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig).toMatchObject({
+            type: ChartType.MAP,
+            config: {
+                locationType: MapChartType.SCATTER,
+                latitudeFieldId: 'cities_lat',
+                longitudeFieldId: 'cities_lon',
+                sizeFieldId: 'cities_total_population',
+            },
+        });
+        if (chartConfig.type === ChartType.MAP) {
+            expect(chartConfig.config?.valueFieldId).toBeUndefined();
+        }
+        expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+    });
+
     it('does not re-fetch when the recommendation does not add a pivot', () => {
         const store = createExplorerStore();
         const [line] = recommendChartTypes(
