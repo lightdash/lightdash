@@ -1046,6 +1046,8 @@ type CreateChartBase = {
     merge?: SavedMergeDefinition | SavedMergeQuery | null;
     /** Explorer saves only. Other callers omit it, and it is not stored. */
     chartTypeSource?: ChartTypeSource;
+    /** User chart-type picks in this Explorer session. Not stored. */
+    chartTypeChangeCount?: number;
 };
 
 // colorPaletteUuid is on each member to avoid an allOf in the OpenAPI schema.
@@ -1093,6 +1095,8 @@ export type CreateSavedChartVersion = Omit<
         merge?: SavedMergeDefinition | SavedMergeQuery | null;
         /** Explorer saves only. Other callers omit it, and it is not stored. */
         chartTypeSource?: ChartTypeSource;
+        /** User chart-type picks in this Explorer session. Not stored. */
+        chartTypeChangeCount?: number;
     };
 
 export type UpdateSavedChart = Partial<

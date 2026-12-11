@@ -1410,6 +1410,8 @@ export type CreateSavedChartVersionEvent = BaseTrack & {
         chartType: ChartType;
         /** Explorer saves only. Omitted when another caller saved the chart. */
         chartTypeSource?: ChartTypeSource;
+        /** User chart-type picks in the Explorer session. Omitted elsewhere. */
+        chartTypeChangeCount?: number;
         cartesian?: {
             xAxisCount: number;
             yAxisCount: number;

@@ -218,6 +218,11 @@ const asChartTypeSource = (value: unknown): ChartTypeSource | undefined =>
         ? value
         : undefined;
 
+const asChartTypeChangeCount = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0
+        ? value
+        : undefined;
+
 export class SavedChartService
     extends BaseService
     implements BulkActionable<Knex>, SoftDeletableService
@@ -438,6 +443,7 @@ export class SavedChartService
         grantAudit: { viaDashboardGrant: boolean; grantOnly: boolean },
         explore: Explore | ExploreError | undefined,
         chartTypeSource?: ChartTypeSource,
+        chartTypeChangeCount?: number,
     ): CreateSavedChartVersionEvent['properties'] {
         const selectedAdditionalMetrics = (
             savedChart.metricQuery.additionalMetrics || []
@@ -472,6 +478,9 @@ export class SavedChartService
             pivotCount: (savedChart.pivotConfig?.columns || []).length,
             chartType: savedChart.chartConfig.type,
             ...(chartTypeSource !== undefined ? { chartTypeSource } : {}),
+            ...(chartTypeChangeCount !== undefined
+                ? { chartTypeChangeCount }
+                : {}),
             pie:
                 savedChart.chartConfig.type === ChartType.PIE
                     ? {
@@ -1356,9 +1365,13 @@ export class SavedChartService
         const {
             preserveVerification,
             chartTypeSource: rawChartTypeSource,
+            chartTypeChangeCount: rawChartTypeChangeCount,
             ...chartVersion
         } = data;
         const chartTypeSource = asChartTypeSource(rawChartTypeSource);
+        const chartTypeChangeCount = asChartTypeChangeCount(
+            rawChartTypeChangeCount,
+        );
         const existingChart = await this.savedChartModel.get(savedChartUuid);
         await assertCanSaveInDevelopmentView(existingChart.projectUuid);
         const {
@@ -1574,6 +1587,7 @@ export class SavedChartService
                 },
                 cachedExplore,
                 chartTypeSource,
+                chartTypeChangeCount,
             ),
         });
 
@@ -2776,6 +2790,7 @@ export class SavedChartService
                     },
                     cachedExplore,
                     asChartTypeSource(savedChart.chartTypeSource),
+                    asChartTypeChangeCount(savedChart.chartTypeChangeCount),
                 ),
                 dashboardId: newSavedChart.dashboardUuid ?? undefined,
                 virtualViewId:

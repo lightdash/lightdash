@@ -248,22 +248,23 @@ describe('SavedChartService.getCreateEventProperties cartesian date x-axis', () 
         expect(properties.cartesian).toBeUndefined();
     });
 
-    it('records the explorer chart type source and omits it otherwise', () => {
+    it('records the explorer chart type source and switch count, and omits them otherwise', () => {
         const chart = cartesianChart('orders_order_date_day');
-        expect(
-            SavedChartService.getCreateEventProperties(
-                chart,
-                grantAudit,
-                explore,
-                'recommended',
-            ).chartTypeSource,
-        ).toBe('recommended');
-        expect(
-            SavedChartService.getCreateEventProperties(
-                chart,
-                grantAudit,
-                explore,
-            ).chartTypeSource,
-        ).toBeUndefined();
+        const withSource = SavedChartService.getCreateEventProperties(
+            chart,
+            grantAudit,
+            explore,
+            'recommended',
+            2,
+        );
+        expect(withSource.chartTypeSource).toBe('recommended');
+        expect(withSource.chartTypeChangeCount).toBe(2);
+        const withoutSource = SavedChartService.getCreateEventProperties(
+            chart,
+            grantAudit,
+            explore,
+        );
+        expect(withoutSource.chartTypeSource).toBeUndefined();
+        expect(withoutSource.chartTypeChangeCount).toBeUndefined();
     });
 });

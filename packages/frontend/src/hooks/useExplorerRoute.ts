@@ -458,6 +458,8 @@ export const useExplorerUrlState = (): ExplorerReduceState | undefined => {
 
                 return {
                     chartTypeSource: 'default',
+                    chartTypeChangeCount: 0,
+                    chartTypeChangeTracking: null,
                     parameterReferences: [],
                     parameterDefinitions: {},
                     cachedChartConfigs: {},

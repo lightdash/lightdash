@@ -302,6 +302,14 @@ export interface ExplorerReduceState {
      * chart-type pick or a config edit.
      */
     chartTypeSource: ChartTypeSource;
+    /** User chart-type picks in this session. A new session, including a saved chart, starts at 0. */
+    chartTypeChangeCount: number;
+    /** Keeps one click that dispatches several updates from counting more than once. */
+    chartTypeChangeTracking: {
+        gesture: number;
+        kindAtStart: string;
+        counted: boolean;
+    } | null;
     previouslyFetchedState?: MetricQuery;
 
     cachedChartConfigs: Partial<ConfigCacheMap>;

@@ -285,6 +285,9 @@ export const selectChartType = (state: ExplorerStoreState) =>
 export const selectChartTypeSource = (state: ExplorerStoreState) =>
     state.explorer.chartTypeSource;
 
+export const selectChartTypeChangeCount = (state: ExplorerStoreState) =>
+    state.explorer.chartTypeChangeCount;
+
 // Pivot config selector
 export const selectPivotConfig = createSelector(
     [selectUnsavedChartVersion],

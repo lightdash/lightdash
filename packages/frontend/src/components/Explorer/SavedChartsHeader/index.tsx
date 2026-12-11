@@ -368,6 +368,8 @@ const SavedChartsHeader: FC = () => {
                 chartTypeAuthoring: null,
                 // Cancelling returns to the saved chart, which is not re-recommended.
                 chartTypeSource: 'user' as const,
+                chartTypeChangeCount: 0,
+                chartTypeChangeTracking: null,
             };
             dispatch(explorerActions.reset(resetState));
         }

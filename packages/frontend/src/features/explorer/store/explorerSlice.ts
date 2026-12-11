@@ -1,6 +1,7 @@
 import {
     ChartType,
     convertFieldRefToFieldId,
+    getChartKind,
     getFieldRef,
     getItemId,
     isSqlTableCalculation,
@@ -59,6 +60,45 @@ const noteUserChartConfig = (
     const origin = changeOriginOf(action);
     if (origin === null || !origin.isDerived) {
         state.chartTypeSource = 'user';
+    }
+};
+
+const chartTypeIdentity = (chartConfig: ChartConfig): string =>
+    getChartKind(chartConfig.type, chartConfig.config) ?? chartConfig.type;
+
+// Counts a user pick of a different chart type. One click can dispatch the
+// type and then the series; those share a gesture and count once. Derived
+// updates, including the recommender, do not count. Colour and axis edits
+// keep the same type.
+const noteUserChartTypeChange = (
+    state: ExplorerReduceState,
+    action: Parameters<typeof changeOriginOf>[0],
+    before: ChartConfig,
+) => {
+    const origin = changeOriginOf(action);
+    if (origin !== null && origin.isDerived) return;
+    const after = chartTypeIdentity(state.unsavedChartVersion.chartConfig);
+    if (origin === null) {
+        if (chartTypeIdentity(before) !== after) {
+            state.chartTypeChangeCount += 1;
+        }
+        return;
+    }
+    if (state.chartTypeChangeTracking?.gesture !== origin.gesture) {
+        state.chartTypeChangeTracking = {
+            gesture: origin.gesture,
+            kindAtStart: chartTypeIdentity(before),
+            counted: false,
+        };
+    }
+    const tracking = state.chartTypeChangeTracking;
+    if (
+        tracking !== null &&
+        !tracking.counted &&
+        tracking.kindAtStart !== after
+    ) {
+        state.chartTypeChangeCount += 1;
+        tracking.counted = true;
     }
 };
 
@@ -738,6 +778,7 @@ const explorerSlice = createSlice({
                 };
             }
             noteUserChartConfig(state, action);
+            noteUserChartTypeChange(state, action, before);
         },
 
         setChartConfig: (
@@ -746,12 +787,14 @@ const explorerSlice = createSlice({
                 chartConfig: ChartConfig;
             }>,
         ) => {
+            const before = state.unsavedChartVersion.chartConfig;
             state.unsavedChartVersion.chartConfig = getValidChartConfig(
                 action.payload.chartConfig.type,
                 state.cachedChartConfigs,
                 action.payload.chartConfig,
             );
             noteUserChartConfig(state, action);
+            noteUserChartTypeChange(state, action, before);
         },
 
         setChartTypeSource: (state, action: PayloadAction<ChartTypeSource>) => {

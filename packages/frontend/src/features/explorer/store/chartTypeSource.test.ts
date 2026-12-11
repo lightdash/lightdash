@@ -19,7 +19,9 @@ const pieConfig: ChartConfig = {
 
 describe('chartTypeSource', () => {
     it('starts as default on a new chart', () => {
-        expect(buildInitialExplorerState({}).chartTypeSource).toBe('default');
+        const state = buildInitialExplorerState({});
+        expect(state.chartTypeSource).toBe('default');
+        expect(state.chartTypeChangeCount).toBe(0);
     });
 
     it('stays user for a saved chart, even a table', () => {
@@ -37,6 +39,7 @@ describe('chartTypeSource', () => {
             } as unknown as SavedChart,
         });
         expect(state.chartTypeSource).toBe('user');
+        expect(state.chartTypeChangeCount).toBe(0);
         expect(state.unsavedChartVersion.chartConfig.type).toBe(
             ChartType.TABLE,
         );
@@ -81,6 +84,7 @@ describe('chartTypeSource', () => {
             store.dispatch(explorerActions.setChartTypeSource('recommended'));
         });
         expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(0);
         expect(
             store.getState().explorer.unsavedChartVersion.chartConfig.type,
         ).toBe(ChartType.CARTESIAN);
@@ -113,8 +117,60 @@ describe('chartTypeSource', () => {
             );
         });
         expect(fresh.getState().explorer.chartTypeSource).toBe('user');
+        expect(fresh.getState().explorer.chartTypeChangeCount).toBe(1);
         expect(
             fresh.getState().explorer.unsavedChartVersion.chartConfig.type,
         ).toBe(ChartType.CARTESIAN);
+    });
+});
+
+const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('chartTypeChangeCount', () => {
+    it('counts each user switch, including a return to the first type', async () => {
+        const store = createExplorerStore();
+        store.dispatch(
+            explorerActions.setChartType({ chartType: ChartType.PIE }),
+        );
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(1);
+        store.dispatch(
+            explorerActions.setChartType({ chartType: ChartType.PIE }),
+        );
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(1);
+
+        await nextTurn();
+        store.dispatch(
+            explorerActions.setChartType({ chartType: ChartType.TABLE }),
+        );
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(2);
+    });
+
+    it('counts one click that sets the type and then the config', () => {
+        const store = createExplorerStore();
+        store.dispatch(
+            explorerActions.setChartType({ chartType: ChartType.PIE }),
+        );
+        store.dispatch(
+            explorerActions.setChartConfig({ chartConfig: pieConfig }),
+        );
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(1);
+    });
+
+    it('does not count a config edit that keeps the chart type', async () => {
+        const store = createExplorerStore();
+        store.dispatch(
+            explorerActions.setChartType({ chartType: ChartType.PIE }),
+        );
+        await nextTurn();
+        store.dispatch(
+            explorerActions.setChartConfig({
+                chartConfig: {
+                    type: ChartType.PIE,
+                    config: { showLegend: true, valueLabel: 'inside' },
+                },
+            }),
+        );
+        expect(store.getState().explorer.chartTypeChangeCount).toBe(1);
+        expect(store.getState().explorer.chartTypeSource).toBe('user');
     });
 });
