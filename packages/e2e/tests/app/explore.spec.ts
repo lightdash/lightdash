@@ -165,10 +165,10 @@ test.describe('Explore', () => {
                 exact: true,
                 pressed: false,
             });
-            // Types outside the recommendation sit behind More chart types.
+            // Types outside the recommendation sit under Other chart types.
             if (!(await button.isVisible())) {
                 const more = page.getByRole('button', {
-                    name: 'More chart types',
+                    name: 'Other chart types',
                 });
                 if (await more.isVisible()) await more.click();
             }

@@ -1065,13 +1065,10 @@ describe('ExplorerChartTypeGallery', () => {
                 'Treemap',
                 'Table',
             ]);
-            expect(
-                within(
-                    screen.getByRole('group', {
-                        name: 'Suggested chart types',
-                    }),
-                ).queryByRole('button', { name: 'More chart types' }),
-            ).not.toBeInTheDocument();
+            const otherTypes = screen.getByRole('button', {
+                name: 'Other chart types',
+            });
+            expect(otherTypes).toHaveAttribute('aria-expanded', 'false');
             expect(
                 screen.queryByRole('button', { name: 'Pie chart' }),
             ).not.toBeInTheDocument();
@@ -1079,10 +1076,9 @@ describe('ExplorerChartTypeGallery', () => {
                 screen.queryByRole('button', { name: /Event pulse/ }),
             ).not.toBeInTheDocument();
 
-            await userEvent.click(
-                screen.getByRole('button', { name: 'More chart types' }),
-            );
+            await userEvent.click(otherTypes);
 
+            expect(otherTypes).toHaveAttribute('aria-expanded', 'true');
             expect(
                 screen.getByRole('group', { name: 'Other chart types' }),
             ).toBeInTheDocument();
@@ -1096,9 +1092,7 @@ describe('ExplorerChartTypeGallery', () => {
                 screen.getByRole('button', { name: 'Funnel chart' }),
             ).toBeInTheDocument();
 
-            await userEvent.click(
-                screen.getByRole('button', { name: 'Show fewer chart types' }),
-            );
+            await userEvent.click(otherTypes);
 
             expect(
                 screen.queryByRole('group', { name: 'Other chart types' }),
@@ -1139,7 +1133,7 @@ describe('ExplorerChartTypeGallery', () => {
             ).not.toBeInTheDocument();
 
             await userEvent.click(
-                screen.getByRole('button', { name: 'Show fewer chart types' }),
+                screen.getByRole('button', { name: 'Other chart types' }),
             );
 
             expect(

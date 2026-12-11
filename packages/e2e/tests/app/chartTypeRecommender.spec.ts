@@ -605,7 +605,7 @@ test.describe('Chart type recommender', () => {
         page,
     }) => {
         await runCase(page, cases[0]);
-        await page.getByRole('button', { name: 'More chart types' }).click();
+        await page.getByRole('button', { name: 'Other chart types' }).click();
         await page
             .getByRole('button', { name: 'Pie chart', exact: true })
             .click();

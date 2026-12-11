@@ -331,8 +331,8 @@ type GalleryProps = {
     onBrowseLibrary: (() => void) | null;
     /**
      * Keys, in rank order, for the Suggested section. Null shows every item
-     * in one grid. Other items stay behind the row below Suggested until
-     * `restRevealed`.
+     * in one grid. Other items stay behind the Other chart types heading
+     * until `restRevealed`.
      */
     suggestedKeys?: readonly string[] | null;
     restRevealed?: boolean;
@@ -473,35 +473,26 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                             </Stack>
                         ) : null}
                         {suggesting && restItems.length > 0 ? (
-                            <Button
-                                variant="subtle"
-                                size="xs"
-                                className={classes.revealRow}
+                            <UnstyledButton
+                                className={classes.sectionToggle}
                                 aria-expanded={restRevealed}
-                                rightSection={
-                                    <MantineIcon
-                                        icon={
-                                            restRevealed
-                                                ? IconChevronUp
-                                                : IconChevronDown
-                                        }
-                                        color="dimmed"
-                                    />
-                                }
                                 onClick={() => onToggleRest?.()}
                             >
-                                {restRevealed
-                                    ? 'Show fewer chart types'
-                                    : 'More chart types'}
-                            </Button>
+                                <Text fz="xs" fw={500} c="dimmed">
+                                    Other chart types
+                                </Text>
+                                <MantineIcon
+                                    icon={
+                                        restRevealed
+                                            ? IconChevronUp
+                                            : IconChevronDown
+                                    }
+                                    color="dimmed"
+                                />
+                            </UnstyledButton>
                         ) : null}
                         {collapseRest ? null : (
                             <Stack gap="xs">
-                                {suggesting ? (
-                                    <Text fz="xs" fw={500} c="dimmed">
-                                        Other chart types
-                                    </Text>
-                                ) : null}
                                 <Box
                                     className={classes.grid}
                                     role="group"

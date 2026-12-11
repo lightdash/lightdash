@@ -22,9 +22,11 @@
     gap: var(--mantine-spacing-xs);
 }
 
-.revealRow {
-    width: 100%;
-    justify-content: space-between;
+.sectionToggle {
+    display: flex;
+    align-items: center;
+    gap: var(--mantine-spacing-xs);
+    width: fit-content;
 }
 
 .cardWrapper {

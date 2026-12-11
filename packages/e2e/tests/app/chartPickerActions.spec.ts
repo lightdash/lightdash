@@ -45,7 +45,7 @@ test.describe('Chart picker actions', () => {
         });
         if (await changeChartType.isVisible()) await changeChartType.click();
         const moreTypes = page.getByRole('button', {
-            name: 'More chart types',
+            name: 'Other chart types',
         });
         const pieInSuggested = page
             .getByRole('group', { name: 'Suggested chart types' })
