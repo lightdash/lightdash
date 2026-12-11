@@ -1030,6 +1030,9 @@ export type SavedChart = {
     } | null;
 };
 
+/** Who last chose the chart type in the Explorer. Not stored on the chart. */
+export type ChartTypeSource = 'default' | 'recommended' | 'user';
+
 type CreateChartBase = {
     name: SavedChart['name'];
     description?: SavedChart['description'];
@@ -1041,6 +1044,8 @@ type CreateChartBase = {
     parameters?: SavedChart['parameters'];
     /** Accepts schema v2 uploads; saved charts return the named schema v3 shape. */
     merge?: SavedMergeDefinition | SavedMergeQuery | null;
+    /** Explorer saves only. Other callers omit it, and it is not stored. */
+    chartTypeSource?: ChartTypeSource;
 };
 
 // colorPaletteUuid is on each member to avoid an allOf in the OpenAPI schema.
@@ -1086,6 +1091,8 @@ export type CreateSavedChartVersion = Omit<
     Partial<Pick<SavedChart, 'dashboardUuid' | 'dashboardName'>> & {
         preserveVerification?: boolean;
         merge?: SavedMergeDefinition | SavedMergeQuery | null;
+        /** Explorer saves only. Other callers omit it, and it is not stored. */
+        chartTypeSource?: ChartTypeSource;
     };
 
 export type UpdateSavedChart = Partial<

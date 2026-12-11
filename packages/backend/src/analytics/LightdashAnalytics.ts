@@ -65,6 +65,7 @@ import {
     type AiWritebackWorkstream,
     type AnalyticsProjectView,
     type AppVersionDependencyEntry,
+    type ChartTypeSource,
     type DataAppClaudeEffort,
     type DataAppClaudeModel,
     type DataAppCodingAgent,
@@ -1407,6 +1408,8 @@ export type CreateSavedChartVersionEvent = BaseTrack & {
         periodOverPeriodMetricsCount: number;
         pivotCount: number;
         chartType: ChartType;
+        /** Explorer saves only. Omitted when another caller saved the chart. */
+        chartTypeSource?: ChartTypeSource;
         cartesian?: {
             xAxisCount: number;
             yAxisCount: number;

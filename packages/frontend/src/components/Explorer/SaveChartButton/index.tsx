@@ -23,6 +23,7 @@ import {
     selectHasVersionChanges,
     selectIsDataAppVizVersionReadyForSave,
     selectIsValidQuery,
+    selectChartTypeSource,
     selectSavedChart,
     selectUnsavedChartVersion,
     selectUnsavedChartVersionForSave,
@@ -69,6 +70,7 @@ const SaveChartButton: FC<{
     );
 
     const savedChart = useExplorerSelector(selectSavedChart);
+    const chartTypeSource = useExplorerSelector(selectChartTypeSource);
 
     const hasUnsavedChangesInStore = useExplorerSelector(
         selectHasUnsavedChanges,
@@ -153,6 +155,7 @@ const SaveChartButton: FC<{
                     payload: {
                         ...unsavedChartVersionForSave,
                         merge,
+                        chartTypeSource,
                         ...verificationUpdate,
                     },
                 },
@@ -335,7 +338,11 @@ const SaveChartButton: FC<{
             {unsavedChartVersionForSave && (
                 <ChartCreateModal
                     opened={isQueryModalOpen}
-                    savedData={{ ...unsavedChartVersionForSave, merge }}
+                    savedData={{
+                        ...unsavedChartVersionForSave,
+                        merge,
+                        chartTypeSource,
+                    }}
                     colorPaletteUuid={stagedColorPaletteUuid}
                     onClose={() => {
                         setIsQueryModalOpen(false);

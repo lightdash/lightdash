@@ -247,4 +247,23 @@ describe('SavedChartService.getCreateEventProperties cartesian date x-axis', () 
 
         expect(properties.cartesian).toBeUndefined();
     });
+
+    it('records the explorer chart type source and omits it otherwise', () => {
+        const chart = cartesianChart('orders_order_date_day');
+        expect(
+            SavedChartService.getCreateEventProperties(
+                chart,
+                grantAudit,
+                explore,
+                'recommended',
+            ).chartTypeSource,
+        ).toBe('recommended');
+        expect(
+            SavedChartService.getCreateEventProperties(
+                chart,
+                grantAudit,
+                explore,
+            ).chartTypeSource,
+        ).toBeUndefined();
+    });
 });

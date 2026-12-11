@@ -566,3 +566,54 @@ export const recommendChartTypes = (
 
     return [recommend(ChartKind.TABLE)];
 };
+
+/**
+ * True when the top pick can change once result rows are known.
+ * Cardinality chooses a horizontal bar, and region codes choose an area map.
+ * A date split by too many groups also waits on a distinct count.
+ */
+export const chartRecommendationNeedsResultRows = (
+    input: ChartRecommendationInput,
+): boolean => {
+    const { dimensions, metrics } = input;
+    const times = dimensions.filter(isTime);
+    const categories = dimensions.filter(isCategory);
+    const numbers = dimensions.filter(isNumericDimension);
+    if (
+        metrics.length >= 1 &&
+        dimensions.length === 1 &&
+        categories.length === 1 &&
+        looksLikeRegionField(categories[0])
+    ) {
+        return true;
+    }
+    if (
+        categories.length === 1 &&
+        metrics.length === 1 &&
+        times.length === 0 &&
+        numbers.length === 0 &&
+        dimensions.length === 1
+    ) {
+        return true;
+    }
+    if (
+        times.length >= 1 &&
+        categories.length >= 1 &&
+        categories.length <= 2 &&
+        numbers.length === 0 &&
+        metrics.length >= 1 &&
+        dimensions.length === times.length + categories.length
+    ) {
+        return true;
+    }
+    if (
+        categories.length === 2 &&
+        metrics.length === 1 &&
+        times.length === 0 &&
+        numbers.length === 0 &&
+        dimensions.length === 2
+    ) {
+        return true;
+    }
+    return false;
+};

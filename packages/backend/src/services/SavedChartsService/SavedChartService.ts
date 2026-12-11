@@ -73,6 +73,7 @@ import {
     UUID,
     type AdditionalMetric,
     type ChartFieldUpdates,
+    type ChartTypeSource,
     type ContentDraftStaleness,
     type ContentVerificationInfo,
     type DashboardDAO,
@@ -211,6 +212,11 @@ const TABLE_CALCULATION_FUNCTIONS = [
     { name: 'offset_list', pattern: /\boffset_list\b/i },
     { name: 'list', pattern: /\blist\b/i },
 ] as const;
+
+const asChartTypeSource = (value: unknown): ChartTypeSource | undefined =>
+    value === 'default' || value === 'recommended' || value === 'user'
+        ? value
+        : undefined;
 
 export class SavedChartService
     extends BaseService
@@ -431,6 +437,7 @@ export class SavedChartService
         savedChart: SavedChartDAO,
         grantAudit: { viaDashboardGrant: boolean; grantOnly: boolean },
         explore: Explore | ExploreError | undefined,
+        chartTypeSource?: ChartTypeSource,
     ): CreateSavedChartVersionEvent['properties'] {
         const selectedAdditionalMetrics = (
             savedChart.metricQuery.additionalMetrics || []
@@ -464,6 +471,7 @@ export class SavedChartService
             ).length,
             pivotCount: (savedChart.pivotConfig?.columns || []).length,
             chartType: savedChart.chartConfig.type,
+            ...(chartTypeSource !== undefined ? { chartTypeSource } : {}),
             pie:
                 savedChart.chartConfig.type === ChartType.PIE
                     ? {
@@ -1345,7 +1353,12 @@ export class SavedChartService
     ): Promise<SavedChart> {
         // Embed writes run as the write actor and only inside the write spaces
         const { user, embedWriteActions } = getAccountWriteContext(account);
-        const { preserveVerification, ...chartVersion } = data;
+        const {
+            preserveVerification,
+            chartTypeSource: rawChartTypeSource,
+            ...chartVersion
+        } = data;
+        const chartTypeSource = asChartTypeSource(rawChartTypeSource);
         const existingChart = await this.savedChartModel.get(savedChartUuid);
         await assertCanSaveInDevelopmentView(existingChart.projectUuid);
         const {
@@ -1560,6 +1573,7 @@ export class SavedChartService
                     grantOnly: directOnly,
                 },
                 cachedExplore,
+                chartTypeSource,
             ),
         });
 
@@ -2761,6 +2775,7 @@ export class SavedChartService
                         grantOnly: createGrantOnly,
                     },
                     cachedExplore,
+                    asChartTypeSource(savedChart.chartTypeSource),
                 ),
                 dashboardId: newSavedChart.dashboardUuid ?? undefined,
                 virtualViewId:

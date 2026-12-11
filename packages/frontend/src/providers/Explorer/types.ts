@@ -5,6 +5,7 @@ import {
     type CartesianChartConfig,
     type ChartConfig,
     type ChartType,
+    type ChartTypeSource,
     type DataAppVizChartConfig,
     type CreateSavedChartVersion,
     type CustomDimension,
@@ -278,13 +279,7 @@ export type ChartTypeAuthoringState = {
     };
 };
 
-/**
- * Who last chose the chart type.
- * `default` is the untouched table on a new chart and is the only state in
- * which a recommendation may replace it. `recommended` was applied from the
- * first result. `user` is a chart-type pick or a config edit.
- */
-export type ChartTypeSource = 'default' | 'recommended' | 'user';
+export type { ChartTypeSource };
 
 export interface ExplorerReduceState {
     expandedSections: ExplorerSection[];
@@ -300,6 +295,12 @@ export interface ExplorerReduceState {
     isMinimal?: boolean;
     isEditMode?: boolean;
     unsavedChartVersion: CreateSavedChartVersion;
+    /**
+     * Who last chose the chart type. `default` is the untouched table on a
+     * new chart and is the only state in which a recommendation may replace
+     * it. `recommended` was applied from the first result. `user` is a
+     * chart-type pick or a config edit.
+     */
     chartTypeSource: ChartTypeSource;
     previouslyFetchedState?: MetricQuery;
 

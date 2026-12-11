@@ -1,0 +1,92 @@
+[
+    {
+        "saved_query_uuid": "chart-line",
+        "created_at": "2024-01-02T00:00:00.000Z",
+        "chart_type": "cartesian",
+        "chart_config": {
+            "layout": {
+                "xField": "orders_ordered_on",
+                "yField": ["orders_revenue"],
+                "flipAxes": false
+            },
+            "eChartsConfig": {
+                "series": [{ "type": "line", "encode": { "xRef": { "field": "orders_ordered_on" }, "yRef": { "field": "orders_revenue" } } }]
+            }
+        },
+        "fields": [
+            {
+                "name": "orders_ordered_on",
+                "field_type": "dimension",
+                "dimension_type": "date",
+                "label": "Ordered on"
+            },
+            {
+                "name": "orders_revenue",
+                "field_type": "metric",
+                "label": "Revenue"
+            }
+        ]
+    },
+    {
+        "saved_query_uuid": "chart-line",
+        "created_at": "2024-02-01T00:00:00.000Z",
+        "chart_type": "table",
+        "chart_config": {},
+        "fields": [
+            {
+                "name": "orders_status",
+                "field_type": "dimension",
+                "dimension_type": "string",
+                "label": "Status"
+            }
+        ]
+    },
+    {
+        "saved_query_uuid": "chart-bar",
+        "created_at": "2024-03-01T00:00:00.000Z",
+        "chart_type": "cartesian",
+        "chart_config": {
+            "layout": {
+                "xField": "orders_status",
+                "yField": ["orders_revenue"],
+                "flipAxes": true
+            },
+            "eChartsConfig": {
+                "series": [{ "type": "bar", "encode": { "xRef": { "field": "orders_status" }, "yRef": { "field": "orders_revenue" } } }]
+            }
+        },
+        "fields": [
+            {
+                "name": "orders_status",
+                "field_type": "dimension",
+                "dimension_type": "string",
+                "label": "Status"
+            },
+            {
+                "name": "orders_revenue",
+                "field_type": "metric",
+                "label": "Revenue"
+            }
+        ]
+    },
+    {
+        "saved_query_uuid": "chart-table",
+        "created_at": "2024-04-01T00:00:00.000Z",
+        "chart_type": "table",
+        "chart_config": { "columns": {} },
+        "fields": [
+            {
+                "name": "orders_status",
+                "field_type": "dimension",
+                "dimension_type": "string",
+                "label": "Status"
+            },
+            {
+                "name": "orders_shipping",
+                "field_type": "dimension",
+                "dimension_type": "string",
+                "label": "Shipping"
+            }
+        ]
+    }
+]
