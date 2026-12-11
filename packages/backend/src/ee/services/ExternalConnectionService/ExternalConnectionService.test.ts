@@ -18,19 +18,9 @@ import {
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
 import { generateExternalConnectionConfigProposal } from '../ai/agents/externalConnectionConfigGenerator';
-import { getModel } from '../ai/models';
 import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
 import { MAX_PROPOSALS_PER_MINUTE } from './proposalLimiter';
-
-vi.mock('../ai/models', () => ({
-    getModel: vi.fn().mockReturnValue({
-        model: { modelId: 'claude-sonnet-4-5', provider: 'anthropic' },
-        callOptions: {},
-        providerOptions: undefined,
-        keyManagement: 'lightdash-managed',
-    }),
-}));
 
 vi.mock('../ai/agents/externalConnectionConfigGenerator', () => ({
     generateExternalConnectionConfigProposal: vi.fn(),
@@ -178,7 +168,9 @@ function buildService(opts: {
             opts.getCopilotConfigFn ??
             vi.fn().mockResolvedValue({
                 defaultProvider: 'anthropic',
-                providers: {},
+                providers: {
+                    anthropic: { modelName: 'claude-sonnet-5-5' },
+                },
             }),
     };
     const analytics = { track: vi.fn() };
@@ -1510,15 +1502,6 @@ describe('ExternalConnectionService proposeConfig', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getModel).mockReturnValue({
-            model: {
-                modelId: 'claude-sonnet-4-5',
-                provider: 'anthropic',
-            },
-            callOptions: {},
-            providerOptions: undefined,
-            keyManagement: 'lightdash-managed',
-        } as never);
         vi.mocked(generateExternalConnectionConfigProposal).mockResolvedValue(
             proposal,
         );
@@ -1555,11 +1538,13 @@ describe('ExternalConnectionService proposeConfig', () => {
     });
 
     it('maps an unconfigured provider to MissingConfigError', async () => {
-        const { service } = buildService({});
-        mockAbility(service, true);
-        vi.mocked(getModel).mockImplementationOnce(() => {
-            throw new Error('anthropic api key is not configured');
+        const { service } = buildService({
+            getCopilotConfigFn: vi.fn().mockResolvedValue({
+                defaultProvider: 'anthropic',
+                providers: {},
+            }),
         });
+        mockAbility(service, true);
 
         await expect(
             service.proposeConfig(adminAccount, projectUuid, 'connect to X'),
@@ -1615,23 +1600,44 @@ describe('ExternalConnectionService proposeConfig', () => {
         );
     });
 
-    it('pins the org-configured provider on bedrock', async () => {
-        const { service } = buildService({
-            getCopilotConfigFn: vi.fn().mockResolvedValue({
-                defaultProvider: 'bedrock',
-                providers: {},
-            }),
-        });
-        mockAbility(service, true);
-
-        await service.proposeConfig(adminAccount, projectUuid, 'connect to X');
-
-        expect(getModel).toHaveBeenCalledWith(expect.anything(), {
+    it.each([
+        {
+            provider: 'anthropic',
+            config: { modelName: 'claude-sonnet-5-5' },
+            modelId: 'claude-sonnet-5-5',
+        },
+        {
             provider: 'bedrock',
-            modelName: 'claude-sonnet-4-5',
-            enableReasoning: false,
-        });
-    });
+            config: { modelName: 'claude-haiku-5-5', region: 'eu-west-1' },
+            modelId: 'eu.anthropic.claude-haiku-5-5',
+        },
+    ])(
+        'uses the configured $provider model for the proposal',
+        async ({ provider, config, modelId }) => {
+            const { service } = buildService({
+                getCopilotConfigFn: vi.fn().mockResolvedValue({
+                    defaultProvider: provider,
+                    providers: { [provider]: config },
+                }),
+            });
+            mockAbility(service, true);
+
+            await service.proposeConfig(
+                adminAccount,
+                projectUuid,
+                'connect to X',
+            );
+
+            expect(
+                generateExternalConnectionConfigProposal,
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    model: expect.objectContaining({ modelId }),
+                }),
+                'connect to X',
+            );
+        },
+    );
 });
 
 describe('live source permission', () => {

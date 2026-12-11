@@ -1310,7 +1310,6 @@ export class ExternalConnectionService extends BaseService {
             modelOptions = {
                 ...getModel(copilot, {
                     provider,
-                    modelName: 'claude-sonnet-4-5',
                     enableReasoning: false,
                 }),
                 telemetry: {
