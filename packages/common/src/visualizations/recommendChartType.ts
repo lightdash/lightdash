@@ -1,6 +1,10 @@
 import { DimensionType } from '../types/field';
 import { ChartKind, MapChartLocation } from '../types/savedCharts';
-import { US_STATE_CODES, WORLD_ISO3_CODES } from './areaMapCodes';
+import {
+    US_STATE_CODES,
+    WORLD_ISO2_CODES,
+    WORLD_ISO3_CODES,
+} from './areaMapCodes';
 
 /**
  * Chart-type recommendation from the shape of the selected fields.
@@ -63,6 +67,11 @@ export type RecommendedAreaMap = {
     locationFieldId: string;
     valueFieldId: string;
     mapType: MapChartLocation.WORLD | MapChartLocation.USA;
+    /**
+     * GeoJSON property the shapes join on. Set for alpha-3 as well as alpha-2:
+     * the world map otherwise defaults to alpha-3, and a two-letter column draws nothing.
+     */
+    geoJsonPropertyKey: 'ISO3166-1-Alpha-3' | 'ISO3166-1-Alpha-2' | 'code';
 };
 
 /**
@@ -162,33 +171,70 @@ const looksLikeRegionField = (dimension: RecommendationDimension) =>
         nameTokens(value).some((token) => REGION_NAME_TOKENS.has(token)),
     );
 
+/** More than half of the non-null values. A tie is not a majority. */
+const isMajority = (count: number, total: number) => count * 2 > total;
+
+type AreaMapShape =
+    | {
+          outcome: 'apply';
+          mapType: MapChartLocation.WORLD | MapChartLocation.USA;
+          geoJsonPropertyKey: RecommendedAreaMap['geoJsonPropertyKey'];
+      }
+    | { outcome: 'ambiguous' };
+
 /**
- * World or US when most non-null values are codes that shape joins.
+ * World, US, or ambiguous when most non-null values are codes the shapes join.
  * The map lowercases both sides of the join, so the check is case-insensitive.
- * Names, alpha-2 codes and a missing column fall through.
+ * Names and a missing column fall through.
+ *
+ * A two-letter code can be a country and a US state. 27 of the 52 state codes
+ * are also countries. When that overlap is itself a majority, either map would
+ * be a guess. Alpha-2 is a world map only when country codes are a majority
+ * and state codes are not. Alpha-3 wins a tie with alpha-2, because that is
+ * the world map's default join key.
  */
 const areaMapForValues = (
     values: unknown[] | undefined,
-): MapChartLocation.WORLD | MapChartLocation.USA | null => {
+): AreaMapShape | null => {
     if (!values) return null;
     const present = values.filter(
         (value) => value !== null && value !== undefined && value !== '',
     );
     if (present.length === 0) return null;
-    let world = 0;
-    let usa = 0;
+    let iso3 = 0;
+    let iso2 = 0;
+    let states = 0;
+    let both = 0;
     for (const value of present) {
         const text =
             typeof value === 'string' || typeof value === 'number'
                 ? String(value).trim()
                 : '';
         const code = /^[A-Za-z]{2,3}$/.test(text) ? text.toUpperCase() : '';
-        if (code.length === 3 && WORLD_ISO3_CODES.has(code)) world += 1;
-        else if (code.length === 2 && US_STATE_CODES.has(code)) usa += 1;
+        const isIso3 = code.length === 3 && WORLD_ISO3_CODES.has(code);
+        const isIso2 = code.length === 2 && WORLD_ISO2_CODES.has(code);
+        const isState = code.length === 2 && US_STATE_CODES.has(code);
+        if (isIso3) iso3 += 1;
+        if (isIso2) iso2 += 1;
+        if (isState) states += 1;
+        if (isIso2 && isState) both += 1;
     }
-    // More than half of the non-null values. A tie is not a majority.
-    if (world * 2 > present.length) return MapChartLocation.WORLD;
-    if (usa * 2 > present.length) return MapChartLocation.USA;
+    if (isMajority(both, present.length)) return { outcome: 'ambiguous' };
+    if (isMajority(states, present.length)) {
+        return {
+            outcome: 'apply',
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        };
+    }
+    if (isMajority(iso3 + iso2, present.length)) {
+        return {
+            outcome: 'apply',
+            mapType: MapChartLocation.WORLD,
+            geoJsonPropertyKey:
+                iso2 > iso3 ? 'ISO3166-1-Alpha-2' : 'ISO3166-1-Alpha-3',
+        };
+    }
     return null;
 };
 
@@ -316,16 +362,24 @@ export const recommendChartTypes = (
             const bar = many
                 ? ChartKind.HORIZONTAL_BAR
                 : ChartKind.VERTICAL_BAR;
+            const barPick = recommend(bar, { stacked: false });
+            const table = recommend(ChartKind.TABLE);
+            // Most values fit the world map and the US map. Suggest the map
+            // and leave the automatic pick on the bar.
+            if (shape.outcome === 'ambiguous') {
+                return [barPick, recommend(ChartKind.MAP), table];
+            }
             return [
                 recommend(ChartKind.MAP, {
                     areaMap: {
                         locationFieldId: only.fieldId,
                         valueFieldId: metrics[0].fieldId,
-                        mapType: shape,
+                        mapType: shape.mapType,
+                        geoJsonPropertyKey: shape.geoJsonPropertyKey,
                     },
                 }),
-                recommend(bar, { stacked: false }),
-                recommend(ChartKind.TABLE),
+                barPick,
+                table,
             ];
         }
     }

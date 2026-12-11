@@ -409,6 +409,7 @@ describe('recommendChartTypes', () => {
                 locationFieldId: 'orders_country',
                 valueFieldId: 'orders_total',
                 mapType: MapChartLocation.WORLD,
+                geoJsonPropertyKey: 'ISO3166-1-Alpha-3',
             },
         });
         expect(
@@ -428,6 +429,36 @@ describe('recommendChartTypes', () => {
         ).toEqual([ChartKind.MAP, ChartKind.VERTICAL_BAR, ChartKind.TABLE]);
     });
 
+    it('ranks two-letter country codes as a world area map joined on alpha-2', () => {
+        const input: ChartRecommendationInput = {
+            dimensions: [
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            // DE is also Delaware. One overlapping value is not a majority.
+            columnValues: { orders_country: ['PT', 'fr', 'DE', 'jp', 'br'] },
+        };
+        expect(first(input)).toMatchObject({
+            kind: ChartKind.MAP,
+            areaMap: {
+                locationFieldId: 'orders_country',
+                valueFieldId: 'orders_total',
+                mapType: MapChartLocation.WORLD,
+                geoJsonPropertyKey: 'ISO3166-1-Alpha-2',
+            },
+        });
+        expect(kinds(input)).toEqual([
+            ChartKind.MAP,
+            ChartKind.VERTICAL_BAR,
+            ChartKind.TABLE,
+        ]);
+    });
+
     it('picks a US area map from state abbreviations, including a field named country', () => {
         expect(
             first({
@@ -440,9 +471,13 @@ describe('recommendChartTypes', () => {
                     ),
                 ],
                 metrics: [metric('orders_total')],
-                columnValues: { orders_us_state: ['CA', 'NY', 'ca'] },
+                // NY, TX and FL are state codes that are not country codes.
+                columnValues: { orders_us_state: ['NY', 'TX', 'fl'] },
             }).areaMap,
-        ).toMatchObject({ mapType: MapChartLocation.USA });
+        ).toMatchObject({
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        });
         expect(
             first({
                 dimensions: [
@@ -454,9 +489,35 @@ describe('recommendChartTypes', () => {
                     ),
                 ],
                 metrics: [metric('orders_total')],
+                // CA is also Canada. One of two values is not a majority overlap.
                 columnValues: { orders_country: ['CA', 'NY'] },
-            }).areaMap?.mapType,
-        ).toBe(MapChartLocation.USA);
+            }).areaMap,
+        ).toMatchObject({
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        });
+    });
+
+    it('suggests a map but does not auto-pick codes that are mostly both countries and states', () => {
+        const ranked = recommendChartTypes({
+            dimensions: [
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            columnValues: { orders_country: ['CA', 'DE', 'IN', 'GA', 'PA'] },
+        });
+        expect(ranked.map((item) => item.kind)).toEqual([
+            ChartKind.VERTICAL_BAR,
+            ChartKind.MAP,
+            ChartKind.TABLE,
+        ]);
+        expect(ranked[0]?.areaMap).toBeNull();
+        expect(ranked[1]?.areaMap).toBeNull();
     });
 
     it('does not recommend a map for full country names', () => {
@@ -990,6 +1051,7 @@ describe('recommendChartTypes', () => {
                 locationFieldId: 'world_country_metrics_country_code',
                 valueFieldId: 'world_country_metrics_total_country_revenue',
                 mapType: MapChartLocation.WORLD,
+                geoJsonPropertyKey: 'ISO3166-1-Alpha-3',
             },
         },
         {

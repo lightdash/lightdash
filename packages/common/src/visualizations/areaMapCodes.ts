@@ -1,5 +1,6 @@
 import {
     US_STATE_CODE_LIST,
+    WORLD_ISO2_CODE_LIST,
     WORLD_ISO3_CODE_LIST,
 } from './areaMapCodes.generated';
 
@@ -11,6 +12,11 @@ import {
  */
 export const WORLD_ISO3_CODES: ReadonlySet<string> = new Set(
     WORLD_ISO3_CODE_LIST,
+);
+
+/** Two-letter codes from the world GeoJSON property `ISO3166-1-Alpha-2`. */
+export const WORLD_ISO2_CODES: ReadonlySet<string> = new Set(
+    WORLD_ISO2_CODE_LIST,
 );
 
 /** US shape property `code`. */

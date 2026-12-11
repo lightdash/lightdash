@@ -2,7 +2,6 @@ import {
     CartesianSeriesType,
     ChartKind,
     ChartType,
-    MapChartLocation,
     MapChartType,
     MERGE_TABLE_NAME,
     assertUnreachable,
@@ -358,10 +357,9 @@ const areaMapConfigFor = (
             mapType: areaMap.mapType,
             locationFieldId: areaMap.locationFieldId,
             valueFieldId: areaMap.valueFieldId,
-            geoJsonPropertyKey:
-                areaMap.mapType === MapChartLocation.USA
-                    ? 'code'
-                    : 'ISO3166-1-Alpha-3',
+            // Copied from the match. The world map defaults to alpha-3, which
+            // draws nothing when the column is alpha-2.
+            geoJsonPropertyKey: areaMap.geoJsonPropertyKey,
         },
     };
 };

@@ -872,6 +872,69 @@ describe('applyChartRecommendation', () => {
         expect(editor.valueFieldId).toBe('orders_revenue');
         expect(editor.geoJsonPropertyKey).toBe('ISO3166-1-Alpha-3');
     });
+
+    it('applies a world area map joined on alpha-2 when the values are two-letter codes', () => {
+        const store = createExplorerStore();
+        const country = dimension(
+            'country',
+            'Country',
+            DimensionType.STRING,
+            'orders',
+        );
+        const query: MetricQuery = {
+            ...ordersQuery,
+            dimensions: ['orders_country'],
+            metrics: ['orders_revenue'],
+        };
+        const items: ItemsMap = {
+            orders_country: country,
+            orders_revenue: revenue,
+        };
+        const rows = ['PT', 'FR', 'DE', 'JP', 'BR'].map((code) => ({
+            orders_country: cell(code),
+            orders_revenue: cell(10),
+        }));
+        const [map] = recommendChartTypes(
+            buildChartRecommendationInput({
+                metricQuery: query,
+                itemsMap: items,
+                rows,
+            })!,
+        );
+        expect(map.kind).toBe(ChartKind.MAP);
+        expect(map.areaMap?.geoJsonPropertyKey).toBe('ISO3166-1-Alpha-2');
+        applyChartRecommendation({
+            recommendation: map,
+            origin: 'recommended',
+            dispatch: store.dispatch,
+            getState: store.getState,
+            setCartesianType: vi.fn(),
+            setStacking: vi.fn(),
+            getInputs: () => ({
+                resultsData: {
+                    rows,
+                    metricQuery: query,
+                    hasFetchedAllRows: true,
+                },
+                itemsMap: items,
+                columnOrder: ['orders_country', 'orders_revenue'],
+                unsavedMetricQuery: query,
+            }),
+        });
+
+        const chartConfig =
+            store.getState().explorer.unsavedChartVersion.chartConfig;
+        expect(chartConfig).toMatchObject({
+            type: ChartType.MAP,
+            config: {
+                locationType: MapChartType.AREA,
+                mapType: MapChartLocation.WORLD,
+                locationFieldId: 'orders_country',
+                valueFieldId: 'orders_revenue',
+                geoJsonPropertyKey: 'ISO3166-1-Alpha-2',
+            },
+        });
+    });
 });
 
 describe('ApplyRecommendedChartType', () => {
