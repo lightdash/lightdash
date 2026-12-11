@@ -185,13 +185,13 @@ type AreaMapShape =
 /**
  * World, US, or ambiguous when most non-null values are codes the shapes join.
  * The map lowercases both sides of the join, so the check is case-insensitive.
- * Names and a missing column fall through.
+ * Names and a missing column fall through. Unrecognised values count only
+ * toward that majority, not toward which map wins.
  *
- * A two-letter code can be a country and a US state. 27 of the 52 state codes
- * are also countries. When that overlap is itself a majority, either map would
- * be a guess. Alpha-2 is a world map only when country codes are a majority
- * and state codes are not. Alpha-3 wins a tie with alpha-2, because that is
- * the world map's default join key.
+ * A two-letter code can be a country and a US state. A code that is only a
+ * state, or only a country, decides the map. When both kinds appear, the
+ * larger count wins, and a tie is ambiguous. Alpha-3 wins a tie with alpha-2,
+ * because that is the world map's default join key.
  */
 const areaMapForValues = (
     values: unknown[] | undefined,
@@ -201,10 +201,11 @@ const areaMapForValues = (
         (value) => value !== null && value !== undefined && value !== '',
     );
     if (present.length === 0) return null;
+    let recognised = 0;
     let iso3 = 0;
     let iso2 = 0;
-    let states = 0;
-    let both = 0;
+    let stateOnly = 0;
+    let countryOnly = 0;
     for (const value of present) {
         const text =
             typeof value === 'string' || typeof value === 'number'
@@ -214,28 +215,31 @@ const areaMapForValues = (
         const isIso3 = code.length === 3 && WORLD_ISO3_CODES.has(code);
         const isIso2 = code.length === 2 && WORLD_ISO2_CODES.has(code);
         const isState = code.length === 2 && US_STATE_CODES.has(code);
-        if (isIso3) iso3 += 1;
-        if (isIso2) iso2 += 1;
-        if (isState) states += 1;
-        if (isIso2 && isState) both += 1;
+        if (isIso3 || isIso2 || isState) {
+            recognised += 1;
+            if (isIso3) iso3 += 1;
+            if (isIso2) iso2 += 1;
+            if (isState && !isIso2) stateOnly += 1;
+            if ((isIso2 || isIso3) && !isState) countryOnly += 1;
+        }
     }
-    if (isMajority(both, present.length)) return { outcome: 'ambiguous' };
-    if (isMajority(states, present.length)) {
-        return {
-            outcome: 'apply',
-            mapType: MapChartLocation.USA,
-            geoJsonPropertyKey: 'code',
-        };
-    }
-    if (isMajority(iso3 + iso2, present.length)) {
-        return {
-            outcome: 'apply',
-            mapType: MapChartLocation.WORLD,
-            geoJsonPropertyKey:
-                iso2 > iso3 ? 'ISO3166-1-Alpha-2' : 'ISO3166-1-Alpha-3',
-        };
-    }
-    return null;
+    if (!isMajority(recognised, present.length)) return null;
+    const usa: AreaMapShape = {
+        outcome: 'apply',
+        mapType: MapChartLocation.USA,
+        geoJsonPropertyKey: 'code',
+    };
+    const world: AreaMapShape = {
+        outcome: 'apply',
+        mapType: MapChartLocation.WORLD,
+        geoJsonPropertyKey:
+            iso2 > iso3 ? 'ISO3166-1-Alpha-2' : 'ISO3166-1-Alpha-3',
+    };
+    if (stateOnly > 0 && countryOnly === 0) return usa;
+    if (countryOnly > 0 && stateOnly === 0) return world;
+    if (stateOnly > countryOnly) return usa;
+    if (countryOnly > stateOnly) return world;
+    return { outcome: 'ambiguous' };
 };
 
 /**
@@ -364,8 +368,8 @@ export const recommendChartTypes = (
                 : ChartKind.VERTICAL_BAR;
             const barPick = recommend(bar, { stacked: false });
             const table = recommend(ChartKind.TABLE);
-            // Most values fit the world map and the US map. Suggest the map
-            // and leave the automatic pick on the bar.
+            // No code is only a state or only a country, or those counts tie.
+            // Suggest the map and leave the automatic pick on the bar.
             if (shape.outcome === 'ambiguous') {
                 return [barPick, recommend(ChartKind.MAP), table];
             }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DimensionType } from '../types/field';
 import { ChartKind, MapChartLocation } from '../types/savedCharts';
+import { US_STATE_CODES } from './areaMapCodes';
 import {
     FEW_CATEGORIES_THRESHOLD,
     MANY_CATEGORIES_THRESHOLD,
@@ -440,7 +441,7 @@ describe('recommendChartTypes', () => {
                 ),
             ],
             metrics: [metric('orders_total')],
-            // DE is also Delaware. One overlapping value is not a majority.
+            // DE is also Delaware. The others are only countries, so this is a world map.
             columnValues: { orders_country: ['PT', 'fr', 'DE', 'jp', 'br'] },
         };
         expect(first(input)).toMatchObject({
@@ -489,13 +490,112 @@ describe('recommendChartTypes', () => {
                     ),
                 ],
                 metrics: [metric('orders_total')],
-                // CA is also Canada. One of two values is not a majority overlap.
+                // CA is also Canada. NY is only a state, so this is the US map.
                 columnValues: { orders_country: ['CA', 'NY'] },
             }).areaMap,
         ).toMatchObject({
             mapType: MapChartLocation.USA,
             geoJsonPropertyKey: 'code',
         });
+    });
+
+    it('picks the US map for every state code, including ones that are also countries', () => {
+        expect(US_STATE_CODES.size).toBe(52);
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_us_state',
+                        DimensionType.STRING,
+                        'US state',
+                        'us_state',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_us_state: [...US_STATE_CODES] },
+            }).areaMap,
+        ).toMatchObject({
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        });
+    });
+
+    it('picks the US map when one code is only a state', () => {
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_us_state',
+                        DimensionType.STRING,
+                        'US state',
+                        'us_state',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_us_state: ['CA', 'GA', 'NY'] },
+            }).areaMap,
+        ).toMatchObject({
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        });
+    });
+
+    it('picks a world alpha-2 map when one code is only a country', () => {
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_country',
+                        DimensionType.STRING,
+                        'Country',
+                        'country',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_country: ['CA', 'DE', 'PT', 'FR'] },
+            }).areaMap,
+        ).toMatchObject({
+            mapType: MapChartLocation.WORLD,
+            geoJsonPropertyKey: 'ISO3166-1-Alpha-2',
+        });
+    });
+
+    it('picks the side with more codes that fit only one map', () => {
+        expect(
+            first({
+                dimensions: [
+                    dimension(
+                        'orders_us_state',
+                        DimensionType.STRING,
+                        'US state',
+                        'us_state',
+                    ),
+                ],
+                metrics: [metric('orders_total')],
+                columnValues: { orders_us_state: ['NY', 'TX', 'PT'] },
+            }).areaMap,
+        ).toMatchObject({
+            mapType: MapChartLocation.USA,
+            geoJsonPropertyKey: 'code',
+        });
+        const tied = recommendChartTypes({
+            dimensions: [
+                dimension(
+                    'orders_country',
+                    DimensionType.STRING,
+                    'Country',
+                    'country',
+                ),
+            ],
+            metrics: [metric('orders_total')],
+            columnValues: { orders_country: ['NY', 'PT'] },
+        });
+        expect(tied.map((item) => item.kind)).toEqual([
+            ChartKind.VERTICAL_BAR,
+            ChartKind.MAP,
+            ChartKind.TABLE,
+        ]);
+        expect(tied[0]?.areaMap).toBeNull();
     });
 
     it('suggests a map but does not auto-pick codes that are mostly both countries and states', () => {
