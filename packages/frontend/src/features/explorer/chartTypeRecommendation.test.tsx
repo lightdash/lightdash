@@ -270,6 +270,9 @@ describe('applyChartRecommendation', () => {
             hasAreaStyle: false,
         });
         expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(store.getState().explorer.recommendedChartKind).toBe(
+            ChartKind.LINE,
+        );
         expect(store.getState().history.past).toHaveLength(0);
     });
 
@@ -650,6 +653,9 @@ describe('applyChartRecommendation', () => {
             false,
         );
         expect(store.getState().explorer.chartTypeSource).toBe('recommended');
+        expect(store.getState().explorer.recommendedChartKind).toBe(
+            ChartKind.TABLE,
+        );
         expect(
             store.getState().explorer.unsavedChartVersion.pivotConfig?.columns,
         ).toBeUndefined();

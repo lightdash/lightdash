@@ -27,6 +27,7 @@ export const defaultState: ExplorerSliceState = {
     cachedChartConfigs: {},
     expandedSections: [ExplorerSection.RESULTS, ExplorerSection.PARAMETERS],
     chartTypeSource: 'default',
+    recommendedChartKind: null,
     chartTypeChangeCount: 0,
     chartTypeChangeTracking: null,
     unsavedChartVersion: {

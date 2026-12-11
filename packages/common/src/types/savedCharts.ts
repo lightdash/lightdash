@@ -1044,8 +1044,8 @@ type CreateChartBase = {
     parameters?: SavedChart['parameters'];
     /** Accepts schema v2 uploads; saved charts return the named schema v3 shape. */
     merge?: SavedMergeDefinition | SavedMergeQuery | null;
-    /** Explorer saves only. Other callers omit it, and it is not stored. */
-    chartTypeSource?: ChartTypeSource;
+    /** Kind the recommender applied. Omitted when it never applied. Not stored. */
+    recommendedChartKind?: ChartKind;
     /** User chart-type picks in this Explorer session. Not stored. */
     chartTypeChangeCount?: number;
 };
@@ -1093,8 +1093,8 @@ export type CreateSavedChartVersion = Omit<
     Partial<Pick<SavedChart, 'dashboardUuid' | 'dashboardName'>> & {
         preserveVerification?: boolean;
         merge?: SavedMergeDefinition | SavedMergeQuery | null;
-        /** Explorer saves only. Other callers omit it, and it is not stored. */
-        chartTypeSource?: ChartTypeSource;
+        /** Kind the recommender applied. Omitted when it never applied. Not stored. */
+        recommendedChartKind?: ChartKind;
         /** User chart-type picks in this Explorer session. Not stored. */
         chartTypeChangeCount?: number;
     };

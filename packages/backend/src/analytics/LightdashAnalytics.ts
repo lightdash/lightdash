@@ -65,7 +65,6 @@ import {
     type AiWritebackWorkstream,
     type AnalyticsProjectView,
     type AppVersionDependencyEntry,
-    type ChartTypeSource,
     type DataAppClaudeEffort,
     type DataAppClaudeModel,
     type DataAppCodingAgent,
@@ -1410,8 +1409,8 @@ export type CreateSavedChartVersionEvent = BaseTrack & {
         chartType: ChartType;
         /** Bar, line, area and the other kinds inside a cartesian chart. Omitted when the config has no series type. */
         chartKind?: ChartKind;
-        /** Explorer saves only. Omitted when another caller saved the chart. */
-        chartTypeSource?: ChartTypeSource;
+        /** Kind the recommender applied. Omitted when it never applied. */
+        recommendedChartKind?: ChartKind;
         /** User chart-type picks in the Explorer session. Omitted elsewhere. */
         chartTypeChangeCount?: number;
         cartesian?: {

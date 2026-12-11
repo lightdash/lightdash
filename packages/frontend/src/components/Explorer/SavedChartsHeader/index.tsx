@@ -368,6 +368,7 @@ const SavedChartsHeader: FC = () => {
                 chartTypeAuthoring: null,
                 // Cancelling returns to the saved chart, which is not re-recommended.
                 chartTypeSource: 'user' as const,
+                recommendedChartKind: null,
                 chartTypeChangeCount: 0,
                 chartTypeChangeTracking: null,
             };

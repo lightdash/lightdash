@@ -250,24 +250,26 @@ describe('SavedChartService.getCreateEventProperties cartesian date x-axis', () 
         expect(properties.chartKind).toBe(ChartKind.TABLE);
     });
 
-    it('records the explorer chart type source and switch count, and omits them otherwise', () => {
+    it('records the recommended kind and switch count, and omits them otherwise', () => {
         const chart = cartesianChart('orders_order_date_day');
-        const withSource = SavedChartService.getCreateEventProperties(
+        const withRecommendation = SavedChartService.getCreateEventProperties(
             chart,
             grantAudit,
             explore,
-            'recommended',
+            ChartKind.LINE,
             2,
         );
-        expect(withSource.chartTypeSource).toBe('recommended');
-        expect(withSource.chartTypeChangeCount).toBe(2);
-        expect(withSource.chartKind).toBe(ChartKind.LINE);
-        const withoutSource = SavedChartService.getCreateEventProperties(
-            chart,
-            grantAudit,
-            explore,
-        );
-        expect(withoutSource.chartTypeSource).toBeUndefined();
-        expect(withoutSource.chartTypeChangeCount).toBeUndefined();
+        expect(withRecommendation.recommendedChartKind).toBe(ChartKind.LINE);
+        expect(withRecommendation.chartTypeChangeCount).toBe(2);
+        expect(withRecommendation.chartKind).toBe(ChartKind.LINE);
+        expect(withRecommendation).not.toHaveProperty('chartTypeSource');
+        const withoutRecommendation =
+            SavedChartService.getCreateEventProperties(
+                chart,
+                grantAudit,
+                explore,
+            );
+        expect(withoutRecommendation.recommendedChartKind).toBeUndefined();
+        expect(withoutRecommendation.chartTypeChangeCount).toBeUndefined();
     });
 });

@@ -1,4 +1,5 @@
 import {
+    ChartKind,
     ChartType,
     type ChartConfig,
     type SavedChart,
@@ -21,6 +22,7 @@ describe('chartTypeSource', () => {
     it('starts as default on a new chart', () => {
         const state = buildInitialExplorerState({});
         expect(state.chartTypeSource).toBe('default');
+        expect(state.recommendedChartKind).toBeNull();
         expect(state.chartTypeChangeCount).toBe(0);
     });
 
@@ -39,6 +41,7 @@ describe('chartTypeSource', () => {
             } as unknown as SavedChart,
         });
         expect(state.chartTypeSource).toBe('user');
+        expect(state.recommendedChartKind).toBeNull();
         expect(state.chartTypeChangeCount).toBe(0);
         expect(state.unsavedChartVersion.chartConfig.type).toBe(
             ChartType.TABLE,
@@ -158,6 +161,7 @@ describe('chartTypeChangeCount', () => {
 
     it('does not count a config edit that keeps the chart type', async () => {
         const store = createExplorerStore();
+        store.dispatch(explorerActions.setRecommendedChartKind(ChartKind.PIE));
         store.dispatch(
             explorerActions.setChartType({ chartType: ChartType.PIE }),
         );
@@ -172,5 +176,8 @@ describe('chartTypeChangeCount', () => {
         );
         expect(store.getState().explorer.chartTypeChangeCount).toBe(1);
         expect(store.getState().explorer.chartTypeSource).toBe('user');
+        expect(store.getState().explorer.recommendedChartKind).toBe(
+            ChartKind.PIE,
+        );
     });
 });

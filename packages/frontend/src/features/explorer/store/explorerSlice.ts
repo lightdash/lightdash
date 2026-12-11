@@ -797,6 +797,13 @@ const explorerSlice = createSlice({
             noteUserChartTypeChange(state, action, before);
         },
 
+        setRecommendedChartKind: (
+            state,
+            action: PayloadAction<ExplorerReduceState['recommendedChartKind']>,
+        ) => {
+            state.recommendedChartKind = action.payload;
+        },
+
         setChartTypeSource: (state, action: PayloadAction<ChartTypeSource>) => {
             // A late recommendation must not unlock a chart the user edited.
             if (

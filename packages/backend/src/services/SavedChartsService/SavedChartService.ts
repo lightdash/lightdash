@@ -6,6 +6,7 @@ import {
     assertUnreachable,
     BulkActionable,
     ChartHistory,
+    ChartKind,
     ChartSummary,
     ChartType,
     ChartVersion,
@@ -74,7 +75,6 @@ import {
     UUID,
     type AdditionalMetric,
     type ChartFieldUpdates,
-    type ChartTypeSource,
     type ContentDraftStaleness,
     type ContentVerificationInfo,
     type DashboardDAO,
@@ -214,10 +214,10 @@ const TABLE_CALCULATION_FUNCTIONS = [
     { name: 'list', pattern: /\blist\b/i },
 ] as const;
 
-const asChartTypeSource = (value: unknown): ChartTypeSource | undefined =>
-    value === 'default' || value === 'recommended' || value === 'user'
-        ? value
-        : undefined;
+const asChartKind = (value: unknown): ChartKind | undefined => {
+    if (typeof value !== 'string') return undefined;
+    return Object.values(ChartKind).find((kind) => kind === value);
+};
 
 const asChartTypeChangeCount = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -443,7 +443,7 @@ export class SavedChartService
         savedChart: SavedChartDAO,
         grantAudit: { viaDashboardGrant: boolean; grantOnly: boolean },
         explore: Explore | ExploreError | undefined,
-        chartTypeSource?: ChartTypeSource,
+        recommendedChartKind?: ChartKind,
         chartTypeChangeCount?: number,
     ): CreateSavedChartVersionEvent['properties'] {
         const selectedAdditionalMetrics = (
@@ -483,7 +483,9 @@ export class SavedChartService
             pivotCount: (savedChart.pivotConfig?.columns || []).length,
             chartType: savedChart.chartConfig.type,
             ...(chartKind !== undefined ? { chartKind } : {}),
-            ...(chartTypeSource !== undefined ? { chartTypeSource } : {}),
+            ...(recommendedChartKind !== undefined
+                ? { recommendedChartKind }
+                : {}),
             ...(chartTypeChangeCount !== undefined
                 ? { chartTypeChangeCount }
                 : {}),
@@ -1370,11 +1372,11 @@ export class SavedChartService
         const { user, embedWriteActions } = getAccountWriteContext(account);
         const {
             preserveVerification,
-            chartTypeSource: rawChartTypeSource,
+            recommendedChartKind: rawRecommendedChartKind,
             chartTypeChangeCount: rawChartTypeChangeCount,
             ...chartVersion
         } = data;
-        const chartTypeSource = asChartTypeSource(rawChartTypeSource);
+        const recommendedChartKind = asChartKind(rawRecommendedChartKind);
         const chartTypeChangeCount = asChartTypeChangeCount(
             rawChartTypeChangeCount,
         );
@@ -1592,7 +1594,7 @@ export class SavedChartService
                     grantOnly: directOnly,
                 },
                 cachedExplore,
-                chartTypeSource,
+                recommendedChartKind,
                 chartTypeChangeCount,
             ),
         });
@@ -2795,7 +2797,7 @@ export class SavedChartService
                         grantOnly: createGrantOnly,
                     },
                     cachedExplore,
-                    asChartTypeSource(savedChart.chartTypeSource),
+                    asChartKind(savedChart.recommendedChartKind),
                     asChartTypeChangeCount(savedChart.chartTypeChangeCount),
                 ),
                 dashboardId: newSavedChart.dashboardUuid ?? undefined,

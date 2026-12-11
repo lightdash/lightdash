@@ -24,7 +24,7 @@ import {
     selectIsDataAppVizVersionReadyForSave,
     selectIsValidQuery,
     selectChartTypeChangeCount,
-    selectChartTypeSource,
+    selectRecommendedChartKind,
     selectSavedChart,
     selectUnsavedChartVersion,
     selectUnsavedChartVersionForSave,
@@ -71,10 +71,14 @@ const SaveChartButton: FC<{
     );
 
     const savedChart = useExplorerSelector(selectSavedChart);
-    const chartTypeSource = useExplorerSelector(selectChartTypeSource);
+    const recommendedChartKind = useExplorerSelector(
+        selectRecommendedChartKind,
+    );
     const chartTypeChangeCount = useExplorerSelector(
         selectChartTypeChangeCount,
     );
+    const recommendationFields =
+        recommendedChartKind === null ? {} : { recommendedChartKind };
 
     const hasUnsavedChangesInStore = useExplorerSelector(
         selectHasUnsavedChanges,
@@ -159,7 +163,7 @@ const SaveChartButton: FC<{
                     payload: {
                         ...unsavedChartVersionForSave,
                         merge,
-                        chartTypeSource,
+                        ...recommendationFields,
                         chartTypeChangeCount,
                         ...verificationUpdate,
                     },
@@ -346,7 +350,7 @@ const SaveChartButton: FC<{
                     savedData={{
                         ...unsavedChartVersionForSave,
                         merge,
-                        chartTypeSource,
+                        ...recommendationFields,
                         chartTypeChangeCount,
                     }}
                     colorPaletteUuid={stagedColorPaletteUuid}

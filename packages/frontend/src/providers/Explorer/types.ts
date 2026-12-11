@@ -4,6 +4,7 @@ import {
     type BigNumberConfig,
     type CartesianChartConfig,
     type ChartConfig,
+    type ChartKind,
     type ChartType,
     type ChartTypeSource,
     type DataAppVizChartConfig,
@@ -302,6 +303,11 @@ export interface ExplorerReduceState {
      * chart-type pick or a config edit.
      */
     chartTypeSource: ChartTypeSource;
+    /**
+     * The kind the recommender applied this session, including Table.
+     * Null when it never applied. Config edits do not clear it.
+     */
+    recommendedChartKind: ChartKind | null;
     /** User chart-type picks in this session. A new session, including a saved chart, starts at 0. */
     chartTypeChangeCount: number;
     /** Keeps one click that dispatches several updates from counting more than once. */

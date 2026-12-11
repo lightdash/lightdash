@@ -418,6 +418,11 @@ export const applyChartRecommendation = ({
         ) {
             if (origin === 'recommended') {
                 dispatch(explorerActions.setChartTypeSource('recommended'));
+                dispatch(
+                    explorerActions.setRecommendedChartKind(
+                        recommendation.kind,
+                    ),
+                );
             }
             return;
         }
@@ -450,6 +455,9 @@ export const applyChartRecommendation = ({
         );
         if (origin === 'recommended') {
             dispatch(explorerActions.setChartTypeSource('recommended'));
+            dispatch(
+                explorerActions.setRecommendedChartKind(recommendation.kind),
+            );
         }
         // The query that produced these rows had no pivot. One re-fetch,
         // only for the automatic apply, loads the groups. A saved chart and
