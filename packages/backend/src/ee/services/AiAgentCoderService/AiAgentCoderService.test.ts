@@ -52,6 +52,9 @@ const user = buildUser(
 
 const agentRow = {
     uuid: 'agent-uuid',
+    adminOnly: false,
+    userEmailsByUuid: {} as Record<string, string | null>,
+    groupNamesByUuid: {} as Record<string, string | null>,
     slug: 'revenue-agent',
     agentVersion: 2 as const,
     name: 'Revenue agent',
@@ -174,8 +177,23 @@ const buildService = ({
         upsert: vi.fn(async () => undefined),
         delete: vi.fn(async () => undefined),
     };
+    const groupsModel = {
+        find: vi.fn(async ({ name }: { name: string }) => ({
+            data: name === 'Finance' ? [{ uuid: 'group-1' }] : [],
+        })),
+    };
+    const organizationMemberProfileModel = {
+        findOrganizationMembersByEmails: vi.fn(
+            async (_org: string, emails: string[]) =>
+                emails.includes('member@example.com')
+                    ? [{ userUuid: 'user-1', email: 'Member@example.com' }]
+                    : [],
+        ),
+    };
     const service = new AiAgentCoderService({
         aiAgentModel: aiAgentModel as never,
+        groupsModel: groupsModel as never,
+        organizationMemberProfileModel: organizationMemberProfileModel as never,
         aiAgentSkillModel: aiAgentSkillModel as never,
         aiAgentSkillService: aiAgentSkillService as never,
         aiAgentDocumentModel: aiAgentDocumentModel as never,
@@ -196,6 +214,8 @@ const buildService = ({
 
     return {
         service,
+        groupsModel,
+        organizationMemberProfileModel,
         aiAgentModel,
         aiAgentSkillModel,
         aiAgentSkillService,
@@ -216,6 +236,8 @@ describe('AiAgentCoderService', () => {
         expect(result.agents).toEqual([
             {
                 ...agentAsCode,
+                version: 2,
+                access: { mode: 'everyone' },
                 skills: [],
                 knowledgeDocuments: [],
                 evaluations: [],
@@ -228,6 +250,154 @@ describe('AiAgentCoderService', () => {
             projectUuid,
             slugs: ['revenue-agent'],
             agentUuids: undefined,
+        });
+    });
+
+    describe('access as code', () => {
+        const restricted = {
+            ...agentRow,
+            userEmailsByUuid: { 'user-1': 'Member@example.com' },
+            groupNamesByUuid: { 'group-1': 'Finance' },
+        };
+        it('downloads portable identities, creates the declared audience and reapplies without a write', async () => {
+            const source = buildService({ existing: [restricted] });
+            const { agents } = await source.service.downloadAgents(
+                user,
+                projectUuid,
+            );
+            expect(agents[0].access).toEqual({
+                mode: 'specific',
+                users: ['member@example.com'],
+                groups: ['Finance'],
+            });
+            const target = buildService({ existing: [] });
+            expect(
+                (await target.service.upsertAgents(user, projectUuid, agents))
+                    .created,
+            ).toEqual([agentRow.slug]);
+            expect(target.aiAgentModel.createAgent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    adminOnly: false,
+                    userAccess: ['user-1'],
+                    groupAccess: ['group-1'],
+                }),
+            );
+            expect(
+                (await source.service.upsertAgents(user, projectUuid, agents))
+                    .unchanged,
+            ).toEqual([agentRow.slug]);
+            expect(source.aiAgentModel.updateAgent).not.toHaveBeenCalled();
+        });
+
+        it('resolves shared principals once across a download page', async () => {
+            const { service, groupsModel, organizationMemberProfileModel } =
+                buildService({
+                    existing: [
+                        restricted,
+                        { ...restricted, uuid: 'second', slug: 'second' },
+                    ],
+                });
+            const { agents } = await service.downloadAgents(user, projectUuid);
+            expect(agents).toHaveLength(2);
+            expect(agents[1].access).toEqual(agents[0].access);
+            expect(groupsModel.find).toHaveBeenCalledTimes(1);
+            expect(
+                organizationMemberProfileModel.findOrganizationMembersByEmails,
+            ).toHaveBeenCalledTimes(1);
+        });
+
+        it('rejects ambiguous groups before writing', async () => {
+            const { service, groupsModel, aiAgentModel } = buildService();
+            groupsModel.find.mockResolvedValueOnce({
+                data: [{ uuid: 'first' }, { uuid: 'second' }],
+            });
+            const changes = await service.upsertAgents(user, projectUuid, [
+                {
+                    ...agentAsCode,
+                    version: 2,
+                    access: { mode: 'specific', groups: ['Finance'] },
+                },
+            ]);
+            expect(changes.failed?.[0].message).toContain('ambiguous');
+            expect(aiAgentModel.updateAgent).not.toHaveBeenCalled();
+        });
+
+        it.each(['admins', 'everyone'] as const)(
+            'switches a restricted audience to %s and clears old grants',
+            async (mode) => {
+                const { service, aiAgentModel } = buildService({
+                    existing: [restricted],
+                });
+                const changes = await service.upsertAgents(user, projectUuid, [
+                    { ...agentAsCode, version: 2, access: { mode } },
+                ]);
+                expect(changes.updated).toEqual([agentRow.slug]);
+                expect(aiAgentModel.updateAgent).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        adminOnly: mode === 'admins',
+                        userAccess: [],
+                        groupAccess: [],
+                    }),
+                );
+            },
+        );
+
+        it.each([
+            { users: [], groups: [] },
+            { users: ['missing@example.com'], groups: ['Finance'] },
+            { groups: ['Missing'] },
+            { groups: [''] },
+        ])(
+            'rejects invalid specific access before creating or modifying an agent: %j',
+            async (lists) => {
+                await Promise.all(
+                    [[], [restricted]].map(async (existing) => {
+                        const { service, aiAgentModel } = buildService({
+                            existing,
+                        });
+                        const changes = await service.upsertAgents(
+                            user,
+                            projectUuid,
+                            [
+                                {
+                                    ...agentAsCode,
+                                    version: 2,
+                                    access: { mode: 'specific', ...lists },
+                                },
+                            ],
+                        );
+                        expect(changes.failed).toEqual([
+                            {
+                                slug: agentRow.slug,
+                                message: expect.any(String),
+                            },
+                        ]);
+                        expect(aiAgentModel.createAgent).not.toHaveBeenCalled();
+                        expect(aiAgentModel.updateAgent).not.toHaveBeenCalled();
+                    }),
+                );
+            },
+        );
+
+        it('reports an unresolved stored grant on download', async () => {
+            const { service } = buildService({
+                existing: [
+                    { ...agentRow, userEmailsByUuid: { departed: null } },
+                ],
+            });
+            await expect(
+                service.downloadAgents(user, projectUuid),
+            ).rejects.toThrow('cannot be exported');
+        });
+
+        it('exports the admin-only mode', async () => {
+            const { service } = buildService({
+                existing: [{ ...agentRow, adminOnly: true }],
+            });
+            expect(
+                (await service.downloadAgents(user, projectUuid)).agents[0]
+                    .access,
+            ).toEqual({ mode: 'admins' });
         });
     });
 
@@ -583,8 +753,8 @@ describe('AiAgentCoderService', () => {
 
     it.each([
         {
-            agent: { ...agentAsCode, version: 2 },
-            error: 'Unsupported AI agent as-code version 2',
+            agent: { ...agentAsCode, version: 3 },
+            error: 'Unsupported AI agent as-code version 3',
         },
         {
             agent: {

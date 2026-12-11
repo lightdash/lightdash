@@ -14,6 +14,7 @@ import {
     RETENTION_WINDOW_HOURS_ERROR,
     UnexpectedServerError,
     type AgentAsCode,
+    type AgentAsCodeAccess,
     type AgentAsCodeEvaluation,
     type AgentAsCodeKnowledgeDocument,
     type AgentAsCodeUpsertChanges,
@@ -34,6 +35,10 @@ import { BaseService } from '../../../services/BaseService';
 import { buildKnowledgeDocumentSnapshot } from '../../../services/CoderService/contentAsCodeSnapshot';
 import { paginateAsCode } from '../../../services/CoderService/pagination';
 import {
+    resolveAsCodeAccessPrincipals,
+    type AsCodePrincipalModels,
+} from '../../../services/CoderService/resolveAsCodeAccessPrincipals';
+import {
     type AiAgentDocumentModel,
     type AiAgentOwnedDocument,
 } from '../../models/AiAgentDocumentModel';
@@ -53,6 +58,116 @@ const AGENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 type AgentForCode = Awaited<
     ReturnType<AiAgentModel['findAgentsForCode']>
 >[number];
+
+const storedAudience = (agent: AgentForCode) => ({
+    adminOnly: agent.adminOnly,
+    userAccess: Object.keys(agent.userEmailsByUuid).sort(),
+    groupAccess: Object.keys(agent.groupNamesByUuid).sort(),
+});
+
+const resolveAudience = async (
+    models: AsCodePrincipalModels,
+    organizationUuid: string,
+    access: AgentAsCodeAccess,
+) => {
+    if (access.mode === 'everyone' || access.mode === 'admins') {
+        if ('users' in access || 'groups' in access) {
+            throw new ParameterError(
+                'User and group lists require specific access',
+            );
+        }
+        return {
+            adminOnly: access.mode === 'admins',
+            userAccess: [],
+            groupAccess: [],
+        };
+    }
+    if (access.mode !== 'specific')
+        throw new ParameterError('Invalid agent access mode');
+    const emails = [
+        ...new Set(
+            (access.users ?? []).map((email) => email.trim().toLowerCase()),
+        ),
+    ];
+    const names = [...new Set(access.groups ?? [])];
+    if (!emails.length && !names.length) {
+        throw new ParameterError(
+            'Specific access requires at least one user or group',
+        );
+    }
+    const { users, groups } = await resolveAsCodeAccessPrincipals(
+        models,
+        organizationUuid,
+        {
+            users: emails.map((email) => ({ email })),
+            groups: names.map((name) => ({ name })),
+        },
+    );
+    return {
+        adminOnly: false,
+        userAccess: users.map((user) => user.userUuid).sort(),
+        groupAccess: groups.map((group) => group.groupUuid).sort(),
+    };
+};
+
+const exportAudiences = async (
+    models: AsCodePrincipalModels,
+    organizationUuid: string,
+    agents: AgentForCode[],
+): Promise<AgentAsCodeAccess[]> => {
+    const users = new Map<string, string>();
+    const groups = new Map<string, string>();
+
+    const audiences = agents.map((agent): AgentAsCodeAccess => {
+        const emails = Object.entries(agent.userEmailsByUuid);
+        const names = Object.entries(agent.groupNamesByUuid);
+        if (agent.adminOnly || (!emails.length && !names.length)) {
+            return { mode: agent.adminOnly ? 'admins' : 'everyone' };
+        }
+        const unresolved = () =>
+            new ParameterError(
+                `AI agent '${agent.slug}' has access assignments that cannot be exported. Review its users and groups.`,
+            );
+        return {
+            mode: 'specific',
+            users: emails
+                .map(([uuid, email]) => {
+                    if (!email) throw unresolved();
+                    const normalized = email.toLowerCase();
+                    users.set(uuid, normalized);
+                    return normalized;
+                })
+                .sort(),
+            groups: names
+                .map(([uuid, name]) => {
+                    if (!name) throw unresolved();
+                    groups.set(uuid, name);
+                    return name;
+                })
+                .sort(),
+        };
+    });
+    if (users.size || groups.size) {
+        // Check shared identities once per page, including ambiguity in the source organization.
+        const resolved = await resolveAsCodeAccessPrincipals(
+            models,
+            organizationUuid,
+            {
+                users: Array.from(users, ([uuid, email]) => ({ uuid, email })),
+                groups: Array.from(groups, ([uuid, name]) => ({ uuid, name })),
+            },
+        );
+        if (
+            resolved.users.some(({ uuid, userUuid }) => userUuid !== uuid) ||
+            resolved.groups.some(({ uuid, groupUuid }) => groupUuid !== uuid)
+        ) {
+            throw new ParameterError(
+                'Agent access assignments changed during export. Retry the download.',
+            );
+        }
+    }
+    return audiences;
+};
 
 type EvaluationForCode = Awaited<
     ReturnType<AiAgentModel['findAgentEvalsForCode']>
@@ -204,7 +319,7 @@ const getComparableAgent = (
     modelConfig: agent.modelConfig,
 });
 
-type Dependencies = {
+type Dependencies = AsCodePrincipalModels & {
     aiAgentModel: AiAgentModel;
     aiAgentSkillModel: AiAgentSkillModel;
     aiAgentSkillService: AiAgentSkillService;
@@ -218,6 +333,8 @@ type Dependencies = {
 };
 
 export class AiAgentCoderService extends BaseService {
+    private readonly principalModels: AsCodePrincipalModels;
+
     private readonly aiAgentModel: AiAgentModel;
 
     private readonly aiAgentSkillModel: AiAgentSkillModel;
@@ -239,6 +356,8 @@ export class AiAgentCoderService extends BaseService {
     private readonly aiOrganizationSettingsService: AiOrganizationSettingsService;
 
     constructor({
+        groupsModel,
+        organizationMemberProfileModel,
         aiAgentModel,
         aiAgentSkillModel,
         aiAgentSkillService,
@@ -251,6 +370,7 @@ export class AiAgentCoderService extends BaseService {
         aiOrganizationSettingsService,
     }: Dependencies) {
         super({ serviceName: 'AiAgentCoderService' });
+        this.principalModels = { groupsModel, organizationMemberProfileModel };
         this.aiAgentModel = aiAgentModel;
         this.aiAgentSkillModel = aiAgentSkillModel;
         this.aiAgentSkillService = aiAgentSkillService;
@@ -409,9 +529,14 @@ export class AiAgentCoderService extends BaseService {
             ),
         );
 
+        const audiences = await exportAudiences(
+            this.principalModels,
+            organizationUuid,
+            page.page,
+        );
         return {
-            agents: page.page.map((agent) =>
-                toAgentAsCode(
+            agents: page.page.map((agent, index) => ({
+                ...toAgentAsCode(
                     agent,
                     evaluationsByAgentUuid.get(agent.uuid) ?? [],
                     skillsEnabled
@@ -419,7 +544,8 @@ export class AiAgentCoderService extends BaseService {
                         : null,
                     knowledgeDocumentsByAgentUuid.get(agent.uuid) ?? [],
                 ),
-            ),
+                access: audiences[index],
+            })),
             missingIds,
             total: page.total,
             offset: page.offset,
@@ -647,9 +773,17 @@ export class AiAgentCoderService extends BaseService {
                     `Invalid content type for AI agent '${agent.slug}'`,
                 );
             }
-            if (agent.version !== AGENT_AS_CODE_VERSION) {
+            if (
+                agent.version !== 1 &&
+                agent.version !== AGENT_AS_CODE_VERSION
+            ) {
                 throw new ParameterError(
                     `Unsupported AI agent as-code version ${agent.version}`,
+                );
+            }
+            if (agent.version === 1 && agent.access !== undefined) {
+                throw new ParameterError(
+                    `AI agent '${agent.slug}': access requires version 2`,
                 );
             }
             if (!AGENT_SLUG_PATTERN.test(agent.slug)) {
@@ -859,6 +993,28 @@ export class AiAgentCoderService extends BaseService {
 
         const upsertOne = async (agent: AgentAsCode): Promise<void> => {
             const existing = existingBySlug.get(agent.slug);
+            let audience:
+                | Awaited<ReturnType<typeof resolveAudience>>
+                | undefined;
+            try {
+                if (agent.access !== undefined) {
+                    audience = await resolveAudience(
+                        this.principalModels,
+                        organizationUuid,
+                        agent.access,
+                    );
+                }
+            } catch (error) {
+                if (!(error instanceof ParameterError)) throw error;
+                changes.failed = [
+                    ...(changes.failed ?? []),
+                    {
+                        slug: agent.slug,
+                        message: `AI agent '${agent.slug}': ${error.message}`,
+                    },
+                ];
+                return;
+            }
             let agentUuid: string;
             let agentChanged = false;
             const declaredSkills =
@@ -884,7 +1040,11 @@ export class AiAgentCoderService extends BaseService {
                 const retentionDeclared =
                     retentionEnabled &&
                     agent.threadRetentionHours !== undefined;
+                const audienceChanged =
+                    audience !== undefined &&
+                    !isEqual(audience, storedAudience(existing));
                 const isUnchanged =
+                    !audienceChanged &&
                     !force &&
                     isEqual(
                         getComparableAgent(
@@ -932,6 +1092,7 @@ export class AiAgentCoderService extends BaseService {
                         organizationUuid,
                         projectUuid,
                         version: agent.agentVersion,
+                        ...(audienceChanged ? audience : {}),
                         name: agent.name,
                         description: agent.description,
                         ...(imageUrlChanged
@@ -986,11 +1147,11 @@ export class AiAgentCoderService extends BaseService {
                             : null,
                     modelConfig: agent.modelConfig,
                     integrations: [],
-                    groupAccess: [],
-                    userAccess: [],
+                    groupAccess: audience?.groupAccess ?? [],
+                    userAccess: audience?.userAccess ?? [],
                     spaceAccess: [],
                     mcpServerUuids: [],
-                    adminOnly: false,
+                    adminOnly: audience?.adminOnly ?? false,
                     version: agent.agentVersion,
                 });
                 agentUuid = createdAgent.uuid;

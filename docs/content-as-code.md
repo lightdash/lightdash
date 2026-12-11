@@ -225,6 +225,30 @@ Organization themes use the organization-design package endpoints instead of a
 `/code/{resource}` endpoint because their portable representation is an
 uncompressed tar archive rather than one JSON document.
 
+## AI agent access
+
+Agent YAML version 2 includes `access`, the **Who can use the agent** setting.
+Use `mode: everyone` for project-wide access, `mode: admins` for admins and
+developers with permission to manage agents, or `mode: specific` to grant
+access to selected users and groups. For example:
+
+```yaml
+version: 2
+access:
+    mode: specific
+    users: [analyst@example.com]
+    groups: [Finance]
+```
+
+Users are identified by their primary email, groups by their exact name in the
+destination organization. For specific access, supply at least one user or group.
+The upload fails for that agent if any reference is missing or ambiguous.
+People with permission to manage agents retain their access in all three modes.
+
+Use a CLI and server that support version 2 when transferring access. Omitting
+`access` preserves an existing agent's audience and uses project-wide access
+on creation, including for version 1 files.
+
 ## AI agent knowledge documents
 
 An agent's knowledge documents travel with the agent. The YAML lists them

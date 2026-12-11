@@ -5,6 +5,7 @@ describeContentAsCodeSchemaContract({
     modelSchema: 'AiAgent',
     documentSchema: 'AgentAsCode',
     skippedModelFields: [
+        // Encoded as portable users and groups in the YAML access block.
         'adminOnly',
         'createdAt',
         'groupAccess',
@@ -19,12 +20,12 @@ describeContentAsCodeSchemaContract({
         'providerCredentialUuid',
         'spaceAccess',
         'userAccess',
-        // Names and emails resolved from `userAccess`; read-only and, like the
-        // access lists, specific to this organization's users.
+        // Display metadata for userAccess.
         'userAccessDetails',
         'uuid',
     ],
     documentOnlyFields: [
+        'access',
         'agentVersion',
         'contentType',
         'downloadedAt',

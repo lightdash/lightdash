@@ -824,6 +824,9 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 }),
             aiAgentCoderService: ({ models, repository, context }) =>
                 new AiAgentCoderService({
+                    groupsModel: models.getGroupsModel(),
+                    organizationMemberProfileModel:
+                        models.getOrganizationMemberProfileModel(),
                     lightdashConfig: context.lightdashConfig,
                     aiAgentModel: models.getAiAgentModel(),
                     aiAgentSkillService:

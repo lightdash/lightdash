@@ -261,6 +261,7 @@ import {
     getParameterControlsWithIds,
     getParameterControlsWithSlugs,
 } from './parameterControlSlugs';
+import { resolveAsCodeAccessPrincipals } from './resolveAsCodeAccessPrincipals';
 import {
     getDashboardScheduledDeliveryFiltersWithTileSlugs,
     getDashboardScheduledDeliveryFiltersWithTileUuids,
@@ -1254,73 +1255,6 @@ export class CoderService extends BaseService {
         }
     }
 
-    /**
-     * Resolve portable as-code principals (organization email / group name) to
-     * concrete uuids, rejecting anything that is missing or ambiguous. Shared
-     * by space access blocks and resource direct-access blocks — the identity
-     * rules are the same, only the error prefix differs.
-     */
-    private async resolveAsCodeAccessPrincipals(
-        organizationUuid: string,
-        access: {
-            users: { email: string; role: SpaceMemberRole }[];
-            groups: { name: string; role: SpaceMemberRole }[];
-        },
-        errorPrefix: string = '',
-    ): Promise<{
-        users: { userUuid: string; role: SpaceMemberRole }[];
-        groups: { groupUuid: string; role: SpaceMemberRole }[];
-    }> {
-        const members =
-            await this.organizationMemberProfileModel.findOrganizationMembersByEmails(
-                organizationUuid,
-                access.users.map(({ email }) => email),
-            );
-        const membersByEmail = members.reduce<Map<string, typeof members>>(
-            (map, member) => {
-                const email = member.email.toLowerCase();
-                map.set(email, [...(map.get(email) ?? []), member]);
-                return map;
-            },
-            new Map(),
-        );
-        const resolvedUsers = access.users.map(({ email, role }) => {
-            const matches = membersByEmail.get(email.toLowerCase()) ?? [];
-            if (matches.length === 0) {
-                throw new ParameterError(
-                    `${errorPrefix}User ${email} is not a member of this organization`,
-                );
-            }
-            if (matches.length > 1) {
-                throw new ParameterError(
-                    `${errorPrefix}User email ${email} is ambiguous in this organization`,
-                );
-            }
-            return { userUuid: matches[0].userUuid, role };
-        });
-
-        const resolvedGroups = await Promise.all(
-            access.groups.map(async ({ name, role }) => {
-                const matches = (
-                    await this.groupsModel.find({ organizationUuid, name })
-                ).data;
-                if (matches.length === 0) {
-                    throw new ParameterError(
-                        `${errorPrefix}Group ${name} does not exist in this organization`,
-                    );
-                }
-                if (matches.length > 1) {
-                    throw new ParameterError(
-                        `${errorPrefix}Group name ${name} is ambiguous in this organization`,
-                    );
-                }
-                return { groupUuid: matches[0].uuid, role };
-            }),
-        );
-
-        return { users: resolvedUsers, groups: resolvedGroups };
-    }
-
     private async hasNonPortableDirectSpaceAccess(
         organizationUuid: string,
         access: RawSpaceDirectAccess,
@@ -1587,7 +1521,8 @@ export class CoderService extends BaseService {
             );
         }
 
-        const resolved = await this.resolveAsCodeAccessPrincipals(
+        const resolved = await resolveAsCodeAccessPrincipals(
+            this,
             organizationUuid,
             { users: normalizedUsers, groups: access.groups },
             `${contentLabel} access: `,
@@ -1882,7 +1817,8 @@ export class CoderService extends BaseService {
                 : [];
 
         if (desiredSpace.access) {
-            await this.resolveAsCodeAccessPrincipals(
+            await resolveAsCodeAccessPrincipals(
+                this,
                 project.organizationUuid,
                 desiredSpace.access,
             );

@@ -1514,7 +1514,8 @@ const isExternalConnectionsUnavailableError = (error: unknown): boolean =>
 
 const isAiAgentsUnavailableError = (error: unknown): boolean =>
     error instanceof LightdashError &&
-    [403, 404, 422].includes(error.statusCode);
+    ([403, 404].includes(error.statusCode) ||
+        (error.statusCode === 422 && error.name !== 'ValidateError'));
 
 /** A model name safe to use as a file name: models are named like explores. */
 const LIVE_SOURCE_MODEL_NAME = /^[A-Za-z0-9_-]+$/;

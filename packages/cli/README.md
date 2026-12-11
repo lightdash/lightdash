@@ -126,7 +126,8 @@ and evaluation suites. Evaluation suites are upserted by title; suites omitted
 from YAML remain unchanged, and evaluation run history is never downloaded.
 The YAML `version` identifies the as-code schema, while `agentVersion` preserves
 the AI agent runtime version.
-Access lists, Slack integrations, MCP servers, documents, conversations, and
+Agent YAML version 2 also supports [who can use the agent](../../docs/content-as-code.md#ai-agent-access).
+Slack integrations, MCP servers, conversations, and
 other runtime state stay managed in the target environment.
 
 ## Data apps as code

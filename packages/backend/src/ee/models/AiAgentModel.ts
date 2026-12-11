@@ -165,6 +165,7 @@ import {
     ExternalSourcesTableName,
     ExternalSourceTablesTableName,
 } from '../../database/entities/externalSources';
+import { GroupTableName } from '../../database/entities/groups';
 import { OrganizationDesignsTableName } from '../../database/entities/organizationDesigns';
 import { OrganizationMembershipsTableName } from '../../database/entities/organizationMemberships';
 import { OrganizationTableName } from '../../database/entities/organizations';
@@ -1160,7 +1161,12 @@ export class AiAgentModel {
                 | 'threadRetentionHours'
                 | 'modelConfig'
                 | 'updatedAt'
-            > & { uuid: string }
+            > & {
+                uuid: string;
+                adminOnly: boolean;
+                userEmailsByUuid: Record<string, string | null>;
+                groupNamesByUuid: Record<string, string | null>;
+            }
         >
     > {
         const latestInstruction = this.database
@@ -1175,6 +1181,30 @@ export class AiAgentModel {
 
         const query = this.database
             .with('latest_instruction', latestInstruction)
+            .with(
+                'member_emails',
+                this.userAccessDetailsQuery().where(
+                    `${UserTableName}.is_internal`,
+                    false,
+                ),
+            )
+            .with(
+                'org_groups',
+                this.database(GroupTableName)
+                    .join(
+                        OrganizationTableName,
+                        `${GroupTableName}.organization_id`,
+                        `${OrganizationTableName}.organization_id`,
+                    )
+                    .where(
+                        `${OrganizationTableName}.organization_uuid`,
+                        organizationUuid,
+                    )
+                    .select(
+                        `${GroupTableName}.group_uuid`,
+                        `${GroupTableName}.name`,
+                    ),
+            )
             .from(AiAgentTableName)
             .select({
                 uuid: `${AiAgentTableName}.ai_agent_uuid`,
@@ -1194,6 +1224,20 @@ export class AiAgentModel {
                 threadRetentionHours: `${AiAgentTableName}.thread_retention_hours`,
                 modelConfig: `${AiAgentTableName}.model_config`,
                 updatedAt: `${AiAgentTableName}.updated_at`,
+                adminOnly: `${AiAgentTableName}.admin_only`,
+                // Keep unresolved assignments as null so a download cannot drop a restriction.
+                userEmailsByUuid: this.database.raw(`
+                    COALESCE((SELECT jsonb_object_agg(a.user_uuid, m.email)
+                        FROM ${AiAgentUserAccessTableName} a
+                        LEFT JOIN member_emails m USING (ai_agent_uuid, user_uuid)
+                        WHERE a.ai_agent_uuid = ${AiAgentTableName}.ai_agent_uuid), '{}'::jsonb)
+                `),
+                groupNamesByUuid: this.database.raw(`
+                    COALESCE((SELECT jsonb_object_agg(a.group_uuid, g.name)
+                        FROM ${AiAgentGroupAccessTableName} a
+                        LEFT JOIN org_groups g USING (group_uuid)
+                        WHERE a.ai_agent_uuid = ${AiAgentTableName}.ai_agent_uuid), '{}'::jsonb)
+                `),
                 instruction: this.database.raw(`
                     (SELECT instruction FROM latest_instruction
                      WHERE ai_agent_uuid = ${AiAgentTableName}.ai_agent_uuid AND rn = 1)

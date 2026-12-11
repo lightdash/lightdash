@@ -2315,6 +2315,20 @@ describe('upsertAiAgents', () => {
         );
     });
 
+    it('reports an invalid audience on an implicit agent upload', async () => {
+        vi.mocked(lightdashApi).mockRejectedValueOnce(
+            new LightdashError({
+                statusCode: 422,
+                name: 'ValidateError',
+                message: 'Invalid access mode',
+                data: {},
+            }),
+        );
+        await expect(
+            upsertAiAgents('project-uuid', [], {}, false, tmpDir, true),
+        ).rejects.toThrow('Invalid access mode');
+    });
+
     it('fails when unavailable AI agents were selected explicitly', async () => {
         vi.mocked(lightdashApi).mockRejectedValueOnce(unavailableError);
 

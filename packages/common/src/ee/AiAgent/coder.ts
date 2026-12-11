@@ -22,6 +22,11 @@ export type AgentAsCodeKnowledgeDocument = {
     content: string;
 };
 
+export type AgentAsCodeAccess =
+    | { mode: 'everyone' }
+    | { mode: 'admins' }
+    | { mode: 'specific'; users?: string[]; groups?: string[] };
+
 export type AgentAsCode = {
     contentType: ContentAsCodeType.AI_AGENT;
     version: number;
@@ -43,6 +48,8 @@ export type AgentAsCode = {
     // uploads warn and ignore it). Omitted = leave unchanged; null = clear.
     threadRetentionHours?: number | null;
     modelConfig: AiAgentModelConfig | null;
+    // Version 2. Omit to keep the audience managed in the target project.
+    access?: AgentAsCodeAccess;
     // Custom skill names bound to the agent. Omitted = leave bindings
     // unchanged; present = authoritative (bind these, unbind the rest).
     skills?: string[];

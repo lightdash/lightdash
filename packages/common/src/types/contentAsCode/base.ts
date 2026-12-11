@@ -81,7 +81,7 @@ export const CONTENT_AS_CODE_VERSIONS = {
     scheduled_delivery: 1,
     alert: 1,
     google_sheets_sync: 1,
-    ai_agent: 1,
+    ai_agent: 2,
     custom_role: 1,
     user: 1,
     group: 1,

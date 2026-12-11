@@ -209,6 +209,36 @@ describe('content-as-code resource files', () => {
         expect(duplicates.files).toEqual([]);
         expect(duplicates.failures[0].message).toContain('Duplicate');
     });
+    it('round-trips an audience through a version 2 YAML file', async () => {
+        const basePath = await fs.mkdtemp(
+            path.join(os.tmpdir(), 'lightdash-agent-access-'),
+        );
+        temporaryDirectories.push(basePath);
+        const document = {
+            ...agent('alpha'),
+            version: 2,
+            access: { mode: 'specific' as const, groups: ['Finance'] },
+        };
+        await writeCodeResourceDocuments({
+            definition: AI_AGENT_CODE_RESOURCE,
+            basePath,
+            documents: [document],
+            pruneOtherDocuments: true,
+        });
+        const result = await readCodeResourceFiles({
+            definition: AI_AGENT_CODE_RESOURCE,
+            basePath,
+        });
+        expect(result.failures).toEqual([]);
+        expect(result.files.map((file) => file.document)).toEqual([document]);
+        expect(() =>
+            AI_AGENT_CODE_RESOURCE.parse(
+                { ...document, version: 1 },
+                'alpha.yml',
+            ),
+        ).toThrow('requires version 2');
+    });
+
     it('preserves other documents when writing a filtered download', async () => {
         const basePath = await fs.mkdtemp(
             path.join(os.tmpdir(), 'lightdash-content-as-code-'),
