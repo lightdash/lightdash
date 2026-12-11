@@ -1108,7 +1108,7 @@ describe('ExplorerChartTypeGallery', () => {
             ]);
         });
 
-        it('keeps a selected chart visible when it is not suggested', async () => {
+        it('keeps a non-suggested selection in Other chart types and locks that section open', () => {
             visualizationConfig.current = {
                 chartType: ChartType.PIE,
                 chartConfig: {},
@@ -1125,30 +1125,92 @@ describe('ExplorerChartTypeGallery', () => {
                 }),
             ).toBeInTheDocument();
             expect(
+                within(other).getByRole('button', { name: 'Funnel chart' }),
+            ).toBeInTheDocument();
+            expect(
                 within(
                     screen.getByRole('group', {
                         name: 'Suggested chart types',
                     }),
                 ).queryByRole('button', { name: 'Pie chart' }),
             ).not.toBeInTheDocument();
+            expect(suggestedLabels()).toEqual([
+                'Horizontal bar chart',
+                'Bar chart',
+                'Treemap',
+                'Table',
+            ]);
+            expect(
+                screen.queryByRole('button', { name: 'Other chart types' }),
+            ).not.toBeInTheDocument();
+        });
 
-            await userEvent.click(
-                screen.getByRole('button', { name: 'Other chart types' }),
+        it('locks Other chart types open when the selection leaves Suggested, then allows collapse again', async () => {
+            const view = renderWithProviders(
+                <ExplorerChartTypeGallery
+                    {...selectedTypeProps}
+                    onConfigure={vi.fn()}
+                />,
+                licensedAppMocks,
+            );
+            const toggle = screen.getByRole('button', {
+                name: 'Other chart types',
+            });
+            expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+            visualizationConfig.current = {
+                chartType: ChartType.PIE,
+                chartConfig: {},
+            };
+            view.rerender(
+                <ExplorerChartTypeGallery
+                    {...selectedTypeProps}
+                    onConfigure={vi.fn()}
+                />,
             );
 
             expect(
-                screen.queryByRole('group', { name: 'Other chart types' }),
+                within(
+                    screen.getByRole('group', { name: 'Other chart types' }),
+                ).getByRole('button', { name: 'Pie chart', pressed: true }),
+            ).toBeInTheDocument();
+            expect(
+                within(
+                    screen.getByRole('group', {
+                        name: 'Suggested chart types',
+                    }),
+                ).queryByRole('button', { name: 'Pie chart' }),
             ).not.toBeInTheDocument();
             expect(
-                screen.queryByRole('button', { name: 'Funnel chart' }),
+                screen.queryByRole('button', { name: 'Other chart types' }),
+            ).not.toBeInTheDocument();
+
+            visualizationConfig.current = {
+                chartType: ChartType.TABLE,
+                chartConfig: {},
+            };
+            view.rerender(
+                <ExplorerChartTypeGallery
+                    {...selectedTypeProps}
+                    onConfigure={vi.fn()}
+                />,
+            );
+
+            const reopen = screen.getByRole('button', {
+                name: 'Other chart types',
+            });
+            expect(reopen).toHaveAttribute('aria-expanded', 'true');
+            await userEvent.click(reopen);
+            expect(
+                screen.queryByRole('group', { name: 'Other chart types' }),
             ).not.toBeInTheDocument();
             expect(
                 within(
                     screen.getByRole('group', {
                         name: 'Suggested chart types',
                     }),
-                ).getByRole('button', { name: 'Pie chart', pressed: true }),
-            ).toBeInTheDocument();
+                ).queryByRole('button', { name: 'Pie chart' }),
+            ).not.toBeInTheDocument();
         });
 
         it('still finds every chart from search', async () => {

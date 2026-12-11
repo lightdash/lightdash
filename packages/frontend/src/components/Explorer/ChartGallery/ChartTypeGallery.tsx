@@ -332,7 +332,8 @@ type GalleryProps = {
     /**
      * Keys, in rank order, for the Suggested section. Null shows every item
      * in one grid. Other items stay behind the Other chart types heading
-     * until `restRevealed`.
+     * until `restRevealed`. A selected chart that is not in this list keeps
+     * that section open and hides the collapse toggle.
      */
     suggestedKeys?: readonly string[] | null;
     restRevealed?: boolean;
@@ -369,18 +370,12 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
     const restItems = suggesting
         ? items.filter((item) => !suggestedKeySet.has(item.key))
         : items;
-    const collapseRest = suggesting && !restRevealed && restItems.length > 0;
-    // The current chart stays on screen when the other types are collapsed,
-    // so its selection and Configure action do not disappear.
-    const pinnedSelection = collapseRest
-        ? (restItems.find((item) => item.selected) ?? null)
-        : null;
-    const suggestedVisible =
-        suggestedItems === null
-            ? null
-            : pinnedSelection
-              ? [...suggestedItems, pinnedSelection]
-              : suggestedItems;
+    // Suggested is only the recommendation. A selected chart that is not in
+    // it stays in Other chart types, and that section cannot be collapsed.
+    const restLockedOpen =
+        suggesting && restItems.some((item) => item.selected);
+    const collapseRest =
+        suggesting && !restRevealed && !restLockedOpen && restItems.length > 0;
     const pendingFocusKeys = useRef<Set<string> | null>(null);
     const hasScrolledToSelection = useRef(false);
     const itemCount = items.length;
@@ -453,7 +448,7 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                     ) : null}
 
                     <Stack ref={gridRef} gap="sm">
-                        {suggesting && suggestedVisible !== null ? (
+                        {suggesting && suggestedItems !== null ? (
                             <Stack gap="xs">
                                 <Text fz="xs" fw={500} c="dimmed">
                                     Suggested
@@ -463,7 +458,7 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                                     role="group"
                                     aria-label="Suggested chart types"
                                 >
-                                    {suggestedVisible.map((item) => (
+                                    {suggestedItems.map((item) => (
                                         <GalleryCard
                                             key={item.key}
                                             item={item}
@@ -473,23 +468,29 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                             </Stack>
                         ) : null}
                         {suggesting && restItems.length > 0 ? (
-                            <UnstyledButton
-                                className={classes.sectionToggle}
-                                aria-expanded={restRevealed}
-                                onClick={() => onToggleRest?.()}
-                            >
+                            restLockedOpen ? (
                                 <Text fz="xs" fw={500} c="dimmed">
                                     Other chart types
                                 </Text>
-                                <MantineIcon
-                                    icon={
-                                        restRevealed
-                                            ? IconChevronUp
-                                            : IconChevronDown
-                                    }
-                                    color="dimmed"
-                                />
-                            </UnstyledButton>
+                            ) : (
+                                <UnstyledButton
+                                    className={classes.sectionToggle}
+                                    aria-expanded={restRevealed}
+                                    onClick={() => onToggleRest?.()}
+                                >
+                                    <Text fz="xs" fw={500} c="dimmed">
+                                        Other chart types
+                                    </Text>
+                                    <MantineIcon
+                                        icon={
+                                            restRevealed
+                                                ? IconChevronUp
+                                                : IconChevronDown
+                                        }
+                                        color="dimmed"
+                                    />
+                                </UnstyledButton>
+                            )
                         ) : null}
                         {collapseRest ? null : (
                             <Stack gap="xs">
@@ -813,8 +814,8 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
         suggestedKeys !== null &&
         selectedKey !== null &&
         !suggestedKeys.includes(selectedKey);
-    // A chart picked from the full list sits outside Suggested. Open the
-    // other types so that card is visible. A later collapse is kept.
+    // A chart outside Suggested keeps Other chart types open. Collapsing
+    // comes back once the selection is one of the suggestions again.
     useEffect(() => {
         if (selectedOutside) setRestRevealed(true);
     }, [selectedKey, selectedOutside]);
@@ -857,7 +858,10 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
                     }
                     suggestedKeys={suggestedKeys}
                     restRevealed={restRevealed}
-                    onToggleRest={() => setRestRevealed((open) => !open)}
+                    onToggleRest={() => {
+                        if (selectedOutside) return;
+                        setRestRevealed((open) => !open);
+                    }}
                 />
                 {chartTypesEnabled &&
                 selectedProjectUuid !== null &&
