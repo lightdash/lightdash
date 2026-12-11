@@ -249,7 +249,14 @@ export const EE_SCHEDULER_TASKS = {
 
 export type SchedulerPauseNotice = {
     schedulerUuid: string;
-    event: { type: 'deliveryPaused'; notificationId: string; reason: string };
+    event: {
+        type: 'deliveryPaused';
+        notificationId: string;
+        reason: string;
+        // Optional: jobs queued by an older release carry neither.
+        recipientUserUuid?: string | null;
+        inAppMessage?: string;
+    };
 };
 
 export type SheetsFailureNotice = {

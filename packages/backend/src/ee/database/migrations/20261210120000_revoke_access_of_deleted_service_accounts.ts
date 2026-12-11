@@ -12,11 +12,12 @@ const USER_UUID_TABLES = [
     'saved_chart_user_access',
     'saved_sql_user_access',
     'app_user_access',
+    'document_user_access',
     'ai_agent_user_access',
 ];
 
 const SCHEDULER_DISABLED_REASON =
-    'The service account that created this scheduled delivery was deleted.';
+    'The service account that owned this delivery was deleted.';
 
 // Service accounts are the only creator of internal users.
 const DELETED_SERVICE_ACCOUNT_USERS = `
@@ -46,14 +47,23 @@ export async function up(knex: Knex): Promise<void> {
             automatically_disabled_reason: SCHEDULER_DISABLED_REASON,
             updated_at: new Date(),
         });
-    await Promise.all([
-        ...USER_ID_TABLES.map((table) =>
-            knex(table).whereIn('user_id', userIds).delete(),
-        ),
-        ...USER_UUID_TABLES.map((table) =>
-            knex(table).whereIn('user_uuid', userUuids).delete(),
-        ),
-    ]);
+    const deleteRows =
+        (column: string, values: (string | number)[]) =>
+        async (previous: Promise<void>, table: string) => {
+            await previous;
+            await knex(table).whereIn(column, values).delete();
+        };
+    await USER_ID_TABLES.reduce(
+        deleteRows('user_id', userIds),
+        Promise.resolve(),
+    );
+    await USER_UUID_TABLES.reduce(
+        deleteRows('user_uuid', userUuids),
+        Promise.resolve(),
+    );
+    console.log(
+        `Revoked access of ${rows.length} deleted service accounts and paused their deliveries`,
+    );
 }
 
 export async function down(): Promise<void> {

@@ -1407,6 +1407,56 @@ export class SchedulerModel {
         return SheetsFailureAction.PAUSE_SYNC;
     }
 
+    static async pauseSchedulersCreatedBy(
+        trx: Knex.Transaction,
+        {
+            createdByUserUuid,
+            reason,
+            notifyUserUuid,
+        }: {
+            createdByUserUuid: string;
+            reason: string;
+            notifyUserUuid: string | null;
+        },
+    ): Promise<void> {
+        const paused = await trx(SchedulerTableName)
+            .where({ created_by: createdByUserUuid, enabled: true })
+            .whereNull('deleted_at')
+            .update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            })
+            .returning('scheduler_uuid');
+        await SchedulerModel.removeQueuedOwnerRuns(
+            trx,
+            paused.map((scheduler) => scheduler.scheduler_uuid),
+        );
+        await paused.reduce<Promise<void>>(
+            async (previous, { scheduler_uuid: schedulerUuid }) => {
+                await previous;
+                const notice: SchedulerPauseNotice = {
+                    schedulerUuid,
+                    event: {
+                        type: 'deliveryPaused',
+                        notificationId: randomUUID(),
+                        reason,
+                        recipientUserUuid: notifyUserUuid,
+                        inAppMessage: reason,
+                    },
+                };
+                await trx.raw(
+                    'SELECT graphile_worker.add_job(?, ?::json, max_attempts => 6)',
+                    [
+                        SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP,
+                        JSON.stringify(notice),
+                    ],
+                );
+            },
+            Promise.resolve(),
+        );
+    }
+
     async pauseDeliveryWithoutTargets(
         schedulerUuid: string,
         occurrenceTime: Date,

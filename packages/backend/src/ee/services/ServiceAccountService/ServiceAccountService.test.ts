@@ -269,6 +269,7 @@ describe('ServiceAccountService.create with projectAccess', () => {
             expect(mocks.serviceAccountModel.create).toHaveBeenCalledTimes(1);
             expect(mocks.serviceAccountModel.delete).toHaveBeenCalledWith(
                 'sa-new',
+                'admin-user',
             );
             // No analytics event for failed creates.
             expect(mocks.analytics.track).not.toHaveBeenCalled();
@@ -310,6 +311,7 @@ describe('ServiceAccountService.create with projectAccess', () => {
 
             expect(mocks.serviceAccountModel.delete).toHaveBeenCalledWith(
                 'sa-orphan',
+                'admin-user',
             );
             expect(loggerError).toHaveBeenCalledWith(
                 expect.stringMatching(/orphan/i),

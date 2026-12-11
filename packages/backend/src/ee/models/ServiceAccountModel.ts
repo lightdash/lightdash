@@ -16,15 +16,16 @@ import { Knex } from 'knex';
 import { LightdashConfig } from '../../config/parseConfig';
 import { AppUserAccessTableName } from '../../database/entities/appAccess';
 import { DashboardUserAccessTableName } from '../../database/entities/dashboardAccess';
+import { DocumentUserAccessTableName } from '../../database/entities/documentAccess';
 import { OrganizationMembershipCustomRolesTableName } from '../../database/entities/organizationMembershipCustomRoles';
 import { OrganizationMembershipsTableName } from '../../database/entities/organizationMemberships';
 import { ProjectMembershipsTableName } from '../../database/entities/projectMemberships';
 import { RolesTableName } from '../../database/entities/roles';
 import { SavedChartUserAccessTableName } from '../../database/entities/savedChartAccess';
 import { SavedSqlUserAccessTableName } from '../../database/entities/savedSqlAccess';
-import { SchedulerTableName } from '../../database/entities/scheduler';
 import { SpaceUserAccessTableName } from '../../database/entities/spaces';
 import { DbUser, UserTableName } from '../../database/entities/users';
+import { SchedulerModel } from '../../models/SchedulerModel';
 import { hash } from '../../utils/hash';
 import {
     findByTokenHashWithKeyring,
@@ -43,11 +44,12 @@ const USER_GRANT_TABLES = [
     SavedChartUserAccessTableName,
     SavedSqlUserAccessTableName,
     AppUserAccessTableName,
+    DocumentUserAccessTableName,
     AiAgentUserAccessTableName,
 ] as const;
 
 const DELETED_SERVICE_ACCOUNT_SCHEDULER_REASON =
-    'The service account that created this scheduled delivery was deleted.';
+    'The service account that owned this delivery was deleted.';
 
 type DbServiceAccountWithRole = DbServiceAccounts & {
     role_uuid: string | null;
@@ -460,7 +462,10 @@ export class ServiceAccountModel {
     // The backing user row is kept so `created_by_user_uuid` references on
     // content keep resolving; its memberships and grants go, or the deleted
     // account would still show up in access lists.
-    async delete(serviceAccountUuid: string): Promise<void> {
+    async delete(
+        serviceAccountUuid: string,
+        deletedByUserUuid: string | null,
+    ): Promise<void> {
         await this.database.transaction(async (trx) => {
             const [deleted] = await trx(ServiceAccountsTableName)
                 .delete()
@@ -489,21 +494,19 @@ export class ServiceAccountModel {
             await trx(ProjectMembershipsTableName)
                 .where('user_id', backingUser.user_id)
                 .delete();
-            await Promise.all(
-                USER_GRANT_TABLES.map((table) =>
-                    trx(table).where('user_uuid', userUuid).delete(),
-                ),
+            await USER_GRANT_TABLES.reduce<Promise<void>>(
+                async (previous, table) => {
+                    await previous;
+                    await trx(table).where('user_uuid', userUuid).delete();
+                },
+                Promise.resolve(),
             );
-            // Without access its scheduled deliveries could only fail.
-            await trx(SchedulerTableName)
-                .where('created_by', userUuid)
-                .andWhere('enabled', true)
-                .update({
-                    enabled: false,
-                    automatically_disabled_reason:
-                        DELETED_SERVICE_ACCOUNT_SCHEDULER_REASON,
-                    updated_at: new Date(),
-                });
+            // Without access its deliveries could only fail.
+            await SchedulerModel.pauseSchedulersCreatedBy(trx, {
+                createdByUserUuid: userUuid,
+                reason: DELETED_SERVICE_ACCOUNT_SCHEDULER_REASON,
+                notifyUserUuid: deletedByUserUuid,
+            });
         });
     }
 
