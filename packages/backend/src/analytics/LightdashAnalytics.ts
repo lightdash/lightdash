@@ -1408,6 +1408,8 @@ export type CreateSavedChartVersionEvent = BaseTrack & {
         periodOverPeriodMetricsCount: number;
         pivotCount: number;
         chartType: ChartType;
+        /** Bar, line, area and the other kinds inside a cartesian chart. Omitted when the config has no series type. */
+        chartKind?: ChartKind;
         /** Explorer saves only. Omitted when another caller saved the chart. */
         chartTypeSource?: ChartTypeSource;
         /** User chart-type picks in the Explorer session. Omitted elsewhere. */

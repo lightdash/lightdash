@@ -29,6 +29,7 @@ import {
     ForbiddenError,
     generateSlug,
     getAllReferences,
+    getChartKind,
     getDimensionMapFromTables,
     getItemId,
     getMissingAdditionalMetricReferences,
@@ -458,6 +459,10 @@ export class SavedChartService
             savedChart.chartConfig.type === ChartType.TABLE
                 ? savedChart.chartConfig.config
                 : undefined;
+        const chartKind = getChartKind(
+            savedChart.chartConfig.type,
+            savedChart.chartConfig.config,
+        );
 
         return {
             ...grantAudit,
@@ -477,6 +482,7 @@ export class SavedChartService
             ).length,
             pivotCount: (savedChart.pivotConfig?.columns || []).length,
             chartType: savedChart.chartConfig.type,
+            ...(chartKind !== undefined ? { chartKind } : {}),
             ...(chartTypeSource !== undefined ? { chartTypeSource } : {}),
             ...(chartTypeChangeCount !== undefined
                 ? { chartTypeChangeCount }

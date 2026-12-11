@@ -1,6 +1,7 @@
 import {
     buildPopAdditionalMetric,
     CartesianSeriesType,
+    ChartKind,
     ChartType,
     CustomDimensionType,
     DimensionType,
@@ -246,6 +247,7 @@ describe('SavedChartService.getCreateEventProperties cartesian date x-axis', () 
         );
 
         expect(properties.cartesian).toBeUndefined();
+        expect(properties.chartKind).toBe(ChartKind.TABLE);
     });
 
     it('records the explorer chart type source and switch count, and omits them otherwise', () => {
@@ -259,6 +261,7 @@ describe('SavedChartService.getCreateEventProperties cartesian date x-axis', () 
         );
         expect(withSource.chartTypeSource).toBe('recommended');
         expect(withSource.chartTypeChangeCount).toBe(2);
+        expect(withSource.chartKind).toBe(ChartKind.LINE);
         const withoutSource = SavedChartService.getCreateEventProperties(
             chart,
             grantAudit,
