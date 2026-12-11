@@ -20,6 +20,8 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import {
     IconArrowRight,
+    IconChevronDown,
+    IconChevronUp,
     IconDots,
     IconFilePencil,
     IconGitFork,
@@ -329,12 +331,12 @@ type GalleryProps = {
     onBrowseLibrary: (() => void) | null;
     /**
      * Keys, in rank order, for the Suggested section. Null shows every item
-     * in one grid. Other items stay behind the reveal tile until
+     * in one grid. Other items stay behind the row below Suggested until
      * `restRevealed`.
      */
     suggestedKeys?: readonly string[] | null;
     restRevealed?: boolean;
-    onRevealRest?: () => void;
+    onToggleRest?: () => void;
 };
 
 export const ChartTypeGallery: FC<GalleryProps> = ({
@@ -352,7 +354,7 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
     onBrowseLibrary,
     suggestedKeys = null,
     restRevealed = false,
-    onRevealRest,
+    onToggleRest,
 }) => {
     const gridRef = useRef<HTMLDivElement | null>(null);
     const suggestedItems =
@@ -368,6 +370,17 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
         ? items.filter((item) => !suggestedKeySet.has(item.key))
         : items;
     const collapseRest = suggesting && !restRevealed && restItems.length > 0;
+    // The current chart stays on screen when the other types are collapsed,
+    // so its selection and Configure action do not disappear.
+    const pinnedSelection = collapseRest
+        ? (restItems.find((item) => item.selected) ?? null)
+        : null;
+    const suggestedVisible =
+        suggestedItems === null
+            ? null
+            : pinnedSelection
+              ? [...suggestedItems, pinnedSelection]
+              : suggestedItems;
     const pendingFocusKeys = useRef<Set<string> | null>(null);
     const hasScrolledToSelection = useRef(false);
     const itemCount = items.length;
@@ -440,7 +453,7 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                     ) : null}
 
                     <Stack ref={gridRef} gap="sm">
-                        {suggesting && suggestedItems !== null ? (
+                        {suggesting && suggestedVisible !== null ? (
                             <Stack gap="xs">
                                 <Text fz="xs" fw={500} c="dimmed">
                                     Suggested
@@ -450,20 +463,120 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                                     role="group"
                                     aria-label="Suggested chart types"
                                 >
-                                    {suggestedItems.map((item) => (
+                                    {suggestedVisible.map((item) => (
                                         <GalleryCard
                                             key={item.key}
                                             item={item}
                                         />
                                     ))}
-                                    {collapseRest ? (
+                                </Box>
+                            </Stack>
+                        ) : null}
+                        {suggesting && restItems.length > 0 ? (
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                className={classes.revealRow}
+                                aria-expanded={restRevealed}
+                                rightSection={
+                                    <MantineIcon
+                                        icon={
+                                            restRevealed
+                                                ? IconChevronUp
+                                                : IconChevronDown
+                                        }
+                                        color="dimmed"
+                                    />
+                                }
+                                onClick={() => onToggleRest?.()}
+                            >
+                                {restRevealed
+                                    ? 'Show fewer chart types'
+                                    : 'More chart types'}
+                            </Button>
+                        ) : null}
+                        {collapseRest ? null : (
+                            <Stack gap="xs">
+                                {suggesting ? (
+                                    <Text fz="xs" fw={500} c="dimmed">
+                                        Other chart types
+                                    </Text>
+                                ) : null}
+                                <Box
+                                    className={classes.grid}
+                                    role="group"
+                                    aria-label={
+                                        suggesting
+                                            ? 'Other chart types'
+                                            : 'Chart types'
+                                    }
+                                >
+                                    {restItems.map((item) => (
+                                        <GalleryCard
+                                            key={item.key}
+                                            item={item}
+                                        />
+                                    ))}
+                                    {/* Stands in for the pages not fetched yet, so it keeps
+                            the card material; the count is the informative
+                            part. */}
+                                    {onLoadMore !== null ? (
                                         <UnstyledButton
                                             className={clsx(
                                                 classes.card,
                                                 classes.moreCard,
                                             )}
-                                            aria-label="More chart types"
-                                            onClick={() => onRevealRest?.()}
+                                            aria-label={
+                                                moreCount === null
+                                                    ? 'Load more chart types'
+                                                    : `Show ${moreCount} more chart types`
+                                            }
+                                            disabled={loadingMore}
+                                            onClick={() => {
+                                                pendingFocusKeys.current =
+                                                    new Set(
+                                                        items.map(
+                                                            ({ key }) => key,
+                                                        ),
+                                                    );
+                                                onLoadMore();
+                                            }}
+                                        >
+                                            <Box className={classes.cardIcon}>
+                                                {loadingMore ? (
+                                                    <Loader
+                                                        size="sm"
+                                                        color="ldGray.6"
+                                                    />
+                                                ) : (
+                                                    <MantineIcon
+                                                        className={classes.icon}
+                                                        icon={IconDots}
+                                                        size="xl"
+                                                        stroke={1.5}
+                                                        color="dimmed"
+                                                    />
+                                                )}
+                                            </Box>
+                                            <Text
+                                                className={classes.cardLabel}
+                                                fz="xs"
+                                                fw={500}
+                                                lh={1.2}
+                                            >
+                                                {moreCount === null
+                                                    ? 'Load more'
+                                                    : `+${moreCount} more`}
+                                            </Text>
+                                        </UnstyledButton>
+                                    ) : null}
+                                    {onBrowseLibrary !== null ? (
+                                        <UnstyledButton
+                                            className={clsx(
+                                                classes.card,
+                                                classes.moreCard,
+                                            )}
+                                            onClick={onBrowseLibrary}
                                         >
                                             <Box className={classes.cardIcon}>
                                                 <MantineIcon
@@ -486,94 +599,6 @@ export const ChartTypeGallery: FC<GalleryProps> = ({
                                     ) : null}
                                 </Box>
                             </Stack>
-                        ) : null}
-                        {collapseRest ? null : (
-                            <Box
-                                className={classes.grid}
-                                role="group"
-                                aria-label="Chart types"
-                            >
-                                {restItems.map((item) => (
-                                    <GalleryCard key={item.key} item={item} />
-                                ))}
-                                {/* Stands in for the pages not fetched yet, so it keeps
-                            the card material; the count is the informative
-                            part. */}
-                                {onLoadMore !== null ? (
-                                    <UnstyledButton
-                                        className={clsx(
-                                            classes.card,
-                                            classes.moreCard,
-                                        )}
-                                        aria-label={
-                                            moreCount === null
-                                                ? 'Load more chart types'
-                                                : `Show ${moreCount} more chart types`
-                                        }
-                                        disabled={loadingMore}
-                                        onClick={() => {
-                                            pendingFocusKeys.current = new Set(
-                                                items.map(({ key }) => key),
-                                            );
-                                            onLoadMore();
-                                        }}
-                                    >
-                                        <Box className={classes.cardIcon}>
-                                            {loadingMore ? (
-                                                <Loader
-                                                    size="sm"
-                                                    color="ldGray.6"
-                                                />
-                                            ) : (
-                                                <MantineIcon
-                                                    className={classes.icon}
-                                                    icon={IconDots}
-                                                    size="xl"
-                                                    stroke={1.5}
-                                                    color="dimmed"
-                                                />
-                                            )}
-                                        </Box>
-                                        <Text
-                                            className={classes.cardLabel}
-                                            fz="xs"
-                                            fw={500}
-                                            lh={1.2}
-                                        >
-                                            {moreCount === null
-                                                ? 'Load more'
-                                                : `+${moreCount} more`}
-                                        </Text>
-                                    </UnstyledButton>
-                                ) : null}
-                                {onBrowseLibrary !== null ? (
-                                    <UnstyledButton
-                                        className={clsx(
-                                            classes.card,
-                                            classes.moreCard,
-                                        )}
-                                        onClick={onBrowseLibrary}
-                                    >
-                                        <Box className={classes.cardIcon}>
-                                            <MantineIcon
-                                                className={classes.icon}
-                                                icon={IconPlus}
-                                                size="xl"
-                                                stroke={1.5}
-                                                color="dimmed"
-                                            />
-                                        </Box>
-                                        <Text
-                                            className={classes.cardLabel}
-                                            fz="xs"
-                                            fw={500}
-                                            lh={1.2}
-                                        >
-                                            More chart types
-                                        </Text>
-                                    </UnstyledButton>
-                                ) : null}
-                            </Box>
                         )}
                     </Stack>
 
@@ -792,11 +817,16 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
         !searching && recommendations.length > 0
             ? recommendations.map((recommendation) => recommendation.kind)
             : null;
-    const selectedIsHidden =
+    const selectedKey = items.find((item) => item.selected)?.key ?? null;
+    const selectedOutside =
         suggestedKeys !== null &&
-        items.some(
-            (item) => item.selected && !suggestedKeys.includes(item.key),
-        );
+        selectedKey !== null &&
+        !suggestedKeys.includes(selectedKey);
+    // A chart picked from the full list sits outside Suggested. Open the
+    // other types so that card is visible. A later collapse is kept.
+    useEffect(() => {
+        if (selectedOutside) setRestRevealed(true);
+    }, [selectedKey, selectedOutside]);
 
     // Server total for the current search, so the tile counts pages that are
     // not fetched yet.
@@ -835,8 +865,8 @@ const ExplorerChartTypeGallery: FC<ExplorerChartTypeGalleryProps> = ({
                             : null
                     }
                     suggestedKeys={suggestedKeys}
-                    restRevealed={restRevealed || selectedIsHidden}
-                    onRevealRest={() => setRestRevealed(true)}
+                    restRevealed={restRevealed}
+                    onToggleRest={() => setRestRevealed((open) => !open)}
                 />
                 {chartTypesEnabled &&
                 selectedProjectUuid !== null &&

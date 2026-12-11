@@ -1056,7 +1056,7 @@ describe('ExplorerChartTypeGallery', () => {
                 .filter((button) => button.hasAttribute('aria-pressed'))
                 .map((button) => button.textContent);
 
-        it('shows the ranked picks and hides the rest behind one tile', async () => {
+        it('shows the ranked picks and hides the rest behind one row', async () => {
             renderGallery();
 
             expect(suggestedLabels()).toEqual([
@@ -1065,6 +1065,13 @@ describe('ExplorerChartTypeGallery', () => {
                 'Treemap',
                 'Table',
             ]);
+            expect(
+                within(
+                    screen.getByRole('group', {
+                        name: 'Suggested chart types',
+                    }),
+                ).queryByRole('button', { name: 'More chart types' }),
+            ).not.toBeInTheDocument();
             expect(
                 screen.queryByRole('button', { name: 'Pie chart' }),
             ).not.toBeInTheDocument();
@@ -1077,6 +1084,9 @@ describe('ExplorerChartTypeGallery', () => {
             );
 
             expect(
+                screen.getByRole('group', { name: 'Other chart types' }),
+            ).toBeInTheDocument();
+            expect(
                 screen.getByRole('button', { name: 'Pie chart' }),
             ).toBeInTheDocument();
             expect(
@@ -1084,6 +1094,66 @@ describe('ExplorerChartTypeGallery', () => {
             ).toBeInTheDocument();
             expect(
                 screen.getByRole('button', { name: 'Funnel chart' }),
+            ).toBeInTheDocument();
+
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Show fewer chart types' }),
+            );
+
+            expect(
+                screen.queryByRole('group', { name: 'Other chart types' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Pie chart' }),
+            ).not.toBeInTheDocument();
+            expect(suggestedLabels()).toEqual([
+                'Horizontal bar chart',
+                'Bar chart',
+                'Treemap',
+                'Table',
+            ]);
+        });
+
+        it('keeps a selected chart visible when it is not suggested', async () => {
+            visualizationConfig.current = {
+                chartType: ChartType.PIE,
+                chartConfig: {},
+            };
+            renderGallery();
+
+            const other = screen.getByRole('group', {
+                name: 'Other chart types',
+            });
+            expect(
+                within(other).getByRole('button', {
+                    name: 'Pie chart',
+                    pressed: true,
+                }),
+            ).toBeInTheDocument();
+            expect(
+                within(
+                    screen.getByRole('group', {
+                        name: 'Suggested chart types',
+                    }),
+                ).queryByRole('button', { name: 'Pie chart' }),
+            ).not.toBeInTheDocument();
+
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Show fewer chart types' }),
+            );
+
+            expect(
+                screen.queryByRole('group', { name: 'Other chart types' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Funnel chart' }),
+            ).not.toBeInTheDocument();
+            expect(
+                within(
+                    screen.getByRole('group', {
+                        name: 'Suggested chart types',
+                    }),
+                ).getByRole('button', { name: 'Pie chart', pressed: true }),
             ).toBeInTheDocument();
         });
 
