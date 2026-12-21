@@ -5600,5 +5600,7 @@
 {"version":"3.554.0","previousVersion":"3.553.9","rollingUpdateSafe":false,"requiredStops":[],"minPreviousVersion":"2.497.1"},
 {"version":"3.555.0","previousVersion":"3.554.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
 {"version":"3.556.0","previousVersion":"3.555.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
-{"version":"3.556.1","previousVersion":"3.556.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"}
+{"version":"3.556.1","previousVersion":"3.556.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
+{"version":"3.556.2","previousVersion":"3.556.1","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
+{"version":"3.557.0","previousVersion":"3.556.2","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"}
 ]}
