@@ -94,7 +94,10 @@ export default defineConfig({
         emptyOutDir: false,
         target: 'es2020',
         minify: true,
-        sourcemap: true,
+        sourcemap:
+            process.env.GENERATE_SENTRY_SOURCEMAPS === 'true'
+                ? 'hidden'
+                : false,
 
         rolldownOptions: {
             output: {

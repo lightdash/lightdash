@@ -3,7 +3,7 @@ import type {
     DbtTargetPolicy,
     DbtTargetResult,
 } from '../../services/WarehouseClientFactory/CredentialResolver';
-import { envVar, envVarReference } from './helpers';
+import { SECRET_PLACEHOLDER } from './helpers';
 
 export const databricksTarget = (
     credentials: Extract<
@@ -26,12 +26,9 @@ export const databricksTarget = (
             // this supposed to be a `schema` but changing it will break for existing customers
             schema: credentials.database,
             host: credentials.serverHostName,
-            token: envVarReference('token'),
+            token: SECRET_PLACEHOLDER,
             http_path: credentials.httpPath,
         },
-        environment: {
-            [envVar('token')]:
-                credentials.personalAccessToken || credentials.token || '',
-        },
+        environment: {},
     };
 };

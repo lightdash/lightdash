@@ -342,6 +342,21 @@ describe('buildBigNumberModel', () => {
         expect(model.granularityFields).toEqual(['orders_order_date']);
     });
 
+    test('combines parameter and date zoom labels', () => {
+        const model = buildBigNumberModel({
+            resultsData: { rows },
+            itemsMap,
+            parameters: { metric: 'Units sold' },
+            chartConfig: {
+                ...chartConfig,
+                label: '${ld.parameters.metric} per ${orders_order_date.granularity}',
+                comparisonLabel: 'Previous ${ld.parameters.metric}',
+            },
+        });
+        expect(model.label).toBe('Units sold per month');
+        expect(model.comparison.label).toBe('Previous Units sold');
+    });
+
     test('hides the table name and resolves granularity in labels', () => {
         const model = buildBigNumberModel({
             resultsData: { rows },

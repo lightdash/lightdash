@@ -17,6 +17,7 @@ import { type SdkFilter } from '../../ee/features/embed/EmbedDashboard/types';
 import {
     convertSdkFilterToDashboardFilter,
     haveSdkFiltersChanged,
+    mergeSdkFilterValues,
     shouldDeferSdkFilters,
 } from '../../ee/features/embed/EmbedDashboard/utils';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
@@ -31,6 +32,7 @@ import {
     selectRawTemporaryFilters,
     selectSavedFilterOverrides,
     useDashboardDispatch,
+    useDashboardStore,
     useDashboardSelector,
     type TemporaryFilterLocks,
 } from '../../features/dashboard/store';
@@ -38,6 +40,7 @@ import useToaster from '../../hooks/toaster/useToaster';
 import { applyEmbedFilterInteractivity } from './embedFilterInteractivity';
 
 type Props = {
+    hasInitialFilters: boolean;
     dashboardIdentifier: string;
     /** Dashboard loaded through the query; embeds use `embedDashboard` */
     dashboard: Dashboard | undefined;
@@ -56,6 +59,7 @@ type Props = {
  * provider so filter edits don't re-render the provider.
  */
 const DashboardFiltersSync: FC<Props> = ({
+    hasInitialFilters,
     dashboardIdentifier,
     dashboard,
     embedDashboard,
@@ -70,6 +74,7 @@ const DashboardFiltersSync: FC<Props> = ({
     const embed = useEmbed();
     const { dispatchEmbedEvent } = embed;
     const dispatch = useDashboardDispatch();
+    const store = useDashboardStore();
 
     const dashboardFilters = useDashboardSelector(selectDashboardFilters);
     const temporaryFilters = useDashboardSelector(selectRawTemporaryFilters);
@@ -294,7 +299,37 @@ const DashboardFiltersSync: FC<Props> = ({
                 droppedLockedOverrides += urlStripResult.droppedCount;
             }
 
-            if (embed.mode === 'direct') {
+            if (
+                hasInitialFilters &&
+                embed.mode === 'sdk' &&
+                embedSavedFiltersChanged &&
+                sdkFilters === undefined &&
+                !sdkFiltersChanged &&
+                !store.getState().parameters.isEditMode
+            ) {
+                // Drop dashboard-wide locks. Tab locks are applied at read time
+                // so returning to an unlocked tab still shows the viewer's value.
+                const { filters: viewerFilters } =
+                    stripOverridesForLockedFiltersOnTab(
+                        currentDashboard.filters,
+                        store.getState().filters.dashboardFilters,
+                        undefined,
+                        currentDashboard.tabs.length > 0,
+                    );
+                updatedDashboardFilters = mergeSdkFilterValues(
+                    currentDashboard.filters,
+                    viewerFilters,
+                    appliedEmbedSavedFiltersRef.current?.filters ?? null,
+                );
+                dispatch(
+                    dashboardFiltersActions.setHaveFiltersChanged(
+                        !isEqual(
+                            updatedDashboardFilters,
+                            currentDashboard.filters,
+                        ),
+                    ),
+                );
+            } else if (embed.mode === 'direct') {
                 // For direct mode, only read from URL if not SDK mode
                 if (hasSavedFiltersOverrides(overrides)) {
                     updatedDashboardFilters = {
@@ -401,6 +436,8 @@ const DashboardFiltersSync: FC<Props> = ({
         showToastWarning,
         activeTab,
         dashboardUuid,
+        hasInitialFilters,
+        store,
         dispatch,
     ]);
 

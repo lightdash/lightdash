@@ -11,6 +11,10 @@ import MarkdownPreview from '@uiw/react-markdown-preview/nohighlight';
 import { useState } from 'react';
 import rehypeExternalLinks from 'rehype-external-links';
 import MantineIcon from '../../components/common/MantineIcon';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../utils/markdownUtils';
 import ApiErrorDisplay, { CopyErrorButton } from './ApiErrorDisplay';
 import { errorClipboardValue } from './errorClipboardValue';
 import styles from './MultipleToastBody.module.css';
@@ -33,9 +37,11 @@ const MultipleToastBody = ({
                 <ApiErrorDisplay apiError={newest.apiError} />
             ) : typeof newest.subtitle === 'string' ? (
                 <MarkdownPreview
+                    urlTransform={markdownUrlTransform}
                     className={styles.markdown}
                     source={newest.subtitle}
                     rehypePlugins={[
+                        ...markdownSanitizeRehypePlugins,
                         [rehypeExternalLinks, { target: '_blank' }],
                     ]}
                 />
@@ -73,9 +79,13 @@ const MultipleToastBody = ({
                                         <Box className={styles.olderMessage}>
                                             {typeof olderText === 'string' ? (
                                                 <MarkdownPreview
+                                                    urlTransform={
+                                                        markdownUrlTransform
+                                                    }
                                                     className={styles.markdown}
                                                     source={olderText}
                                                     rehypePlugins={[
+                                                        ...markdownSanitizeRehypePlugins,
                                                         [
                                                             rehypeExternalLinks,
                                                             {

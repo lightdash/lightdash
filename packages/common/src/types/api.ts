@@ -540,6 +540,7 @@ import {
     type ApiUserAsCodeUpsertResponse,
     type LightdashUser,
     type LoginOptions,
+    type PendingSignup,
     type UserAllowedOrganization,
 } from './user';
 import type {
@@ -690,6 +691,7 @@ export type CreateUserArgs = {
     lastName: string;
     email: Email;
     password: string;
+    recaptchaToken?: string;
 };
 
 export type CreateUserWithRole = {
@@ -706,6 +708,7 @@ export type ActivateUserWithInviteCode = ActivateUser & {
 
 export type CreateEmailOnlyUserArgs = {
     email: Email;
+    recaptchaToken?: string;
 };
 
 export type RegisterOrActivateUser =
@@ -754,6 +757,11 @@ export enum LightdashMode {
     PR = 'pr',
     CLOUD_BETA = 'cloud_beta',
     DEV = 'development',
+}
+
+export enum SignupMode {
+    OPEN = 'open',
+    CLOSED = 'closed',
 }
 
 export type MigrationReadinessWarning =
@@ -820,6 +828,9 @@ export type HealthState = {
     >;
     auth: {
         disablePasswordAuthentication: boolean;
+        recaptchaSiteKey?: string;
+        /** @deprecated Use recaptchaSiteKey. */
+        passwordResetRecaptchaSiteKey?: string;
         google: {
             oauth2ClientId: string | undefined;
             loginPath: string;
@@ -864,10 +875,6 @@ export type HealthState = {
         };
     };
     siteUrl: string;
-    intercom: {
-        appId: string;
-        apiBase: string;
-    };
     pylon: {
         appId: string;
         verificationHash?: string;
@@ -877,6 +884,7 @@ export type HealthState = {
     };
     staticIp: string;
     signupUrl: string | undefined;
+    signupMode: SignupMode;
     helpMenuUrl: string | undefined;
     query: {
         /** Effective max query rows for the requesting org (the org's
@@ -1461,7 +1469,9 @@ export type PasswordResetLink = {
     isExpired: boolean;
 };
 
-export type CreatePasswordResetLink = Pick<PasswordResetLink, 'email'>;
+export type CreatePasswordResetLink = Pick<PasswordResetLink, 'email'> & {
+    recaptchaToken?: string;
+};
 
 export type PasswordReset = {
     code: string;
@@ -1636,6 +1646,7 @@ type ApiResults =
     | UpdateAllowedEmailDomains
     | UserAllowedOrganization[]
     | EmailStatusExpiring
+    | PendingSignup
     | DomainVerificationStatus
     | VerifiedDomain[]
     | ApiScheduledDownloadCsv

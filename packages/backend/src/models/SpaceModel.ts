@@ -78,6 +78,7 @@ import { dataAppContentConfiguration } from './ContentModel/ContentConfiguration
 import type { SummaryContentRow } from './ContentModel/ContentModelTypes';
 import type { GetDashboardDetailsQuery } from './DashboardModel/DashboardModel';
 import { leftJoinLatestDashboardVersion } from './DashboardModel/latestDashboardVersion';
+import { spaceGroupAccessQuery } from './spaceGroupAccessQuery';
 
 type SpaceModelArguments = {
     database: Knex;
@@ -1059,9 +1060,15 @@ export class SpaceModel {
                         transaction(SpaceUserAccessTableName)
                             .where('space_uuid', input.parentSpaceUuid)
                             .select('user_uuid', 'space_role'),
-                        transaction(SpaceGroupAccessTableName)
-                            .where('space_uuid', input.parentSpaceUuid)
-                            .select('group_uuid', 'space_role'),
+                        spaceGroupAccessQuery(transaction)
+                            .where(
+                                `${SpaceGroupAccessTableName}.space_uuid`,
+                                input.parentSpaceUuid,
+                            )
+                            .select(
+                                `${SpaceGroupAccessTableName}.group_uuid`,
+                                `${SpaceGroupAccessTableName}.space_role`,
+                            ),
                     ],
                 );
                 if (parentUserAccess.length > 0) {
@@ -2697,6 +2704,14 @@ export class SpaceModel {
     ): Promise<void> {
         await this.database.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
+            if (groupAccessEntries.length > 0) {
+                await SpaceModel.assertGroupsInSpaceOrganization(
+                    trx,
+                    spaceUuid,
+                    groupAccessEntries.map(({ groupUuid }) => groupUuid),
+                );
+            }
+
             if (userAccessEntries.length > 0) {
                 await trx(SpaceUserAccessTableName)
                     .insert(
@@ -2876,6 +2891,37 @@ export class SpaceModel {
         });
     }
 
+    private static async assertGroupsInSpaceOrganization(
+        trx: Knex,
+        spaceUuid: string,
+        groupUuids: string[],
+    ): Promise<void> {
+        const uniqueGroupUuids = [...new Set(groupUuids)];
+        const groups = await trx(SpaceTableName)
+            .innerJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_id`,
+                `${SpaceTableName}.project_id`,
+            )
+            .innerJoin(
+                GroupTableName,
+                `${GroupTableName}.organization_id`,
+                `${ProjectTableName}.organization_id`,
+            )
+            .where(`${SpaceTableName}.space_uuid`, spaceUuid)
+            .whereNull(`${SpaceTableName}.deleted_at`)
+            .whereIn(`${GroupTableName}.group_uuid`, uniqueGroupUuids)
+            .select(`${GroupTableName}.group_uuid`)
+            .orderBy(`${GroupTableName}.group_uuid`)
+            .forShare(GroupTableName);
+
+        if (groups.length !== uniqueGroupUuids.length) {
+            throw new NotFoundError(
+                'Group not found in the space organization',
+            );
+        }
+    }
+
     async addSpaceGroupAccess(
         spaceUuid: string,
         groupUuid: string,
@@ -2884,6 +2930,9 @@ export class SpaceModel {
     ): Promise<void> {
         await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
+            await SpaceModel.assertGroupsInSpaceOrganization(trx, spaceUuid, [
+                groupUuid,
+            ]);
             await trx(SpaceGroupAccessTableName)
                 .insert({
                     space_uuid: spaceUuid,

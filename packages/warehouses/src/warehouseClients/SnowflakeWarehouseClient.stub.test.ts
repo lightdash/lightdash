@@ -19,18 +19,21 @@ describe('Snowflake AI stub with the real SDK', () => {
     });
 
     it('runs literal SQL through a verified agent connection', async () => {
-        const client = new SnowflakeWarehouseClient({
-            type: WarehouseTypes.SNOWFLAKE,
-            account: 'stub',
-            user: 'stub',
-            authenticationType: SnowflakeAuthenticationType.SSO,
-            token: 'agent-token',
-            accessUrl: stub.url,
-            requireAgentSession: true,
-            database: 'STUB',
-            warehouse: 'STUB',
-            schema: 'PUBLIC',
-        });
+        const client = new SnowflakeWarehouseClient(
+            {
+                type: WarehouseTypes.SNOWFLAKE,
+                account: 'stub',
+                user: 'stub',
+                authenticationType: SnowflakeAuthenticationType.SSO,
+                token: 'agent-token',
+                accessUrl: stub.url,
+                requireAgentSession: true,
+                database: 'STUB',
+                warehouse: 'STUB',
+                schema: 'PUBLIC',
+            },
+            { allowedSnowflakeAccessUrlOrigins: [stub.url] },
+        );
         expect(
             (await client.runQuery("SELECT 'hello' AS greeting")).rows,
         ).toEqual([{ GREETING: 'hello' }]);
@@ -41,18 +44,21 @@ describe('Snowflake AI stub with the real SDK', () => {
     });
 
     it('supports async query execution and result retrieval', async () => {
-        const client = new SnowflakeWarehouseClient({
-            type: WarehouseTypes.SNOWFLAKE,
-            account: 'stub',
-            user: 'stub',
-            authenticationType: SnowflakeAuthenticationType.SSO,
-            token: 'agent-token',
-            accessUrl: stub.url,
-            requireAgentSession: true,
-            database: 'STUB',
-            warehouse: 'STUB',
-            schema: 'PUBLIC',
-        });
+        const client = new SnowflakeWarehouseClient(
+            {
+                type: WarehouseTypes.SNOWFLAKE,
+                account: 'stub',
+                user: 'stub',
+                authenticationType: SnowflakeAuthenticationType.SSO,
+                token: 'agent-token',
+                accessUrl: stub.url,
+                requireAgentSession: true,
+                database: 'STUB',
+                warehouse: 'STUB',
+                schema: 'PUBLIC',
+            },
+            { allowedSnowflakeAccessUrlOrigins: [stub.url] },
+        );
         const rows: unknown[] = [];
         expect(
             await client.executeAsyncQuery(
@@ -75,6 +81,7 @@ describe('Snowflake AI stub with the real SDK', () => {
         expect(
             await checkSnowflakeAgentSessionWithToken('stub', token, {
                 accessUrl: stub.url,
+                allowedAccessUrlOrigins: [stub.url],
             }),
         ).toEqual({
             agentActivated,
@@ -87,24 +94,28 @@ describe('Snowflake AI stub with the real SDK', () => {
         await expect(
             checkSnowflakeAgentSessionWithToken('stub', 'revoked-token', {
                 accessUrl: stub.url,
+                allowedAccessUrlOrigins: [stub.url],
                 throwOnError: true,
             }),
         ).rejects.toThrow(/invalid.*token/i);
     });
 
     it('refuses queries from a plain session', async () => {
-        const client = new SnowflakeWarehouseClient({
-            type: WarehouseTypes.SNOWFLAKE,
-            account: 'stub',
-            user: 'stub',
-            authenticationType: SnowflakeAuthenticationType.SSO,
-            token: 'plain-token',
-            accessUrl: stub.url,
-            requireAgentSession: true,
-            database: 'STUB',
-            warehouse: 'STUB',
-            schema: 'PUBLIC',
-        });
+        const client = new SnowflakeWarehouseClient(
+            {
+                type: WarehouseTypes.SNOWFLAKE,
+                account: 'stub',
+                user: 'stub',
+                authenticationType: SnowflakeAuthenticationType.SSO,
+                token: 'plain-token',
+                accessUrl: stub.url,
+                requireAgentSession: true,
+                database: 'STUB',
+                warehouse: 'STUB',
+                schema: 'PUBLIC',
+            },
+            { allowedSnowflakeAccessUrlOrigins: [stub.url] },
+        );
         await expect(client.runQuery('SELECT 1')).rejects.toThrow(
             'not an agent session',
         );

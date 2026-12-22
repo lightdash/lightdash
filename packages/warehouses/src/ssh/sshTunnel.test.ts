@@ -17,7 +17,7 @@ import {
     test,
     vi,
 } from 'vitest';
-import { SshTunnel } from './sshTunnel';
+import { SSH_TUNNEL_PRIVATE_KEY_INVALID_MESSAGE, SshTunnel } from './sshTunnel';
 
 const HOST = '127.0.0.1';
 const SSH_USER = 'tunnel-test';
@@ -369,6 +369,80 @@ describe('SshTunnel with a local SSH server', () => {
             expect(localServer.address()).toBeNull();
             expect(sshConnections).toBe(0);
             expect(databaseConnections).toBe(0);
+        },
+        TEST_TIMEOUT,
+    );
+
+    test.each([
+        {
+            name: 'a malformed private key',
+            privateKey: () => 'not-a-private-key',
+            cause: 'Unsupported key format',
+        },
+        {
+            name: 'a public key in place of the private key',
+            privateKey: () =>
+                `ssh-rsa ${clientPublicKey.getPublicSSH().toString('base64')}`,
+            cause: 'Not a private key',
+        },
+    ])(
+        'rejects $name before opening any connection',
+        async ({ privateKey, cause }) => {
+            const tunnel = createTunnel({
+                ...postgresCredentials(),
+                sshTunnelPrivateKey: privateKey(),
+            });
+            await expect(tunnel.connect()).rejects.toMatchObject({
+                name: 'ParameterError',
+                message: `${SSH_TUNNEL_PRIVATE_KEY_INVALID_MESSAGE} (${cause})`,
+            });
+            expect(tunnel.localPort).toBeUndefined();
+            expect(tunnel['sshConnection']).toBeUndefined();
+            expect(sshConnections).toBe(0);
+        },
+        TEST_TIMEOUT,
+    );
+
+    test(
+        'rejects instead of throwing when the SSH client refuses its config',
+        async () => {
+            const connect = vi
+                .spyOn(ssh2.Client.prototype, 'connect')
+                .mockImplementationOnce(() => {
+                    throw new Error('Invalid config');
+                });
+            try {
+                const tunnel = createTunnel(postgresCredentials());
+                await expect(tunnel.connect()).rejects.toMatchObject({
+                    name: 'SshTunnelError',
+                    data: { stage: 'handshake', cause: 'Invalid config' },
+                });
+                expect(tunnel.localPort).toBeUndefined();
+                const localServer = tunnel['sshConnection']!['localTcpServer'];
+                expect(localServer.listening).toBe(false);
+                expect(databaseConnections).toBe(0);
+            } finally {
+                connect.mockRestore();
+            }
+        },
+        TEST_TIMEOUT,
+    );
+
+    test(
+        'drops the local connection when the SSH client cannot open a forward',
+        async () => {
+            const tunnel = createTunnel(postgresCredentials());
+            const { port } = await tunnel.connect();
+            vi.spyOn(
+                tunnel['sshConnection']!['sshClient'],
+                'forwardOut',
+            ).mockImplementation(() => {
+                throw new Error('Not connected');
+            });
+            await expect(readBanner(port)).rejects.toThrow(
+                'Connection closed before the database banner',
+            );
+            expect(openedChannels).toBe(0);
         },
         TEST_TIMEOUT,
     );

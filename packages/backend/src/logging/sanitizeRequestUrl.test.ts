@@ -7,7 +7,7 @@ describe('sanitizeRequestUrl', () => {
             sanitizeRequestUrl(
                 '/api/v1/file/Zoswz_V59FXISG5hlZ_l3?downloadToken=secret',
             ),
-        ).toBe('/api/v1/file/Zoswz_V59FXISG5hlZ_l3?downloadToken=[REDACTED]');
+        ).toBe('/api/v1/file/[REDACTED]?downloadToken=[REDACTED]');
     });
 
     it('redacts download tokens on any request URL', () => {
@@ -22,6 +22,19 @@ describe('sanitizeRequestUrl', () => {
         );
     });
 });
+
+it.each(['preview', 'card-image', 'image'])(
+    'redacts Slack %s access IDs in request logs',
+    (route) => {
+        for (const prefix of ['', '/workspace', 'https://app.example.org']) {
+            expect(
+                sanitizeRequestUrl(
+                    `${prefix}/api/v1/slack/${route}/private-preview-id?x=ordinary`,
+                ),
+            ).toBe(`${prefix}/api/v1/slack/${route}/[REDACTED]?x=ordinary`);
+        }
+    },
+);
 
 it('redacts whole OAuth parameter names and preserves lookalikes', () => {
     expect(

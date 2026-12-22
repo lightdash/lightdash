@@ -111,3 +111,49 @@ In the `packages/sdk-test-app` directory, you can run:
 - `pnpm start`: Runs `vite serve`.
 - `pnpm build`: Builds the application for production.
 - `pnpm generate-embed-token`: Generates a demo embed URL using your local Lightdash data.
+
+## Open drills in your own Explore page
+
+Both `Lightdash.Dashboard` and `Lightdash.Chart` accept `onDrillDown` for
+**Drill into** and `onExplore` for **Explore from here**. Omit either callback
+to keep that action inline. A drill returns a `CreateSavedChartVersion` without
+a UUID. Keep that object in state and pass it directly to `Lightdash.Explore`.
+A new object resets the drilled Explore, even on the same table.
+
+The callbacks only handle actions already available to the viewer. For
+`Lightdash.Chart`, pass `isEditMode={false}` to use the interactive viewer
+when the embed actor can update the chart. Omitting `isEditMode` keeps the
+minimal viewer.
+
+```tsx
+import Lightdash from '@lightdash/sdk';
+import { useState, type ComponentProps } from 'react';
+
+type Chart = ComponentProps<typeof Lightdash.Explore>['savedChart'];
+
+function Report(props: ComponentProps<typeof Lightdash.Dashboard>) {
+    const [chart, setChart] = useState<Chart | null>(null);
+
+    if (chart) {
+        return (
+            <>
+                <button onClick={() => setChart(null)}>Back to dashboard</button>
+                <Lightdash.Explore
+                    instanceUrl={props.instanceUrl}
+                    token={props.token}
+                    exploreId={chart.tableName}
+                    savedChart={chart}
+                />
+            </>
+        );
+    }
+
+    return (
+        <Lightdash.Dashboard
+            {...props}
+            onExplore={({ chart }) => setChart(chart)}
+            onDrillDown={({ chart }) => setChart(chart)}
+        />
+    );
+}
+```

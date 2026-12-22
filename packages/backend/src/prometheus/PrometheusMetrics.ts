@@ -19,11 +19,13 @@ import { performance } from 'perf_hooks';
 import prometheus from 'prom-client';
 import { z } from 'zod';
 import { AI_WRITEBACK_STAGES } from '../analytics/LightdashAnalytics';
+import { initializeRecaptchaMetrics } from '../clients/Google/verifyRecaptcha';
 import { LightdashConfig } from '../config/parseConfig';
 import { onTransactionEnd } from '../database/transactionObservability';
 import { PreAggregateMaterializationsTableName } from '../ee/database/entities/preAggregates';
 import { type SuggestionFallbackReason } from '../ee/services/ai/agents/suggestionErrors';
 import Logger from '../logging/logger';
+import { rejectNonOriginFormRequestTarget } from '../middlewares/requestTargetGuard/requestTargetGuard';
 import { SchedulerClient } from '../scheduler/SchedulerClient';
 import type {
     ColumnDiscoveryMethod,
@@ -394,6 +396,7 @@ export default class PrometheusMetrics {
                 prometheus.collectDefaultMetrics({
                     ...rest,
                 });
+                initializeRecaptchaMetrics();
                 const eventLoopUtilization = new prometheus.Gauge({
                     name: 'nodejs_eventloop_utilization',
                     help: 'The utilization value(%) is the calculated Event Loop Utilization (ELU).',
@@ -1276,6 +1279,7 @@ export default class PrometheusMetrics {
                 });
 
                 const app = express();
+                app.use(rejectNonOriginFormRequestTarget);
                 this.server = http.createServer(app);
                 app.get(metricsPath, async (req, res) => {
                     res.set('Content-Type', prometheus.register.contentType);

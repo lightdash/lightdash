@@ -176,6 +176,33 @@ describe('buildTableModel', () => {
         rows,
     };
 
+    test('resolves field labels and overrides using the query parameters', () => {
+        const model = buildTableModel({
+            ...columnsInput,
+            itemsMap: {
+                ...itemsMap,
+                orders_status: {
+                    ...dimension('status'),
+                    label: '${ld.parameters.group}',
+                },
+            },
+            getFieldLabelOverride: (id) =>
+                id === 'orders_revenue'
+                    ? 'Total ${ld.parameters.metric}'
+                    : undefined,
+            parameters: { group: 'Region', metric: 'Units sold' },
+        });
+        expect(model.columns[0].header).toMatchObject({
+            kind: 'field',
+            label: 'Region',
+        });
+        expect(model.columns[2].header).toEqual({
+            kind: 'override',
+            label: 'Total Units sold',
+        });
+        expect(model.columns[2].labelOverride).toBe('Total Units sold');
+    });
+
     test('builds ordered columns with headers, flags and totals', () => {
         const model = buildTableModel({
             ...columnsInput,

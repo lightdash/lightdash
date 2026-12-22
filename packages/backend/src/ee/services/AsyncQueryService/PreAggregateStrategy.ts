@@ -59,7 +59,10 @@ type EePreAggregateStrategyArgs = {
     isEnabled: (organizationUuid: string) => Promise<boolean>;
     dashboardModel: Pick<DashboardModel, 'getByIdOrSlug'>;
     savedChartModel: Pick<SavedChartModel, 'get'>;
-    projectService: Pick<ProjectService, 'getExplore'>;
+    projectService: Pick<
+        ProjectService,
+        'getExplore' | 'usesPersonalWarehouseCredentials'
+    >;
 };
 
 export class PreAggregateStrategy implements IPreAggregateStrategy {
@@ -77,7 +80,10 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
 
     private readonly savedChartModel: Pick<SavedChartModel, 'get'>;
 
-    private readonly projectService: Pick<ProjectService, 'getExplore'>;
+    private readonly projectService: Pick<
+        ProjectService,
+        'getExplore' | 'usesPersonalWarehouseCredentials'
+    >;
 
     constructor(args: EePreAggregateStrategyArgs) {
         this.duckDbClient = args.preAggregationDuckDbClient;
@@ -389,6 +395,18 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
             }
             return exploreCache.get(exploreName)!;
         };
+        const personalCredentialsCache = new Map<string, Promise<boolean>>();
+        const usesPersonalCredentials = (explore: Explore) => {
+            const cached =
+                personalCredentialsCache.get(explore.name) ??
+                this.projectService.usesPersonalWarehouseCredentials(
+                    account,
+                    projectUuid,
+                    explore,
+                );
+            personalCredentialsCache.set(explore.name, cached);
+            return cached;
+        };
 
         const dashboardFilters = runtimeFilters ?? dashboard.filters;
 
@@ -400,6 +418,7 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
                     projectUuid,
                     savedDashboardFilters: dashboardFilters,
                     getExplore,
+                    usesPersonalCredentials,
                 }),
             ),
         );
@@ -435,12 +454,14 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
         projectUuid,
         savedDashboardFilters,
         getExplore,
+        usesPersonalCredentials,
     }: {
         tile: DashboardTile;
         account: Account;
         projectUuid: string;
         savedDashboardFilters: DashboardDAO['filters'];
         getExplore: (exploreName: string) => Promise<Explore>;
+        usesPersonalCredentials: (explore: Explore) => Promise<boolean>;
     }): Promise<TilePreAggregateAuditStatus> {
         const tileName =
             (tile.properties as { title?: string } | undefined)?.title ??
@@ -534,10 +555,12 @@ export class PreAggregateStrategy implements IPreAggregateStrategy {
                     explore,
                 });
 
-                const matchResult = preAggregateUtils.findMatch(
-                    metricQuery,
-                    explore,
-                );
+                const matchResult = (await usesPersonalCredentials(explore))
+                    ? preAggregateUtils.findMatchForPersonalCredentials(
+                          metricQuery,
+                          explore,
+                      )
+                    : preAggregateUtils.findMatch(metricQuery, explore);
 
                 if (matchResult.hit) {
                     return {

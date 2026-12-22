@@ -63,20 +63,6 @@ export const logout = async (api: APIRequestContext) => {
     await api.get('/api/v1/logout');
 };
 
-export const registerNewUser = async (api: APIRequestContext) => {
-    const email = `demo+${Date.now()}@lightdash.com`;
-    const response = await api.post('/api/v1/user', {
-        data: {
-            firstName: 'Test',
-            lastName: 'e2e',
-            email,
-            password: 'demo_password!',
-        },
-    });
-    expect(response.status()).toBe(200);
-    return email;
-};
-
 export const registerWithCode = async (
     api: APIRequestContext,
     inviteCode: string,

@@ -10,6 +10,7 @@ import { createDashboardStore } from '.';
 import { buildInitialDashboardState } from './buildInitialState';
 import {
     dashboardEditActions as actions,
+    canCloseTileGaps,
     getSavedDateZoomSettings,
     initialDashboardEditState,
     dashboardEditReducer as reducer,
@@ -572,6 +573,58 @@ describe('tile layout undo and redo', () => {
             [18, 0, 18],
         ]);
         expect(placement(reducer(tidy, actions.undoTileLayout()))).toEqual(
+            placement(start),
+        );
+    });
+
+    it('closes vertical gaps on the tab in view without resizing or shifting columns, in one undo step', () => {
+        const tabs = [
+            { uuid: 'one', name: 'One', order: 0 },
+            { uuid: 'two', name: 'Two', order: 1 },
+        ];
+        const on = (
+            uuid: string,
+            tabUuid: string,
+            x: number,
+            y: number,
+            w: number,
+            h: number,
+        ): Dashboard['tiles'][number] => ({
+            ...tile(uuid, x),
+            tabUuid,
+            y,
+            w,
+            h,
+        });
+        const placement = (state: typeof initialDashboardEditState) =>
+            state.tiles?.map(({ x, y, w, h }) => [x, y, w, h]);
+        const start = [
+            actions.setTabs(tabs),
+            actions.setActiveTab(tabs[0]),
+        ].reduce(
+            reducer,
+            editing([
+                on('a', 'one', 2, 5, 10, 4),
+                on('b', 'one', 2, 20, 8, 6),
+                on('c', 'one', 14, 12, 6, 3),
+                on('d', 'two', 0, 9, 12, 4),
+            ]),
+        );
+
+        expect(canCloseTileGaps(start)).toBe(true);
+
+        const closed = reducer(start, actions.closeTileGaps());
+        expect(placement(closed)).toEqual([
+            [2, 0, 10, 4],
+            [2, 4, 8, 6],
+            [14, 0, 6, 3],
+            [0, 9, 12, 4],
+        ]);
+        expect(closed.haveTilesChanged).toBe(true);
+        expect(canCloseTileGaps(closed)).toBe(false);
+        expect(reducer(closed, actions.closeTileGaps())).toBe(closed);
+
+        expect(placement(reducer(closed, actions.undoTileLayout()))).toEqual(
             placement(start),
         );
     });

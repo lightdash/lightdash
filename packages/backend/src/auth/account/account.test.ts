@@ -416,9 +416,12 @@ describe('account', () => {
                 userAttributes: mockUserAttributes,
             });
 
-            expect(result.user.id).toBe(
-                `external::${mockEmbed.organization.organizationUuid}_anonymous-jwt-token`,
+            expect(result.user.id).toMatch(
+                new RegExp(
+                    `^external::${mockEmbed.organization.organizationUuid}_[0-9a-f]{64}$`,
+                ),
             );
+            expect(result.user.id).not.toContain('anonymous-jwt-token');
             expect(result.user.email).toBe('anonymous@example.com');
             expect(result.isAuthenticated()).toBe(true);
         });
@@ -448,11 +451,45 @@ describe('account', () => {
                 userAttributes: mockUserAttributes,
             });
 
-            expect(result.user.id).toBe(
-                `external::${mockEmbed.organization.organizationUuid}_no-user-jwt-token`,
+            expect(result.user.id).toMatch(
+                new RegExp(
+                    `^external::${mockEmbed.organization.organizationUuid}_[0-9a-f]{64}$`,
+                ),
             );
+            expect(result.user.id).not.toContain('no-user-jwt-token');
             expect(result.user.email).toBeUndefined();
             expect(result.isAuthenticated()).toBe(true);
+        });
+
+        it('derives a stable, per-token fallback ID that never embeds the JWT', () => {
+            const signedJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(
+                JSON.stringify({ user: { email: 'viewer@customer.example' } }),
+            ).toString('base64url')}.signature`;
+            const build = (source: string) =>
+                fromJwt({
+                    decodedToken: {
+                        user: { email: 'viewer@customer.example' },
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'test-dashboard-uuid',
+                        },
+                    },
+                    embed: mockEmbed,
+                    source,
+                    content: {
+                        type: 'dashboard',
+                        dashboardUuid: 'test-dashboard-uuid',
+                        chartUuids: [],
+                        explores: [],
+                    },
+                    userAttributes: mockUserAttributes,
+                }).user.id;
+
+            const id = build(signedJwt);
+            expect(build(signedJwt)).toBe(id);
+            expect(build(`${signedJwt}x`)).not.toBe(id);
+            expect(id).not.toContain('eyJ');
+            expect(id).not.toContain(signedJwt.split('.')[1].slice(0, 16));
         });
 
         it('should handle empty userAttributes', () => {

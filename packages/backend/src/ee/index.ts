@@ -660,6 +660,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                             projectUuid,
                             connectionUuid,
                             queryContext,
+                            userAttributes,
+                            accessAccount,
                         ) =>
                             repository
                                 .getLiveSourceService<LiveSourceService>()
@@ -668,6 +670,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                                     projectUuid,
                                     connectionUuid,
                                     getLiveRateLimitDeadlineMs(queryContext),
+                                    userAttributes,
+                                    accessAccount,
                                 ),
                         listSchemaTables: (account, projectUuid) =>
                             repository
@@ -824,6 +828,9 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 }),
             aiAgentCoderService: ({ models, repository, context }) =>
                 new AiAgentCoderService({
+                    groupsModel: models.getGroupsModel(),
+                    organizationMemberProfileModel:
+                        models.getOrganizationMemberProfileModel(),
                     lightdashConfig: context.lightdashConfig,
                     aiAgentModel: models.getAiAgentModel(),
                     aiAgentSkillService:
@@ -979,7 +986,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     fileStorageClient: clients.getFileStorageClient(),
                     uploadsFileStorageClient:
                         clients.getUploadsFileStorageClient(),
-                    downloadFileModel: models.getDownloadFileModel(),
                     slackUnfurlImageModel: models.getSlackUnfurlImageModel(),
                     persistentDownloadFileService:
                         repository.getPersistentDownloadFileService(),
@@ -1400,6 +1406,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     dashboardModel: models.getDashboardModel(),
                     spaceModel: models.getSpaceModel(),
                     fileStorageClient: clients.getFileStorageClient(),
+                    persistentDownloadFileService:
+                        repository.getPersistentDownloadFileService(),
                     organizationModel: models.getOrganizationModel(),
                     unfurlService: repository.getUnfurlService(),
                     projectService: repository.getProjectService(),
@@ -2113,8 +2121,11 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 mobileAppLinkModel: context.models.getMobileAppLinkModel(),
                 warehouseConnectCodeModel:
                     context.models.getWarehouseConnectCodeModel(),
+                deprecatedRouteUsageModel:
+                    context.models.getDeprecatedRouteUsageModel(),
                 mobileSignInCodeModel:
                     context.models.getMobileSignInCodeModel(),
+                authRateLimitModel: context.models.getAuthRateLimitModel(),
                 agentConnectionApprovalRequestModel:
                     context.models.getAgentConnectionApprovalRequestModel(),
                 aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),

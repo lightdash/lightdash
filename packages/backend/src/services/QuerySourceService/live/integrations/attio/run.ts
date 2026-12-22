@@ -43,6 +43,7 @@ const VALUE_PROPERTIES = [
     'interacted_at',
     'active_from',
     'member_name',
+    'value',
 ] as const satisfies readonly AttioValueProperty[];
 
 const RECORD_COLUMNS = ['record_id', 'web_url', 'created_at'] as const;
@@ -267,6 +268,19 @@ const readMemberNames = async (
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T/;
 
+const toValueType = (value: unknown): DimensionType => {
+    if (typeof value === 'number') return DimensionType.NUMBER;
+    if (typeof value === 'boolean') return DimensionType.BOOLEAN;
+    if (typeof value === 'string' && ISO_DATE.test(value)) {
+        return DimensionType.DATE;
+    }
+    if (typeof value === 'string' && ISO_TIMESTAMP.test(value)) {
+        return DimensionType.TIMESTAMP;
+    }
+    return DimensionType.STRING;
+};
+
+/** The type every value of the column has; text when they differ, so row order never decides it. */
 const toColumnType = (
     column: string,
     rows: Record<string, unknown>[],
@@ -274,16 +288,14 @@ const toColumnType = (
     if (column === 'created_at') {
         return DimensionType.DATE;
     }
-    const sample = rows.find((row) => row[column] !== null)?.[column];
-    if (typeof sample === 'number') return DimensionType.NUMBER;
-    if (typeof sample === 'boolean') return DimensionType.BOOLEAN;
-    if (typeof sample === 'string' && ISO_DATE.test(sample)) {
-        return DimensionType.DATE;
-    }
-    if (typeof sample === 'string' && ISO_TIMESTAMP.test(sample)) {
-        return DimensionType.TIMESTAMP;
-    }
-    return DimensionType.STRING;
+    const types = new Set(
+        rows
+            .map((row) => row[column])
+            .filter((value) => value !== null && value !== undefined)
+            .map(toValueType),
+    );
+    const [type] = types;
+    return types.size === 1 ? type : DimensionType.STRING;
 };
 
 /** Reads matching records page by page, refusing past what one query can read. */

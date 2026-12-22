@@ -1558,5 +1558,5 @@ export type ApiCreateSavedChartSchedulerResponse = {
 
 export type ApiExportChartImageResponse = {
     status: 'ok';
-    results: string; // image URL
+    results: string; // Only the user who started the export can open this file link.
 };

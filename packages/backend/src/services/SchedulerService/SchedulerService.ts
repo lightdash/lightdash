@@ -66,6 +66,7 @@ import {
     SchedulerDashboardUpsertEvent,
     SchedulerUpsertEvent,
 } from '../../analytics/LightdashAnalytics';
+import { refuseCapture } from '../../auth/operationAccess/accessLimit';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { GoogleDriveClient } from '../../clients/Google/GoogleDriveClient';
 import { SlackClient } from '../../clients/Slack/SlackClient';
@@ -82,11 +83,13 @@ import { SavedChartModel } from '../../models/SavedChartModel';
 import { SavedSqlModel } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { UserModel } from '../../models/UserModel';
+import { logDeliveryChange } from '../../scheduler/deliveryAudit';
 import {
     SchedulerClient,
     type RunningJob,
 } from '../../scheduler/SchedulerClient';
 import { getAdjustedCronByOffset } from '../../utils/cronUtils';
+import { redactSchedulerWebhookTargets } from '../../utils/redactWebhookUrl';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
 import { BaseService } from '../BaseService';
 import type { SoftDeleteOptions } from '../SoftDeletableService';
@@ -974,6 +977,14 @@ export class SchedulerService extends BaseService {
             savedSqlUuid: null,
             appUuid,
         });
+        logDeliveryChange({
+            action: 'created',
+            actorUserUuid: user.userUuid,
+            organizationUuid: app.organization_uuid,
+            projectUuid: app.project_uuid,
+            before: null,
+            after: scheduler,
+        });
 
         // Same as the chart/dashboard create paths: enqueue the fires left
         // today, otherwise the scheduler stays dormant until the nightly cron.
@@ -1012,7 +1023,26 @@ export class SchedulerService extends BaseService {
         const scheduler =
             await this.schedulerModel.getSchedulerAndTargets(schedulerUuid);
         await this.checkViewResource(user, scheduler);
-        return scheduler;
+        const { organizationUuid, projectUuid } =
+            await this.getSchedulerProjectContext(scheduler);
+        const canManage = this.createAuditedAbility(user).can(
+            'manage',
+            subject('ScheduledDeliveries', {
+                organizationUuid,
+                projectUuid,
+                userUuid: scheduler.createdBy,
+                metadata: {
+                    schedulerUuid,
+                    createdByUserUuid: scheduler.createdBy,
+                },
+            }),
+        );
+        if (canManage) return scheduler;
+        // Webhook URLs are credentials: only users who can manage the delivery see them.
+        return {
+            ...scheduler,
+            targets: redactSchedulerWebhookTargets(scheduler.targets),
+        };
     }
 
     async getUserSchedulers(
@@ -1218,10 +1248,10 @@ export class SchedulerService extends BaseService {
         });
         await this.schedulerModel.deleteScheduledLogs(schedulerUuid);
 
-        const scheduler = await this.schedulerModel.updateScheduler({
-            ...updatedScheduler,
-            schedulerUuid,
-        });
+        const scheduler = await this.schedulerModel.updateScheduler(
+            { ...updatedScheduler, schedulerUuid },
+            { actorUserUuid: user.userUuid, organizationUuid, projectUuid },
+        );
         const updateSchedulerEventData:
             | SchedulerUpsertEvent
             | SchedulerDashboardUpsertEvent = {
@@ -1353,6 +1383,12 @@ export class SchedulerService extends BaseService {
             schedulerUuid,
             enabled,
             automaticallyDisabledReason,
+            {
+                actorUserUuid:
+                    automaticallyDisabledReason === null ? user.userUuid : null,
+                organizationUuid,
+                projectUuid,
+            },
         );
 
         if (enabled) {
@@ -1540,10 +1576,15 @@ export class SchedulerService extends BaseService {
             }
         }
 
-        // Update ownership
-        await this.schedulerModel.updateOwner(schedulerUuids, newOwnerUserUuid);
+        await this.schedulerModel.updateOwner(
+            schedulerUuids,
+            newOwnerUserUuid,
+            {
+                actorUserUuid: user.userUuid,
+                organizationUuid,
+            },
+        );
 
-        // Fetch and return updated schedulers with targets
         const updatedSchedulers = await this.schedulerModel.getSchedulersByUuid(
             projectUuid,
             schedulerUuids,
@@ -1591,7 +1632,11 @@ export class SchedulerService extends BaseService {
 
         // Always hard-delete: UI scheduler deletion is permanent.
         // Soft delete only happens via cascade from chart/dashboard soft-delete.
-        await this.schedulerModel.deleteScheduler(schedulerUuid);
+        await this.schedulerModel.deleteScheduler(schedulerUuid, {
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuid,
+        });
         await this.schedulerModel.deleteScheduledLogs(schedulerUuid);
 
         this.analytics.track({
@@ -1656,6 +1701,7 @@ export class SchedulerService extends BaseService {
             await this.schedulerModel.softDeleteByChartUuid(
                 chartUuid,
                 user.userUuid,
+                context,
             );
         for (const s of deletedSchedulers) {
             this.analytics.track({
@@ -1715,6 +1761,7 @@ export class SchedulerService extends BaseService {
             await this.schedulerModel.softDeleteByDashboardUuid(
                 dashboardUuid,
                 user.userUuid,
+                context,
             );
         for (const s of deletedSchedulers) {
             this.analytics.track({
@@ -1974,6 +2021,7 @@ export class SchedulerService extends BaseService {
         if (!isUserWithOrg(user)) {
             throw new ForbiddenError('User is not part of an organization');
         }
+        refuseCapture(user.ability, 'create', 'ScheduledDeliverySend');
         if (!scheduler.name) {
             throw new ParameterError(
                 'You must give a name to this scheduled delivery',
@@ -2121,6 +2169,7 @@ export class SchedulerService extends BaseService {
         if (!isUserWithOrg(user)) {
             throw new ForbiddenError('User is not part of an organization');
         }
+        refuseCapture(user.ability, 'create', 'ScheduledDeliverySend');
 
         const {
             scheduler,
@@ -2424,10 +2473,10 @@ export class SchedulerService extends BaseService {
             throw error;
         }
 
-        const summary =
-            await this.schedulerModel.getSchedulersSummaryByOwner(
-                targetUserUuid,
-            );
+        const summary = await this.schedulerModel.getSchedulersSummaryByOwner(
+            organizationUuid,
+            targetUserUuid,
+        );
 
         // Check user can manage scheduled deliveries in all projects
         const auditedAbility = this.createAuditedAbility(user);
@@ -2498,8 +2547,10 @@ export class SchedulerService extends BaseService {
         }
 
         // Get scheduler summary to find which projects have schedulers
-        const summary =
-            await this.schedulerModel.getSchedulersSummaryByOwner(fromUserUuid);
+        const summary = await this.schedulerModel.getSchedulersSummaryByOwner(
+            organizationUuid,
+            fromUserUuid,
+        );
 
         if (summary.totalCount === 0) {
             return { reassignedCount: 0 };
@@ -2607,9 +2658,11 @@ export class SchedulerService extends BaseService {
 
         // Update ownership
         const reassignedCount = await this.schedulerModel.updateOwnerByUser(
+            organizationUuid,
             fromUserUuid,
             newOwnerUserUuid,
             validatedProjectUuids,
+            user.userUuid,
         );
 
         // Track analytics event

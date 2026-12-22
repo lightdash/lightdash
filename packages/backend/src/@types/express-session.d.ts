@@ -1,6 +1,7 @@
 import 'express-session';
 import { type OpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
 import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
+import { type McpOAuthPendingState } from '../ee/services/ai/mcpOAuthSession';
 import {
     type GoogleOAuthSession,
     type LinkedInAdsOAuthSession,
@@ -22,6 +23,7 @@ declare module 'express-session' {
         agentConnectAttempts?: Record<string, AgentConnectAttempt>;
         /** Kept apart from `oauth`, which other sign-ins reset. */
         pendingGoogleLiveSource?: PendingGoogleLiveSource;
+        mcpOAuthPending?: Record<string, McpOAuthPendingState>;
         openIdLinkIntent?: OpenIdLinkIntent;
         oauth: {
             inviteCode?: string | undefined;

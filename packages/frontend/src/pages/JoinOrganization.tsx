@@ -1,4 +1,4 @@
-import { getEmailDomain } from '@lightdash/common';
+import { getEmailDomain, SignupMode } from '@lightdash/common';
 import {
     Anchor,
     Avatar,
@@ -8,7 +8,7 @@ import {
     Stack,
     Text,
 } from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
+import { IconAlertCircle, IconUsers } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
 import { useNavigate } from 'react-router';
 import AuthLayout from '../components/common/AuthLayout';
@@ -31,7 +31,7 @@ const JoinOrganizationPage: FC = () => {
         isLoading: isCreatingOrg,
         isSuccess: hasCreatedOrg,
         error: createOrgError,
-    } = useOrganizationCreateMutation();
+    } = useOrganizationCreateMutation(health.data?.auth.recaptchaSiteKey);
     const { mutate: deleteUser } = useDeleteUserMutation();
     const {
         mutate: joinOrg,
@@ -44,14 +44,36 @@ const JoinOrganizationPage: FC = () => {
     // holds the page while it is on its way. Derived once: two copies of this
     // condition can drift into a guard that spins for an effect that will
     // never fire, with no way out of the spinner.
+    // The first organization on an empty instance can still be created when closed.
+    const isCreationClosed =
+        health.data?.signupMode === SignupMode.CLOSED &&
+        !health.data.requiresOrgRegistration;
+    const showClosedEmptyState =
+        isCreationClosed &&
+        !allowedOrgs?.length &&
+        !user.data?.organizationUuid;
     const shouldAutoCreateOrg =
-        !allowedOrgs?.length && !user.data?.organizationUuid && !createOrgError;
+        !isCreationClosed &&
+        !allowedOrgs?.length &&
+        !user.data?.organizationUuid &&
+        !createOrgError;
 
     useEffect(() => {
-        if (shouldAutoCreateOrg && !isCreatingOrg && !isLoadingAllowedOrgs) {
+        if (
+            shouldAutoCreateOrg &&
+            !isCreatingOrg &&
+            !isLoadingAllowedOrgs &&
+            !health.isInitialLoading
+        ) {
             createOrg({ name: '' });
         }
-    }, [shouldAutoCreateOrg, createOrg, isCreatingOrg, isLoadingAllowedOrgs]);
+    }, [
+        shouldAutoCreateOrg,
+        createOrg,
+        isCreatingOrg,
+        isLoadingAllowedOrgs,
+        health.isInitialLoading,
+    ]);
 
     useEffect(() => {
         if ((hasCreatedOrg || hasJoinedOrg) && !createOrgError) {
@@ -88,6 +110,23 @@ const JoinOrganizationPage: FC = () => {
 
         return (
             <AuthLayout pageTitle="Join a workspace">{errorState}</AuthLayout>
+        );
+    }
+
+    if (showClosedEmptyState) {
+        return (
+            <AuthLayout pageTitle="Join a workspace">
+                <SuboptimalState
+                    icon={IconUsers}
+                    title="No workspace to join"
+                    description="New workspaces are by request. Ask an admin of your company's workspace for an invite."
+                    action={
+                        <Button onClick={() => deleteUser()}>
+                            Cancel registration
+                        </Button>
+                    }
+                />
+            </AuthLayout>
         );
     }
 
@@ -133,15 +172,17 @@ const JoinOrganizationPage: FC = () => {
             pageTitle="Join a workspace"
             title="Join a workspace"
             footer={
-                <Anchor
-                    className={disabled ? styles.disabledAnchor : undefined}
-                    component="button"
-                    onClick={() => createOrg({ name: '' })}
-                    ta="center"
-                    size="sm"
-                >
-                    Create a new workspace
-                </Anchor>
+                isCreationClosed ? undefined : (
+                    <Anchor
+                        className={disabled ? styles.disabledAnchor : undefined}
+                        component="button"
+                        onClick={() => createOrg({ name: '' })}
+                        ta="center"
+                        size="sm"
+                    >
+                        Create a new workspace
+                    </Anchor>
+                )
             }
         >
             {orgList}

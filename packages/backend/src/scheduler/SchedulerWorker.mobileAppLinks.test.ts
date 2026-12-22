@@ -14,6 +14,7 @@ class TestableSchedulerWorker extends SchedulerWorker {
 const makeWorkerArgs = (
     deleteExpired: import('vitest').Mock,
     deleteExpiredSignInCodes: import('vitest').Mock = vi.fn(async () => 0),
+    deleteExpiredRateLimitEvents: import('vitest').Mock = vi.fn(async () => 0),
 ): SchedulerWorkerArguments =>
     ({
         lightdashConfig: {
@@ -43,6 +44,7 @@ const makeWorkerArgs = (
         } as unknown as LightdashConfig,
         mobileAppLinkModel: { deleteExpired },
         mobileSignInCodeModel: { deleteExpired: deleteExpiredSignInCodes },
+        authRateLimitModel: { deleteAllExpired: deleteExpiredRateLimitEvents },
     }) as unknown as SchedulerWorkerArguments;
 
 describe('SchedulerWorker — mobile app links cleanup', () => {
@@ -76,5 +78,21 @@ describe('SchedulerWorker — mobile app links cleanup', () => {
             .exposeFullTaskList()
             [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]({} as never, {} as never);
         expect(deleteExpiredSignInCodes).toHaveBeenCalledOnce();
+    });
+
+    it('purges expired sign-in rate limit events in the same task', async () => {
+        const deleteExpiredRateLimitEvents = vi.fn(async () => 4);
+        const worker = new TestableSchedulerWorker(
+            makeWorkerArgs(
+                vi.fn(async () => ({ links: 0, rateCounters: 0 })),
+                vi.fn(async () => 0),
+                deleteExpiredRateLimitEvents,
+            ),
+        );
+
+        await worker
+            .exposeFullTaskList()
+            [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]({} as never, {} as never);
+        expect(deleteExpiredRateLimitEvents).toHaveBeenCalledOnce();
     });
 });

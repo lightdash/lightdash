@@ -152,4 +152,47 @@ export abstract class BaseService {
             });
         }
     }
+
+    /**
+     * Logs a denied audit event for a refusal made outside a CASL check,
+     * such as an ownership guard.
+     */
+    protected logDeniedEvent(
+        accountOrUser: Account | SessionUser,
+        action: string,
+        resource: AuditResource,
+        reason: string,
+    ): void {
+        if (!winstonLogger.isLevelEnabled('audit')) return;
+
+        try {
+            const actor = isAccount(accountOrUser)
+                ? createActorFromAccount(accountOrUser)
+                : createActorFromUser(accountOrUser);
+            const callStack = captureServiceCallStack();
+            const { requestContext } = accountOrUser;
+
+            logAuditEvent({
+                id: crypto.randomUUID(),
+                timestamp: new Date().toISOString(),
+                actor,
+                action,
+                resource,
+                context: {
+                    ip: requestContext?.ip,
+                    userAgent: requestContext?.userAgent,
+                    requestId: requestContext?.requestId,
+                },
+                status: 'denied',
+                reason,
+                callStack,
+            });
+        } catch (err) {
+            this.logger.warn('Failed to log denied audit event', {
+                error: err instanceof Error ? err.message : String(err),
+                action,
+                resourceType: resource.type,
+            });
+        }
+    }
 }

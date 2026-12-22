@@ -22,12 +22,14 @@ import {
     IconDots,
     IconEye,
     IconInfoCircle,
+    IconLogout,
     IconMail,
     IconTrash,
 } from '@tabler/icons-react';
 import React, { useCallback, useEffect, type FC } from 'react';
 import useHealth from '../../../hooks/health/useHealth';
 import type { useCreateInviteLinkMutation } from '../../../hooks/useInviteLink';
+import { useSignOutOrganizationMemberMutation } from '../../../hooks/useOrganizationSignOut';
 import {
     useDeleteOrganizationUserMutation,
     useReassignUserDashboardsMutation,
@@ -95,6 +97,7 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
     onInviteSent,
 }) => {
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
+    const [isSignOutDialogOpen, setIsSignOutDialogOpen] = React.useState(false);
     const [schedulerAction, setSchedulerAction] =
         React.useState<SchedulerAction>(SchedulerAction.REASSIGN);
     const [selectedNewOwner, setSelectedNewOwner] = React.useState<
@@ -121,6 +124,11 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
         user.isActive &&
         !user.isPending &&
         currentUser.data?.userUuid !== user.userUuid;
+
+    // Same permission as deleting: managing the members of the organization
+    const canSignOut = canDelete && user.isActive && !user.isPending;
+    const { mutate: signOutUser, isLoading: isSigningOut } =
+        useSignOutOrganizationMemberMutation();
 
     const { mutateAsync: deleteUser, isLoading: isDeleting } =
         useDeleteOrganizationUserMutation();
@@ -306,6 +314,19 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                             <Menu.Divider />
                         </>
                     )}
+                    {canSignOut && (
+                        <>
+                            <Menu.Item
+                                component="button"
+                                role="menuitem"
+                                leftSection={<MantineIcon icon={IconLogout} />}
+                                onClick={() => setIsSignOutDialogOpen(true)}
+                            >
+                                Sign out everywhere
+                            </Menu.Item>
+                            <Menu.Divider />
+                        </>
+                    )}
                     {canDelete && (
                         <Menu.Item
                             component="button"
@@ -320,6 +341,40 @@ const UsersActionMenu: FC<UsersActionMenuProps> = ({
                     )}
                 </Menu.Dropdown>
             </Menu>
+
+            <MantineModal
+                opened={isSignOutDialogOpen}
+                onClose={() =>
+                    !isSigningOut ? setIsSignOutDialogOpen(false) : undefined
+                }
+                role="alertdialog"
+                title="Sign out user?"
+                icon={IconLogout}
+                cancelDisabled={isSigningOut}
+                actions={
+                    <Button
+                        color="red"
+                        loading={isSigningOut}
+                        onClick={() =>
+                            signOutUser(user.userUuid, {
+                                onSettled: () => setIsSignOutDialogOpen(false),
+                            })
+                        }
+                    >
+                        Sign out everywhere
+                    </Button>
+                }
+            >
+                <Text fz="sm">
+                    <Text span fw={600}>
+                        {user.firstName
+                            ? `${user.firstName} ${user.lastName}`
+                            : user.email}
+                    </Text>{' '}
+                    is signed out of all browser sessions and has to sign in
+                    again.
+                </Text>
+            </MantineModal>
 
             <MantineModal
                 opened={isDeleteDialogOpen}

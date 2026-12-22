@@ -716,3 +716,38 @@ describe('fast decisions in health', () => {
         ).toBe(true);
     });
 });
+
+describe('AI analytics identifiers in health', () => {
+    const analyticsProjectUuid = '11111111-1111-4111-8111-111111111111';
+    const analyticsDashboardUuid = '22222222-2222-4222-8222-222222222222';
+    const service = new HealthService({
+        organizationModel: organizationModel as unknown as OrganizationModel,
+        lightdashConfig: {
+            ...lightdashConfigMock,
+            ai: {
+                ...lightdashConfigMock.ai,
+                analyticsProjectUuid,
+                analyticsDashboardUuid,
+            },
+        },
+        licenseService,
+        migrationModel: migrationModel as unknown as MigrationModel,
+        organizationSettingsModel:
+            organizationSettingsModel as unknown as OrganizationSettingsModel,
+        featureFlagModel: featureFlagModelMock,
+        learnSandboxService: learnSandboxServiceMock,
+        instanceBrandService,
+    });
+
+    it('omits them for signed-out callers', async () => {
+        const { ai } = await service.getHealthState(undefined);
+        expect(ai.analyticsProjectUuid).toBeUndefined();
+        expect(ai.analyticsDashboardUuid).toBeUndefined();
+    });
+
+    it('includes them for signed-in callers', async () => {
+        const { ai } = await service.getHealthState(userMock);
+        expect(ai.analyticsProjectUuid).toBe(analyticsProjectUuid);
+        expect(ai.analyticsDashboardUuid).toBe(analyticsDashboardUuid);
+    });
+});

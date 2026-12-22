@@ -43,9 +43,9 @@ export const removeAbandonedResults = async () => {
 
 const removeAbandonedResultsOnce = once(removeAbandonedResults);
 
-export async function stageComposerResults(
+export async function stageComposerFiles(
     storage: Pick<S3ResultsFileStorageClient, 'getDownloadStream'>,
-    keys: readonly string[],
+    files: readonly { key: string; fileExtension: 'jsonl' | 'parquet' }[],
 ): Promise<{
     localPathByKey: Record<string, string>;
     cleanup: () => Promise<void>;
@@ -71,32 +71,32 @@ export async function stageComposerResults(
             yield chunk;
         }
     };
+    const uniqueFiles = [
+        ...new Map(files.map((file) => [file.key, file])).values(),
+    ];
     const localPathByKey = Object.fromEntries(
-        [...new Set(keys)].map((key, index) => [
-            key,
-            join(directory, `${index}`),
-        ]),
+        uniqueFiles.map(({ key }, index) => [key, join(directory, `${index}`)]),
     );
     const failed = new AbortController();
     const signal = AbortSignal.any([
         failed.signal,
         AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     ]);
-    const downloads = Object.entries(localPathByKey).map(
-        async ([key, path]) => {
-            const download = await storage.getDownloadStream(
-                key.replace(/\.jsonl$/, ''),
-                'jsonl',
-                signal,
-            );
-            await pipeline(
-                download,
-                withinBudget,
-                createWriteStream(path, { mode: 0o600, flags: 'wx' }),
-                { signal },
-            );
-        },
-    );
+    const downloads = uniqueFiles.map(async ({ key, fileExtension }) => {
+        const path = localPathByKey[key];
+        const suffix = `.${fileExtension}`;
+        const download = await storage.getDownloadStream(
+            key.endsWith(suffix) ? key.slice(0, -suffix.length) : key,
+            fileExtension,
+            signal,
+        );
+        await pipeline(
+            download,
+            withinBudget,
+            createWriteStream(path, { mode: 0o600, flags: 'wx' }),
+            { signal },
+        );
+    });
     try {
         await Promise.all(downloads);
     } catch (error) {
@@ -108,4 +108,14 @@ export async function stageComposerResults(
         throw error;
     }
     return { localPathByKey, cleanup };
+}
+
+export async function stageComposerResults(
+    storage: Pick<S3ResultsFileStorageClient, 'getDownloadStream'>,
+    keys: readonly string[],
+): ReturnType<typeof stageComposerFiles> {
+    return stageComposerFiles(
+        storage,
+        keys.map((key) => ({ key, fileExtension: 'jsonl' })),
+    );
 }

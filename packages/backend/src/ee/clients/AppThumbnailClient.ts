@@ -3,7 +3,6 @@ import {
     DeleteObjectCommand,
     HeadObjectCommand,
     PutObjectCommand,
-    S3ServiceException,
 } from '@aws-sdk/client-s3';
 import {
     DATA_APP_VIZ_TEMPLATE,
@@ -12,7 +11,6 @@ import {
     resolveEffectiveOrganizationSettings,
     type AppVersionStatus,
 } from '@lightdash/common';
-import { createObjectUrlSigner } from '../../clients/Aws/ObjectUrlSigner';
 import { type LightdashConfig } from '../../config/parseConfig';
 import { type DbApp, type DbAppVersion } from '../../database/entities/apps';
 import { type AppModel } from '../../models/AppModel';
@@ -20,7 +18,10 @@ import { type OrganizationSettingsModel } from '../../models/OrganizationSetting
 import { getOrganizationSettingsInstanceDefaults } from '../../services/OrganizationSettingsService/getInstanceDefaults';
 import {
     createAppRuntimeS3,
+    isObjectNotFound,
+    openAppRuntimeObject,
     type AppRuntimeS3,
+    type StoredObject,
 } from '../services/AppGenerateService/s3Utils';
 
 export type ThumbnailApp = {
@@ -35,18 +36,23 @@ export type ThumbnailVersion = {
     version: number;
     status: AppVersionStatus;
     hasThumbnail: boolean;
+    capturedAt: Date | null;
 };
+
+/** A stored thumbnail; `revision` changes whenever its image is replaced. */
+export type StoredThumbnail = { key: string; revision: string };
 
 export type AppVersionRef = { appUuid: string; version: number };
 
 /** The bucket that holds thumbnail images. */
 export type AppThumbnailStorage = {
     put(key: string, image: Buffer): Promise<void>;
-    exists(key: string): Promise<boolean>;
+    /** Changes whenever the object is replaced; null when it does not exist. */
+    revision(key: string): Promise<string | null>;
     copy(fromKey: string, toKey: string): Promise<void>;
     /** Succeeds when the object does not exist. */
     delete(key: string): Promise<void>;
-    getSignedUrl(key: string): Promise<string>;
+    open(key: string): Promise<StoredObject | null>;
 };
 
 export type AppThumbnailClientArgs = {
@@ -74,12 +80,6 @@ export const appLevelThumbnailKey = (appUuid: string): string =>
 // image along.
 const versionThumbnailKey = ({ appUuid, version }: AppVersionRef): string =>
     `apps/${appUuid}/thumbnails/${version}/manual.png`;
-
-const SIGNED_URL_TTL_SECONDS = 900;
-
-const isObjectNotFound = (error: unknown): boolean =>
-    error instanceof S3ServiceException &&
-    error.$metadata.httpStatusCode === 404;
 
 /** Thumbnail images in the data app runtime bucket. */
 export class AppRuntimeThumbnailStorage implements AppThumbnailStorage {
@@ -110,15 +110,15 @@ export class AppRuntimeThumbnailStorage implements AppThumbnailStorage {
         );
     }
 
-    async exists(key: string): Promise<boolean> {
+    async revision(key: string): Promise<string | null> {
         const { client, bucket } = this.getS3();
         try {
-            await client.send(
+            const { ETag } = await client.send(
                 new HeadObjectCommand({ Bucket: bucket, Key: key }),
             );
-            return true;
+            return ETag ?? '';
         } catch (error) {
-            if (isObjectNotFound(error)) return false;
+            if (isObjectNotFound(error)) return null;
             throw error;
         }
     }
@@ -147,12 +147,8 @@ export class AppRuntimeThumbnailStorage implements AppThumbnailStorage {
         }
     }
 
-    async getSignedUrl(key: string): Promise<string> {
-        const { client, bucket } = this.getS3();
-        return createObjectUrlSigner(
-            client,
-            this.lightdashConfig.appRuntime.s3 ?? {},
-        ).getSignedDownloadUrl(bucket, key, SIGNED_URL_TTL_SECONDS);
+    async open(key: string): Promise<StoredObject | null> {
+        return openAppRuntimeObject(this.getS3(), key);
     }
 }
 
@@ -178,6 +174,7 @@ const toThumbnailVersion = (
         hasThumbnail:
             row.thumbnail_captured_at !== null &&
             row.thumbnail_is_manual === true,
+        capturedAt: row.thumbnail_captured_at,
     };
 };
 
@@ -309,25 +306,30 @@ export class AppThumbnailClient {
      * A data app's thumbnail: its latest ready version's, with no fallback to
      * older versions. Null when there is none.
      */
-    async getAppThumbnailUrl({
+    async getAppThumbnail({
         projectUuid,
         appUuid,
-    }: AppRef): Promise<string | null> {
+    }: AppRef): Promise<StoredThumbnail | null> {
         const app = await this.getApp(appUuid, projectUuid);
-        const key = await this.resolveAppThumbnailKey(app);
-        return key ? this.storage.getSignedUrl(key) : null;
+        return this.resolveAppThumbnail(app);
     }
 
     /** One version's thumbnail. Null when the version has none. */
-    async getVersionThumbnailUrl({
+    async getVersionThumbnail({
         projectUuid,
         appUuid,
         version,
-    }: AppRef & { version: number }): Promise<string | null> {
+    }: AppRef & { version: number }): Promise<StoredThumbnail | null> {
         await this.getApp(appUuid, projectUuid);
         const row = await this.findVersion(appUuid, version);
-        const key = AppThumbnailClient.resolveVersionThumbnailKey(appUuid, row);
-        return key ? this.storage.getSignedUrl(key) : null;
+        return AppThumbnailClient.resolveVersionThumbnail(appUuid, row);
+    }
+
+    /** Null when the image is gone from storage. */
+    async openThumbnail({
+        key,
+    }: StoredThumbnail): Promise<StoredObject | null> {
+        return this.storage.open(key);
     }
 
     /** Throws when the app does not exist in the project. */
@@ -369,27 +371,36 @@ export class AppThumbnailClient {
         return row;
     }
 
-    private static resolveVersionThumbnailKey(
+    private static resolveVersionThumbnail(
         appUuid: string,
         version: ThumbnailVersion | null,
-    ): string | null {
-        if (!version?.hasThumbnail || version.status !== 'ready') return null;
-        return versionThumbnailKey({ appUuid, version: version.version });
+    ): StoredThumbnail | null {
+        if (
+            !version?.hasThumbnail ||
+            version.status !== 'ready' ||
+            !version.capturedAt
+        ) {
+            return null;
+        }
+        return {
+            key: versionThumbnailKey({ appUuid, version: version.version }),
+            revision: `${version.version}-${version.capturedAt.getTime()}`,
+        };
     }
 
-    private async resolveAppThumbnailKey(
+    private async resolveAppThumbnail(
         app: ThumbnailApp,
-    ): Promise<string | null> {
+    ): Promise<StoredThumbnail | null> {
         const appLevelKey = appLevelThumbnailKey(app.appUuid);
         if (!app.isCustomChartType) {
             const latestReady = toThumbnailVersion(
                 await this.appModel.getLatestReadyVersion(app.appUuid),
             );
-            const versionKey = AppThumbnailClient.resolveVersionThumbnailKey(
+            const versionThumbnail = AppThumbnailClient.resolveVersionThumbnail(
                 app.appUuid,
                 latestReady,
             );
-            if (versionKey) return versionKey;
+            if (versionThumbnail) return versionThumbnail;
             // The old image is only served while no version has ever had a
             // thumbnail, counting retired automatic ones, so an app that
             // only had automatic thumbnails shows none.
@@ -397,6 +408,7 @@ export class AppThumbnailClient {
                 return null;
             }
         }
-        return (await this.storage.exists(appLevelKey)) ? appLevelKey : null;
+        const revision = await this.storage.revision(appLevelKey);
+        return revision === null ? null : { key: appLevelKey, revision };
     }
 }

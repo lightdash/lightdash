@@ -28,6 +28,7 @@ import { OrganizationTableName } from '../../database/entities/organizations';
 import { ProjectTableName } from '../../database/entities/projects';
 import { SavedChartsTableName } from '../../database/entities/savedCharts';
 import { SpaceTableName } from '../../database/entities/spaces';
+import Logger from '../../logging/logger';
 import { projectUuid } from '../ProjectModel/ProjectModel.mock';
 import {
     assertValidParameterControls,
@@ -111,6 +112,41 @@ describe('DashboardModel', () => {
         );
     });
 
+    test('scopes dashboard ownership reads and updates to the organization', async () => {
+        const organizationUuid = 'organization-uuid';
+        const fromUserUuid = 'previous-owner-uuid';
+        const toUserUuid = 'new-owner-uuid';
+
+        tracker.on.select(DashboardsTableName).response([]);
+        tracker.on.update(DashboardsTableName).response(0);
+
+        await expect(
+            model.getDashboardsSummaryByOwner(organizationUuid, fromUserUuid),
+        ).resolves.toEqual({ totalCount: 0, byProject: [] });
+        await expect(
+            model.updateOwnerByUser(
+                organizationUuid,
+                fromUserUuid,
+                toUserUuid,
+                [projectUuid],
+            ),
+        ).resolves.toBe(0);
+
+        const [summaryQuery] = tracker.history.select;
+        const [updateQuery] = tracker.history.update;
+        for (const query of [summaryQuery, updateQuery]) {
+            expect(query.sql).toContain(
+                '"organizations"."organization_id" = "projects"."organization_id"',
+            );
+            expect(query.sql).toContain(
+                '"organizations"."organization_uuid" =',
+            );
+            expect(query.bindings).toContain(organizationUuid);
+        }
+        expect(updateQuery.sql).toContain('"projects"."project_uuid" in');
+        expect(updateQuery.bindings).toContain(projectUuid);
+    });
+
     test('should throw when dashboard summary is not found', async () => {
         const dashboardUuid = 'dashboard-uuid';
 
@@ -189,6 +225,166 @@ describe('DashboardModel', () => {
         expect(whereClause).toContain('"dashboards"."dashboard_uuid" = $');
         expect(whereClause).not.toContain('"dashboards"."slug"');
         expect(whereClause).not.toContain('exists');
+    });
+
+    describe('markdown tile content', () => {
+        const unsafeContent =
+            '<script>alert(1)</script><p onclick="alert(1)">Notes</p><iframe src="javascript:alert(1)"></iframe>';
+        const cleanContent = '<p>Notes</p><iframe></iframe>';
+        const fromTable =
+            (tableName: string) =>
+            ({ sql }: RawQuery) =>
+                sql.includes(`from "${tableName}"`);
+        const setupStoredDashboard = () => {
+            tracker.on.select(fromTable(DashboardsTableName)).response([
+                {
+                    ...dashboardWithVersionEntry,
+                    dashboard_uuid: validDashboardUuid,
+                    space_uuid: 'spaceUuid',
+                    space_name: 'space name',
+                },
+            ]);
+            tracker.on
+                .select(fromTable(DashboardViewsTableName))
+                .response([dashboardViewEntry]);
+            tracker.on
+                .select(fromTable(DashboardTilesTableName))
+                .response([{ ...markdownTileEntry, content: unsafeContent }]);
+            tracker.on.select(fromTable(DashboardTabsTableName)).response([]);
+        };
+
+        test('is cleaned when a dashboard is read', async () => {
+            setupStoredDashboard();
+
+            const dashboard = await model.getByIdOrSlug(validDashboardUuid);
+
+            expect(dashboard.tiles).toHaveLength(1);
+            expect(dashboard.tiles[0].properties).toMatchObject({
+                content: cleanContent,
+            });
+        });
+
+        test('is cleaned when a dashboard version is read', async () => {
+            setupStoredDashboard();
+
+            const dashboard = await model.getVersionByUuid(
+                validDashboardUuid,
+                'version-uuid',
+            );
+
+            expect(dashboard.tiles).toHaveLength(1);
+            expect(dashboard.tiles[0].properties).toMatchObject({
+                content: cleanContent,
+            });
+        });
+
+        test('is cleaned and reported when a dashboard is saved', async () => {
+            const warn = vi.spyOn(Logger, 'warn').mockReturnValue(Logger);
+            tracker.on
+                .select(DashboardsTableName)
+                .responseOnce([dashboardEntry]);
+            tracker.on.select(SpaceTableName).responseOnce([spaceEntry]);
+            tracker.on
+                .insert(DashboardVersionsTableName)
+                .responseOnce([dashboardVersionEntry]);
+            tracker.on
+                .insert(DashboardViewsTableName)
+                .responseOnce([dashboardViewEntry]);
+            tracker.on
+                .insert(DashboardTilesTableName)
+                .responseOnce([markdownTileEntry]);
+            tracker.on.insert(DashboardTileMarkdownsTableName).responseOnce([]);
+            tracker.on.update(DashboardViewsTableName).responseOnce([]);
+            vi.spyOn(model, 'getByIdOrSlug').mockImplementationOnce(() =>
+                Promise.resolve(expectedDashboard),
+            );
+
+            await model.addVersion(
+                expectedDashboard.uuid,
+                {
+                    ...addDashboardVersion,
+                    tiles: [
+                        {
+                            ...addDashboardVersionWithAllTiles.tiles[2],
+                            uuid: 'markdown-tile-uuid',
+                            properties: {
+                                title: 'markdown title',
+                                content: unsafeContent,
+                            },
+                        } as CreateDashboardMarkdownTile,
+                    ],
+                },
+                user,
+                projectUuid,
+            );
+
+            const markdownInsert = tracker.history.insert.find(({ sql }) =>
+                sql.includes(DashboardTileMarkdownsTableName),
+            );
+            expect(markdownInsert?.bindings).toContain(cleanContent);
+            expect(markdownInsert?.bindings).not.toContain(unsafeContent);
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringMatching(
+                    /markdown tile markdown-tile-uuid .*: <script>, onclick attribute, src URL$/,
+                ),
+            );
+            warn.mockRestore();
+        });
+
+        const markdownScriptLink = '[x](javascript:alert(1))';
+
+        test('is reported when saved with a script URL in markdown syntax', async () => {
+            const warn = vi.spyOn(Logger, 'warn').mockReturnValue(Logger);
+            tracker.on
+                .select(DashboardsTableName)
+                .responseOnce([dashboardEntry]);
+            tracker.on.select(SpaceTableName).responseOnce([spaceEntry]);
+            tracker.on
+                .insert(DashboardVersionsTableName)
+                .responseOnce([dashboardVersionEntry]);
+            tracker.on
+                .insert(DashboardViewsTableName)
+                .responseOnce([dashboardViewEntry]);
+            tracker.on
+                .insert(DashboardTilesTableName)
+                .responseOnce([markdownTileEntry]);
+            tracker.on.insert(DashboardTileMarkdownsTableName).responseOnce([]);
+            tracker.on.update(DashboardViewsTableName).responseOnce([]);
+            vi.spyOn(model, 'getByIdOrSlug').mockImplementationOnce(() =>
+                Promise.resolve(expectedDashboard),
+            );
+
+            await model.addVersion(
+                expectedDashboard.uuid,
+                {
+                    ...addDashboardVersion,
+                    tiles: [
+                        {
+                            ...addDashboardVersionWithAllTiles.tiles[2],
+                            uuid: 'markdown-tile-uuid',
+                            properties: {
+                                title: 'markdown title',
+                                content: markdownScriptLink,
+                            },
+                        } as CreateDashboardMarkdownTile,
+                    ],
+                },
+                user,
+                projectUuid,
+            );
+
+            const markdownInsert = tracker.history.insert.find(({ sql }) =>
+                sql.includes(DashboardTileMarkdownsTableName),
+            );
+            expect(markdownInsert?.bindings).toContain(markdownScriptLink);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringMatching(
+                    /^Saved markdown tile markdown-tile-uuid .* with a script URL in markdown syntax/,
+                ),
+            );
+            warn.mockRestore();
+        });
     });
 
     test('should get dashboard by current slug', async () => {

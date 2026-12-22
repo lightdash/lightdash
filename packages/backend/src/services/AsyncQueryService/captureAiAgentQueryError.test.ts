@@ -75,6 +75,23 @@ describe('captureAiAgentQueryError', () => {
         });
     });
 
+    it('reports no private locator in the captured error', () => {
+        const locator =
+            's3://canary-bucket/external-sources/project/source/deleted.parquet';
+        capture(
+            new WarehouseQueryError(
+                `HTTP GET error reading '${locator}' (HTTP 404)`,
+            ),
+        );
+
+        const [reported] = captureException.mock.calls[0];
+        expect(reported).toBeInstanceOf(Error);
+        expect((reported as Error).message).toBe(
+            "HTTP GET error reading '[external source data]' (HTTP 404)",
+        );
+        expect((reported as Error).message).not.toContain('canary-bucket');
+    });
+
     it('leaves infra and unexpected errors to their existing reporting', () => {
         capture(new WarehouseConnectionError('unreachable'));
         capture(new TypeError('boom'));

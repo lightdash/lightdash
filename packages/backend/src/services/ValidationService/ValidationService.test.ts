@@ -4,6 +4,7 @@ import {
     AnyType,
     FilterOperator,
     ForbiddenError,
+    NotFoundError,
     OrganizationMemberRole,
     TableCalculationTemplateType,
     TableSelectionType,
@@ -81,7 +82,7 @@ const validationModel = {
     deleteChartValidations: vi.fn(async () => {}),
     deleteDashboardValidations: vi.fn(async () => {}),
     create: vi.fn(async () => {}),
-    get: vi.fn(async () => []),
+    get: vi.fn<ValidationModel['get']>(async () => []),
 };
 const appModel = {
     findAppsForValidation: vi.fn(
@@ -1672,7 +1673,7 @@ describe('ValidationService.groupValidationsByRootCause', () => {
     });
 });
 
-describe('ValidationService.getValidationSummary', () => {
+describe('ValidationService results', () => {
     const validationService = new ValidationService({
         analytics: analyticsMock,
         validationModel: validationModel as unknown as ValidationModel,
@@ -1688,31 +1689,88 @@ describe('ValidationService.getValidationSummary', () => {
         featureFlagModel: {} as FeatureFlagModel,
     });
 
+    const projectUser = {
+        ...user,
+        organizationUuid: project.organizationUuid,
+        ability: new Ability<[AbilityAction, AnyType]>([
+            {
+                subject: 'Validation',
+                action: ['manage'],
+                conditions: {
+                    organizationUuid: project.organizationUuid,
+                    projectUuid: 'projectUuid',
+                },
+            },
+        ]),
+    };
+
     afterEach(() => {
         vi.clearAllMocks();
     });
 
-    it('returns grouped summary from stored validations', async () => {
-        (validationModel.get as import('vitest').Mock).mockImplementationOnce(
-            async () => [
-                {
-                    validationId: null,
-                    createdAt: new Date(),
-                    projectUuid: 'projectUuid',
-                    validationUuid: 'validation-1',
-                    source: ValidationSourceType.Chart,
-                    name: 'Chart one',
-                    error: "Model error: the model 'orders' no longer exists",
-                    errorType: ValidationErrorType.Model,
-                    chartUuid: 'chart-1',
-                    chartViews: 2,
-                    tableName: 'orders',
-                },
-            ],
+    it.each(['get', 'getValidationSummary'] as const)(
+        'denies %s across organisations before reading results',
+        async (method) => {
+            const otherOrgUser = { ...user, organizationUuid: 'other-org' };
+
+            await expect(
+                validationService[method](otherOrgUser, 'projectUuid'),
+            ).rejects.toThrowError(ForbiddenError);
+            expect(validationModel.get).not.toHaveBeenCalled();
+        },
+    );
+
+    it('does not disclose a missing project when reading validation results', async () => {
+        projectModel.getSummary.mockRejectedValueOnce(
+            new NotFoundError('Missing project'),
         );
+        await expect(
+            validationService.get(projectUser, 'missing-project'),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+        expect(validationModel.get).not.toHaveBeenCalled();
+    });
+
+    it('returns job results for an authorised user in the project organisation', async () => {
+        const validation = {
+            validationId: null,
+            createdAt: new Date(),
+            projectUuid: 'projectUuid',
+            validationUuid: 'validation-1',
+            source: ValidationSourceType.Table,
+            name: 'orders',
+            error: 'Missing column',
+            errorType: ValidationErrorType.Model,
+        };
+        validationModel.get.mockResolvedValueOnce([validation]);
+
+        await expect(
+            validationService.get(projectUser, 'projectUuid', false, 'job-id'),
+        ).resolves.toEqual([validation]);
+        expect(validationModel.get).toHaveBeenCalledWith(
+            'projectUuid',
+            'job-id',
+        );
+    });
+
+    it('returns grouped summary from stored validations', async () => {
+        validationModel.get.mockResolvedValueOnce([
+            {
+                validationId: null,
+                createdAt: new Date(),
+                projectUuid: 'projectUuid',
+                validationUuid: 'validation-1',
+                source: ValidationSourceType.Chart,
+                name: 'Chart one',
+                error: "Model error: the model 'orders' no longer exists",
+                errorType: ValidationErrorType.Model,
+                chartUuid: 'chart-1',
+                chartViews: 2,
+                tableName: 'orders',
+            },
+        ]);
 
         const summary = await validationService.getValidationSummary(
-            user,
+            projectUser,
             'projectUuid',
         );
 
@@ -1725,19 +1783,20 @@ describe('ValidationService.getValidationSummary', () => {
         });
     });
 
-    it('throws ForbiddenError without manage Validation ability', async () => {
-        const restrictedUser = {
-            ...user,
-            ability: new Ability<[AbilityAction, AnyType]>([]),
-        };
+    it.each(['get', 'getValidationSummary'] as const)(
+        'denies %s within the project organisation without manage Validation',
+        async (method) => {
+            const restrictedUser = {
+                ...projectUser,
+                ability: new Ability<[AbilityAction, AnyType]>([]),
+            };
 
-        await expect(
-            validationService.getValidationSummary(
-                restrictedUser,
-                'projectUuid',
-            ),
-        ).rejects.toThrowError(ForbiddenError);
-    });
+            await expect(
+                validationService[method](restrictedUser, 'projectUuid'),
+            ).rejects.toThrowError(ForbiddenError);
+            expect(validationModel.get).not.toHaveBeenCalled();
+        },
+    );
 
     it('excludes content in spaces the user cannot see, so chip counts match the table', async () => {
         const chartError = (
@@ -1758,12 +1817,10 @@ describe('ValidationService.getValidationSummary', () => {
             tableName: 'orders',
             spaceUuid,
         });
-        (validationModel.get as import('vitest').Mock).mockImplementationOnce(
-            async () => [
-                chartError('chart-public', 'Public chart', 'public-space'),
-                chartError('chart-private', 'Private chart', 'private-space'),
-            ],
-        );
+        validationModel.get.mockResolvedValueOnce([
+            chartError('chart-public', 'Public chart', 'public-space'),
+            chartError('chart-private', 'Private chart', 'private-space'),
+        ]);
         spaceModel.find.mockResolvedValueOnce([
             { uuid: 'public-space' },
             { uuid: 'private-space' },
@@ -1773,7 +1830,7 @@ describe('ValidationService.getValidationSummary', () => {
         ] as AnyType);
 
         const summary = await validationService.getValidationSummary(
-            { ...user, role: OrganizationMemberRole.DEVELOPER },
+            { ...projectUser, role: OrganizationMemberRole.DEVELOPER },
             'projectUuid',
         );
 

@@ -9,11 +9,12 @@ import {
 } from '@lightdash/common';
 import type { AsyncQueryService } from '../../AsyncQueryService/AsyncQueryService';
 import type { DuckdbQueryPlan } from '../../AsyncQueryService/types';
-import type {
-    QuerySourceClient,
-    ScanSchemaArgs,
-    SourceQuerySubmissionResult,
-    SubmitSourceQueryArgs,
+import {
+    getOwn,
+    type QuerySourceClient,
+    type ScanSchemaArgs,
+    type SourceQuerySubmissionResult,
+    type SubmitSourceQueryArgs,
 } from '../types';
 import { withoutDocumentAuthority } from './withoutDocumentAuthority';
 
@@ -89,8 +90,10 @@ export class DuckdbQuerySource implements QuerySourceClient {
                             provenance: {
                                 ...column.provenance,
                                 sourceQueryUuid:
-                                    resolvedReferences[sourceQueryUuid] ??
-                                    sourceQueryUuid,
+                                    getOwn(
+                                        resolvedReferences,
+                                        sourceQueryUuid,
+                                    ) ?? sourceQueryUuid,
                             },
                         },
                     ];
@@ -150,7 +153,7 @@ export class DuckdbQuerySource implements QuerySourceClient {
             ? Object.fromEntries(
                   Object.entries(normalized).map(([tableName, reference]) => [
                       tableName,
-                      resolvedReferences[reference] ?? reference,
+                      getOwn(resolvedReferences, reference) ?? reference,
                   ]),
               )
             : undefined;

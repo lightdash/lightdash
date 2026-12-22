@@ -102,6 +102,7 @@ export const HTML_SANITIZE_MARKDOWN_TILE_RULES: sanitize.IOptions = {
         'iframe',
         'img',
     ],
+    allowedSchemesByTag: { iframe: ['http', 'https'] },
     allowedAttributes: {
         ...HTML_SANITIZE_DEFAULT_RULES.allowedAttributes,
         iframe: ['width', 'height', 'src', 'name'],
@@ -129,11 +130,47 @@ export const HTML_SANITIZE_MARKDOWN_TILE_RULES: sanitize.IOptions = {
 
 const MARKDOWN_TILE_IFRAME_SANDBOX =
     'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox';
+// Without allow-same-origin a frame cannot act as the origin that serves it
+const MARKDOWN_TILE_ISOLATED_IFRAME_SANDBOX =
+    'allow-scripts allow-forms allow-popups';
+
+// Paths that only ever serve the app itself; anything else on the origin may serve other content
+const APP_PAGE_PATH = /^\/(?:projects|embed|minimal|share)\/[A-Za-z0-9._~/-]*$/;
+
+type MarkdownTilePage = {
+    pageUrl: string;
+    // False when the tile is rendered inside another site, as with the SDK
+    isAppPage: boolean;
+};
+
+const getMarkdownTileIframeSandbox = (
+    src: string | undefined,
+    { pageUrl, isAppPage }: MarkdownTilePage,
+): string => {
+    if (!src) return MARKDOWN_TILE_ISOLATED_IFRAME_SANDBOX;
+    try {
+        const frameUrl = new URL(src, pageUrl);
+        if (!['http:', 'https:'].includes(frameUrl.protocol)) {
+            return MARKDOWN_TILE_ISOLATED_IFRAME_SANDBOX;
+        }
+        if (frameUrl.origin !== new URL(pageUrl).origin) {
+            return MARKDOWN_TILE_IFRAME_SANDBOX;
+        }
+        return isAppPage && APP_PAGE_PATH.test(frameUrl.pathname)
+            ? MARKDOWN_TILE_IFRAME_SANDBOX
+            : MARKDOWN_TILE_ISOLATED_IFRAME_SANDBOX;
+    } catch {
+        return MARKDOWN_TILE_ISOLATED_IFRAME_SANDBOX;
+    }
+};
 
 /**
  * Rules for displaying a markdown tile: embeds keep working, but a frame cannot navigate the page around it.
+ * A frame of the page's own origin keeps that origin only when it shows a page of the app.
  */
-export const HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES: sanitize.IOptions = {
+export const getMarkdownTileRenderRules = (
+    page: MarkdownTilePage,
+): sanitize.IOptions => ({
     ...HTML_SANITIZE_MARKDOWN_TILE_RULES,
     allowedAttributes: {
         ...HTML_SANITIZE_MARKDOWN_TILE_RULES.allowedAttributes,
@@ -141,11 +178,15 @@ export const HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES: sanitize.IOptions = {
     },
     transformTags: {
         ...HTML_SANITIZE_MARKDOWN_TILE_RULES.transformTags,
-        iframe: sanitize.simpleTransform('iframe', {
-            sandbox: MARKDOWN_TILE_IFRAME_SANDBOX,
+        iframe: (tagName, attribs) => ({
+            tagName,
+            attribs: {
+                ...attribs,
+                sandbox: getMarkdownTileIframeSandbox(attribs.src, page),
+            },
         }),
     },
-};
+});
 
 /**
  * Rules for displaying a markdown tile in an image or PDF export: frames are left out.
@@ -163,3 +204,100 @@ export const sanitizeHtml = (
     input: string,
     ruleSet: sanitize.IOptions = HTML_SANITIZE_DEFAULT_RULES,
 ): string => sanitize(input, ruleSet);
+
+/**
+ * Markdown tile content as it is stored and served: every writer and reader goes through this.
+ */
+export const sanitizeMarkdownTileContent = (content: string): string =>
+    sanitizeHtml(content, HTML_SANITIZE_MARKDOWN_TILE_RULES);
+
+const SCRIPT_CAPABLE_TAGS = new Set([
+    'script',
+    'style',
+    'object',
+    'embed',
+    'applet',
+    'form',
+    'svg',
+    'math',
+    'base',
+    'meta',
+    'link',
+    'frame',
+    'frameset',
+]);
+
+const SCRIPT_URL = /^(?:javascript|vbscript|data):/i;
+// Browsers ignore these characters when reading a URL scheme
+const URL_IGNORED_CHARACTERS = /[\u0000-\u0020]/g;
+const URL_ATTRIBUTES = new Set(
+    sanitize.defaults.allowedSchemesAppliedToAttributes,
+);
+
+/**
+ * Names the script-capable markup in markdown tile content, so a save that carried any can be reported.
+ */
+export const findUnsafeMarkdownTileMarkup = (content: string): string[] => {
+    const found = new Set<string>();
+    // onOpenTag sees every tag before the rules drop it; the published types lack it
+    const rules: sanitize.IOptions & {
+        onOpenTag: (
+            tagName: string,
+            attributes: Record<string, string>,
+        ) => void;
+    } = {
+        ...HTML_SANITIZE_MARKDOWN_TILE_RULES,
+        onOpenTag: (tagName, attributes) => {
+            if (SCRIPT_CAPABLE_TAGS.has(tagName)) {
+                found.add(`<${tagName}>`);
+            }
+            Object.entries(attributes).forEach(([attribute, value]) => {
+                if (attribute.startsWith('on') || attribute === 'srcdoc') {
+                    found.add(`${attribute} attribute`);
+                } else if (
+                    URL_ATTRIBUTES.has(attribute) &&
+                    SCRIPT_URL.test(value.replace(URL_IGNORED_CHARACTERS, ''))
+                ) {
+                    found.add(`${attribute} URL`);
+                }
+            });
+        },
+    };
+    sanitize(content, rules);
+    return [...found];
+};
+
+const MARKDOWN_TILE_URL_SCHEMES = sanitize.defaults.allowedSchemes;
+const MARKDOWN_TILE_IMAGE_DATA_URL =
+    /^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/i;
+
+/**
+ * Scheme check for URLs written in markdown syntax, which the HTML rules never see.
+ * A markdown renderer applies it to every link and image it produces.
+ */
+export const getSafeMarkdownUrl = (
+    url: string,
+    usage: 'link' | 'image',
+): string => {
+    const colon = url.indexOf(':');
+    const delimiter = url.search(/[/?#]/);
+    const hasScheme = colon !== -1 && (delimiter === -1 || colon < delimiter);
+    if (!hasScheme) return url;
+    if (MARKDOWN_TILE_URL_SCHEMES.includes(url.slice(0, colon).toLowerCase())) {
+        return url;
+    }
+    if (usage === 'image' && MARKDOWN_TILE_IMAGE_DATA_URL.test(url)) {
+        return url;
+    }
+    return '';
+};
+
+const MARKDOWN_SYNTAX_SCRIPT_URL =
+    /\][(:]\s*(?:(?:javascript|vbscript)\\?:|data\\?:(?!image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,])\S)/i;
+
+/**
+ * Whether cleaned markdown tile content looks to hold a script URL written in markdown syntax.
+ * The HTML rules keep these and renderers drop them, so this is a signal for a save, not a check.
+ */
+export const hasMarkdownSyntaxScriptUrl = (cleanedContent: string): boolean =>
+    MARKDOWN_SYNTAX_SCRIPT_URL.test(cleanedContent);

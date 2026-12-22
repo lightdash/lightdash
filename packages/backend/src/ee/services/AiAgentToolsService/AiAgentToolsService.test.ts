@@ -14,6 +14,7 @@ import {
     CustomDimensionType,
     DashboardTileTypes,
     DATA_APP_VIZ_TEMPLATE,
+    defineUserAbility,
     DimensionType,
     Explore,
     ExploreType,
@@ -24,6 +25,7 @@ import {
     mcpFindCustomChartTypesOutputSchema,
     MergeJoinType,
     NotFoundError,
+    OrganizationMemberRole,
     ParameterError,
     PossibleAbilities,
     PromotionAction,
@@ -165,6 +167,7 @@ const makeService = ({
     aiDeepResearchRunModel = {},
     aiAgentModel = {
         findToolResultsByToolCallIds: vi.fn().mockResolvedValue([]),
+        getAgent: vi.fn().mockResolvedValue({ providerCredentialUuid: null }),
     },
     documentService = {},
     featureFlagService = {
@@ -239,6 +242,7 @@ const makeService = ({
             ai: { copilot: { maxQueryLimit } },
         },
         projectModel: {
+            getSummary: vi.fn().mockResolvedValue({ organizationUuid }),
             findExploresFromCache: vi.fn(
                 async (
                     _projectUuid: string,
@@ -8553,6 +8557,31 @@ describe('AiAgentToolsService generateDataApp', () => {
         expect(appGenerateService.generateApp).not.toHaveBeenCalled();
     });
 
+    it('refuses a build from an agent that uses its own AI provider credential', async () => {
+        const appGenerateService = makeAppGenerateService();
+        const getAgent = vi
+            .fn()
+            .mockResolvedValue({ providerCredentialUuid: 'cred-uuid' });
+        const service = makeService({
+            appGenerateService,
+            aiAgentModel: { getAgent },
+        });
+
+        await expect(
+            runGenerate(service, {
+                ...askAiContext(),
+                agentUuid: 'agent-uuid',
+            }),
+        ).rejects.toThrow(
+            'not yet supported for an agent that uses its own AI provider credential',
+        );
+        expect(getAgent).toHaveBeenCalledWith({
+            organizationUuid,
+            agentUuid: 'agent-uuid',
+        });
+        expect(appGenerateService.generateApp).not.toHaveBeenCalled();
+    });
+
     it('requires the Ask AI thread to record on the new app', async () => {
         const appGenerateService = makeAppGenerateService();
         const service = makeService({ appGenerateService });
@@ -12096,3 +12125,72 @@ describe('AiAgentToolsService canAuthorContent', () => {
         });
     });
 });
+
+describe.each(['canAuthorContent', 'canAuthorDocuments'] as const)(
+    '%s project ownership',
+    (method) => {
+        const makeUser = (role: OrganizationMemberRole): SessionUser => ({
+            ...defaultSessionUser,
+            userUuid,
+            organizationUuid,
+            ability: defineUserAbility(
+                { role, organizationUuid, userUuid, roleUuid: undefined },
+                [],
+            ),
+        });
+
+        it.each([
+            ['foreign', OrganizationMemberRole.ADMIN, false],
+            ['missing', OrganizationMemberRole.ADMIN, false],
+            ['own', OrganizationMemberRole.EDITOR, true],
+            ['own', OrganizationMemberRole.VIEWER, false],
+        ] as const)(
+            'checks a %s project for an organization %s',
+            async (project, role, expected) => {
+                const service = makeService({
+                    projectModel: {
+                        getSummary: async () => {
+                            if (project === 'missing')
+                                throw new NotFoundError('Missing project');
+                            return {
+                                organizationUuid:
+                                    project === 'own'
+                                        ? organizationUuid
+                                        : 'other-org',
+                            };
+                        },
+                    },
+                });
+                await expect(
+                    service[method]({
+                        user: makeUser(role),
+                        projectUuid: project,
+                        spaceUuids: null,
+                    }),
+                ).resolves.toBe(expected);
+            },
+        );
+
+        it('denies a foreign project before checking editable spaces', async () => {
+            const getAccessibleSpaceUuids = vi
+                .fn()
+                .mockResolvedValue(['space-a']);
+            const service = makeService({
+                projectModel: {
+                    getSummary: vi
+                        .fn()
+                        .mockResolvedValue({ organizationUuid: 'other-org' }),
+                },
+                spacePermissionService: { getAccessibleSpaceUuids },
+            });
+            await expect(
+                service[method]({
+                    user: makeUser(OrganizationMemberRole.ADMIN),
+                    projectUuid,
+                    spaceUuids: ['space-a'],
+                }),
+            ).resolves.toBe(false);
+            expect(getAccessibleSpaceUuids).not.toHaveBeenCalled();
+        });
+    },
+);

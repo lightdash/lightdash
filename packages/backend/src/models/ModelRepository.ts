@@ -14,6 +14,7 @@ import { AiUsageLedgerModel } from './AiUsageLedgerModel';
 import { AnalyticsModel } from './AnalyticsModel';
 import { AppAccessModel } from './AppAccessModel';
 import { AppModel } from './AppModel';
+import { AuthRateLimitModel } from './AuthRateLimitModel';
 import { AwsWebIdentityAudienceModel } from './AwsWebIdentityAudienceModel';
 import { CatalogModel } from './CatalogModel/CatalogModel';
 import { CommentModel } from './CommentModel/CommentModel';
@@ -31,6 +32,7 @@ import { DashboardModel } from './DashboardModel/DashboardModel';
 import { PersonalAccessTokenModel } from './DashboardModel/PersonalAccessTokenModel';
 import { DbtSourceRefCatalogModel } from './DbtSourceRefCatalogModel';
 import { DeploySessionModel } from './DeploySessionModel';
+import { DeprecatedRouteUsageModel } from './DeprecatedRouteUsageModel/DeprecatedRouteUsageModel';
 import { DirectAccessModel } from './DirectAccessModel';
 import { DocumentAccessModel } from './DocumentAccessModel';
 import { DocumentModel } from './DocumentModel';
@@ -71,6 +73,7 @@ import { OrganizationSettingsModel } from './OrganizationSettingsModel';
 import { OrganizationSnowflakeAgentClientModel } from './OrganizationSnowflakeAgentClientModel';
 import { OrganizationSsoModel } from './OrganizationSsoModel';
 import { PasswordResetLinkModel } from './PasswordResetLinkModel';
+import { PendingSignupModel } from './PendingSignupModel';
 import { PersistentDownloadFileModel } from './PersistentDownloadFileModel';
 import { PinnedListModel } from './PinnedListModel';
 import { ProjectCompileLogModel } from './ProjectCompileLogModel';
@@ -136,6 +139,7 @@ export type ModelManifest = {
     savedChartAccessModel: SavedChartAccessModel;
     savedSqlAccessModel: SavedSqlAccessModel;
     deploySessionModel: DeploySessionModel;
+    deprecatedRouteUsageModel: DeprecatedRouteUsageModel;
     directAccessModel: DirectAccessModel;
     documentModel: DocumentModel;
     downloadFileModel: DownloadFileModel;
@@ -175,6 +179,8 @@ export type ModelManifest = {
     organizationSettingsModel: OrganizationSettingsModel;
     organizationSsoModel: OrganizationSsoModel;
     passwordResetLinkModel: PasswordResetLinkModel;
+    pendingSignupModel: PendingSignupModel;
+    authRateLimitModel: AuthRateLimitModel;
     personalAccessTokenModel: PersonalAccessTokenModel;
     pinnedListModel: PinnedListModel;
     projectModel: ProjectModel;
@@ -503,6 +509,13 @@ export class ModelRepository
         return this.getModel(
             'deploySessionModel',
             () => new DeploySessionModel(this.database),
+        );
+    }
+
+    public getDeprecatedRouteUsageModel(): DeprecatedRouteUsageModel {
+        return this.getModel(
+            'deprecatedRouteUsageModel',
+            () => new DeprecatedRouteUsageModel({ database: this.database }),
         );
     }
 
@@ -853,6 +866,20 @@ export class ModelRepository
                     database: this.database,
                     lightdashConfig: this.lightdashConfig,
                 }),
+        );
+    }
+
+    public getAuthRateLimitModel(): AuthRateLimitModel {
+        return this.getModel(
+            'authRateLimitModel',
+            () => new AuthRateLimitModel({ database: this.database }),
+        );
+    }
+
+    public getPendingSignupModel(): PendingSignupModel {
+        return this.getModel(
+            'pendingSignupModel',
+            () => new PendingSignupModel({ database: this.database }),
         );
     }
 

@@ -78,7 +78,6 @@ const setup = (mode: 'off' | 'unrestricted' | 'restricted', oauth: boolean) => {
             .fn()
             .mockResolvedValue({ action: 'NO_CHANGES', groupUuid: 'group' }),
         addProjectAccess: vi.fn().mockResolvedValue({}),
-        updateProjectAccess: vi.fn().mockResolvedValue({}),
         removeGroupMember: vi.fn(),
         removeProjectAccess: vi.fn(),
         delete: vi.fn(),
@@ -132,7 +131,6 @@ describe.each([
     'group update',
     'groups as code',
     'group role create',
-    'group role update',
     'org role',
 ] as const)('%s membership boundary', (operation) => {
     it.each(['restricted', 'unrestricted', 'off', 'pat'] as const)(
@@ -183,12 +181,6 @@ describe.each([
                         projectUuid: 'project',
                         role: ProjectMemberRole.DEVELOPER,
                     }),
-                'group role update': () =>
-                    groups.updateProjectAccess(
-                        user,
-                        { groupUuid: 'group', projectUuid: 'project' },
-                        { role: ProjectMemberRole.DEVELOPER },
-                    ),
                 'org role': () =>
                     organizations.updateMember(user, user.userUuid, {
                         role: OrganizationMemberRole.DEVELOPER,
@@ -201,7 +193,6 @@ describe.each([
                 'group update': groupsModel.updateGroup,
                 'groups as code': groupsModel.upsertGroupAsCode,
                 'group role create': groupsModel.addProjectAccess,
-                'group role update': groupsModel.updateProjectAccess,
                 'org role':
                     organizationMemberProfileModel.updateOrganizationMember,
             };

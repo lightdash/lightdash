@@ -222,6 +222,8 @@ export class DocumentController extends BaseController {
      * Export the Document as a paginated PDF, rendered with your access.
      * Poll `GET /api/v1/schedulers/job/{jobId}/status`; the completed job's
      * details hold the file `url` and `numFailures` (charts that failed to load).
+     * Only the user who started the export can open `url`. Send the same
+     * credentials when you download the file.
      * @summary Export document as PDF
      */
     @Post('{documentUuidOrSlug}/exports/pdf')

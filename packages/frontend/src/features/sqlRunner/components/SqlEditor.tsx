@@ -299,6 +299,7 @@ export const SqlEditorView: FC<
                 language,
                 {
                     quoteChar,
+                    warehouseType: warehouseConnectionType,
                     catalog: transformedData,
                     fields: allFieldsData,
                     parameters: availableParameters ?? {},

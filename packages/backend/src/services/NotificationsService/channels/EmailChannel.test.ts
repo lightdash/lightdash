@@ -59,6 +59,7 @@ const item: NotificationContent = {
 
 const channel = new EmailChannel({
     emailClient: new EmailClient({
+        fileStorageClient: { getFileStream: vi.fn() },
         lightdashConfig: lightdashConfigWithBasicSMTP,
     }),
     siteUrl: 'https://analytics.example.com/',

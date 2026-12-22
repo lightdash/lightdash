@@ -32,6 +32,7 @@ export const createSnowflakePassportStrategy = () =>
                       lightdashConfig.siteUrl,
                   ).href,
                   passReqToCallback: true,
+                  state: true,
               },
               async (
                   req: Express.Request,

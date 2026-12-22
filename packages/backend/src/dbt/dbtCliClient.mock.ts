@@ -10,6 +10,7 @@ export const cliArgs = {
     dbtProjectDirectory: '/tmp/dbtProjectDirectory',
     dbtProfilesDirectory: '/tmp/dbtProfilesDirectory',
     environment: {},
+    profileEnvironment: {},
     environmentVariableAllowlist: [],
     explicitCredentials: false,
     profileName: 'profileName',

@@ -2427,6 +2427,19 @@ describe('AiWritebackService.run (mocked end-to-end)', () => {
         expect(fakeSandboxProvider.destroy).toHaveBeenCalledTimes(1);
     });
 
+    it('runs claude with repository settings and MCP sources disabled so a cloned repo cannot register hooks (VERIA-477)', async () => {
+        const sandbox = fakeSandbox(0, true);
+        fakeSandboxProvider.create.mockResolvedValue(sandbox);
+        await runService(sandbox);
+        const claudeCall = sandbox.commands.run.mock.calls.find(
+            ([command]: [string]) => command.includes('claude -p'),
+        );
+        expect(claudeCall).toBeDefined();
+        const [command] = claudeCall;
+        expect(command).toContain('--setting-sources user');
+        expect(command).toContain('--strict-mcp-config');
+    });
+
     it('clones an adopted Bitbucket PR branch instead of the configured base', async () => {
         const sandbox = fakeSandbox(0, false);
         fakeSandboxProvider.create.mockResolvedValue(sandbox);

@@ -141,7 +141,6 @@ const schedulerModel = {
 };
 const schedulerClient = {
     runSql: vi.fn(async () => 'job-uuid'),
-    runSqlPivotQuery: vi.fn(async () => 'job-uuid'),
 };
 const projectModel = {
     getSummary: vi.fn(async () => ({ organizationUuid })),
@@ -466,20 +465,6 @@ describe('SavedSqlService - Scheduler authorization (PROD-7098)', () => {
     });
 
     describe('deprecated Graphile execution boundaries', () => {
-        test('requires space access to execute a saved SQL pivot query', async () => {
-            spacePermissionService.can.mockResolvedValueOnce(false);
-
-            await expect(
-                service.getResultJobFromSqlPivotQuery(editorUser, projectUuid, {
-                    savedSqlUuid,
-                } as never),
-            ).rejects.toThrow(ForbiddenError);
-            expect(schedulerClient.runSqlPivotQuery).not.toHaveBeenCalled();
-            expect(
-                spacePermissionService.resolveAccessBatch,
-            ).not.toHaveBeenCalled();
-        });
-
         test('requires space access to execute a saved SQL chart query', async () => {
             spacePermissionService.can.mockResolvedValueOnce(false);
 

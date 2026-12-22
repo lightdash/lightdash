@@ -149,12 +149,13 @@ function getMockCredentials(
                 schema: '',
             };
         case SupportedDbtAdapter.DUCKDB:
+            // Placeholder MotherDuck connection: the mock client never connects.
             return {
                 type: WarehouseTypes.DUCKDB,
                 connectionType: DuckdbConnectionType.MOTHERDUCK,
-                database: ':memory:',
+                database: 'mock',
                 schema: 'main',
-                token: '',
+                token: 'mock',
             };
         case SupportedDbtAdapter.REDSHIFT:
             return {
@@ -463,6 +464,7 @@ export default async function getWarehouseClient(
                 {
                     allowDucklakeServerFiles: true,
                     allowDucklakeAmbientCredentials: true,
+                    allowRedshiftAmbientCredentials: true,
                 },
             );
 

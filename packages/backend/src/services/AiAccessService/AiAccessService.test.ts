@@ -7516,6 +7516,69 @@ describe('result producer compatibility', () => {
         },
     );
 
+    describe('entitlement comparison when agent identity is off', () => {
+        const read = (
+            identityEnabled: boolean,
+            requestFingerprint: string | null,
+            producerFingerprint: string | null,
+        ) => {
+            const f = fixture(owners[0]);
+            const authorizeNode = vi.fn(async () => undefined);
+            const row = ready({
+                ...producerFor(owners[0]),
+                entitlementFingerprint: producerFingerprint,
+            });
+            row.requestParameters.resultEntitlementFingerprint =
+                requestFingerprint;
+            return {
+                authorizeNode,
+                result: f.service.assertCanReadResults(
+                    account,
+                    'project',
+                    row,
+                    {
+                        reader: { kind: 'person', authMethod: 'session' },
+                        authorizeNode,
+                        identityEnabled,
+                        validateCurrentAccessWhenIdentityDisabled: true,
+                        entitlementFingerprint: async () => ({
+                            current: 'now',
+                            valueOrderDependent: 'now-old',
+                        }),
+                    },
+                ),
+            };
+        };
+
+        test('reads a finished result stamped with the current fingerprint', async () => {
+            const { result, authorizeNode } = read(false, 'now', 'now');
+            await expect(result).resolves.toBeNull();
+            expect(authorizeNode).toHaveBeenCalledOnce();
+        });
+
+        test('compares the row stamp when a shared cache hit kept another producer', async () => {
+            await expect(
+                read(false, 'now', 'someone-else').result,
+            ).resolves.toBeNull();
+        });
+
+        test.each([
+            ['a row stamp that no longer matches', 'before', 'now'],
+            ['a producer fingerprint that no longer matches', null, 'before'],
+            ['no fingerprint at all', null, null],
+        ] as const)('refuses %s', async (_, request, producer) => {
+            await expect(
+                read(false, request, producer).result,
+            ).rejects.toBeInstanceOf(AiAccessRefusedError);
+        });
+
+        test('compares the producer fingerprint when identity is on', async () => {
+            await expect(
+                read(true, 'now', 'before').result,
+            ).rejects.toBeInstanceOf(AiAccessRefusedError);
+        });
+    });
+
     test('a derived descriptor without sources fails closed', async () => {
         const f = fixture(owners[0]);
         await expect(

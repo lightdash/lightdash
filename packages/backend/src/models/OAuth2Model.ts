@@ -530,6 +530,18 @@ export class OAuth2Model implements AuthorizationCodeModel {
             'access_denied',
             { userId: user.userId, clientId: client.id },
         );
+        // Every grant issues here, so a deactivated user cannot exchange a
+        // code or keep a refresh token alive. Tokens bound to an agent
+        // connection grant get the same check in getBoundGrant.
+        if (token.agentConnectionGrantUuid == null) {
+            const storedUser = await this.database('users')
+                .where('user_id', user.userId)
+                .first('is_active');
+            if (storedUser?.is_active !== true)
+                throw new OAuth2Server.InvalidGrantError(
+                    'Account is deactivated',
+                );
+        }
         const { parentRefreshToken = null, ...issued } = token;
         if (parentRefreshToken === null) {
             if (issued.agentConnectionGrantUuid != null)

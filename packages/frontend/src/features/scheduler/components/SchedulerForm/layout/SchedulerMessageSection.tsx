@@ -1,6 +1,7 @@
 import { Box, Group, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import MDEditor, { commands } from '@uiw/react-md-editor';
 import { type FC } from 'react';
+import { markdownSanitizeRehypePlugins } from '../../../../../utils/markdownUtils';
 import { useSchedulerFormContext } from '../schedulerFormContext';
 import classes from './SchedulerDeliveryModal.module.css';
 
@@ -75,6 +76,9 @@ export const SchedulerMessageSection: FC = () => {
                 </Stack>
                 <MDEditor
                     preview="edit"
+                    previewOptions={{
+                        rehypePlugins: markdownSanitizeRehypePlugins,
+                    }}
                     commands={[
                         commands.bold,
                         commands.italic,

@@ -17,6 +17,7 @@ import { type UserModel } from '../../models/UserModel';
 import { type AgentPermissionService } from '../../services/AgentPermissionService/AgentPermissionService';
 import { BaseService } from '../../services/BaseService';
 import { fromSession } from '../account/account';
+import { refuseCapture } from '../operationAccess/accessLimit';
 import { agentConnectionGrantEnabled } from './oauthGrantBinding';
 import { supportsAgentConnectionCapability } from './operationContracts';
 import { personAllowsAgentCapability } from './personAllowsAgentCapability';
@@ -92,6 +93,7 @@ export class AgentConnectionService extends BaseService {
         account: RegisteredAccount,
         grantUuid: UUID | null,
     ): void {
+        refuseCapture(account.user.ability, 'manage', 'AgentConnection');
         if (
             account.authentication.type === 'session' ||
             account.authentication.type === 'pat'

@@ -589,7 +589,7 @@ for (const form of forms) {
     });
 }
 
-it('rejects prefixed input at every selecting entry point without sending a query', async () => {
+it('rejects prefixed input at every selecting entry point without querying token tables', async () => {
     const f = await fixture('plain', 'strict');
     await ['sha256:', `SHA256:${nanoid()}`, digest(nanoid())].reduce(
         async (previous, input) => {
@@ -657,7 +657,12 @@ it('rejects prefixed input at every selecting entry point without sending a quer
                     name: 'invalid_grant',
                     message: 'Agent connection refresh binding is invalid',
                 });
-                expect(queries.length).toBe(0);
+                // Unbound issuance still checks that the user is active.
+                expect(queries).toEqual([
+                    expect.stringMatching(
+                        /^select "is_active" from "users" where /,
+                    ),
+                ]);
             } finally {
                 f.database.removeListener('query', listener);
             }

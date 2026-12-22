@@ -14,6 +14,7 @@ import {
     NOT_ON_LIVE_SOURCES,
     useIsNotNativeOnLiveSource,
 } from '../../../../../features/liveSources/apiSourceExplore';
+import { useMergeSafe } from '../../../../../features/mergeQuery/context/useMerge';
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
 import useApp from '../../../../../providers/App/useApp';
 import useTracking from '../../../../../providers/Tracking/useTracking';
@@ -21,6 +22,7 @@ import { EventName } from '../../../../../types/Events';
 import MantineIcon from '../../../../common/MantineIcon';
 import DocumentationHelpButton from '../../../../DocumentationHelpButton';
 import { getCustomDimensionsForWriteBack } from '../../../WriteBackModal/writeBackSupport';
+import { useCustomMetricSourceId } from '../../CustomMetricSourceContext';
 import AddCustomMetricButton from './AddCustomMetricButton';
 import { TreeSection, type SectionHeaderItem } from './types';
 
@@ -45,10 +47,17 @@ const VirtualSectionHeaderComponent: FC<VirtualSectionHeaderProps> = ({
     // Get all custom metrics and dimensions for write-back
     const additionalMetrics = useExplorerSelector(selectAdditionalMetrics);
     const allCustomDimensions = useExplorerSelector(selectCustomDimensions);
+    const explorerTableName = useExplorerSelector(selectTableName);
+    const mergeSourceId = useCustomMetricSourceId();
+    const mergeSource = useMergeSafe()?.additionalSources.find(
+        ({ id }) => id === mergeSourceId,
+    );
     // This button adds custom SQL dimensions, which only a live source
     // whose API runs them can take; bins run on Reports sources too
     const isCustomDimensionRefused = useIsNotNativeOnLiveSource(
-        useExplorerSelector(selectTableName),
+        mergeSourceId
+            ? (mergeSource?.exploreName ?? undefined)
+            : explorerTableName,
         'customDimensions',
     );
 
@@ -81,9 +90,10 @@ const VirtualSectionHeaderComponent: FC<VirtualSectionHeaderProps> = ({
                 isEditing: false,
                 table: tableName,
                 item: undefined,
+                mergeSourceId,
             }),
         );
-    }, [dispatch, tableName]);
+    }, [dispatch, mergeSourceId, tableName]);
 
     const handleWriteBackCustomMetrics = useCallback(() => {
         if (projectUuid && user.data?.organizationUuid) {

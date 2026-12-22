@@ -11,6 +11,7 @@ import {
     type OpenIdIdentityIssuerType,
 } from '@lightdash/common';
 import {
+    Alert,
     TextInput,
     Divider,
     Stack,
@@ -141,8 +142,10 @@ export const LoginForm: FC<{
     lastUsedSsoProvider: OpenIdIdentityIssuerType | undefined;
     loginHint: string | undefined;
     mobileLoginIntent: MobileLoginIntent | undefined;
+    needsVerification?: boolean;
     onClearEmail: () => void;
     onEmailOtpSuccess: (data: LightdashUser) => void;
+    onRetryVerification?: () => void;
     onSubmit: () => void;
     preCheckEmail: string | undefined;
     redirectUrl: string;
@@ -158,8 +161,10 @@ export const LoginForm: FC<{
     lastUsedSsoProvider,
     loginHint,
     mobileLoginIntent,
+    needsVerification,
     onClearEmail,
     onEmailOtpSuccess,
+    onRetryVerification,
     onSubmit,
     preCheckEmail,
     redirectUrl,
@@ -168,6 +173,15 @@ export const LoginForm: FC<{
     ssoOptions,
 }) => {
     const isFormLoading = formStatus === 'loading';
+    // When both a password and a code are on offer the password shows first,
+    // and a code is only requested once the person asks for one
+    const [codeChosenForEmail, setCodeChosenForEmail] = useState<string>();
+    const isCodeChosen =
+        preCheckEmail !== undefined && codeChosenForEmail === preCheckEmail;
+    const showsPassword =
+        availability.email && !(availability.emailOtp && isCodeChosen);
+    const showsCode =
+        availability.emailOtp && (!availability.email || isCodeChosen);
     const ssoButtons = ssoOptions.length > 0 && (
         <Stack>
             {ssoOptions.map((providerName) => (
@@ -232,7 +246,27 @@ export const LoginForm: FC<{
                         ) : null
                     }
                 />
-                {availability.email && formStage === 'login' ? (
+                {needsVerification && formStage === 'login' ? (
+                    <Alert
+                        color="yellow"
+                        title="Some sign-in options may be missing"
+                    >
+                        <Stack gap="xs" align="flex-start">
+                            <Text fz="sm">
+                                We could not check your browser.
+                            </Text>
+                            <Button
+                                variant="default"
+                                size="xs"
+                                onClick={onRetryVerification}
+                                disabled={isFormLoading}
+                            >
+                                Check again
+                            </Button>
+                        </Stack>
+                    </Alert>
+                ) : null}
+                {showsPassword && formStage === 'login' ? (
                     <>
                         <PasswordInput
                             label="Password"
@@ -261,9 +295,21 @@ export const LoginForm: FC<{
                         >
                             Sign in
                         </Button>
+                        {availability.emailOtp ? (
+                            <Button
+                                variant="subtle"
+                                fullWidth
+                                disabled={isFormLoading}
+                                onClick={() =>
+                                    setCodeChosenForEmail(preCheckEmail)
+                                }
+                            >
+                                Email me a sign-in code
+                            </Button>
+                        ) : null}
                     </>
                 ) : null}
-                {availability.emailOtp && formStage === 'login' ? (
+                {showsCode && formStage === 'login' ? (
                     <LoginWithEmailOtp
                         email={preCheckEmail ?? form.values.email}
                         disabled={isFormLoading}
@@ -383,9 +429,11 @@ const Login: FC<{}> = () => {
         isInitialLoading: isInitialLoadingLoginOptions,
         isFetching: loginOptionsFetching,
         isSuccess: loginOptionsSuccess,
+        refetch: refetchLoginOptions,
     } = useFetchLoginOptions({
         email: preCheckEmail,
         mobileLoginIntent,
+        recaptchaSiteKey: health.data?.auth.recaptchaSiteKey,
         useQueryOptions: {
             keepPreviousData: true,
         },
@@ -585,6 +633,10 @@ const Login: FC<{}> = () => {
             lastUsedSsoProvider={lastUsedSsoProvider}
             loginHint={preCheckEmail ?? lastLoginMethod?.email}
             mobileLoginIntent={mobileLoginIntent}
+            needsVerification={loginOptions?.needsVerification}
+            onRetryVerification={() => {
+                void refetchLoginOptions();
+            }}
             onClearEmail={() => {
                 setPreCheckEmail(undefined);
                 form.setValues({ email: '', password: '' });

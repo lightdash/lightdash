@@ -184,9 +184,7 @@ test('real incoming HTTP error envelopes exclude image/document bytes but preser
         });
         expect(documentEvent?.request).not.toHaveProperty('data');
         expect(documentEvent?.user.id).toBe('uploader-test');
-        expect(controlEvent?.request.data).toEqual(
-            Buffer.from('ordinary-request-control').toJSON(),
-        );
+        expect(controlEvent?.request.data).toBe('ordinary-request-control');
         const serialized = envelopes.join('\n');
         expect(serialized).not.toContain(marker);
         expect(serialized).not.toContain('PRIVATE_DOCUMENT_MARKER');

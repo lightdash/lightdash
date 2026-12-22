@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@lightdash/common';
 import { RequestHandler, Response } from 'express';
 import Logger from '../../logging/logger';
+import { getRequestPathAndQuery } from '../../utils/requestPathAndQuery';
 import { ScimService } from '../services/ScimService/ScimService';
 import { extractScimRequestLog } from './extractScimRequestLog';
 
@@ -14,6 +15,8 @@ export const scimRequestLoggingMiddleware: RequestHandler = (
     res,
     next,
 ) => {
+    // Read now: Express resets baseUrl once the request leaves a router
+    const pathAndQuery = getRequestPathAndQuery(req);
     let responseBody: unknown;
     const originalJson = res.json.bind(res);
     res.json = (body: unknown): Response => {
@@ -35,7 +38,7 @@ export const scimRequestLoggingMiddleware: RequestHandler = (
 
             const record = extractScimRequestLog({
                 method: req.method,
-                originalUrl: req.originalUrl,
+                originalUrl: pathAndQuery,
                 requestBody: req.body,
                 responseStatus: res.statusCode,
                 responseBody,

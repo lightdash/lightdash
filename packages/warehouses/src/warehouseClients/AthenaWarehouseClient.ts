@@ -14,11 +14,13 @@ import {
     AthenaAuthenticationType,
     AWS_WEB_IDENTITY_NOT_ENABLED_MESSAGE,
     CreateAthenaCredentials,
+    createNullPrototypeRecord,
     DimensionType,
     getErrorMessage,
     getWarehouseTableType,
     Metric,
     MetricType,
+    replaceCatalogTable,
     setCatalogTimestampDomain,
     SupportedDbtAdapter,
     TimeIntervalUnit,
@@ -640,11 +642,14 @@ export class AthenaWarehouseClient extends WarehouseBaseClient<CreateAthenaCrede
         return results.reduce<WarehouseCatalog>((acc, result) => {
             if (result) {
                 const { database, schema, table, columns } = result;
-                acc[database] = acc[database] || {};
-                acc[database][schema] = acc[database][schema] || {};
-                acc[database][schema][table] = {};
+                const tableSchema = replaceCatalogTable(
+                    acc,
+                    database,
+                    schema,
+                    table,
+                );
                 columns.forEach(({ name, type }) => {
-                    acc[database][schema][table][normalizeColumnName(name)] =
+                    tableSchema[normalizeColumnName(name)] =
                         convertDataTypeToDimensionType(type);
                     setCatalogTimestampDomain(
                         acc,
@@ -657,7 +662,7 @@ export class AthenaWarehouseClient extends WarehouseBaseClient<CreateAthenaCrede
                 });
             }
             return acc;
-        }, {});
+        }, createNullPrototypeRecord());
     }
 
     async getAllTables(): Promise<WarehouseTables> {
@@ -752,7 +757,7 @@ export class AthenaWarehouseClient extends WarehouseBaseClient<CreateAthenaCrede
     async getSchemaColumns(
         schemas: { database: string; schema: string }[],
     ): Promise<WarehouseCatalog> {
-        const catalog: WarehouseCatalog = {};
+        const catalog: WarehouseCatalog = createNullPrototypeRecord();
         await processPromisesInBatches(
             schemas,
             ALL_TABLES_DATABASE_CONCURRENCY,
@@ -772,16 +777,18 @@ export class AthenaWarehouseClient extends WarehouseBaseClient<CreateAthenaCrede
                         response.TableMetadataList?.forEach((table) => {
                             if (!table.Name) return;
                             const tableName = table.Name;
-                            catalog[database] = catalog[database] || {};
-                            catalog[database][schema] =
-                                catalog[database][schema] || {};
-                            catalog[database][schema][tableName] = {};
+                            const tableSchema = replaceCatalogTable(
+                                catalog,
+                                database,
+                                schema,
+                                tableName,
+                            );
                             table.Columns?.forEach((column) => {
                                 const name = normalizeColumnName(
                                     column.Name || '',
                                 );
                                 const type = column.Type || 'varchar';
-                                catalog[database][schema][tableName][name] =
+                                tableSchema[name] =
                                     convertDataTypeToDimensionType(type);
                                 setCatalogTimestampDomain(
                                     catalog,
@@ -869,13 +876,12 @@ export class AthenaWarehouseClient extends WarehouseBaseClient<CreateAthenaCrede
             );
 
             const columns = response.TableMetadata?.Columns || [];
-            const result: WarehouseCatalog = {
-                [db]: { [sch]: { [tableName]: {} } },
-            };
+            const result: WarehouseCatalog = createNullPrototypeRecord();
+            const tableSchema = replaceCatalogTable(result, db, sch, tableName);
             columns.forEach((col) => {
                 const columnName = normalizeColumnName(col.Name || '');
                 const rawType = col.Type || 'varchar';
-                result[db][sch][tableName][columnName] =
+                tableSchema[columnName] =
                     convertDataTypeToDimensionType(rawType);
                 setCatalogTimestampDomain(
                     result,

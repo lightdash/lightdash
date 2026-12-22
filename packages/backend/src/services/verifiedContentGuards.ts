@@ -7,6 +7,7 @@ import {
     type ContentVerificationInfo,
     type SessionUser,
 } from '@lightdash/common';
+import { type Knex } from 'knex';
 import { type ContentVerificationModel } from '../models/ContentVerificationModel';
 
 type VerifiedContentTarget = {
@@ -14,6 +15,7 @@ type VerifiedContentTarget = {
     contentUuid: string;
     projectUuid: string;
     organizationUuid: string;
+    trx?: Knex;
 };
 
 type VerifiedContentGuardDeps = {
@@ -51,11 +53,13 @@ export const assertCanMutateVerifiedContent = async (
         contentUuid,
         projectUuid,
         organizationUuid,
+        trx,
     }: VerifiedContentTarget,
 ): Promise<void> => {
     const verification = await contentVerificationModel.getByContent(
         contentType,
         contentUuid,
+        trx,
     );
     if (
         !canMutateVerifiedContent(
@@ -85,11 +89,13 @@ export const getVerificationAfterUpdate = async (
         projectUuid,
         organizationUuid,
         preserveVerification,
+        trx,
     }: VerifiedContentTarget & { preserveVerification?: boolean },
 ): Promise<ContentVerificationInfo | null> => {
     const verification = await contentVerificationModel.getByContent(
         contentType,
         contentUuid,
+        trx,
     );
     if (!verification || preserveVerification === false) return null;
 

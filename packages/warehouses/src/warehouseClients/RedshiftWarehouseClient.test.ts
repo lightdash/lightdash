@@ -16,6 +16,7 @@ vi.mock('./redshiftIamCredentials', () => ({
 vi.mock('pg', async () => ({
     ...(await vi.importActual<{ default: typeof import('pg') }>('pg')).default,
     Pool: vi.fn(),
+    Client: vi.fn(),
 }));
 
 const credentials: CreateRedshiftCredentials = {
@@ -159,6 +160,41 @@ describe('RedshiftWarehouseClient result cache', () => {
 });
 
 describe('RedshiftWarehouseClient', () => {
+    it.each([
+        [undefined, false],
+        [false, false],
+        [true, true],
+    ])(
+        'passes the instance ambient credentials setting to the IAM mint: %s',
+        async (allowRedshiftAmbientCredentials, expected) => {
+            vi.mocked(mintRedshiftIamCredentials).mockClear();
+            vi.mocked(mintRedshiftIamCredentials).mockResolvedValue({
+                dbUser: 'iam_user',
+                dbPassword: 'iam_password',
+                expiration: new Date(Date.now() + 60_000),
+            });
+            const stream = vi
+                .spyOn(PostgresClient.prototype, 'streamQuery')
+                .mockResolvedValue(undefined);
+            try {
+                const iamCredentials: CreateRedshiftCredentials = {
+                    ...credentials,
+                    authenticationType: RedshiftAuthenticationType.IAM,
+                };
+                const warehouse = new RedshiftWarehouseClient(iamCredentials, {
+                    allowRedshiftAmbientCredentials,
+                });
+                await warehouse.streamQuery('select 1', () => {}, {});
+                expect(mintRedshiftIamCredentials).toHaveBeenCalledWith(
+                    iamCredentials,
+                    { allowAmbientCredentials: expected },
+                );
+            } finally {
+                stream.mockRestore();
+            }
+        },
+    );
+
     it.each([false, true])(
         'preserves the agent application name after IAM credentials refresh: %s',
         async (agentSession) => {
@@ -405,5 +441,156 @@ describe('RedshiftWarehouseClient', () => {
         expect(query).toContain(
             "schema_name NOT IN ('information_schema', 'pg_catalog', 'pg_internal')",
         );
+    });
+});
+
+describe('RedshiftWarehouseClient stalled agent queries', () => {
+    const STALL_CHECK_DELAY_MS = 30 * 1000;
+    const serverlessCredentials: CreateRedshiftCredentials = {
+        ...credentials,
+        host: 'wg.123.eu-west-1.redshift-serverless.amazonaws.com',
+    };
+
+    type HistoryRecord = { sessionId: number; text: string };
+
+    const likeToRegExp = (pattern: string) =>
+        new RegExp(
+            `^${pattern
+                .split('%')
+                .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+                .join('.*')}$`,
+        );
+
+    // Stands in for the workgroup: non-SET statements land in the query
+    // history, and the first `droppedQueries` real queries never arrive.
+    const mockWorkgroup = ({ droppedQueries }: { droppedQueries: number }) => {
+        const history: HistoryRecord[] = [];
+        const streams: Readable[] = [];
+        let sessions = 0;
+
+        vi.mocked(pg.Pool).mockImplementation(
+            class MockPool {
+                private readonly sessionId = 100 + (sessions += 1);
+
+                connect = vi.fn((callback) =>
+                    callback(
+                        null,
+                        {
+                            processID: this.sessionId,
+                            on: vi.fn(),
+                            query: (statement: unknown) => {
+                                if (typeof statement === 'string') {
+                                    if (!statement.startsWith('SET ')) {
+                                        history.push({
+                                            sessionId: this.sessionId,
+                                            text: statement,
+                                        });
+                                    }
+                                    return Promise.resolve();
+                                }
+                                const stream = new Readable({
+                                    objectMode: true,
+                                    read() {},
+                                });
+                                streams.push(stream);
+                                if (streams.length > droppedQueries) {
+                                    history.push({
+                                        sessionId: this.sessionId,
+                                        text: 'select 1',
+                                    });
+                                }
+                                return stream;
+                            },
+                        },
+                        vi.fn(),
+                    ),
+                );
+
+                on = vi.fn();
+
+                end = vi.fn(async () => {});
+            } as unknown as typeof pg.Pool,
+        );
+
+        vi.mocked(pg.Client).mockImplementation(
+            class MockLookupClient {
+                connect = vi.fn(async () => {});
+
+                on = vi.fn();
+
+                end = vi.fn(async () => {});
+
+                query = vi.fn(
+                    async (
+                        _sql: string,
+                        [sessionId, ...ignored]: [number, ...string[]],
+                    ) => ({
+                        rows: [
+                            {
+                                own_running: 1,
+                                stalled_session_records: history.filter(
+                                    (record) =>
+                                        record.sessionId === sessionId &&
+                                        !ignored.some((pattern) =>
+                                            likeToRegExp(pattern).test(
+                                                record.text,
+                                            ),
+                                        ),
+                                ).length,
+                            },
+                        ],
+                    }),
+                );
+            } as unknown as typeof pg.Client,
+        );
+
+        return { streams };
+    };
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.mocked(pg.Pool).mockReset();
+        vi.mocked(pg.Client).mockReset();
+    });
+
+    it.each([true, false])(
+        'retries a query that never reached the warehouse (agent session: %s)',
+        async (agentSession) => {
+            const { streams } = mockWorkgroup({ droppedQueries: 1 });
+            const warehouse = new RedshiftWarehouseClient(
+                serverlessCredentials,
+                { agentSession, logger: { info: vi.fn(), warn: vi.fn() } },
+            );
+
+            const result = warehouse.streamQuery('select 1', () => {}, {
+                recoverStalledQuery: true,
+            });
+            await vi.advanceTimersByTimeAsync(STALL_CHECK_DELAY_MS);
+
+            expect(streams).toHaveLength(2);
+            streams[1].push(null);
+            await expect(result).resolves.toBeUndefined();
+        },
+    );
+
+    it('keeps waiting for an agent query that is running in the warehouse', async () => {
+        const { streams } = mockWorkgroup({ droppedQueries: 0 });
+        const warehouse = new RedshiftWarehouseClient(serverlessCredentials, {
+            agentSession: true,
+            logger: { info: vi.fn(), warn: vi.fn() },
+        });
+
+        const result = warehouse.streamQuery('select 1', () => {}, {
+            recoverStalledQuery: true,
+        });
+        await vi.advanceTimersByTimeAsync(STALL_CHECK_DELAY_MS);
+
+        expect(streams).toHaveLength(1);
+        streams[0].push(null);
+        await expect(result).resolves.toBeUndefined();
     });
 });

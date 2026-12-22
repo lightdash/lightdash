@@ -2,11 +2,14 @@ import {
     ALL_TASK_NAMES,
     LightdashMode,
     OrganizationMemberRole,
+    SignupMode,
 } from '@lightdash/common';
 import { LightdashConfig } from './parseConfig';
 
 export const lightdashConfigMock: LightdashConfig = {
     allowMultiOrgs: false,
+    signupMode: SignupMode.OPEN,
+    signupRateLimits: { maxPerDomainPerHour: 20, maxPerInstancePerHour: 200 },
     auth: {
         mobileLogin: {
             enabled: true,
@@ -151,10 +154,6 @@ export const lightdashConfigMock: LightdashConfig = {
         allowMissingMigrations: false,
         logTransactionRollbacks: false,
         slowTransactionThresholdMs: null,
-    },
-    intercom: {
-        appId: '',
-        apiBase: '',
     },
     pylon: {
         appId: '',
@@ -384,6 +383,9 @@ export const lightdashConfigMock: LightdashConfig = {
             enabled: true,
             allowedDomains: [],
         },
+        creditGreylist: {
+            mode: 'off',
+        },
     },
     github: {
         appName: 'lightdash-app-dev',
@@ -508,6 +510,9 @@ export const lightdashConfigMock: LightdashConfig = {
     warehouseClient: {
         allowDucklakeServerFiles: false,
         allowDucklakeAmbientCredentials: false,
+        allowRedshiftAmbientCredentials: false,
+        allowedBigqueryApiEndpointHosts: [],
+        allowedSnowflakeAccessUrlOrigins: [],
         releaseSshTunnelOnScopeExit: true,
         resolveCompileCredentials: true,
         resolveDbtCloudPreviewCredentials: true,

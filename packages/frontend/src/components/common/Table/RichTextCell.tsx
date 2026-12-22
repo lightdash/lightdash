@@ -6,6 +6,7 @@ import rehypeExternalLinks from 'rehype-external-links';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import type { Plugin } from 'unified';
+import { markdownUrlTransform } from '../../../utils/markdownUtils';
 import styles from './RichTextCell.module.css';
 
 interface RichTextCellProps {
@@ -64,6 +65,7 @@ const RichTextCell: FC<RichTextCellProps> = ({ content }) => {
             onClick={handleClick}
         >
             <MarkdownPreview
+                urlTransform={markdownUrlTransform}
                 source={content}
                 skipHtml={false}
                 rehypePlugins={[

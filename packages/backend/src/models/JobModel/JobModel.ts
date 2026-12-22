@@ -90,6 +90,33 @@ export class JobModel {
         return this.findActiveCreateProjectJobWithDatabase(args, this.database);
     }
 
+    /** Null when the job's creator has no organization or more than one. */
+    async getJobCreatorOrganizationUuid(
+        jobUuid: string,
+    ): Promise<string | null> {
+        const rows = await this.database(JobsTableName)
+            .innerJoin(
+                UserTableName,
+                `${JobsTableName}.user_uuid`,
+                `${UserTableName}.user_uuid`,
+            )
+            .innerJoin(
+                OrganizationMembershipsTableName,
+                `${UserTableName}.user_id`,
+                `${OrganizationMembershipsTableName}.user_id`,
+            )
+            .innerJoin(
+                OrganizationTableName,
+                `${OrganizationMembershipsTableName}.organization_id`,
+                `${OrganizationTableName}.organization_id`,
+            )
+            .where(`${JobsTableName}.job_uuid`, jobUuid)
+            .distinct(`${OrganizationTableName}.organization_uuid`)
+            .limit(2);
+
+        return rows.length === 1 ? (rows[0].organization_uuid ?? null) : null;
+    }
+
     private async findActiveCreateProjectJobWithDatabase(
         { organizationUuid, userUuid }: ActiveCreateProjectJobLookupArgs,
         database: Knex,

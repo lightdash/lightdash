@@ -1,6 +1,7 @@
 import {
     ApiConnectorType,
     DimensionType,
+    getFieldQuoteChar,
     WarehouseTypes,
     type LiveSqlTable,
 } from '@lightdash/common';
@@ -73,16 +74,20 @@ const liveTables: LiveSqlTable[] = [
 const run = (
     sqlWithCursor: string,
     {
-        quoteChar = '`',
+        warehouseType,
+        quoteChar = getFieldQuoteChar(warehouseType ?? WarehouseTypes.BIGQUERY),
         triggerCharacter = null,
         settings,
         activeTable = null,
+        tableFields = fields,
         live = [],
     }: {
         quoteChar?: string;
+        warehouseType?: WarehouseTypes;
         triggerCharacter?: string | null;
         settings?: SqlSuggestionData['settings'];
         activeTable?: SqlSuggestionData['activeTable'];
+        tableFields?: SqlSuggestionData['fields'];
         live?: LiveSqlTable[];
     } = {},
 ) => {
@@ -99,11 +104,15 @@ const run = (
         triggerCharacter,
         data: {
             quoteChar,
+            warehouseType,
             catalog,
-            fields,
+            fields: tableFields,
             parameters: { region: { label: 'Region' } },
             functions: getSqlFunctions(undefined),
-            settings,
+            settings:
+                settings ??
+                (warehouseType &&
+                    inferSqlEditorPreferences(sql, quoteChar, warehouseType)),
             activeTable,
             liveTables: live,
         },
@@ -476,6 +485,61 @@ describe('value position', () => {
 });
 
 describe('quoted identifiers', () => {
+    it.each(Object.values(WarehouseTypes))(
+        'keeps explicitly quoted column names on %s with bare table references',
+        (warehouse) => {
+            const quoteChar = getFieldQuoteChar(warehouse);
+            const sql = `SELECT ${quoteChar}ord|${quoteChar} FROM silver.orders`;
+            const { find, apply } = run(sql, {
+                warehouseType: warehouse,
+                tableFields: [field('orders', 'OrderID', DimensionType.STRING)],
+            });
+            expect(apply(find('OrderID'))).toBe(
+                `SELECT ${quoteChar}OrderID${quoteChar} FROM silver.orders`,
+            );
+        },
+    );
+
+    it.each([
+        [WarehouseTypes.POSTGRES, 'Order"ID', '"Order""ID"'],
+        [WarehouseTypes.DATABRICKS, 'Order`ID', '`Order``ID`'],
+        [WarehouseTypes.BIGQUERY, 'Order`ID', '`Order\\`ID`'],
+    ] as const)(
+        'escapes a delimiter in a quoted %s column',
+        (warehouse, name, expected) => {
+            const quoteChar = getFieldQuoteChar(warehouse);
+            const sql = `SELECT ${quoteChar}ord|${quoteChar} FROM silver.orders`;
+            const { find, apply } = run(sql, {
+                warehouseType: warehouse,
+                tableFields: [field('orders', name, DimensionType.STRING)],
+            });
+            expect(apply(find(name))).toBe(
+                `SELECT ${expected} FROM silver.orders`,
+            );
+        },
+    );
+
+    it('closes a manually opened quote after a table alias', () => {
+        const sql = 'SELECT * FROM silver.orders o WHERE o."am|';
+        const { find, apply } = run(sql, {
+            warehouseType: WarehouseTypes.POSTGRES,
+        });
+        expect(apply(find('amount'))).toBe(
+            'SELECT * FROM silver.orders o WHERE o."amount"',
+        );
+    });
+
+    it('retains the qualification when completing a quoted table in a join', () => {
+        const sql =
+            'SELECT * FROM silver.orders JOIN gold.revenue ON true JOIN `cu|`';
+        const { find, apply } = run(sql, {
+            warehouseType: WarehouseTypes.DATABRICKS,
+        });
+        expect(apply(find('customers'))).toBe(
+            'SELECT * FROM silver.orders JOIN gold.revenue ON true JOIN `silver`.`customers`',
+        );
+    });
+
     it('replaces an open quote and its auto-closed pair', () => {
         const { find, apply } = run('SELECT * FROM silver.`or|`');
         expect(apply(find('orders'))).toBe('SELECT * FROM silver.`orders`');

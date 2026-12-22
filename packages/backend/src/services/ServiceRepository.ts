@@ -1234,6 +1234,7 @@ export class ServiceRepository
                         this.models.getUserWarehouseCredentialsModel(),
                     agentSignInCredentialResolver:
                         new SnowflakeAgentSignInCredentialResolver({
+                            lightdashConfig: this.context.lightdashConfig,
                             projectModel: this.models.getProjectModel(),
                             warehouseConnectionModel:
                                 this.models.getWarehouseConnectionModel(),
@@ -1819,7 +1820,6 @@ export class ServiceRepository
                     shareModel: this.models.getShareModel(),
                     fileStorageClient: this.clients.getFileStorageClient(),
                     projectModel: this.models.getProjectModel(),
-                    downloadFileModel: this.models.getDownloadFileModel(),
                     slackUnfurlImageModel:
                         this.models.getSlackUnfurlImageModel(),
                     slackClient: this.clients.getSlackClient(),
@@ -1835,6 +1835,8 @@ export class ServiceRepository
                     userModel: this.models.getUserModel(),
                     organizationSettingsModel:
                         this.models.getOrganizationSettingsModel(),
+                    persistentDownloadFileService:
+                        this.getPersistentDownloadFileService(),
                 }),
         );
     }
@@ -1875,6 +1877,8 @@ export class ServiceRepository
                     openIdIdentityModel: this.models.getOpenIdIdentityModel(),
                     passwordResetLinkModel:
                         this.models.getPasswordResetLinkModel(),
+                    pendingSignupModel: this.models.getPendingSignupModel(),
+                    authRateLimitModel: this.models.getAuthRateLimitModel(),
                     emailClient: this.clients.getEmailClient(),
                     organizationMemberProfileModel:
                         this.models.getOrganizationMemberProfileModel(),
@@ -2708,6 +2712,7 @@ export class ServiceRepository
                 new ProjectCompileLogService({
                     projectCompileLogModel:
                         this.models.getProjectCompileLogModel(),
+                    projectModel: this.models.getProjectModel(),
                 }),
         );
     }

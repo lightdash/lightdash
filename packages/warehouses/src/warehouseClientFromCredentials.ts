@@ -23,14 +23,22 @@ import {
     type DuckdbWarehouseClientOptions,
 } from './warehouseClients/DuckdbWarehouseClient';
 import { PostgresWarehouseClient } from './warehouseClients/PostgresWarehouseClient';
-import { RedshiftWarehouseClient } from './warehouseClients/RedshiftWarehouseClient';
-import { SnowflakeWarehouseClient } from './warehouseClients/SnowflakeWarehouseClient';
+import {
+    RedshiftWarehouseClient,
+    type RedshiftWarehouseClientOptions,
+} from './warehouseClients/RedshiftWarehouseClient';
+import {
+    SnowflakeWarehouseClient,
+    type SnowflakeWarehouseClientOptions,
+} from './warehouseClients/SnowflakeWarehouseClient';
 import { TrinoWarehouseClient } from './warehouseClients/TrinoWarehouseClient';
 
 export type WarehouseClientOptions = DuckdbWarehouseClientOptions &
     ClickhouseWarehouseClientOptions &
     AthenaWarehouseClientOptions &
-    BigqueryWarehouseClientOptions & {
+    BigqueryWarehouseClientOptions &
+    SnowflakeWarehouseClientOptions &
+    RedshiftWarehouseClientOptions & {
         agentSession?: boolean;
         agentJobControls?: boolean;
     };

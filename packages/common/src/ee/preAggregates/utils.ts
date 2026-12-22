@@ -17,6 +17,7 @@ export {
 export {
     applyUserBypass,
     findMatch,
+    findMatchForPersonalCredentials,
     getActiveCustomDimensions,
 } from './matcher';
 export {

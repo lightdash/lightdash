@@ -12,6 +12,12 @@ import { warehouseClientMock } from '../utils/QueryBuilder/MetricQueryBuilder.mo
 import { DbtBaseProjectAdapter } from './dbtBaseProjectAdapter';
 import { DbtGitProjectAdapter } from './dbtGitProjectAdapter';
 import { gitErrorHandler } from './gitRepository';
+import { removeEscapingSymlinks } from './projectFiles';
+
+vi.mock('./projectFiles', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./projectFiles')>()),
+    removeEscapingSymlinks: vi.fn(async () => []),
+}));
 
 const buildGitAdapter = () => {
     const adapter = new DbtBaseProjectAdapter(
@@ -162,6 +168,7 @@ describe('Git manifest fetch', () => {
     });
 
     it('refreshes and installs dependencies once across two manifest fetches', async () => {
+        vi.mocked(removeEscapingSymlinks).mockClear();
         const adapter = buildGitAdapter();
         const refresh = vi.fn(async () => {
             vi.advanceTimersByTime(12500);
@@ -191,5 +198,13 @@ describe('Git manifest fetch', () => {
         expect(refresh).toHaveBeenCalledTimes(1);
         expect(installDeps).toHaveBeenCalledTimes(1);
         expect(getDbtManifest).toHaveBeenCalledTimes(2);
+        // Packages installed by dbt deps are swept before dbt parses them.
+        expect(removeEscapingSymlinks).toHaveBeenCalledTimes(1);
+        expect(installDeps.mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(removeEscapingSymlinks).mock.invocationCallOrder[0],
+        );
+        expect(
+            vi.mocked(removeEscapingSymlinks).mock.invocationCallOrder[0],
+        ).toBeLessThan(getDbtManifest.mock.invocationCallOrder[0]);
     });
 });

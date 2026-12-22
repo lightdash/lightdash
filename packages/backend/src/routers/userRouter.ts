@@ -1,10 +1,12 @@
 import express, { type Router } from 'express';
 import {
     isAuthenticated,
+    sameOriginOnly,
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
 } from '../controllers/authentication';
 import { createOpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 
 export const userRouter: Router = express.Router();
 
@@ -15,7 +17,10 @@ userRouter.patch(
     async (req, res, next) => {
         req.services
             .getUserService()
-            .updateUser(req.user!, req.body)
+            .updateUser(req.user!, req.body, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            })
             .then((user) => {
                 res.json({
                     status: 'ok',
@@ -41,13 +46,17 @@ userRouter.get('/password', isAuthenticated, async (req, res, next) =>
 
 userRouter.post(
     '/password',
+    sameOriginOnly,
     isAuthenticated,
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
     async (req, res, next) =>
         req.services
             .getUserService()
-            .updatePassword(req.user!, req.body)
+            .updatePassword(req.user!, req.body, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            })
             .then(() => {
                 req.logout((err) => {
                     if (err) {
@@ -70,7 +79,10 @@ userRouter.post(
 userRouter.post('/password/reset', unauthorisedInDemo, async (req, res, next) =>
     req.services
         .getUserService()
-        .resetPassword(req.body)
+        .resetPassword(req.body, {
+            ip: getRequestClientAddress(req),
+            userAgent: req.get('user-agent'),
+        })
         .then(() => {
             res.json({
                 status: 'ok',

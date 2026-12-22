@@ -1,4 +1,5 @@
 import {
+    assertNoInMemoryDuckdbCredentials,
     normalizeWarehouseCredentials,
     NotFoundError,
     ParameterError,
@@ -340,12 +341,16 @@ export class WarehouseConnectionModel {
         source: WarehouseConnectionCredentialSource,
         stored: CreateWarehouseCredentials | null = null,
     ) {
+        const submittedCredentials = normalizeWarehouseCredentials(
+            source.credentials,
+        );
+        assertNoInMemoryDuckdbCredentials(submittedCredentials);
         return {
             organization_warehouse_credentials_uuid: null,
             encrypted_credentials: this.encryptionUtil.encrypt(
                 JSON.stringify(
                     withNewWarehouseCredentialVersion(
-                        normalizeWarehouseCredentials(source.credentials),
+                        submittedCredentials,
                         stored,
                     ),
                 ),

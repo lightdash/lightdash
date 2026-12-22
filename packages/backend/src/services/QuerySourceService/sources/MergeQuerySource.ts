@@ -15,13 +15,14 @@ import type {
     AsyncQueryService,
     RunnableCompiledMergeQuery,
 } from '../../AsyncQueryService/AsyncQueryService';
-import type {
-    QuerySourceClient,
-    ScanSchemaArgs,
-    SourceQuerySubmissionResult,
-    SubmitSourceQueryArgs,
-    SubmittedSourceQueries,
-    ValidateSourceQueryArgs,
+import {
+    getOwn,
+    type QuerySourceClient,
+    type ScanSchemaArgs,
+    type SourceQuerySubmissionResult,
+    type SubmitSourceQueryArgs,
+    type SubmittedSourceQueries,
+    type ValidateSourceQueryArgs,
 } from '../types';
 import { withoutDocumentAuthority } from './withoutDocumentAuthority';
 
@@ -83,7 +84,7 @@ const toMergeQuery = (
     }
     mergeQuery.joinKey.forEach((part) => {
         mergeQuery.sources.forEach((source) => {
-            const fieldId = part.fieldIdBySourceId[source.id];
+            const fieldId = getOwn(part.fieldIdBySourceId, source.id);
             if (
                 fieldId !== undefined &&
                 !source.metricQuery.dimensions.includes(fieldId)
@@ -160,9 +161,10 @@ export class MergeQuerySource implements QuerySourceClient {
                 intrinsicUserAttributeOverrides:
                     args.intrinsicUserAttributeOverrides,
                 dateZoomBySourceId: Object.fromEntries(
-                    mergeQuery.sources.flatMap(({ id }) =>
-                        legZooms[id] ? [[id, legZooms[id]]] : [],
-                    ),
+                    mergeQuery.sources.flatMap(({ id }) => {
+                        const dateZoom = getOwn(legZooms, id);
+                        return dateZoom ? [[id, dateZoom] as const] : [];
+                    }),
                 ),
                 sourceTitleById: Object.fromEntries(
                     mergeQuery.sources.map(({ id }) => [
@@ -188,7 +190,7 @@ export class MergeQuerySource implements QuerySourceClient {
         const { mergeQuery, compiled, parameters } = await this.prepare(args);
         const legQueryUuidBySourceId = Object.fromEntries(
             mergeQuery.sources.map(({ id }) => {
-                const queryUuid = args.resolvedReferences[id];
+                const queryUuid = getOwn(args.resolvedReferences, id);
                 if (queryUuid === undefined) {
                     throw new ParameterError(
                         `Merge source "${id}" was not submitted before the merge`,

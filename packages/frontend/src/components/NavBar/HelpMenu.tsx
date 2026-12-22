@@ -13,7 +13,6 @@ import {
 } from '@tabler/icons-react';
 import { type FC } from 'react';
 import { Link } from 'react-router';
-import { useIntercom } from 'react-use-intercom';
 import { LearnMenuItem } from '../../features/learn/LearnLink';
 import useHealth from '../../hooks/health/useHealth';
 import useApp from '../../providers/App/useApp';
@@ -39,8 +38,6 @@ const HelpMenuItems: FC = () => {
     );
     const isCloudCustomer = health.data?.mode === LightdashMode.CLOUD_BETA;
     const isDevelopment = health.data?.mode === LightdashMode.DEV;
-
-    const { show: showIntercom } = useIntercom();
 
     const version = health.data?.version;
     const clipboard = useClipboard({ timeout: 1500 });
@@ -68,16 +65,11 @@ const HelpMenuItems: FC = () => {
                 />
             )}
 
-            {isCloudCustomer && (
+            {isCloudCustomer && health.data?.pylon.appId && (
                 <LargeMenuItem
                     onClick={() => {
                         // @ts-ignore
-                        if (window.Pylon) {
-                            // @ts-ignore
-                            window.Pylon('show');
-                        } else {
-                            showIntercom();
-                        }
+                        window.Pylon?.('show');
                     }}
                     title="Talk to support"
                     description="Drop us a message with product questions or feedback"

@@ -1,0 +1,20 @@
+diff --git a/dist/connection/auth/DatabricksOAuth/AuthorizationCode.js b/dist/connection/auth/DatabricksOAuth/AuthorizationCode.js
+index aa5645f..c1e0ec9 100644
+--- a/dist/connection/auth/DatabricksOAuth/AuthorizationCode.js
++++ b/dist/connection/auth/DatabricksOAuth/AuthorizationCode.js
+@@ -5,12 +5,13 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const http_1 = __importDefault(require("http"));
+ const openid_client_1 = require("openid-client");
+-const open_1 = __importDefault(require("open"));
+ const IDBSQLLogger_1 = require("../../../contracts/IDBSQLLogger");
+ const OAuthScope_1 = require("./OAuthScope");
+ const AuthenticationError_1 = __importDefault(require("../../../errors/AuthenticationError"));
+ async function defaultOpenAuthUrl(authUrl) {
+-    await (0, open_1.default)(authUrl);
++    // Loads `open` on first use and accepts both its CommonJS and its ES module shape.
++    const openModule = require("open");
++    await (openModule.default || openModule)(authUrl);
+ }
+ class AuthorizationCode {
+     constructor(options) {

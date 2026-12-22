@@ -1,4 +1,4 @@
-import { LightdashMode, type HealthState } from '@lightdash/common';
+import { LightdashMode, SignupMode, type HealthState } from '@lightdash/common';
 
 export default function mockHealthResponse(
     overrides: Partial<HealthState> = {},
@@ -38,10 +38,6 @@ export default function mockHealthResponse(
             release: '',
             environment: '',
         },
-        intercom: {
-            appId: '',
-            apiBase: '',
-        },
         pylon: {
             appId: '',
         },
@@ -54,6 +50,7 @@ export default function mockHealthResponse(
         siteUrl: 'http://localhost:3000',
         staticIp: '',
         signupUrl: undefined,
+        signupMode: SignupMode.OPEN,
         helpMenuUrl: undefined,
         query: {
             maxPageSize: 2500,

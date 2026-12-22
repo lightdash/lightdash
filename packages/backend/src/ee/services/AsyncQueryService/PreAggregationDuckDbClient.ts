@@ -1,6 +1,5 @@
 import {
     assertUnreachable,
-    getErrorMessage,
     getPreAggregateExploreName,
     isExploreError,
     ItemsMap,
@@ -37,6 +36,7 @@ import {
     getPreAggregateDuckdbLocator,
 } from '../../../utils/duckdb/duckdbSqlTables';
 import { getDuckdbRuntimeConfig } from '../../../utils/duckdb/getDuckdbRuntimeConfig';
+import { sanitizeDuckdbError } from '../../../utils/duckdb/sanitizeDuckdbError';
 import { QueryComposer } from '../../../utils/QueryBuilder/QueryComposer';
 import { type PreAggregateModel } from '../../models/PreAggregateModel';
 
@@ -281,7 +281,7 @@ export class PreAggregationDuckDbClient {
             );
 
             Logger.warn(
-                `DuckDB pre-agg resolve failed: ${getErrorMessage(error)}. Returning unresolved`,
+                `DuckDB pre-agg resolve failed: ${sanitizeDuckdbError(error)}. Returning unresolved`,
             );
             return {
                 resolved: false,

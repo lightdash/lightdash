@@ -36,7 +36,6 @@ export class GitlabController extends BaseController {
      * Initiate GitLab OAuth integration
      * @summary Install GitLab integration
      * @param req express request
-     * @param gitlab_instance_url Custom GitLab instance URL (optional, defaults to gitlab.com)
      */
     @Middlewares([isAuthenticated, unauthorisedInDemo])
     @SuccessResponse('302', 'Redirect to GitLab OAuth')
@@ -44,15 +43,11 @@ export class GitlabController extends BaseController {
     @OperationId('installGitlabIntegration')
     async installGitlabIntegration(
         @Request() req: express.Request,
-        @Query() gitlab_instance_url?: string,
     ): Promise<void> {
         assertRegisteredAccount(req.account);
         const context = await this.services
             .getGitlabAppService()
-            .installRedirect(
-                toSessionUser(req.account),
-                gitlab_instance_url || 'https://gitlab.com',
-            );
+            .installRedirect(toSessionUser(req.account));
 
         req.session.oauth = {};
         req.session.oauth.returnTo = context.returnToUrl;
@@ -69,7 +64,6 @@ export class GitlabController extends BaseController {
      * @param req express request
      * @param code Authorization code from GitLab
      * @param state OAuth state parameter for CSRF protection
-     * @param gitlab_instance_url GitLab instance URL (for self-hosted instances)
      */
     @Get('/oauth/callback')
     @OperationId('gitlabOauthCallback')
@@ -77,7 +71,6 @@ export class GitlabController extends BaseController {
         @Request() req: express.Request,
         @Query() code?: string,
         @Query() state?: string,
-        @Query() gitlab_instance_url?: string,
     ): Promise<void> {
         assertRegisteredAccount(req.account);
         if (!state || state !== req.session.oauth?.state) {
@@ -92,7 +85,6 @@ export class GitlabController extends BaseController {
                 req.session.oauth,
                 code,
                 state,
-                gitlab_instance_url,
             );
 
         this.setStatus(302);

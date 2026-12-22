@@ -8,6 +8,7 @@ import {
 import { subject } from '@casl/ability';
 import {
     ActivateUser,
+    AlreadyExistsError,
     AnyType,
     ArgumentsOf,
     assertUnreachable,
@@ -27,6 +28,7 @@ import {
     FeatureFlags,
     ForbiddenError,
     getEmailDomain,
+    getEmailSchema,
     getErrorMessage,
     getMicrosoftAuthority,
     getMicrosoftIssuer,
@@ -68,7 +70,9 @@ import {
     OrganizationMemberRole,
     OrganizationSsoProvider,
     ParameterError,
+    PasswordLoginBlockedError,
     PasswordReset,
+    PendingSignup,
     ProjectMemberRole,
     RedshiftAuthenticationType,
     RedshiftAwsSsoCompleteRequest,
@@ -80,8 +84,10 @@ import {
     ServiceAccount,
     ServiceAccountScope,
     SessionUser,
+    SignupMode,
     SnowflakeAuthenticationType,
     SpaceMemberRole,
+    TooManyRequestsError,
     UpdateUserArgs,
     UpsertUserWarehouseCredentials,
     USER_ONBOARDING_TOURS,
@@ -95,8 +101,10 @@ import {
     validateOrganizationNameOrThrow,
     validateUserName,
     WarehouseTypes,
+    type PersonalAccessTokenReference,
     type RegisteredAccount,
     type UserWarehouseCredentialsWithAgentStatus,
+    type UUID,
 } from '@lightdash/common';
 import { randomInt } from 'crypto';
 import { uniq } from 'es-toolkit/compat';
@@ -108,29 +116,34 @@ import {
     type OneTimePasscodePurpose,
 } from '../analytics/LightdashAnalytics';
 import { trackSafely } from '../analytics/trackSafely';
-import * as AccountFactory from '../auth/account';
+import * as AccountFactory from '../auth/account/account';
 import {
     requestOAuthRefreshWithDeadline,
     type OAuthRefreshCallback,
 } from '../auth/oauthRequestDeadline';
-import EmailClient from '../clients/EmailClient/EmailClient';
+import { setObservedSessionVersion } from '../auth/observedSessionVersion';
+import EmailClient, {
+    type AccountSecurityChange,
+} from '../clients/EmailClient/EmailClient';
+import { verifyRecaptchaIfEnabled } from '../clients/Google/verifyRecaptcha';
 import { lightdashConfig as configuredLightdashConfig } from '../config/lightdashConfig';
 import { LightdashConfig } from '../config/parseConfig';
 import { createSnowflakePassportStrategy } from '../controllers/authentication/strategies/snowflakeStrategy';
 import { UserOAuthGrantProvider } from '../database/entities/userOAuthGrants';
+import { createUnknownAuthActor, type AuditActor } from '../logging/auditLog';
 import {
-    createAuditLogEvent,
-    createUnknownAuthActor,
-    type AuditActor,
-    type AuditResource,
-    type AuditStatusType,
-} from '../logging/auditLog';
+    emitAuthAuditEvent,
+    type AuthAuditContext,
+} from '../logging/authAudit';
 import {
     createActorFromUser,
     type AuditableUser,
 } from '../logging/caslAuditWrapper';
 import Logger from '../logging/logger';
-import { logAuditEvent } from '../logging/winston';
+import {
+    AuthRateLimitModel,
+    type AuthRateLimit,
+} from '../models/AuthRateLimitModel';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
 import { EmailModel } from '../models/EmailModel';
 import { FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
@@ -143,12 +156,17 @@ import { OrganizationModel } from '../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../models/OrganizationSettingsModel';
 import { OrganizationSsoModel } from '../models/OrganizationSsoModel';
 import { PasswordResetLinkModel } from '../models/PasswordResetLinkModel';
+import { PendingSignupModel } from '../models/PendingSignupModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../models/RolesModel';
 import { SessionModel } from '../models/SessionModel';
 import { UserAvatarModel } from '../models/UserAvatarModel';
 import { UserLearnProgressModel } from '../models/UserLearnProgressModel';
-import { CreatePasswordlessUserArgs, UserModel } from '../models/UserModel';
+import {
+    CreatePasswordlessUserArgs,
+    PasswordLoginLockStartedError,
+    UserModel,
+} from '../models/UserModel';
 import { UserOAuthGrantsModel } from '../models/UserOAuthGrantsModel';
 import { UserOnboardingModel } from '../models/UserOnboardingModel';
 import {
@@ -177,6 +195,7 @@ import {
     getSessionMaxLifetimeHours,
     isSessionPastMaxLifetime,
 } from './OrganizationSettingsService/SessionLifetimePolicy';
+import { SIGNUP_CLOSED_USER_MESSAGE, type SignupBasis } from './signupBasis';
 import { resolvePersonalCredentialPolicy } from './WarehouseClientFactory/personalCredentialPolicy';
 
 const AWS_SSO_DEVICE_GRANT_TYPE =
@@ -206,6 +225,8 @@ type UserServiceArguments = {
     emailModel: EmailModel;
     openIdIdentityModel: OpenIdIdentityModel;
     passwordResetLinkModel: PasswordResetLinkModel;
+    pendingSignupModel: PendingSignupModel;
+    authRateLimitModel: AuthRateLimitModel;
     emailClient: EmailClient;
     organizationMemberProfileModel: OrganizationMemberProfileModel;
     organizationModel: OrganizationModel;
@@ -227,16 +248,14 @@ type UserServiceArguments = {
     >;
 };
 
+// Request bodies are unvalidated: non-strings must fail as bad requests, not reach the query builder.
+const isNonEmptyString = (value: unknown): value is string =>
+    typeof value === 'string' && value.trim() !== '';
+
 function isSameMinute(a: Date | null, b: Date): boolean {
     if (!a) return false;
     return Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000);
 }
-
-export type AuthAuditContext = {
-    ip?: string;
-    userAgent?: string;
-    requestId?: string;
-};
 
 type LoginWithOpenIdOptions = {
     isLinkFlow?: boolean;
@@ -248,64 +267,6 @@ type LoginWithOpenIdOptions = {
         organizationUuid: string | null;
     };
     deferSuccessAudit?: boolean;
-};
-
-const emitAuthAuditEvent = ({
-    actor,
-    action,
-    resourceType,
-    status,
-    reason,
-    organizationUuid,
-    metadata,
-    context,
-}: {
-    actor: AuditActor;
-    action:
-        | 'login'
-        | 'logout'
-        | 'impersonation_start'
-        | 'impersonation_stop'
-        | 'leave_organization';
-    resourceType:
-        | 'Session'
-        | 'PersonalAccessToken'
-        | 'ServiceAccount'
-        | 'EmbedJwt'
-        | 'User'
-        | 'OrganizationMembership';
-    status: AuditStatusType;
-    reason?: string;
-    organizationUuid?: string;
-    metadata?: Record<string, unknown>;
-    context?: AuthAuditContext;
-}): void => {
-    try {
-        const resource: AuditResource = {
-            type: resourceType,
-            organizationUuid: organizationUuid ?? 'unknown',
-            metadata,
-        };
-        const event = createAuditLogEvent(
-            actor,
-            action,
-            resource,
-            {
-                ip: context?.ip,
-                userAgent: context?.userAgent,
-                requestId: context?.requestId,
-            },
-            status,
-            reason,
-        );
-        logAuditEvent(event);
-    } catch (err) {
-        Logger.warn('Failed to log auth audit event', {
-            error: err instanceof Error ? err.message : String(err),
-            action,
-            resourceType,
-        });
-    }
 };
 
 export class UserService extends BaseService {
@@ -334,6 +295,10 @@ export class UserService extends BaseService {
     private readonly openIdIdentityModel: OpenIdIdentityModel;
 
     private readonly passwordResetLinkModel: PasswordResetLinkModel;
+
+    private readonly pendingSignupModel: PendingSignupModel;
+
+    private readonly authRateLimitModel: AuthRateLimitModel;
 
     private readonly emailClient: EmailClient;
 
@@ -379,6 +344,19 @@ export class UserService extends BaseService {
 
     private readonly passwordResetLinkWindowSeconds = 60 * 60;
 
+    private readonly pendingSignupMaxPerWindow = 5;
+
+    private readonly pendingSignupWindowSeconds = 60 * 60;
+
+    // One code per resend interval, and five per hour, for one address
+    private readonly emailOtpLoginRateLimits: AuthRateLimit[] = [
+        {
+            maxEvents: 1,
+            windowSeconds: this.emailOneTimePasscodeResendIntervalSeconds,
+        },
+        { maxEvents: 5, windowSeconds: 60 * 60 },
+    ];
+
     constructor({
         snowflakeAgentClientResolver,
         lightdashConfig,
@@ -392,6 +370,8 @@ export class UserService extends BaseService {
         openIdIdentityModel,
         emailClient,
         passwordResetLinkModel,
+        pendingSignupModel,
+        authRateLimitModel,
         organizationModel,
         organizationMemberProfileModel,
         personalAccessTokenModel,
@@ -420,6 +400,8 @@ export class UserService extends BaseService {
         this.emailModel = emailModel;
         this.openIdIdentityModel = openIdIdentityModel;
         this.passwordResetLinkModel = passwordResetLinkModel;
+        this.pendingSignupModel = pendingSignupModel;
+        this.authRateLimitModel = authRateLimitModel;
         this.emailClient = emailClient;
         this.organizationModel = organizationModel;
         this.organizationMemberProfileModel = organizationMemberProfileModel;
@@ -479,36 +461,45 @@ export class UserService extends BaseService {
             email,
         );
         if (updatedEmails.length > 0) {
-            const location = user.isSetupComplete ? 'settings' : 'onboarding';
+            this.trackUserEmailVerified(user, email, method);
+        }
+    }
+
+    private trackUserEmailVerified(
+        user: LightdashUser,
+        email: string,
+        method: 'otp' | 'link' | 'sso',
+    ): void {
+        const location = user.isSetupComplete ? 'settings' : 'onboarding';
+        this.analytics.track({
+            userId: user.userUuid,
+            event: 'user.verified',
+            properties: {
+                email,
+                location,
+                isTrackingAnonymized: user.isTrackingAnonymized,
+                method,
+                onboardingFlow: 'new',
+            },
+        });
+        if (location === 'onboarding') {
             this.analytics.track({
                 userId: user.userUuid,
-                event: 'user.verified',
+                event: 'onboarding.step_completed',
                 properties: {
-                    email,
-                    location,
-                    isTrackingAnonymized: user.isTrackingAnonymized,
-                    method,
+                    step: 'verified',
+                    stepIndex: 2,
                     onboardingFlow: 'new',
+                    organizationId: user.organizationUuid,
                 },
             });
-            if (location === 'onboarding') {
-                this.analytics.track({
-                    userId: user.userUuid,
-                    event: 'onboarding.step_completed',
-                    properties: {
-                        step: 'verified',
-                        stepIndex: 2,
-                        onboardingFlow: 'new',
-                        organizationId: user.organizationUuid,
-                    },
-                });
-            }
         }
     }
 
     async activateUserFromInvite(
         inviteCode: string,
         activateUser: ActivateUser | OpenIdUser,
+        context?: AuthAuditContext,
     ): Promise<LightdashUser> {
         const { inviteLink, invitedByUserUuid } =
             await this.inviteLinkModel.getByCodeWithInviter(inviteCode);
@@ -516,11 +507,13 @@ export class UserService extends BaseService {
             inviteLink,
             invitedByUserUuid,
             activateUser,
+            context,
         );
     }
 
     async activateUserFromInviteWithoutPassword(
         inviteCode: string,
+        context?: AuthAuditContext,
     ): Promise<SessionUser> {
         const { inviteLink, invitedByUserUuid } =
             await this.inviteLinkModel.getByCodeWithInviter(inviteCode);
@@ -531,13 +524,55 @@ export class UserService extends BaseService {
         // The invite link was delivered to this address, so opening it proves
         // mailbox ownership — same trust as OpenID email verification.
         await this.tryVerifyUserEmail(user, inviteLink.email, 'link');
+        // The verified email is their only way to sign in, so the invite
+        // counts as accepted from here
+        UserService.emitInviteAccepted({
+            user,
+            email: inviteLink.email,
+            userConnectionType: 'email_only',
+            invitedByUserUuid,
+            context,
+        });
         return this.userModel.findSessionUserByUUID(user.userUuid);
+    }
+
+    private static emitInviteAccepted({
+        user,
+        email,
+        userConnectionType,
+        invitedByUserUuid,
+        context,
+    }: {
+        user: LightdashUser;
+        email: string;
+        userConnectionType:
+            | 'email_only'
+            | 'password'
+            | OpenIdIdentityIssuerType;
+        invitedByUserUuid: string | null;
+        context: AuthAuditContext | undefined;
+    }) {
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(email.toLowerCase()),
+            action: 'invite_accepted',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            metadata: {
+                email: email.toLowerCase(),
+                userUuid: user.userUuid,
+                userConnectionType,
+                invitedByUserUuid,
+            },
+            context,
+        });
     }
 
     private async activateUserFromInviteLink(
         inviteLink: InviteLink,
         invitedByUserUuid: string | null,
         activateUser?: ActivateUser | OpenIdUser,
+        context?: AuthAuditContext,
     ): Promise<LightdashUser> {
         const userEmail =
             activateUser && isOpenIdUser(activateUser)
@@ -648,6 +683,15 @@ export class UserService extends BaseService {
             userConnectionType = activateUser.openId.issuerType;
         } else {
             userConnectionType = 'password';
+        }
+        if (activateUser) {
+            UserService.emitInviteAccepted({
+                user,
+                email: userEmail,
+                userConnectionType,
+                invitedByUserUuid,
+                context,
+            });
         }
         this.analytics.track({
             event: 'user.created',
@@ -792,6 +836,8 @@ export class UserService extends BaseService {
     async createPendingUserAndInviteLink(
         user: SessionUser,
         createInviteLink: CreateInviteLink,
+        // A SessionUser no longer says which credential the request used
+        auditActor: AuditActor = createActorFromUser(user),
     ): Promise<InviteLink> {
         const auditedAbility = this.createAuditedAbility(user);
         // We assume users can only have one org
@@ -912,7 +958,18 @@ export class UserService extends BaseService {
             });
         }
 
-        if (!existingUserWithEmail) {
+        // Anyone can pre-register an email they don't own, so an org-less
+        // account with an unverified email is replaced, never joined.
+        const existingUser =
+            existingUserWithEmail &&
+            !existingUserWithEmail.organizationUuid &&
+            (await this.userModel.deleteUnclaimedUser(
+                existingUserWithEmail.userUuid,
+            ))
+                ? undefined
+                : existingUserWithEmail;
+
+        if (!existingUser) {
             const pendingUser = await this.userModel.createPendingUser(
                 organizationUuid,
                 {
@@ -925,27 +982,37 @@ export class UserService extends BaseService {
                 false,
             );
             userUuid = pendingUser.userUuid;
+            emitAuthAuditEvent({
+                actor: auditActor,
+                action: 'user_created',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid,
+                metadata: {
+                    email: email.toLowerCase(),
+                    basis: 'invite',
+                    userUuid,
+                },
+                context: user.requestContext,
+            });
         } else {
-            userUuid = existingUserWithEmail.userUuid;
+            userUuid = existingUser.userUuid;
         }
 
-        if (existingUserWithEmail && !existingUserWithEmail?.organizationUuid) {
+        if (existingUser && !existingUser.organizationUuid) {
             Logger.warn(
-                `User with email ${email} already exists but has no org, so we invite them to join`,
+                `User with verified email ${email} already exists but has no org, so we invite them to join`,
             );
             await this.userModel.joinOrg(
-                existingUserWithEmail.userUuid,
+                existingUser.userUuid,
                 organizationUuid,
                 userRole,
                 undefined,
             );
-        } else if (
-            existingUserWithEmail &&
-            purpose === InviteLinkPurpose.Setup
-        ) {
+        } else if (existingUser && purpose === InviteLinkPurpose.Setup) {
             await this.organizationMemberProfileModel.updateOrganizationMember(
                 organizationUuid,
-                existingUserWithEmail.userUuid,
+                existingUser.userUuid,
                 { role: OrganizationMemberRole.ADMIN },
             );
         }
@@ -980,7 +1047,7 @@ export class UserService extends BaseService {
                     name: organization.name,
                     userRole,
                 },
-                newUser: existingUserWithEmail === undefined,
+                newUser: existingUser === undefined,
                 generatedInvite: true,
             },
         });
@@ -1009,6 +1076,21 @@ export class UserService extends BaseService {
             userId: user.userUuid,
             event: 'invite_link.all_revoked',
         });
+    }
+
+    /**
+     * IdP group claims only have authority within the organization that owns
+     * the authenticating SSO configuration. Instance-level (env) SSO has no
+     * owning organization and stays the single-tenant fallback.
+     */
+    private canSyncGroupsToOrganization(
+        options: LoginWithOpenIdOptions | undefined,
+        organizationUuid: string,
+    ): boolean {
+        return (
+            options?.ssoOrganizationUuid === undefined ||
+            options.ssoOrganizationUuid === organizationUuid
+        );
     }
 
     /**
@@ -1047,37 +1129,75 @@ export class UserService extends BaseService {
      * Without an invite code:
      * - If the instance has no organization yet, only the first admin may register
      *   (AUTH_FIRST_ADMIN_EMAIL; on Cloud, nobody when it is not set).
-     * - If the instance is a single org with users and orgs, the user's email domain
-     *   must be allowed by an organization.
+     * - If the instance is a single org with users and orgs, or signup is closed, the
+     *   user's email domain must be allowed by an organization.
      * @param inviteCode invite code
      * @param email email for the user registering
      */
     async checkNewUserRegistrationAllowed(
         inviteCode: string | undefined,
         email: string,
+        context?: AuthAuditContext,
     ) {
         if (inviteCode !== undefined) return;
+        await this.resolveSignupBasis(email, context);
+    }
+
+    /**
+     * Why this email may create a self-serve account, or a refusal. Must run
+     * before any write for the sign-up.
+     */
+    private async resolveSignupBasis(
+        email: string,
+        context: AuthAuditContext | undefined,
+    ): Promise<SignupBasis> {
         if (!(await this.organizationModel.hasOrgs())) {
             if (!canCreateFirstOrganization(this.lightdashConfig, email)) {
                 throw new ForbiddenError(
                     `You can't register a new user with email ${email} on this instance. Please contact your organization administrator and ask for an invite`,
                 );
             }
-            return;
+            return 'first_organization';
+        }
+        if (this.lightdashConfig.signupMode === SignupMode.CLOSED) {
+            if (
+                await this.organizationAllowedEmailDomainsModel.isEmailDomainAllowedByAnyOrganization(
+                    getEmailDomain(email),
+                )
+            ) {
+                return 'allowed_domain';
+            }
+            emitAuthAuditEvent({
+                actor: createUnknownAuthActor(email),
+                action: 'signup_denied',
+                resourceType: 'User',
+                status: 'denied',
+                metadata: {
+                    email,
+                    signupMode: this.lightdashConfig.signupMode,
+                },
+                context,
+            });
+            throw new ForbiddenError(SIGNUP_CLOSED_USER_MESSAGE);
         }
         if (
             !this.lightdashConfig.allowMultiOrgs &&
-            (await this.userModel.hasUsers()) &&
-            (
-                await this.organizationModel.getAllowedOrgsForDomain(
-                    getEmailDomain(email),
-                )
-            ).length < 1
+            (await this.userModel.hasUsers())
         ) {
-            throw new ForbiddenError(
-                `You can't register a new user with email ${email} on this instance. Please contact your organization administrator and ask for an invite`,
-            );
+            if (
+                (
+                    await this.organizationModel.getAllowedOrgsForDomain(
+                        getEmailDomain(email),
+                    )
+                ).length < 1
+            ) {
+                throw new ForbiddenError(
+                    `You can't register a new user with email ${email} on this instance. Please contact your organization administrator and ask for an invite`,
+                );
+            }
+            return 'allowed_domain';
         }
+        return 'open';
     }
 
     recordOpenIdLoginAllowed(
@@ -1119,6 +1239,7 @@ export class UserService extends BaseService {
                 inviteCode,
                 refreshToken,
                 options,
+                context,
             );
             if (!options?.deferSuccessAudit) {
                 this.recordOpenIdLoginAllowed(
@@ -1190,6 +1311,7 @@ export class UserService extends BaseService {
         inviteCode: string | undefined,
         refreshToken: string | undefined,
         options: LoginWithOpenIdOptions | undefined,
+        context: AuthAuditContext | undefined,
     ): Promise<SessionUser> {
         if (options?.isLinkFlow && !authenticatedUser) {
             throw new AuthorizationError(
@@ -1253,6 +1375,16 @@ export class UserService extends BaseService {
                 openIdSession?.userUuid,
                 openIdUser.openId.issuerType,
             );
+            // An organization's own SSO method may only sign in that organization's users.
+            if (
+                options?.ssoOrganizationUuid !== undefined &&
+                options.ssoOrganizationUuid !== organization?.organizationUuid
+            ) {
+                this.logger.warn(
+                    `Refused OpenID login: identity of user ${openIdSession.userUuid} was asserted by the SSO method of organization ${options.ssoOrganizationUuid}`,
+                );
+                throw new ForbiddenError('Unable to sign in with this method.');
+            }
             const loginUser: SessionUser = {
                 ...openIdSession,
                 ...organization,
@@ -1306,7 +1438,11 @@ export class UserService extends BaseService {
                 this.lightdashConfig.auth.enableGroupSync === true &&
                 Array.isArray(openIdUser.openId.groups) &&
                 openIdUser.openId.groups.length &&
-                loginUser.organizationUuid
+                loginUser.organizationUuid &&
+                this.canSyncGroupsToOrganization(
+                    options,
+                    loginUser.organizationUuid,
+                )
             ) {
                 this.logger.info(
                     `Syncing groups for user ${
@@ -1384,7 +1520,11 @@ export class UserService extends BaseService {
                         this.lightdashConfig.auth.enableGroupSync === true &&
                         Array.isArray(openIdUser.openId.groups) &&
                         openIdUser.openId.groups.length &&
-                        sessionUser.organizationUuid
+                        sessionUser.organizationUuid &&
+                        this.canSyncGroupsToOrganization(
+                            options,
+                            sessionUser.organizationUuid,
+                        )
                     ) {
                         this.logger.info(
                             `Syncing groups for existing user ${
@@ -1402,6 +1542,7 @@ export class UserService extends BaseService {
                         sessionUser,
                         openIdUser,
                         refreshToken,
+                        options?.ssoOrganizationUuid,
                     );
                 }
             }
@@ -1433,7 +1574,11 @@ export class UserService extends BaseService {
                         this.lightdashConfig.auth.enableGroupSync === true &&
                         Array.isArray(openIdUser.openId.groups) &&
                         openIdUser.openId.groups.length &&
-                        userWithSameEmail.organizationUuid
+                        userWithSameEmail.organizationUuid &&
+                        this.canSyncGroupsToOrganization(
+                            options,
+                            userWithSameEmail.organizationUuid,
+                        )
                     ) {
                         this.logger.info(
                             `Syncing groups for email-linked user ${
@@ -1452,19 +1597,38 @@ export class UserService extends BaseService {
                         userWithSameEmail,
                         openIdUser,
                         refreshToken,
+                        options?.ssoOrganizationUuid,
                     );
                 }
 
                 // Without an invite the fallthrough would collide with this
-                // account in createUser; fail closed with the next step instead.
+                // account in createUser: an account that never proved the
+                // mailbox gives way, any other fails closed with the next step.
                 if (!inviteCode) {
-                    throw new ForbiddenError(
-                        await this.getSsoLoginCollisionMessage(
-                            userWithSameEmail,
+                    // Same rule as UserModel.deleteUnclaimedUser: an org membership or a verified primary email.
+                    const isClaimed =
+                        Boolean(userWithSameEmail.organizationUuid) ||
+                        emailStatus.isVerified;
+                    if (!isClaimed) {
+                        await this.resolveSignupBasis(
                             openIdUser.openId.email,
-                            emailStatus.isVerified,
-                        ),
-                    );
+                            context,
+                        );
+                    }
+                    if (
+                        isClaimed ||
+                        !(await this.userModel.deleteUnclaimedUser(
+                            userWithSameEmail.userUuid,
+                        ))
+                    ) {
+                        throw new ForbiddenError(
+                            await this.getSsoLoginCollisionMessage(
+                                userWithSameEmail,
+                                openIdUser.openId.email,
+                                emailStatus.isVerified,
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -1492,7 +1656,11 @@ export class UserService extends BaseService {
                 this.lightdashConfig.auth.enableGroupSync === true &&
                 Array.isArray(openIdUser.openId.groups) &&
                 openIdUser.openId.groups.length &&
-                authenticatedUser.organizationUuid
+                authenticatedUser.organizationUuid &&
+                this.canSyncGroupsToOrganization(
+                    options,
+                    authenticatedUser.organizationUuid,
+                )
             ) {
                 this.logger.info(
                     `Syncing groups for authenticated user ${
@@ -1510,6 +1678,7 @@ export class UserService extends BaseService {
                 authenticatedUser,
                 openIdUser,
                 refreshToken,
+                options?.ssoOrganizationUuid,
             );
         }
 
@@ -1520,10 +1689,12 @@ export class UserService extends BaseService {
         await this.checkNewUserRegistrationAllowed(
             inviteCode,
             openIdUser.openId.email,
+            context,
         );
         const createdUser = await this.activateUserWithOpenId(
             openIdUser,
             inviteCode,
+            context,
         );
         await this.tryVerifyUserEmail(
             createdUser,
@@ -1551,7 +1722,11 @@ export class UserService extends BaseService {
             !organizationUuid &&
             !inviteCode &&
             hasGroups &&
-            allowedOrgs.length === 1
+            allowedOrgs.length === 1 &&
+            this.canSyncGroupsToOrganization(
+                options,
+                allowedOrgs[0].organizationUuid,
+            )
         ) {
             organizationUuid = allowedOrgs[0].organizationUuid;
             this.logger.info(
@@ -1560,7 +1735,11 @@ export class UserService extends BaseService {
             await this.joinOrg(createdUser, organizationUuid); // Join automatically the whitelisted org so we can apply groups
         }
 
-        if (hasGroups && organizationUuid) {
+        if (
+            hasGroups &&
+            organizationUuid &&
+            this.canSyncGroupsToOrganization(options, organizationUuid)
+        ) {
             this.logger.info(
                 `Syncing groups for new user ${
                     createdUser.userUuid
@@ -1582,15 +1761,21 @@ export class UserService extends BaseService {
     private async activateUserWithOpenId(
         openIdUser: OpenIdUser,
         inviteCode: string | undefined,
+        context: AuthAuditContext | undefined,
     ): Promise<SessionUser> {
         if (inviteCode) {
             const user = await this.activateUserFromInvite(
                 inviteCode,
                 openIdUser,
+                context,
             );
             return this.userModel.findSessionUserByUUID(user.userUuid);
         }
-        const user = await this.registerUser(openIdUser);
+        const user = await this.registerUser(
+            openIdUser,
+            { isEmailVerified: false },
+            context,
+        );
         this.analytics.track({
             userId: user.userUuid,
             event: 'user.logged_in',
@@ -1605,7 +1790,20 @@ export class UserService extends BaseService {
         sessionUser: SessionUser,
         openIdUser: OpenIdUser,
         refreshToken?: string,
+        ssoOrganizationUuid?: string,
     ): Promise<SessionUser> {
+        // Linking signs the user in, so a deactivated user must not gain a
+        // new identity by matching email.
+        if (!sessionUser.isActive) {
+            throw new DeactivatedAccountError();
+        }
+        // An organization's own SSO method may only link that organization's users.
+        if (
+            ssoOrganizationUuid !== undefined &&
+            ssoOrganizationUuid !== sessionUser.organizationUuid
+        ) {
+            throw new ForbiddenError('Unable to sign in with this method.');
+        }
         await this.openIdIdentityModel.createIdentity({
             userId: sessionUser.userId,
             issuer: openIdUser.openId.issuer,
@@ -1794,6 +1992,12 @@ export class UserService extends BaseService {
         user: SessionUser,
         openIdentity: DeleteOpenIdentity,
     ): Promise<void> {
+        if (
+            !isNonEmptyString(openIdentity?.issuer) ||
+            !isNonEmptyString(openIdentity?.email)
+        ) {
+            throw new ParameterError('Issuer and email are required');
+        }
         const userIdentity = await this.openIdIdentityModel.getIdentity(
             user.userId,
             openIdentity.issuer,
@@ -1875,10 +2079,11 @@ export class UserService extends BaseService {
         try {
             // TODO: move to authorization service layer
             // TODO we should probably remove the organization from the model
-            const user = await this.userModel.getUserByPrimaryEmailAndPassword(
-                email,
-                password,
-            );
+            const { sessionVersion, ...user } =
+                await this.userModel.getUserByPrimaryEmailAndPassword(
+                    email,
+                    password,
+                );
             if (!user.isActive) {
                 throw new DeactivatedAccountError();
             }
@@ -1890,6 +2095,8 @@ export class UserService extends BaseService {
                 ...user,
                 ...userOrganization,
             };
+            // A password changed after this check must end the new session
+            setObservedSessionVersion(userWithOrganization, sessionVersion);
             this.identifyUser(userWithOrganization);
             this.analytics.track({
                 userId: user.userUuid,
@@ -1921,6 +2128,17 @@ export class UserService extends BaseService {
                 emitFailure('Email and password not recognized');
             } else if (e instanceof ForbiddenError) {
                 emitFailure('Login not permitted for this account');
+            } else if (e instanceof PasswordLoginBlockedError) {
+                emitFailure('Account is locked after failed logins');
+                if (e instanceof PasswordLoginLockStartedError) {
+                    this.emitEmailTargetAuditEvent({
+                        action: 'account_locked',
+                        email,
+                        deniedReason: 'failed_password_attempts',
+                        target: e.target,
+                        context,
+                    });
+                }
             } else {
                 emitFailure('Login failed');
             }
@@ -1935,32 +2153,148 @@ export class UserService extends BaseService {
     async updatePassword(
         user: SessionUser,
         data: { password: string; newPassword: string },
+        context?: AuthAuditContext,
     ): Promise<void> {
-        const hasPassword = await this.userModel.hasPassword(user.userUuid);
-        if (hasPassword) {
-            // confirm old password
-            await this.userModel.getUserByUuidAndPassword(
-                user.userUuid,
-                data.password,
-            );
-            await this.userModel.updatePassword(
+        if (typeof data?.newPassword !== 'string') {
+            throw new ParameterError('New password is required');
+        }
+        if (
+            typeof data.password !== 'string' &&
+            (await this.userModel.hasPassword(user.userUuid))
+        ) {
+            throw new ParameterError('Current password is required');
+        }
+        // A copied session must not outlive the password it was made with
+        const { hadPassword, primaryEmail } =
+            await this.userModel.setPasswordAndEndSessions(
                 user.userUuid,
                 data.newPassword,
+                {
+                    // A user without a password sets their first one
+                    currentPassword:
+                        typeof data.password === 'string' ? data.password : '',
+                },
             );
-        } else {
-            await this.userModel.createPassword(user.userId, data.newPassword);
+        if (primaryEmail) {
+            void this.notifyAccountSecurityChange(
+                user.userUuid,
+                primaryEmail,
+                hadPassword ? 'password_changed' : 'password_added',
+            );
         }
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'password_change',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            metadata: { sessionsEnded: true },
+            context,
+        });
         this.analytics.track({
             userId: user.userUuid,
             event: 'password.updated',
         });
     }
 
+    async signOutEverywhere(
+        user: SessionUser,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        await this.userModel.endSessions(user.userUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            context,
+        });
+    }
+
+    async signOutOrganizationMember(
+        user: SessionUser,
+        memberUserUuid: string,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isUserWithOrg(user)) {
+            throw new ForbiddenError('User is not part of an organization');
+        }
+        const { organizationUuid } = user;
+        if (
+            this.createAuditedAbility(user).cannot(
+                'update',
+                subject('OrganizationMemberProfile', {
+                    organizationUuid,
+                    metadata: { userUuid: memberUserUuid },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        // Throws when the user is not a member of this organization
+        await this.organizationMemberProfileModel.getOrganizationMemberByUuid(
+            organizationUuid,
+            memberUserUuid,
+        );
+        await this.userModel.endSessions(memberUserUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid,
+            metadata: { targetUserUuid: memberUserUuid },
+            context,
+        });
+    }
+
+    async signOutAllOrganizationMembers(
+        user: SessionUser,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isUserWithOrg(user)) {
+            throw new ForbiddenError('User is not part of an organization');
+        }
+        const { organizationUuid } = user;
+        if (
+            this.createAuditedAbility(user).cannot(
+                'manage',
+                subject('OrganizationMemberProfile', { organizationUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const usersSignedOut =
+            await this.userModel.endSessionsOfOrganization(organizationUuid);
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'sign_out_everywhere',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid,
+            metadata: { allMembers: true, usersSignedOut },
+            context,
+        });
+    }
+
     async updateUser(
         user: SessionUser,
         data: Partial<UpdateUserArgs>,
+        context?: AuthAuditContext,
     ): Promise<LightdashUser> {
-        const emailChanged = data.email && user.email !== data.email;
+        // Addresses match whatever their case, so a new casing is no change
+        const newEmail =
+            data.email && user.email?.toLowerCase() !== data.email.toLowerCase()
+                ? data.email.toLowerCase()
+                : undefined;
+
+        // The profile form always sends the email, so refuse only a new one
+        if (newEmail && user.impersonation) {
+            throw new ForbiddenError(
+                'Email cannot be changed while impersonating a user',
+            );
+        }
 
         if (
             (data.firstName !== undefined &&
@@ -1994,19 +2328,40 @@ export class UserService extends BaseService {
             );
         }
 
+        // The update deletes the old address, so read it first
+        const previousEmailStatus =
+            newEmail && user.email
+                ? await this.emailModel.getPrimaryEmailStatus(user.userUuid)
+                : undefined;
+
         const updatedUser = await this.userModel.updateUser(
             user.userUuid,
             user.email,
             {
                 firstName: data.firstName,
                 lastName: data.lastName,
-                email: data.email,
+                email: newEmail,
                 isMarketingOptedIn: data.isMarketingOptedIn,
                 isTrackingAnonymized: data.isTrackingAnonymized,
                 timezone: data.timezone,
                 avatarGradient: data.avatarGradient,
             },
         );
+        if (newEmail) {
+            emitAuthAuditEvent({
+                actor: createActorFromUser(user),
+                action: 'email_change',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid: user.organizationUuid,
+                metadata: {
+                    email: newEmail,
+                    previousEmail: user.email?.toLowerCase(),
+                    userUuid: user.userUuid,
+                },
+                context,
+            });
+        }
         this.identifyUser(updatedUser);
         this.analytics.track({
             userId: updatedUser.userUuid,
@@ -2019,7 +2374,17 @@ export class UserService extends BaseService {
             },
         });
 
-        if (emailChanged) {
+        // An unverified address may belong to someone else. Not awaited: slow
+        // SMTP retries must not delay the code for the new address.
+        if (previousEmailStatus?.isVerified) {
+            void this.notifyAccountSecurityChange(
+                user.userUuid,
+                previousEmailStatus.email,
+                'email_changed',
+            );
+        }
+
+        if (newEmail) {
             await this.sendOneTimePasscodeToPrimaryEmail(
                 updatedUser,
                 'email_change',
@@ -2027,6 +2392,30 @@ export class UserService extends BaseService {
         }
 
         return updatedUser;
+    }
+
+    /** Never throws: the change it reports has already been saved. */
+    private async notifyAccountSecurityChange(
+        userUuid: string,
+        recipient: string,
+        change: AccountSecurityChange,
+    ): Promise<void> {
+        if (!this.emailClient.canSendEmail()) {
+            return;
+        }
+        try {
+            await this.emailClient.sendAccountSecurityEmail({
+                recipient,
+                change,
+                changedAt: new Date(),
+            });
+        } catch (error) {
+            this.logger.error('Failed to send account security email', {
+                error: getErrorMessage(error),
+                userUuid,
+                change,
+            });
+        }
     }
 
     async updateAvatar(
@@ -2172,6 +2561,7 @@ export class UserService extends BaseService {
 
     async registerOrActivateUser(
         user: RegisterOrActivateUser,
+        context?: AuthAuditContext,
     ): Promise<SessionUser> {
         let lightdashUser;
         if (
@@ -2185,46 +2575,407 @@ export class UserService extends BaseService {
         }
 
         if (hasInviteCode(user)) {
-            lightdashUser = await this.activateUserFromInvite(user.inviteCode, {
-                firstName: user.firstName,
-                lastName: user.lastName,
-                password: user.password,
-            });
-        } else if ('password' in user) {
-            await this.checkNewUserRegistrationAllowed(undefined, user.email);
-
-            lightdashUser = await this.registerUser({
-                firstName: user.firstName,
-                lastName: user.lastName,
-                email: user.email,
-                password: user.password,
-            });
+            lightdashUser = await this.activateUserFromInvite(
+                user.inviteCode,
+                {
+                    firstName: user.firstName,
+                    lastName: user.lastName,
+                    password: user.password,
+                },
+                context,
+            );
         } else {
-            if (!this.lightdashConfig.smtp) {
+            // With an email server, accounts only exist once the email is
+            // verified: sign-up goes through createPendingSignup instead.
+            if (this.lightdashConfig.smtp) {
+                // This refusal comes before the mode check, so record it here.
+                if (this.lightdashConfig.signupMode === SignupMode.CLOSED) {
+                    emitAuthAuditEvent({
+                        actor: createUnknownAuthActor(user.email),
+                        action: 'signup_denied',
+                        resourceType: 'User',
+                        status: 'denied',
+                        metadata: {
+                            email: user.email,
+                            signupMode: this.lightdashConfig.signupMode,
+                        },
+                        context,
+                    });
+                }
+                throw new ForbiddenError(
+                    'Signing up requires email verification. Reload the page and try again.',
+                );
+            }
+            if (!('password' in user)) {
                 throw new ForbiddenError(
                     'Email-only signup requires an email server to be configured',
                 );
             }
-
-            await this.checkNewUserRegistrationAllowed(undefined, user.email);
-
-            lightdashUser = await this.registerUser({
-                firstName: '',
-                lastName: '',
+            await this.checkNewUserRegistrationAllowed(
+                undefined,
+                user.email,
+                context,
+            );
+            await this.verifyRecaptchaWithAudit({
+                recaptchaToken: user.recaptchaToken,
+                recaptchaAction: 'signup_password',
+                auditAction: 'signup_denied',
                 email: user.email,
+                context,
             });
-            // The register endpoint calls req.login on the returned session
-            // user, so signup establishes the first (passwordless) session.
-            this.analytics.track({
-                event: 'user.logged_in',
-                userId: lightdashUser.userUuid,
-                properties: {
-                    loginProvider: 'email_otp',
+
+            lightdashUser = await this.registerUser(
+                {
+                    firstName: user.firstName,
+                    lastName: user.lastName,
+                    email: user.email,
+                    password: user.password,
                 },
-            });
+                { isEmailVerified: false },
+                context,
+            );
         }
 
         return this.userModel.findSessionUserByUUID(lightdashUser.userUuid);
+    }
+
+    // An email is claimed once its account joined an organization or proved
+    // ownership of the mailbox. Anything else may be replaced by the owner.
+    private async isEmailClaimed(email: string): Promise<boolean> {
+        const user = await this.userModel.findUserByEmail(email);
+        if (!user) return false;
+        if (user.organizationUuid) return true;
+        const emailStatus = await this.emailModel.getPrimaryEmailStatus(
+            user.userUuid,
+        );
+        return emailStatus.isVerified;
+    }
+
+    /**
+     * First step of self-serve sign-up: emails a one-time passcode without
+     * creating a user. The account is created by verifyPendingSignup.
+     */
+    async createPendingSignup(
+        email: string,
+        recaptchaToken?: string,
+        context?: AuthAuditContext,
+    ): Promise<PendingSignup> {
+        if (!this.lightdashConfig.smtp) {
+            throw new ForbiddenError(
+                'Email verification requires an email server to be configured',
+            );
+        }
+        const normalizedEmail = email.toLowerCase();
+        await this.verifyRecaptchaWithAudit({
+            recaptchaToken,
+            recaptchaAction: 'signup_email_otp_request',
+            auditAction: 'signup_denied',
+            email: normalizedEmail,
+            context,
+        });
+        await this.checkNewUserRegistrationAllowed(
+            undefined,
+            normalizedEmail,
+            context,
+        );
+        await this.assertSelfSignupEmailAllowed(normalizedEmail);
+        if (
+            !(await this.isLoginMethodAllowed(
+                normalizedEmail,
+                LocalIssuerTypes.EMAIL,
+            ))
+        ) {
+            throw new ForbiddenError(
+                `User with email ${normalizedEmail} is not allowed to login with password`,
+            );
+        }
+        if (await this.isEmailClaimed(normalizedEmail)) {
+            throw new AlreadyExistsError(
+                `Email ${normalizedEmail} already in use`,
+            );
+        }
+
+        const passcode = this.generateOneTimePasscode();
+        const pendingSignup = await this.pendingSignupModel.createWithinLimit(
+            { email: normalizedEmail, passcode },
+            {
+                maxSignups: this.pendingSignupMaxPerWindow,
+                windowSeconds: this.pendingSignupWindowSeconds,
+            },
+        );
+        if (!pendingSignup) {
+            this.emitEmailTargetAuditEvent({
+                action: 'signup_denied',
+                email: normalizedEmail,
+                deniedReason: 'email_rate_limit',
+                context,
+            });
+            throw new TooManyRequestsError(
+                'Too many sign-up attempts for this email. Try again later.',
+            );
+        }
+        // After the per-email limit, so requests it refuses never hold a
+        // shared slot that another email could have used
+        let reservation;
+        try {
+            reservation = await this.reserveSignupRateLimits(
+                normalizedEmail,
+                context,
+            );
+        } catch (e) {
+            await this.pendingSignupModel.delete(
+                pendingSignup.pendingSignupUuid,
+            );
+            throw e;
+        }
+        try {
+            await this.emailClient.sendOneTimePasscodeEmail({
+                recipient: pendingSignup.email,
+                passcode,
+            });
+        } catch (e) {
+            // No email went out: a failed send must not use up the limits
+            try {
+                await this.pendingSignupModel.delete(
+                    pendingSignup.pendingSignupUuid,
+                );
+            } finally {
+                await reservation.release();
+            }
+            throw e;
+        }
+        this.emitEmailTargetAuditEvent({
+            action: 'signup_started',
+            email: normalizedEmail,
+            context,
+        });
+        return {
+            pendingSignupUuid: pendingSignup.pendingSignupUuid,
+            email: pendingSignup.email,
+            expiresAt: this.otpExpirationDate(pendingSignup.createdAt),
+        };
+    }
+
+    // Requests made without a session, recorded by the email they target so
+    // one query can list everything tried against an address
+    private emitEmailTargetAuditEvent({
+        action,
+        email,
+        deniedReason,
+        target: account,
+        context,
+    }: {
+        action:
+            | 'signup_denied'
+            | 'signup_started'
+            | 'signup_verification'
+            | 'login_code_request'
+            | 'password_reset_request'
+            | 'account_locked';
+        email: string | undefined;
+        deniedReason?: string;
+        target?: { userUuid: string; organizationUuid?: string };
+        context: AuthAuditContext | undefined;
+    }) {
+        // Only a real address is kept, in one casing: the field can hold
+        // anything a caller typed, and addresses match whatever their case
+        const target =
+            email !== undefined && getEmailSchema().safeParse(email).success
+                ? email.toLowerCase()
+                : undefined;
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(target ?? 'unknown'),
+            action,
+            resourceType: 'User',
+            status: deniedReason === undefined ? 'allowed' : 'denied',
+            reason: deniedReason,
+            organizationUuid: account?.organizationUuid,
+            metadata: {
+                email: target,
+                ...(action.startsWith('signup') && {
+                    signupMode: this.lightdashConfig.signupMode,
+                }),
+                ...(account && { userUuid: account.userUuid }),
+            },
+            context,
+        });
+    }
+
+    // A request the CAPTCHA refuses is still recorded against its target
+    private async verifyRecaptchaWithAudit({
+        recaptchaToken,
+        recaptchaAction,
+        auditAction,
+        email,
+        context,
+    }: {
+        recaptchaToken: string | undefined;
+        recaptchaAction: Parameters<typeof verifyRecaptchaIfEnabled>[2];
+        auditAction:
+            | 'signup_denied'
+            | 'login_code_request'
+            | 'password_reset_request';
+        email: string | undefined;
+        context: AuthAuditContext | undefined;
+    }) {
+        try {
+            await verifyRecaptchaIfEnabled(
+                this.lightdashConfig,
+                recaptchaToken,
+                recaptchaAction,
+            );
+        } catch (e) {
+            // Refused by the check, or the check itself could not be reached
+            const isRefusal = e instanceof ForbiddenError;
+            this.emitEmailTargetAuditEvent({
+                action: auditAction,
+                email,
+                deniedReason: isRefusal
+                    ? 'captcha_failed'
+                    : 'captcha_unavailable',
+                context,
+            });
+            throw e;
+        }
+    }
+
+    /**
+     * Counts one sign-up against its email domain and against the instance.
+     * The per-email limit alone lets many addresses on one domain each start
+     * a sign-up. Public providers are skipped per domain: their users are
+     * unrelated people.
+     */
+    private async reserveSignupRateLimits(
+        email: string,
+        context: AuthAuditContext | undefined,
+    ): Promise<{ release: () => Promise<void> }> {
+        const { maxPerDomainPerHour, maxPerInstancePerHour } =
+            this.lightdashConfig.signupRateLimits;
+        const domain = getEmailDomain(email);
+        const limits = [
+            {
+                reason: 'domain_rate_limit',
+                key: `signup_domain:${domain}`,
+                maxEvents: isPublicEmailProviderDomain(domain)
+                    ? 0
+                    : maxPerDomainPerHour,
+            },
+            {
+                reason: 'instance_rate_limit',
+                key: 'signup_instance',
+                maxEvents: maxPerInstancePerHour,
+            },
+        ].filter((limit) => limit.maxEvents > 0);
+
+        const releases: Array<() => Promise<void>> = [];
+        const release = async () => {
+            await Promise.all(releases.map((r) => r()));
+        };
+        for await (const limit of limits) {
+            const reservation = await this.reserveAuthRateLimit(limit.key, [
+                { maxEvents: limit.maxEvents, windowSeconds: 60 * 60 },
+            ]);
+            if (!reservation.isAllowed) {
+                await release();
+                emitAuthAuditEvent({
+                    actor: createUnknownAuthActor(email),
+                    action: 'signup_denied',
+                    resourceType: 'User',
+                    status: 'denied',
+                    reason: limit.reason,
+                    metadata: {
+                        email,
+                        signupMode: this.lightdashConfig.signupMode,
+                    },
+                    context,
+                });
+                throw new TooManyRequestsError(
+                    'Too many sign-up attempts. Try again later.',
+                );
+            }
+            releases.push(reservation.release);
+        }
+        return { release };
+    }
+
+    /**
+     * Second step of self-serve sign-up: the passcode proves ownership of the
+     * mailbox, so the account is created with a verified email.
+     */
+    async verifyPendingSignup(
+        pendingSignupUuid: UUID,
+        passcode: string,
+        context?: AuthAuditContext,
+    ): Promise<SessionUser> {
+        const attempt = await this.pendingSignupModel.attemptPasscode(
+            pendingSignupUuid,
+            passcode,
+            {
+                maxAttempts: this.emailOneTimePasscodeMaxAttempts,
+                expirySeconds: this.emailOneTimePasscodeExpirySeconds,
+            },
+        );
+        if (!attempt) {
+            const pendingSignup =
+                await this.pendingSignupModel.find(pendingSignupUuid);
+            const isOutOfAttempts =
+                pendingSignup !== undefined &&
+                !this.isOtpExpired(pendingSignup.createdAt);
+            this.emitEmailTargetAuditEvent({
+                action: 'signup_verification',
+                email: pendingSignup?.email,
+                deniedReason: isOutOfAttempts ? 'out_of_attempts' : 'expired',
+                context,
+            });
+            throw new AuthorizationError(
+                isOutOfAttempts
+                    ? 'Too many attempts. Send a new code to try again.'
+                    : 'This code has expired. Send a new one.',
+            );
+        }
+        if (!attempt.isPasscodeValid) {
+            const attemptsLeft =
+                this.emailOneTimePasscodeMaxAttempts -
+                attempt.pendingSignup.numberOfAttempts;
+            this.emitEmailTargetAuditEvent({
+                action: 'signup_verification',
+                email: attempt.pendingSignup.email,
+                deniedReason: 'wrong_code',
+                context,
+            });
+            throw new AuthorizationError(
+                attemptsLeft > 0
+                    ? `Wrong code. ${attemptsLeft} attempt${
+                          attemptsLeft > 1 ? 's' : ''
+                      } left.`
+                    : 'Too many attempts. Send a new code to try again.',
+            );
+        }
+
+        const { email } = attempt.pendingSignup;
+        await this.checkNewUserRegistrationAllowed(undefined, email, context);
+        // An account that never proved this mailbox gives way to its owner.
+        const existingUser = await this.userModel.findUserByEmail(email);
+        if (
+            existingUser &&
+            !(await this.userModel.deleteUnclaimedUser(existingUser.userUuid))
+        ) {
+            throw new AlreadyExistsError(`Email ${email} already in use`);
+        }
+        const user = await this.registerUser(
+            { firstName: '', lastName: '', email },
+            { isEmailVerified: true },
+            context,
+        );
+        await this.pendingSignupModel.deleteAllByEmail(email);
+        this.analytics.track({
+            event: 'user.logged_in',
+            userId: user.userUuid,
+            properties: {
+                loginProvider: 'email_otp',
+            },
+        });
+        return this.userModel.findSessionUserByUUID(user.userUuid);
     }
 
     private async assertSelfSignupEmailAllowed(email: string) {
@@ -2248,12 +2999,14 @@ export class UserService extends BaseService {
     // Only creates accounts without an invite; every self-serve sign-up ends here.
     private async registerUser(
         createUser: CreateUserArgs | CreatePasswordlessUserArgs | OpenIdUser,
+        { isEmailVerified }: { isEmailVerified: boolean },
+        context: AuthAuditContext | undefined,
     ) {
-        await this.assertSelfSignupEmailAllowed(
-            isOpenIdUser(createUser)
-                ? createUser.openId.email
-                : createUser.email,
-        );
+        const signupEmail = isOpenIdUser(createUser)
+            ? createUser.openId.email
+            : createUser.email;
+        const basis = await this.resolveSignupBasis(signupEmail, context);
+        await this.assertSelfSignupEmailAllowed(signupEmail);
         if (isOpenIdUser(createUser)) {
             if (
                 (await this.isLoginMethodAllowed(
@@ -2288,7 +3041,26 @@ export class UserService extends BaseService {
             userConnectionType = 'email_only';
         }
 
-        const user = await this.userModel.createUser(createUser, true, false);
+        const user = await this.userModel.createUser(
+            createUser,
+            true,
+            false,
+            isEmailVerified,
+        );
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(signupEmail),
+            action: 'user_created',
+            resourceType: 'User',
+            status: 'allowed',
+            organizationUuid: user.organizationUuid,
+            metadata: {
+                email: signupEmail,
+                basis,
+                signupMode: this.lightdashConfig.signupMode,
+                userUuid: user.userUuid,
+            },
+            context,
+        });
         this.identifyUser({
             ...user,
             isMarketingOptedIn: user.isMarketingOptedIn,
@@ -2323,6 +3095,8 @@ export class UserService extends BaseService {
                     loginProvider: createUser.openId.issuerType,
                 },
             });
+        } else if (isEmailVerified) {
+            this.trackUserEmailVerified(user, createUser.email, 'otp');
         } else {
             await this.sendOneTimePasscodeToPrimaryEmail(
                 user,
@@ -2344,72 +3118,189 @@ export class UserService extends BaseService {
         }
     }
 
-    async recoverPassword(data: CreatePasswordResetLink): Promise<void> {
-        // The body is unvalidated user input: a missing or non-string email
-        // must fail as a bad request rather than reach the query builder.
-        if (typeof data?.email !== 'string' || data.email.trim() === '') {
-            throw new ParameterError('Email is required');
-        }
-        const user = await this.userModel.findUserByEmail(data.email);
-        if (user) {
-            if (
-                !(await this.isLoginMethodAllowed(
-                    data.email,
-                    LocalIssuerTypes.EMAIL,
-                ))
-            ) {
-                throw new ForbiddenError(
-                    this.lightdashConfig.auth.disablePasswordAuthentication
-                        ? 'Password credentials are not allowed'
-                        : ORGANIZATION_SSO_REQUIRED_MESSAGE,
-                );
-            }
-            const code = nanoid(30);
-            const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // expires in 1 day
-            const link = await this.passwordResetLinkModel.createWithinLimit(
-                code,
-                expiresAt,
-                data.email,
-                {
-                    maxLinks: this.passwordResetLinkMaxPerWindow,
-                    windowSeconds: this.passwordResetLinkWindowSeconds,
-                },
+    private async assertPasswordAuthenticationAllowed(
+        email: string,
+    ): Promise<void> {
+        if (!(await this.isLoginMethodAllowed(email, LocalIssuerTypes.EMAIL))) {
+            throw new ForbiddenError(
+                this.lightdashConfig.auth.disablePasswordAuthentication
+                    ? 'Password credentials are not allowed'
+                    : ORGANIZATION_SSO_REQUIRED_MESSAGE,
             );
-            // Over the limit: same response as a sent email, nothing sent
-            if (!link) {
-                return;
-            }
-            this.analytics.track({
-                userId: user.userUuid,
-                event: 'password_reset_link.created',
-            });
-            try {
-                await this.emailClient.sendPasswordRecoveryEmail(link);
-            } catch (e) {
-                // No email went out: a failed send must not use up the limit
-                await this.passwordResetLinkModel.deleteByCode(link.code);
-                throw e;
-            }
         }
     }
 
-    async resetPassword(data: PasswordReset): Promise<void> {
+    async recoverPassword(
+        data: CreatePasswordResetLink,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isNonEmptyString(data?.email)) {
+            throw new ParameterError('Email is required');
+        }
+        await this.verifyRecaptchaWithAudit({
+            recaptchaToken: data.recaptchaToken,
+            recaptchaAction: 'password_reset',
+            auditAction: 'password_reset_request',
+            email: data.email,
+            context,
+        });
+        // The caller gets the same answer either way; the reason only goes
+        // to the audit log
+        const refuse = (deniedReason: string) =>
+            this.emitEmailTargetAuditEvent({
+                action: 'password_reset_request',
+                email: data.email,
+                deniedReason,
+                context,
+            });
+        if (this.lightdashConfig.auth.disablePasswordAuthentication) {
+            refuse('password_sign_in_disabled');
+            return;
+        }
+
+        const user = await this.userModel.findUserByEmail(data.email);
+        if (!user) {
+            refuse('no_account');
+            return;
+        }
+        if (
+            !(await this.isLoginMethodAllowed(
+                data.email,
+                LocalIssuerTypes.EMAIL,
+            ))
+        ) {
+            refuse('password_sign_in_not_allowed');
+            return;
+        }
+
+        const code = nanoid(30);
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // expires in 1 day
+        const link = await this.passwordResetLinkModel.createWithinLimit(
+            code,
+            expiresAt,
+            data.email,
+            {
+                maxLinks: this.passwordResetLinkMaxPerWindow,
+                windowSeconds: this.passwordResetLinkWindowSeconds,
+            },
+        );
+        if (!link) {
+            refuse('email_rate_limit');
+            return;
+        }
+
+        this.analytics.track({
+            userId: user.userUuid,
+            event: 'password_reset_link.created',
+        });
+        try {
+            await this.emailClient.sendPasswordRecoveryEmail(link);
+        } catch {
+            Logger.warn('Failed to send password recovery email');
+            refuse('email_not_sent');
+            try {
+                await this.passwordResetLinkModel.deleteByCode(link.code);
+            } catch {
+                Logger.warn('Failed to delete unsent password recovery link');
+            }
+            return;
+        }
+        this.emitEmailTargetAuditEvent({
+            action: 'password_reset_request',
+            email: data.email,
+            context,
+        });
+    }
+
+    async resetPassword(
+        data: PasswordReset,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (!isNonEmptyString(data?.code)) {
+            throw new ParameterError('Reset code is required');
+        }
+        if (typeof data.newPassword !== 'string') {
+            throw new ParameterError('New password is required');
+        }
         const link = await this.passwordResetLinkModel.getByCode(data.code);
         if (link.isExpired) {
             throw new NotFoundError('Password reset link expired');
         }
         const user = await this.userModel.findUserByEmail(link.email);
         if (user) {
-            await this.userModel.upsertPassword(
+            await this.assertPasswordAuthenticationAllowed(link.email);
+            // Whoever held a session before the reset must sign in again
+            await this.userModel.setPasswordAndEndSessions(
                 user.userUuid,
                 data.newPassword,
+                { resetCode: data.code },
             );
-            await this.passwordResetLinkModel.deleteByCode(link.code);
+            void this.notifyAccountSecurityChange(
+                user.userUuid,
+                link.email,
+                'password_reset',
+            );
+            // The link was delivered to this address, which proves mailbox
+            // ownership.
+            await this.tryVerifyUserEmail(user, link.email, 'link');
+            emitAuthAuditEvent({
+                actor: createActorFromUser(user),
+                action: 'password_reset',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid: user.organizationUuid,
+                metadata: { sessionsEnded: true },
+                context,
+            });
             this.analytics.track({
                 userId: user.userUuid,
                 event: 'password_reset_link.used',
             });
         }
+    }
+
+    private canUsePersonalAccessToken(user: SessionUser, tokenUuid: string) {
+        return this.createAuditedAbility(user).can(
+            'view',
+            subject('PersonalAccessToken', {
+                organizationUuid: user.organizationUuid!,
+                metadata: { personalAccessTokenUuid: tokenUuid },
+            }),
+        );
+    }
+
+    async getAccountForScheduledPatDownload(
+        userUuid: string,
+        organizationUuid: string,
+        reference: PersonalAccessTokenReference,
+    ) {
+        if (!this.lightdashConfig.auth.pat.enabled)
+            throw new AuthorizationError();
+        const token = await this.personalAccessTokenModel.getUserToken({
+            userUuid,
+            tokenUuid: reference.uuid,
+            expectedRotation: reference.rotatedAt,
+        });
+        if (token.expiresAt !== null && token.expiresAt <= new Date())
+            throw new AuthorizationError();
+
+        const user = await this.getSessionByUserUuidAndOrg(
+            userUuid,
+            organizationUuid,
+        );
+        if (!user.isActive) throw new DeactivatedAccountError();
+        if (!this.canUsePersonalAccessToken(user, token.uuid))
+            throw new ForbiddenError();
+        return AccountFactory.fromApiKey(
+            {
+                ...user,
+                personalAccessToken: {
+                    reference,
+                    cliOAuthPatCompat: token.cliOAuthPatCompat,
+                },
+            },
+            '',
+        );
     }
 
     async loginWithPersonalAccessToken(
@@ -2453,18 +3344,7 @@ export class UserService extends BaseService {
             emitDenied('Account is deactivated', user);
             throw new DeactivatedAccountError();
         }
-        const auditedAbility = this.createAuditedAbility(user);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('PersonalAccessToken', {
-                    organizationUuid: user.organizationUuid!,
-                    metadata: {
-                        personalAccessTokenUuid: personalAccessToken.uuid,
-                    },
-                }),
-            )
-        ) {
+        if (!this.canUsePersonalAccessToken(user, personalAccessToken.uuid)) {
             emitDenied(
                 'User lacks permission to login with personal access tokens',
                 user,
@@ -2480,7 +3360,15 @@ export class UserService extends BaseService {
         const userWithOrganization: SessionUser = {
             ...user,
             ...organization,
-            personalAccessToken: { cliOAuthPatCompat },
+            personalAccessToken: {
+                cliOAuthPatCompat,
+                reference: {
+                    uuid: personalAccessToken.uuid,
+                    rotatedAt:
+                        personalAccessToken.rotatedAt?.toISOString() ?? null,
+                },
+                description: personalAccessToken.description,
+            },
         };
 
         const now = new Date();
@@ -2489,9 +3377,10 @@ export class UserService extends BaseService {
             personalAccessToken.expiresAt <= now
         ) {
             if (personalAccessToken.uuid) {
-                await this.personalAccessTokenModel.delete(
-                    personalAccessToken.uuid,
-                );
+                await this.personalAccessTokenModel.delete({
+                    userUuid: user.userUuid,
+                    personalAccessTokenUuid: personalAccessToken.uuid,
+                });
             }
             emitDenied('Personal access token expired', user);
             throw new AuthorizationError();
@@ -2549,6 +3438,26 @@ export class UserService extends BaseService {
         return AccountFactory.fromSession(sessionUser);
     }
 
+    /**
+     * Whether a background job may still run as this user: an active person,
+     * or a service account that has not expired. Service accounts run on a
+     * user row that is inactive by design.
+     */
+    async canRunJobsAs(
+        user: Pick<SessionUser, 'userUuid' | 'isActive'>,
+    ): Promise<boolean> {
+        if (user.isActive) return true;
+        // The service_accounts table only exists on licensed instances (EE migrations).
+        if (this.lightdashConfig.license.licenseKey === null) return false;
+        const serviceAccount =
+            await this.userModel.findServiceAccountByUserUuid(user.userUuid);
+        return (
+            serviceAccount !== undefined &&
+            (serviceAccount.expiresAt === null ||
+                serviceAccount.expiresAt > new Date())
+        );
+    }
+
     async getAccountByUserUuid(userUuid: string): Promise<RegisteredAccount> {
         const sessionUser = await this.getSessionByUserUuid(userUuid);
 
@@ -2565,6 +3474,13 @@ export class UserService extends BaseService {
         );
 
         return this.getAccountForSessionUser(sessionUser);
+    }
+
+    private generateOneTimePasscode(): string {
+        return this.lightdashConfig.mode === LightdashMode.PR ||
+            this.lightdashConfig.mode === LightdashMode.DEV
+            ? '000000'
+            : randomInt(999999).toString().padStart(6, '0');
     }
 
     private otpExpirationDate(createdAt: Date) {
@@ -2584,11 +3500,7 @@ export class UserService extends BaseService {
             currentEmailStatus.otp &&
             !this.isOtpExpired(currentEmailStatus.otp.createdAt),
         );
-        const passcode =
-            this.lightdashConfig.mode === LightdashMode.PR ||
-            this.lightdashConfig.mode === LightdashMode.DEV
-                ? '000000'
-                : randomInt(999999).toString().padStart(6, '0');
+        const passcode = this.generateOneTimePasscode();
         const emailStatus = await this.emailModel.createPrimaryEmailOtp({
             passcode,
             userUuid: user.userUuid,
@@ -2682,13 +3594,35 @@ export class UserService extends BaseService {
         return `An account for ${email} already exists but hasn't been activated. Ask your admin for an invite link. After that, SSO sign-in will be enabled.`;
     }
 
-    async requestEmailOtpLogin(email: string): Promise<void> {
+    async requestEmailOtpLogin(
+        email: string,
+        recaptchaToken?: string,
+        context?: AuthAuditContext,
+    ): Promise<void> {
         const normalizedEmail = email.toLowerCase();
+        await this.verifyRecaptchaWithAudit({
+            recaptchaToken,
+            recaptchaAction: 'login_email_otp_request',
+            auditAction: 'login_code_request',
+            email: normalizedEmail,
+            context,
+        });
+        // The caller gets the same answer either way; the reason only goes
+        // to the audit log
+        const refuse = (deniedReason: string) =>
+            this.emitEmailTargetAuditEvent({
+                action: 'login_code_request',
+                email: normalizedEmail,
+                deniedReason,
+                context,
+            });
         const user = await this.userModel.findUserByEmail(normalizedEmail);
-        if (
-            !user ||
-            !(await this.isEmailOtpLoginAvailable(user, normalizedEmail))
-        ) {
+        if (!user) {
+            refuse('no_account');
+            return;
+        }
+        if (!(await this.isEmailOtpLoginAvailable(user, normalizedEmail))) {
+            refuse('code_sign_in_not_available');
             return;
         }
         const emailStatus = await this.emailModel.getPrimaryEmailStatus(
@@ -2699,9 +3633,79 @@ export class UserService extends BaseService {
             Date.now() - emailStatus.otp.createdAt.getTime() <
                 this.emailOneTimePasscodeResendIntervalSeconds * 1000
         ) {
+            refuse('resend_interval');
             return;
         }
-        await this.sendOneTimePasscodeToPrimaryEmail(user, 'login');
+        const reservation = await this.reserveAuthRateLimit(
+            `login_code:${normalizedEmail}`,
+            this.emailOtpLoginRateLimits,
+        );
+        if (!reservation.isAllowed) {
+            refuse('email_rate_limit');
+            return;
+        }
+        try {
+            await this.sendOneTimePasscodeToPrimaryEmail(user, 'login');
+        } catch (e) {
+            // No code went out, so it must not count against the address
+            await reservation.release();
+            refuse('email_not_sent');
+            throw e;
+        }
+        this.emitEmailTargetAuditEvent({
+            action: 'login_code_request',
+            email: normalizedEmail,
+            context,
+        });
+    }
+
+    /**
+     * Counts one event against the limits for `key`. If the count cannot be
+     * read the event is allowed: a database fault must not stop people
+     * signing in. `release` gives the event back when it did not happen.
+     */
+    private async reserveAuthRateLimit(
+        key: string,
+        limits: AuthRateLimit[],
+    ): Promise<{ isAllowed: boolean; release: () => Promise<void> }> {
+        const noRelease = async () => {};
+        try {
+            const eventUuid = await this.authRateLimitModel.recordWithinLimits(
+                key,
+                limits,
+            );
+            if (eventUuid === undefined) {
+                return { isAllowed: false, release: noRelease };
+            }
+            return {
+                isAllowed: true,
+                release: async () => {
+                    try {
+                        await this.authRateLimitModel.release(eventUuid);
+                    } catch (e) {
+                        this.logger.warn(
+                            `Sign-in rate limit event could not be released (${UserService.describeDatabaseError(e)})`,
+                        );
+                    }
+                },
+            };
+        } catch (e) {
+            this.logger.warn(
+                `Sign-in rate limit could not be checked (${UserService.describeDatabaseError(e)})`,
+            );
+            return { isAllowed: true, release: noRelease };
+        }
+    }
+
+    // A query error's message includes the values bound to the query, which
+    // here would be an email address. Log only what kind of error it was.
+    private static describeDatabaseError(e: unknown): string {
+        const code =
+            typeof e === 'object' && e !== null && 'code' in e
+                ? String(e.code)
+                : 'none';
+        const name = e instanceof Error ? e.name : typeof e;
+        return `${name}, code ${code}`;
     }
 
     async loginWithEmailOtp(
@@ -2761,7 +3765,13 @@ export class UserService extends BaseService {
             await this.trackOneTimePasscodeFailed(user, 'login', 'invalid');
             throw invalidCode();
         }
-        if (this.isOtpMaxAttempts(emailStatus.otp.numberOfAttempts)) {
+        // Counted before the code is compared, so parallel guesses share one limit
+        const hasAttemptsLeft =
+            await this.emailModel.reservePrimaryEmailOtpAttempt(
+                user.userUuid,
+                this.emailOneTimePasscodeMaxAttempts,
+            );
+        if (!hasAttemptsLeft) {
             await this.trackOneTimePasscodeFailed(
                 user,
                 'login',
@@ -2781,14 +3791,13 @@ export class UserService extends BaseService {
             });
         } catch (error) {
             if (error instanceof NotFoundError) {
-                await this.emailModel.incrementPrimaryEmailOtpAttempts(
-                    user.userUuid,
-                );
                 await this.trackOneTimePasscodeFailed(user, 'login', 'invalid');
                 throw invalidCode();
             }
             throw error;
         }
+        // Only wrong codes count: a failure after this point must not use one up
+        await this.emailModel.releasePrimaryEmailOtpAttempt(user.userUuid);
 
         let sessionUser: SessionUser;
         try {
@@ -3318,6 +4327,34 @@ export class UserService extends BaseService {
         }
     }
 
+    // The version to stamp on a session at sign-in.
+    async getSessionVersion(userUuid: string): Promise<number> {
+        const version = await this.userModel.getSessionVersion(userUuid);
+        if (version === undefined) {
+            throw new InvalidUser(`Cannot find user with uuid ${userUuid}`);
+        }
+        return version;
+    }
+
+    // Read on every request, never cached: a revoked session must stay
+    // revoked even if a late save writes its row back to the store.
+    private async assertSessionVersionIsCurrent(passportUser: {
+        id: string;
+        sessionVersion?: number;
+    }): Promise<void> {
+        const current = await this.userModel.getSessionVersion(passportUser.id);
+        // Sessions from before versions existed count as version 0
+        if (
+            current !== undefined &&
+            (passportUser.sessionVersion ?? 0) !== current
+        ) {
+            this.logger.info(
+                `Session for user ${passportUser.id} was ended after it was created`,
+            );
+            throw new InvalidUser('Your session has ended. Sign in again.');
+        }
+    }
+
     /**
      * Resolves the session user, handling impersonation if active.
      * When impersonation is active, validates that the admin still has
@@ -3326,7 +4363,12 @@ export class UserService extends BaseService {
      * session is no longer valid.
      */
     async resolveSessionUser(
-        passportUser: { id: string; organization: string; loginAt?: number },
+        passportUser: {
+            id: string;
+            organization: string;
+            loginAt?: number;
+            sessionVersion?: number;
+        },
         impersonation:
             | {
                   adminUserUuid: string;
@@ -3341,6 +4383,7 @@ export class UserService extends BaseService {
         clearImpersonation: () => void,
     ): Promise<SessionUser> {
         await this.assertSessionWithinMaxLifetime(passportUser);
+        await this.assertSessionVersionIsCurrent(passportUser);
         const requestUser = await this.findSessionUser(passportUser);
 
         if (!impersonation) {
@@ -3637,14 +4680,19 @@ export class UserService extends BaseService {
             .some((m) => !m.enabled);
     }
 
-    private async getEnabledOrganizationSsoMethodsForEmail(email: string) {
+    private async getEnabledOrganizationSsoMethodsForEmail(
+        email: string,
+        { useAccount }: { useAccount: boolean } = { useAccount: true },
+    ) {
         const domain = email.split('@')[1]?.toLowerCase();
         const allMatchingMethods = domain
             ? await this.organizationSsoModel.findEnabledMethodsForEmailDomain(
                   domain,
               )
             : [];
-        const existingUser = await this.userModel.findUserByEmail(email);
+        const existingUser = useAccount
+            ? await this.userModel.findUserByEmail(email)
+            : undefined;
         if (!existingUser) {
             return {
                 existingUser,
@@ -4471,6 +5519,7 @@ export class UserService extends BaseService {
 
     private async findManagedSignInTenantId(
         email: string | undefined,
+        useAccount: boolean,
     ): Promise<string | undefined> {
         const envTenantId = this.lightdashConfig.auth.azuread.oauth2TenantId;
         if (envTenantId) {
@@ -4480,7 +5529,9 @@ export class UserService extends BaseService {
             return undefined;
         }
         const { matchingMethods } =
-            await this.getEnabledOrganizationSsoMethodsForEmail(email);
+            await this.getEnabledOrganizationSsoMethodsForEmail(email, {
+                useAccount,
+            });
         const tenantIds = new Set(
             matchingMethods
                 .filter(
@@ -4503,6 +5554,7 @@ export class UserService extends BaseService {
     async getManagedSignIn(
         platform: MobilePlatform | undefined,
         email: string | undefined,
+        { useAccount }: { useAccount: boolean } = { useAccount: true },
     ): Promise<ManagedSignIn | undefined> {
         if (!platform) {
             return undefined;
@@ -4512,7 +5564,10 @@ export class UserService extends BaseService {
             return undefined;
         }
         try {
-            const tenantId = await this.findManagedSignInTenantId(email);
+            const tenantId = await this.findManagedSignInTenantId(
+                email,
+                useAccount,
+            );
             if (!tenantId) {
                 return undefined;
             }
@@ -4536,6 +5591,7 @@ export class UserService extends BaseService {
         email: string | undefined,
         mobileLoginIntent: MobileLoginIntent | undefined,
     ): UserLoginOptions {
+        const { needsVerification } = loginOptions;
         if (mobileLoginIntent === 'local') {
             return {
                 showOptions: loginOptions.showOptions.filter(
@@ -4545,6 +5601,7 @@ export class UserService extends BaseService {
                 ),
                 forceRedirect: false,
                 redirectUri: undefined,
+                needsVerification,
             };
         }
 
@@ -4552,7 +5609,8 @@ export class UserService extends BaseService {
             const showOptions = loginOptions.showOptions.filter(
                 isOpenIdIdentityIssuerType,
             );
-            if (email && showOptions.length === 1) {
+            // A domain match alone must not pick the provider for the user
+            if (email && showOptions.length === 1 && !needsVerification) {
                 return {
                     showOptions,
                     forceRedirect: true,
@@ -4569,14 +5627,85 @@ export class UserService extends BaseService {
                 showOptions,
                 forceRedirect: false,
                 redirectUri: undefined,
+                needsVerification,
             };
         }
 
         return loginOptions;
     }
 
+    /**
+     * Sign-in options from the email's domain and the instance settings
+     * only. A known and an unknown address on one domain get the same answer,
+     * so it says nothing about whether an account exists.
+     *
+     * It lists every method someone on the domain might use and never
+     * redirects: a domain can match an organization the user is not in, and
+     * each method is still checked against the account when it is used.
+     */
+    private async getLoginOptionsForDomain(
+        email: string,
+    ): Promise<UserLoginOptions> {
+        const { matchingMethods } =
+            await this.getEnabledOrganizationSsoMethodsForEmail(email, {
+                useAccount: false,
+            });
+        const showOptions = new Set<LoginOptionTypes>();
+        this.getInstanceLoginOptions().forEach((option) => {
+            showOptions.add(option);
+            // The password field cannot be swapped for the emailed code
+            // without knowing the account, so both are offered
+            if (
+                option === LocalIssuerTypes.EMAIL &&
+                this.lightdashConfig.smtp
+            ) {
+                showOptions.add(LocalIssuerTypes.EMAIL_OTP);
+            }
+        });
+        matchingMethods.forEach((method) =>
+            showOptions.add(
+                method.provider as unknown as OpenIdIdentityIssuerType,
+            ),
+        );
+        return {
+            showOptions: Array.from(showOptions),
+            forceRedirect: false,
+            redirectUri: undefined,
+            needsVerification: true,
+        };
+    }
+
+    /**
+     * Whether sign-in options may be answered from the account behind the
+     * email. With the CAPTCHA on, only a caller that passes it gets that
+     * answer; everyone else, native apps included, gets the domain's.
+     */
+    async canLoginOptionsUseAccount(
+        recaptchaToken: string | undefined,
+    ): Promise<boolean> {
+        if (!this.lightdashConfig.auth.recaptcha?.enabled) {
+            return true;
+        }
+        if (!recaptchaToken) {
+            return false;
+        }
+        try {
+            await verifyRecaptchaIfEnabled(
+                this.lightdashConfig,
+                recaptchaToken,
+                'login_options',
+            );
+            return true;
+        } catch (e) {
+            // A refused token gets the domain's answer. If the check cannot
+            // be reached the sign-in page must keep working as before.
+            return !(e instanceof ForbiddenError);
+        }
+    }
+
     private async getUnfilteredLoginOptions(
         email?: string,
+        useAccount: boolean = true,
     ): Promise<UserLoginOptions> {
         const instancesOptions = this.getInstanceLoginOptions();
         if (!email) {
@@ -4585,6 +5714,9 @@ export class UserService extends BaseService {
                 forceRedirect: false,
                 redirectUri: undefined,
             };
+        }
+        if (!useAccount) {
+            return this.getLoginOptionsForDomain(email);
         }
 
         // Discover all enabled per-org SSO methods whose effective whitelist
@@ -4750,8 +5882,12 @@ export class UserService extends BaseService {
     async getLoginOptions(
         email?: string,
         mobileLoginIntent?: MobileLoginIntent,
+        { useAccount }: { useAccount: boolean } = { useAccount: true },
     ): Promise<UserLoginOptions> {
-        const loginOptions = await this.getUnfilteredLoginOptions(email);
+        const loginOptions = await this.getUnfilteredLoginOptions(
+            email,
+            useAccount,
+        );
         return this.applyMobileLoginIntent(
             loginOptions,
             email,

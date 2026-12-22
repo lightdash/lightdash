@@ -2,7 +2,6 @@ import { Anchor, Text } from '@mantine/core';
 import { IconMail } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
-import { useIntercom } from 'react-use-intercom';
 import AuthLayout from '../components/common/AuthLayout';
 import MantineModal from '../components/common/MantineModal';
 import { useTrackOnboardingScreen } from '../components/common/useTrackOnboardingScreen';
@@ -18,7 +17,6 @@ const VerifyEmailPage: FC = () => {
     const { data, isInitialLoading: statusLoading } = useEmailStatus(
         !!health.data?.isAuthenticated,
     );
-    const { show: showIntercom } = useIntercom();
     const { mutate: logout, isLoading: isLoggingOut } = useLogoutMutation({
         onSuccess: () => {
             window.location.href = '/register';
@@ -73,17 +71,22 @@ const VerifyEmailPage: FC = () => {
             }
             withCustomerLogos
             footer={
-                <Text c="dimmed" ta="center" fz="xs">
-                    Need a hand?{' '}
-                    <Anchor
-                        component="button"
-                        type="button"
-                        inherit
-                        onClick={() => showIntercom()}
-                    >
-                        Chat to support
-                    </Anchor>
-                </Text>
+                health.data.pylon.appId && (
+                    <Text c="dimmed" ta="center" fz="xs">
+                        Need a hand?{' '}
+                        <Anchor
+                            component="button"
+                            type="button"
+                            inherit
+                            onClick={() => {
+                                // @ts-ignore
+                                window.Pylon?.('show');
+                            }}
+                        >
+                            Chat to support
+                        </Anchor>
+                    </Text>
+                )
             }
         >
             <VerifyEmailForm

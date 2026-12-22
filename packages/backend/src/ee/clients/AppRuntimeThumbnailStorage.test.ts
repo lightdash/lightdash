@@ -5,7 +5,10 @@ import { AppRuntimeThumbnailStorage } from './AppThumbnailClient';
 const sent: unknown[] = [];
 let respond: () => Promise<unknown> = async () => ({});
 
-vi.mock('../services/AppGenerateService/s3Utils', () => ({
+vi.mock('../services/AppGenerateService/s3Utils', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('../services/AppGenerateService/s3Utils')
+    >()),
     createAppRuntimeS3: () => ({
         client: {
             send: (command: unknown) => {

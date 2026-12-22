@@ -559,6 +559,35 @@ describe('OrgAiCopilotConfigResolver', () => {
             expect(result.providers.bedrock?.region).toBe('ap-northeast-1');
         });
 
+        it.each([
+            ['the credential that serves the prompt', true, 'cred-tokyo'],
+            ['no credential while custom providers are off', false, null],
+        ])('reports %s', async (_case, customProvidersEnabled, expected) => {
+            const { credentialUuid } = await makeResolver({
+                orgKeys: null,
+                defaultCredential: credential(),
+                customProvidersEnabled,
+            }).getCopilotConfigWithCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-jp',
+                credentialUuid: null,
+            });
+
+            expect(credentialUuid).toBe(expected);
+        });
+
+        it('reports no credential for an organization on legacy keys only', async () => {
+            const { credentialUuid } = await makeResolver(
+                {},
+            ).getCopilotConfigWithCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-jp',
+                credentialUuid: null,
+            });
+
+            expect(credentialUuid).toBeNull();
+        });
+
         // The whole point of migrating to credentials: the old single-blob
         // region must stop being used once a credential is the default.
         it('wins over a legacy Bedrock blob', async () => {
@@ -1150,6 +1179,45 @@ describe('OrgAiCopilotConfigResolver', () => {
 
             expect(result.providers.anthropic).toBeUndefined();
             expect(result.defaultProvider).toBe('anthropic');
+        });
+    });
+
+    describe('an organization on its own Bedrock credential', () => {
+        const orgKeys = {
+            bedrock: {
+                apiKey: 'org-bedrock-key',
+                region: 'us-east-1',
+                allowedModels: ['claude-sonnet-5-5', 'claude-haiku-5-5'],
+            },
+        };
+
+        it('runs Claude Code on that credential and drops every instance key', async () => {
+            const result = await makeResolver({
+                orgKeys,
+                instanceConfig: bothProvidersConfig,
+            }).getClaudeCodeConfig('org-uuid');
+            expect(result.defaultProvider).toBe('bedrock');
+            expect(result.byoProviders).toEqual(['bedrock']);
+            expect(result.providers).toEqual({
+                bedrock: expect.objectContaining({
+                    apiKey: 'org-bedrock-key',
+                    region: 'us-east-1',
+                    inferenceProfilePrefix: 'us',
+                    availableModels: ['claude-sonnet-5-5', 'claude-haiku-5-5'],
+                }),
+            });
+        });
+
+        it('offers only the data app models the credential allows', async () => {
+            const result = await makeResolver({
+                orgKeys,
+                instanceConfig: bothProvidersConfig,
+            }).getDataAppModelVisibility('org-uuid');
+            expect(result).toEqual({
+                opus: false,
+                sonnet: true,
+                haiku: true,
+            });
         });
     });
 

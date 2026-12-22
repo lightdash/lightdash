@@ -23,6 +23,7 @@ import {
     BigqueryProjectRecommendation,
     BigqueryTokenError,
     CreateBigqueryCredentials,
+    createNullPrototypeRecord,
     DimensionType,
     getBigqueryKeyfileCredentials,
     getBigqueryUnnestSql,
@@ -34,6 +35,7 @@ import {
     PartitionColumn,
     PartitionGranularity,
     PartitionType,
+    replaceCatalogTable,
     sanitizeQueryTagKey,
     sanitizeQueryTagValue,
     setCatalogNativeType,
@@ -449,6 +451,7 @@ export type BigqueryExternalAccountCredentials = {
 
 export type BigqueryWarehouseClientOptions = {
     bigqueryExternalAccount?: BigqueryExternalAccountCredentials;
+    allowedBigqueryApiEndpointHosts?: readonly string[];
     agentSession?: boolean;
     agentJobControls?: boolean;
 };
@@ -527,7 +530,10 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
         );
         this.agentJobControls = options?.agentJobControls ?? false;
         try {
-            BigqueryWarehouseClient.assertAllowedApiEndpoint(credentials);
+            BigqueryWarehouseClient.assertAllowedApiEndpoint(
+                credentials,
+                options?.allowedBigqueryApiEndpointHosts,
+            );
             this.client = new BigQuery({
                 projectId: credentials.executionProject || credentials.project,
                 // empty string is not a valid value for location
@@ -573,6 +579,7 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
 
     static assertAllowedApiEndpoint(
         credentials: CreateBigqueryCredentials,
+        allowedHosts: readonly string[] = [],
     ): void {
         const accessUrl = credentials.accessUrl?.trim();
         if (
@@ -594,15 +601,20 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
             );
         }
         const hostname = url.hostname.toLowerCase();
+        const isGoogleApiHost =
+            hostname === 'googleapis.com' ||
+            hostname.endsWith('.googleapis.com');
+        const isInstanceAllowedHost = allowedHosts.some(
+            (allowedHost) => allowedHost.trim().toLowerCase() === hostname,
+        );
         if (
             url.protocol !== 'https:' ||
             url.username ||
             url.password ||
-            (hostname !== 'googleapis.com' &&
-                !hostname.endsWith('.googleapis.com'))
+            (!isGoogleApiHost && !isInstanceAllowedHost)
         ) {
             throw new WarehouseConnectionError(
-                'A custom BigQuery API endpoint must be an https googleapis.com host unless the connection uses a service account key.',
+                'A custom BigQuery API endpoint must be an https googleapis.com host or a host this instance allows, unless the connection uses a service account key.',
             );
         }
     }
@@ -1023,12 +1035,15 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
         return tablesMetadata.reduce<WarehouseCatalog>((acc, result) => {
             if (result) {
                 const [database, schema, table, tableSchema] = result;
-                acc[database] = acc[database] || {};
-                acc[database][schema] = acc[database][schema] || {};
-                acc[database][schema][table] = {};
+                const columns = replaceCatalogTable(
+                    acc,
+                    database,
+                    schema,
+                    table,
+                );
                 flattenSchemaFields(tableSchema.fields).forEach(
                     ({ path, type, shape }) => {
-                        acc[database][schema][table][path] = mapFieldType(type);
+                        columns[path] = mapFieldType(type);
                         setCatalogTimestampDomain(
                             acc,
                             database,
@@ -1050,7 +1065,7 @@ export class BigqueryWarehouseClient extends WarehouseBaseClient<CreateBigqueryC
             }
 
             return acc;
-        }, {});
+        }, createNullPrototypeRecord());
     }
 
     async getSchemaColumns(

@@ -68,6 +68,7 @@ type DeniedReason =
     | 'changes a connection pool or cache'
     | 'returns credentials'
     | 'reads settings'
+    | 'returns the statement text'
     | 'changes engine state'
     | 'runs SQL held in a string'
     | 'handles SQL held in a string'
@@ -75,6 +76,7 @@ type DeniedReason =
     | 'scans engine internals'
     | 'writes to a lake'
     | 'test helper'
+    | 'cannot be interrupted'
     | 'acts on a MotherDuck account';
 
 /** Table functions never called from user SQL, with the reason. */
@@ -416,8 +418,6 @@ export const ALLOWED_FUNCTIONS = [
     'current_date',
     'current_localtime',
     'current_localtimestamp',
-    'current_query',
-    'current_query_id',
     'current_role',
     'current_schema',
     'current_schemas',
@@ -944,7 +944,6 @@ export const ALLOWED_FUNCTIONS = [
     'pg_opfamily_is_visible',
     'pg_postmaster_start_time',
     'pg_size_pretty',
-    'pg_sleep',
     'pg_table_is_visible',
     'pg_ts_config_is_visible',
     'pg_ts_dict_is_visible',
@@ -1015,7 +1014,6 @@ export const ALLOWED_FUNCTIONS = [
     'sin',
     'sinh',
     'skewness',
-    'sleep_ms',
     'split',
     'split_part',
     'sqrt',
@@ -1136,6 +1134,8 @@ export const ALLOWED_FUNCTIONS = [
 
 /** Scalar, aggregate and macro functions never called from user SQL. */
 export const DENIED_FUNCTIONS = {
+    current_query: 'returns the statement text',
+    current_query_id: 'shows process internals',
     current_setting: 'reads settings',
     embedding: 'acts on a MotherDuck account',
     get_block_size: 'shows process internals',
@@ -1149,7 +1149,9 @@ export const DENIED_FUNCTIONS = {
     md_last_query_id: 'acts on a MotherDuck account',
     md_org_type: 'acts on a MotherDuck account',
     md_version: 'acts on a MotherDuck account',
+    pg_sleep: 'cannot be interrupted',
     prompt: 'acts on a MotherDuck account',
+    sleep_ms: 'cannot be interrupted',
     write_log: 'changes engine state',
 } as const satisfies Record<string, DeniedReason>;
 
@@ -1194,6 +1196,7 @@ const TEXT_CHECKED_REASONS = new Set<DeniedReason>([
     'changes engine state',
     'runs SQL held in a string',
     'handles SQL held in a string',
+    'cannot be interrupted',
 ]);
 
 // Calls in SQL text the parse tree check also refuses; `"?` catches quoted

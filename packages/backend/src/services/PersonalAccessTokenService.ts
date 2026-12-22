@@ -3,6 +3,7 @@ import {
     Account,
     CreatePersonalAccessToken,
     ForbiddenError,
+    NotFoundError,
     ParameterError,
     PersonalAccessToken,
     PersonalAccessTokenWithToken,
@@ -174,7 +175,13 @@ export class PersonalAccessTokenService extends BaseService {
             );
         }
 
-        await this.personalAccessTokenModel.delete(personalAccessTokenUuid);
+        const deleted = await this.personalAccessTokenModel.delete({
+            userUuid: account.user.id,
+            personalAccessTokenUuid,
+        });
+        if (deleted === 0) {
+            throw new NotFoundError('Personal access token not found');
+        }
         this.analytics.track({
             userId: account.user.id,
             event: 'personal_access_token.deleted',

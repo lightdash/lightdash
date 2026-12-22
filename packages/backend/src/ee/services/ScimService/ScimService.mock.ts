@@ -154,6 +154,7 @@ const organizationMemberProfileModelMock = {
 // Mock user model
 const userModelMock = {
     findUserByEmail: vi.fn().mockResolvedValue(undefined),
+    deleteUnclaimedUser: vi.fn().mockResolvedValue(false),
     createUser: vi.fn().mockResolvedValue({
         userId: 1,
         userUuid: mockUser.userUuid,

@@ -32,6 +32,7 @@ import {
     ForbiddenError,
     fromLiveResultNoticesMetadata,
     getAppDisplayName,
+    getCatalogTable,
     getComposerChartPatchSql,
     getComposerChartSaveDraft,
     getConnectionDefaults,
@@ -43,6 +44,7 @@ import {
     getErrorMessage,
     getItemMap,
     getLtreePathFromContentAsCodePath,
+    getOwnProperty,
     getSqlApprovalNodes,
     getTileControl,
     getValidAiQueryLimit,
@@ -264,6 +266,7 @@ import {
     assertAgentKeepsDocumentMerges,
 } from '../ai/utils/agentMergeGuard';
 import { AiAgentContentValidation } from '../ai/utils/AiAgentContentValidation';
+import { assertComposerApiNodesInScope } from '../ai/utils/composerApiScope';
 import { readWithContentTypeFallback } from '../ai/utils/contentTypeFallback';
 import {
     expandMetricsWithPopAdditionalMetrics,
@@ -283,6 +286,7 @@ import type {
     AppGenerateService,
     DataAppReadSource,
 } from '../AppGenerateService/AppGenerateService';
+import { getProjectCapabilityScope } from '../projectCapabilityScope';
 import type { SchedulerAiAugmentationService } from '../SchedulerAiAugmentationService/SchedulerAiAugmentationService';
 import {
     findUnlinkedConnectionMentions,
@@ -637,6 +641,7 @@ type AiAgentToolsServiceDependencies = {
     aiAgentModel: Pick<
         AiAgentModel,
         | 'findToolResultsByToolCallIds'
+        | 'getAgent'
         | 'findThreadDashboardRuntimeOverrides'
         | 'listComposerQueryNodes'
         | 'findComposerQueryNodeColumns'
@@ -2606,6 +2611,22 @@ export class AiAgentToolsService extends BaseService {
         );
     }
 
+    /** The coding agent resolves its key per organization, so it cannot honor an agent's own AI credential. */
+    private async assertAgentCanStartBuild(
+        context: AiAgentToolsRuntimeContext,
+    ): Promise<void> {
+        if (!context.agentUuid) return;
+        const agent = await this.aiAgentModel.getAgent({
+            organizationUuid: context.organizationUuid,
+            agentUuid: context.agentUuid,
+        });
+        if (agent.providerCredentialUuid) {
+            throw new ForbiddenError(
+                'Data app and chart type builds are not yet supported for an agent that uses its own AI provider credential.',
+            );
+        }
+    }
+
     private async assertThreadNotBound(
         context: AiAgentToolsRuntimeContext,
         objectType: string,
@@ -2706,6 +2727,12 @@ export class AiAgentToolsService extends BaseService {
         if (!roleCanSave || projectUuid === undefined) {
             return roleCanSave;
         }
+        const scope = await getProjectCapabilityScope(
+            this.projectModel,
+            user,
+            projectUuid,
+        );
+        if (!scope) return false;
         if (spaceUuids !== null) {
             return (
                 (
@@ -2717,12 +2744,7 @@ export class AiAgentToolsService extends BaseService {
                 ).size > 0
             );
         }
-        if (
-            ability.can(
-                'create',
-                subject('Space', { organizationUuid, projectUuid }),
-            )
-        ) {
+        if (ability.can('create', subject('Space', scope))) {
             return true;
         }
         const spaces = await this.spaceModel.find({ projectUuid });
@@ -2862,6 +2884,7 @@ export class AiAgentToolsService extends BaseService {
                 withTheme: themeSlug !== null,
             },
             async () => {
+                await this.assertAgentCanStartBuild(context);
                 await this.assertRegisteredToolActor(
                     context,
                     'app',
@@ -3045,6 +3068,7 @@ export class AiAgentToolsService extends BaseService {
             `${AiAgentToolsService.transactionPrefix(context)}.createCustomChartType`,
             { withTheme: themeSlug !== null },
             async () => {
+                await this.assertAgentCanStartBuild(context);
                 const designUuid =
                     themeSlug === null
                         ? undefined
@@ -3094,6 +3118,7 @@ export class AiAgentToolsService extends BaseService {
                 withTheme: themeSlug !== null,
             },
             async () => {
+                await this.assertAgentCanStartBuild(context);
                 const app = await this.appModel.findAppBySlug(
                     context.projectUuid,
                     slug,
@@ -3185,6 +3210,7 @@ export class AiAgentToolsService extends BaseService {
                 withTheme: themeSlug !== null,
             },
             async () => {
+                await this.assertAgentCanStartBuild(context);
                 await this.assertRegisteredToolActor(
                     context,
                     'app',
@@ -6232,33 +6258,14 @@ export class AiAgentToolsService extends BaseService {
         context: AiAgentToolsRuntimeContext,
         queries: Parameters<RunComposerQueriesFn>[0]['queries'],
     ) {
-        if (!context.tags || context.tags.length === 0) return;
-        const apiConnectionUuids = queries.flatMap((query) =>
-            query.sourceType === QuerySourceType.API
-                ? [query.connectionUuid]
-                : [],
-        );
-        if (apiConnectionUuids.length === 0) return;
-        const availableConnectionUuids = new Set(
-            (
-                await this.getAvailableExplores({
-                    user: context.user,
-                    projectUuid: context.projectUuid,
-                    availableTags: context.tags,
-                    userAttributeOverrides: context.userAttributeOverrides,
-                })
-            ).flatMap((explore) =>
-                explore.apiSource ? [explore.apiSource.connectionUuid] : [],
-            ),
-        );
-        const excluded = apiConnectionUuids.find(
-            (connectionUuid) => !availableConnectionUuids.has(connectionUuid),
-        );
-        if (excluded !== undefined) {
-            throw new NotFoundError(
-                `Integration "${excluded}" is not available to this agent. Do not retry it: answer from the available explores.`,
-            );
-        }
+        return assertComposerApiNodesInScope({
+            user: context.user,
+            projectUuid: context.projectUuid,
+            availableTags: context.tags,
+            userAttributeOverrides: context.userAttributeOverrides,
+            queries,
+            getAvailableExplores: (args) => this.getAvailableExplores(args),
+        });
     }
 
     private runComposerQueries(
@@ -6910,7 +6917,7 @@ export class AiAgentToolsService extends BaseService {
                     columns: Object.entries(fields).map(([name, type]) => ({
                         name,
                         type: String(type),
-                        nativeType: nativeTypes[name] ?? null,
+                        nativeType: getOwnProperty(nativeTypes, name) ?? null,
                     })),
                     resolvedSchema,
                     resolvedDatabase,
@@ -6979,9 +6986,12 @@ export class AiAgentToolsService extends BaseService {
                         read.tables.map((table) => ({
                             key: keyOf(table),
                             val: Object.entries(
-                                read.catalog[table.database]?.[table.schema]?.[
-                                    table.table
-                                ] ?? {},
+                                getCatalogTable(
+                                    read.catalog,
+                                    table.database,
+                                    table.schema,
+                                    table.table,
+                                ) ?? {},
                             ).map(([name, type]): WarehouseColumn => ({
                                 name,
                                 type: String(type),

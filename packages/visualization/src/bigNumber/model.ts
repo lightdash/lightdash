@@ -11,6 +11,7 @@ import {
     isField,
     isTableCalculation,
     resolveGranularityInLabel,
+    resolveParametersInLabel,
     type BigNumber,
     type CompactOrAlias,
     type GranularityMap,
@@ -228,15 +229,14 @@ export const buildBigNumberModel = (
 
     const granularityMap: GranularityMap = getGranularityMapFromItems(itemsMap);
 
-    const resolvedBigNumberLabel = resolveGranularityInLabel(
-        bigNumberLabel,
-        granularityMap,
-    );
+    const resolveLabel = (template: string | undefined) => {
+        const text = resolveGranularityInLabel(template, granularityMap);
+        return text && resolveParametersInLabel(text, parameters);
+    };
 
-    const resolvedComparisonLabel = resolveGranularityInLabel(
-        comparisonLabel,
-        granularityMap,
-    );
+    const resolvedBigNumberLabel = resolveLabel(bigNumberLabel);
+
+    const resolvedComparisonLabel = resolveLabel(comparisonLabel);
 
     const bigNumberTextColor = (() => {
         if (!conditionalFormattings.length || !item || !selectedField)
@@ -275,7 +275,9 @@ export const buildBigNumberModel = (
         valueColor: bigNumberTextColor,
         defaultLabel: label,
         resolvedLabel: resolvedBigNumberLabel,
-        label: resolvedBigNumberLabel || label || '',
+        label:
+            resolvedBigNumberLabel ||
+            resolveParametersInLabel(label || '', parameters),
         showLabel: !!chartConfig.showBigNumberLabel,
         comparison: {
             formattedValue: comparisonValue,

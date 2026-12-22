@@ -1,9 +1,11 @@
 import fetchMock from '../../testing/fetchMock';
 import {
+    exchangeCodeForToken,
     getBranches,
     getFileContent,
     getGitlabRepoTree,
     isGitlabRateLimitError,
+    refreshGitlabToken,
 } from './Gitlab';
 
 // One GitLab Trees API page: `entries` are raw {type, path} items (blobs AND
@@ -190,5 +192,24 @@ describe('GitlabClient.getFileContent rate limiting', () => {
         }).catch((e) => e);
 
         expect(isGitlabRateLimitError(error)).toBe(true);
+    });
+});
+
+describe('GitlabClient OAuth token requests', () => {
+    beforeEach(() => {
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(
+            JSON.stringify({ access_token: 'a', refresh_token: 'r' }),
+        );
+    });
+
+    it('sends the client secret only to gitlab.com', async () => {
+        await exchangeCodeForToken('code', 'id', 'secret', 'https://app/cb');
+        await refreshGitlabToken('refresh', 'id', 'secret');
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            'https://gitlab.com/oauth/token',
+            'https://gitlab.com/oauth/token',
+        ]);
     });
 });

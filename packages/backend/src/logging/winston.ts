@@ -28,6 +28,11 @@ import {
     type AiAgentLogContext,
 } from './aiAgentLogContext';
 import { AuditActor, AuditLogEvent, AuditResource } from './auditLog';
+import {
+    resolveAuditOwnership,
+    type AuditOwnership,
+} from './auditResourceOwner';
+import { redactFileAccessPath } from './redactFileAccessPath';
 
 const levels = {
     error: 0,
@@ -98,15 +103,18 @@ export type ExecutionContextInfo = {
     };
 };
 
-const addExecutionContent = winston.format(
-    (info): winston.Logform.TransformableInfo & ExecutionContextInfo =>
-        ExecutionContext.exists()
-            ? {
-                  ...info,
-                  ...ExecutionContext.get<ExecutionContextInfo>(),
-              }
-            : info,
-);
+const omitSchedulerName = Symbol('omitSchedulerName');
+
+const addExecutionContent = winston.format((info) => {
+    if (!ExecutionContext.exists()) return info;
+    const context = ExecutionContext.get<ExecutionContextInfo>();
+    if (info[omitSchedulerName] && context.scheduler) {
+        const { scheduler_name: _schedulerName, ...scheduler } =
+            context.scheduler;
+        return { ...info, ...context, scheduler };
+    }
+    return { ...info, ...context };
+});
 
 export type AiAgentLogInfo = { aiAgent?: AiAgentLogContext };
 
@@ -314,26 +322,80 @@ export const formatAuditResource = (resource: AuditResource): string => {
     return typePart;
 };
 
+// Control characters, line and paragraph separators, and bidirectional
+// overrides: characters that can split or visually reorder a log line.
+const UNSAFE_LOG_CHARACTERS =
+    /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * Escapes characters that would let a value break out of a single log line,
+ * for example a newline in a user's name or a content title.
+ */
+export const escapeLogLineBreakers = (value: string): string =>
+    value.replace(
+        UNSAFE_LOG_CHARACTERS,
+        (character) =>
+            `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+
 export const formatAuditMessage = (event: AuditLogEvent): string => {
     const actor = formatAuditActor(event.actor);
     const action = formatAuditAction(event.action);
     const resource = formatAuditResource(event.resource);
     const status = `(${event.status})`;
     const reason = event.reason ? ` - ${event.reason}` : '';
-    return `${actor} ${action} ${resource} ${status}${reason}`;
+    // Names, emails and content titles are chosen by users. The plain and
+    // pretty formats print this message as-is, so it must stay on one line.
+    return escapeLogLineBreakers(
+        `${actor} ${action} ${resource} ${status}${reason}`,
+    );
+};
+
+const writeAuditEvent = (
+    event: AuditLogEvent,
+    { projectOrganizationUuid, ...ownership }: AuditOwnership,
+): void => {
+    winstonLogger.log({
+        level: 'audit',
+        message: formatAuditMessage(event),
+        ...event,
+        ...ownership,
+        ...(projectOrganizationUuid !== undefined && {
+            resource: { ...event.resource, projectOrganizationUuid },
+        }),
+        // Opt-in for deployments whose log indexers map `actor` as text
+        ...(lightdashConfig.logging.auditActorAsString
+            ? { actor: JSON.stringify(event.actor) }
+            : {}),
+    });
 };
 
 export const logAuditEvent = (event: AuditLogEvent): void => {
     if (!winstonLogger.isLevelEnabled('audit')) return;
 
+    const ownership = resolveAuditOwnership(event);
+    if (ownership instanceof Promise) {
+        // The first event for a project waits for its owner to be read.
+        void ownership.then((resolved) => writeAuditEvent(event, resolved));
+        return;
+    }
+    writeAuditEvent(event, ownership);
+};
+
+export const isOperationalAuditEnabled = () =>
+    winstonLogger.isLevelEnabled('audit');
+
+export const logOperationalAuditEvent = (
+    event: string,
+    fields: Record<string, unknown>,
+): void => {
+    if (!isOperationalAuditEnabled()) return;
     winstonLogger.log({
+        ...fields,
         level: 'audit',
-        message: formatAuditMessage(event),
-        ...event,
-        // Opt-in for deployments whose log indexers map `actor` as text
-        ...(lightdashConfig.logging.auditActorAsString
-            ? { actor: JSON.stringify(event.actor) }
-            : {}),
+        message: event,
+        event,
+        [omitSchedulerName]: true,
     });
 };
 
@@ -344,7 +406,7 @@ declare global {
 }
 
 export const sanitizeRequestUrl = (url: string): string => {
-    const sanitizedUrl = url.replace(
+    const sanitizedUrl = redactFileAccessPath(url).replace(
         /^((?:\/[^/?#]+)*\/api\/v2\/user\/agent-connections\/requests\/)[^/?#]+((?:\/(?:decision|completion))?\/?)(?=[?#]|$)/i,
         '$1[REDACTED]$2',
     );
@@ -451,12 +513,32 @@ export const getResolvedAuthentication = (req: express.Request): string => {
     return req.user?.userUuid ? 'unknown' : 'none';
 };
 
+export const getResponseBytes = (
+    res: Pick<express.Response, 'getHeader'> | undefined,
+): number | null => {
+    if (typeof res?.getHeader !== 'function') return null;
+    const header = res.getHeader('content-length');
+    const value = Array.isArray(header) ? header[0] : header;
+    const bytes =
+        typeof value === 'string' && /^\s*\d+\s*$/.test(value)
+            ? Number(value)
+            : value;
+    return typeof bytes === 'number' &&
+        Number.isSafeInteger(bytes) &&
+        bytes >= 0
+        ? bytes
+        : null;
+};
+
+const describeResponseBytes = (bytes: number | null): string =>
+    bytes === null ? 'no content length' : `${bytes} bytes`;
+
 export const expressWinstonMiddleware: express.RequestHandler =
     expressWinston.logger({
         winstonInstance: winstonLogger,
         level: 'http',
         msg: (req, res) =>
-            `${req.method} ${sanitizeRequestUrl(req.url)} ${res.statusCode} - ${(res as typeof res & { responseTime?: number }).responseTime} ms`.replace(
+            `${req.method} ${sanitizeRequestUrl(req.url)} ${res.statusCode} - ${(res as typeof res & { responseTime?: number }).responseTime} ms - ${describeResponseBytes(getResponseBytes(req.res))}`.replace(
                 /[{}]/g,
                 encodeURIComponent,
             ),
@@ -475,6 +557,7 @@ export const expressWinstonMiddleware: express.RequestHandler =
             authResolved: getResolvedAuthentication(req),
             clientIp: getRequestClientAddress(req),
             cloudTraceId: getCloudTraceId(req),
+            responseBytes: getResponseBytes(res),
             includesResponse: true,
         }),
         requestWhitelist: ['url', 'headers', 'method'],

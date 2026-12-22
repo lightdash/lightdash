@@ -132,6 +132,7 @@ import { ActionType } from '../SpaceActionModal/types';
 import TransferItemsModal from '../TransferItemsModal/TransferItemsModal';
 import { CanvasBackgroundControl } from './CanvasBackgroundControl';
 import { CanvasZoomControls } from './CanvasZoomControls';
+import { CloseTileGapsButton } from './CloseTileGapsButton';
 import headerClasses from './DashboardHeader.module.css';
 import { DashboardPerformanceWarning } from './DashboardPerformanceWarning';
 import DashboardPreAggRefreshModal from './DashboardPreAggRefreshModal';
@@ -1286,6 +1287,7 @@ const DashboardHeader = memo(
                                             shortcut={EDIT_SHORTCUTS.addTile}
                                         />
                                     </ShortcutHint>
+                                    <CloseTileGapsButton />
                                     <TidyTilesButton />
                                 </Group>
                                 <ActionBar.Divider />

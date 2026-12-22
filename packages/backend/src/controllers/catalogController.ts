@@ -15,10 +15,8 @@ import {
     type ApiFilterDimensionsResponse,
     type ApiGetAllMetricsTreeEdges,
     type ApiGetMetricsTree,
-    type ApiGetMetricsTreePayload,
     type ApiGetMetricsTreeResponse,
     type ApiGetMetricsTreesResponse,
-    type ApiMetricsTreeEdgePayload,
     type ApiMetricsTreeLockResponse,
     type ApiMetricsWithAssociatedTimeDimensionResponse,
     type ApiSort,
@@ -49,7 +47,6 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { CatalogSearchContext } from '../models/CatalogModel/CatalogModel';
 import {
     allowApiKeyAuthentication,
@@ -410,6 +407,7 @@ export class CatalogController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage: 'No replacement, this endpoint will be removed.',
         }),
     ])
@@ -825,18 +823,20 @@ export class CatalogController extends BaseController {
     }
 
     /**
-     * Get the metrics tree structure (deprecated, use POST instead)
+     * Get the metrics tree structure (deprecated, use saved metrics trees instead)
      * @summary Get metrics tree
-     * @deprecated Use POST /metrics/tree instead for large metric lists
+     * @deprecated Use saved metrics trees (GET /metrics/trees/{metricsTreeUuidOrSlug}) instead
      */
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-02-05'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
-                'Use POST /metrics/tree instead for large metric lists.',
+                'Use saved metrics trees (GET /metrics/trees/{metricsTreeUuidOrSlug}) instead.',
         }),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/metrics/tree')
     @OperationId('getMetricsTreeLegacy')
@@ -863,83 +863,6 @@ export class CatalogController extends BaseController {
     }
 
     /**
-     * Get the metrics tree structure
-     * @summary Get metrics tree
-     * @deprecated Superseded by saved metrics trees (`/metrics/trees/{uuidOrSlug}`).
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        getDeprecatedRouteMiddleware(new Date('2026-04-28'), {
-            suffixMessage:
-                'Superseded by saved metrics trees (`/metrics/trees/{uuidOrSlug}`).',
-        }),
-        requireOperationAccess('CatalogController.getMetricsTree'),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Post('/metrics/tree')
-    @OperationId('getMetricsTree')
-    async getMetricsTree(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Body() body: ApiGetMetricsTreePayload,
-    ): Promise<ApiGetMetricsTree> {
-        assertRegisteredAccount(req.account);
-        this.setStatus(200);
-
-        const results = await this.services
-            .getCatalogService()
-            .getMetricsTree(
-                toSessionUser(req.account),
-                projectUuid,
-                body.metricUuids,
-            );
-
-        return {
-            status: 'ok',
-            results,
-        };
-    }
-
-    /**
-     * Create an edge in the metrics tree
-     * @summary Create metrics tree edge
-     * @deprecated Edges are now persisted via the saved metrics tree update endpoint (`PATCH /metrics/trees/{uuid}`).
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-        getDeprecatedRouteMiddleware(new Date('2026-04-28'), {
-            suffixMessage:
-                'Edges are now persisted via the saved metrics tree update endpoint (`PATCH /metrics/trees/{uuid}`).',
-        }),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Post('/metrics/tree/edges')
-    @OperationId('createMetricsTreeEdge')
-    async createMetricsTreeEdge(
-        @Path() projectUuid: string,
-        @Body() body: ApiMetricsTreeEdgePayload,
-        @Request() req: express.Request,
-    ): Promise<ApiSuccessEmpty> {
-        assertRegisteredAccount(req.account);
-        await this.services
-            .getCatalogService()
-            .createMetricsTreeEdge(
-                toSessionUser(req.account),
-                projectUuid,
-                body,
-            );
-
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results: undefined,
-        };
-    }
-
-    /**
      * Delete an edge from the metrics tree
      * @summary Delete metrics tree edge
      * @deprecated Edges are now persisted via the saved metrics tree update endpoint (`PATCH /metrics/trees/{uuid}`).
@@ -949,10 +872,12 @@ export class CatalogController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-04-28'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Edges are now persisted via the saved metrics tree update endpoint (`PATCH /metrics/trees/{uuid}`).',
         }),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Delete(
         '/metrics/tree/edges/{sourceCatalogSearchUuid}/{targetCatalogSearchUuid}',

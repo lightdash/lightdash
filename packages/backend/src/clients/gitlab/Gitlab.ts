@@ -11,6 +11,10 @@ import {
 
 const DEFAULT_GITLAB_HOST_DOMAIN = 'gitlab.com';
 
+// The instance OAuth app is registered on gitlab.com, so its client secret is
+// only ever sent there; never to a host taken from a request or a stored row.
+export const GITLAB_OAUTH_INSTANCE_URL = 'https://gitlab.com';
+
 const GITLAB_OAUTH_CONFIG = {
     authorizationURL: 'https://gitlab.com/oauth/authorize',
     tokenURL: 'https://gitlab.com/oauth/token',
@@ -736,12 +740,8 @@ export const getGitlabAuthorizationUrl = (
     clientId: string,
     redirectUri: string,
     state: string,
-    gitlabInstanceUrl: string = 'https://gitlab.com',
 ): string => {
-    const authUrl =
-        gitlabInstanceUrl === 'https://gitlab.com'
-            ? GITLAB_OAUTH_CONFIG.authorizationURL
-            : `${gitlabInstanceUrl}/oauth/authorize`;
+    const authUrl = GITLAB_OAUTH_CONFIG.authorizationURL;
 
     const params = new URLSearchParams({
         client_id: clientId,
@@ -759,12 +759,8 @@ export const exchangeCodeForToken = async (
     clientId: string,
     clientSecret: string,
     redirectUri: string,
-    gitlabInstanceUrl: string = 'https://gitlab.com',
 ) => {
-    const tokenUrl =
-        gitlabInstanceUrl === 'https://gitlab.com'
-            ? GITLAB_OAUTH_CONFIG.tokenURL
-            : `${gitlabInstanceUrl}/oauth/token`;
+    const { tokenURL: tokenUrl } = GITLAB_OAUTH_CONFIG;
 
     try {
         const response = await gitlabFetch(tokenUrl, {
@@ -798,12 +794,8 @@ export const refreshGitlabToken = async (
     refreshToken: string,
     clientId: string,
     clientSecret: string,
-    gitlabInstanceUrl: string = 'https://gitlab.com',
 ) => {
-    const tokenUrl =
-        gitlabInstanceUrl === 'https://gitlab.com'
-            ? GITLAB_OAUTH_CONFIG.tokenURL
-            : `${gitlabInstanceUrl}/oauth/token`;
+    const { tokenURL: tokenUrl } = GITLAB_OAUTH_CONFIG;
 
     try {
         const response = await gitlabFetch(tokenUrl, {
@@ -886,13 +878,9 @@ export const getOrRefreshToken = async (
     refreshToken: string,
     clientId: string,
     clientSecret: string,
-    gitlabInstanceUrl: string = 'https://gitlab.com',
 ) => {
     // Check if token is still valid by making a simple API call
-    const baseURL =
-        gitlabInstanceUrl === 'https://gitlab.com'
-            ? 'https://gitlab.com/api/v4'
-            : `${gitlabInstanceUrl}/api/v4`;
+    const baseURL = `${GITLAB_OAUTH_INSTANCE_URL}/api/v4`;
 
     try {
         const response = await fetch(`${baseURL}/user`, {
@@ -907,19 +895,11 @@ export const getOrRefreshToken = async (
         }
     } catch {
         // Token validation failed, proceed to refresh
-        console.debug(
-            'Refreshing expired or invalid gitlab token',
-            refreshToken,
-        );
+        console.debug('Refreshing expired or invalid gitlab token');
     }
 
     // Token is invalid or expired, refresh it
-    const auth = await refreshGitlabToken(
-        refreshToken,
-        clientId,
-        clientSecret,
-        gitlabInstanceUrl,
-    );
+    const auth = await refreshGitlabToken(refreshToken, clientId, clientSecret);
 
     return {
         token: auth.token,

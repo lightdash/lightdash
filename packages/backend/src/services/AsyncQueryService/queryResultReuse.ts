@@ -54,6 +54,7 @@ type LiveReusePolicy = {
 export const canReuseApiResult = (
     source: {
         status: QueryHistoryStatus;
+        createdAt: Date;
         resultsFileName: string | null;
         resultsCreatedAt: Date | null;
         resultsExpiresAt: Date | null;
@@ -66,7 +67,8 @@ export const canReuseApiResult = (
     source.resultsCreatedAt !== null &&
     now - source.resultsCreatedAt.getTime() <= policy.ttlSeconds * 1_000 &&
     (policy.purgedAt === null ||
-        source.resultsCreatedAt.getTime() > policy.purgedAt.getTime()) &&
+        (source.createdAt.getTime() > policy.purgedAt.getTime() &&
+            source.resultsCreatedAt.getTime() > policy.purgedAt.getTime())) &&
     (source.resultsExpiresAt === null ||
         source.resultsExpiresAt.getTime() > now);
 
@@ -91,6 +93,7 @@ export const toStoredLiveResult = (
     result: Pick<
         QueryHistory,
         | 'status'
+        | 'createdAt'
         | 'warehouseExecutionTimeMs'
         | 'totalRowCount'
         | 'resultsFileName'

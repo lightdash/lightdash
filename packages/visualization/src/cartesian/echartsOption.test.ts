@@ -318,6 +318,69 @@ describe('getCartesianLabelPosition', () => {
 });
 
 describe('resolveCartesianGranularityLabels', () => {
+    test('renders both axes and a secondary axis without rewriting saved labels', () => {
+        const axes = {
+            xAxis: [{ name: '${ld.parameters.date} date' }],
+            yAxis: [
+                {
+                    name: '${lightdash.parameters.metric} per ${orders_date.granularity}',
+                },
+                { name: 'Target' },
+            ],
+            granularityMap: { orders_date: 'Week' },
+            series: [],
+        };
+        const result = resolveCartesianGranularityLabels({
+            ...axes,
+            parameters: { date: 'Offer', metric: 'Revenue' },
+        });
+        expect(result.xAxis[0].name).toBe('Offer date');
+        expect(result.yAxis.map((axis) => axis.name)).toEqual([
+            'Revenue per week',
+            'Target',
+        ]);
+        expect(axes.xAxis[0].name).toBe('${ld.parameters.date} date');
+    });
+
+    test('resolves series and field labels without changing field references', () => {
+        const chart: CartesianChart = {
+            layout: { xField: 'date', yField: ['amount'] },
+            eChartsConfig: {
+                series: [
+                    {
+                        name: 'Total ${ld.parameters.metric}',
+                        type: CartesianSeriesType.BAR,
+                        encode: {
+                            xRef: { field: 'date' },
+                            yRef: { field: 'amount' },
+                        },
+                    },
+                ],
+            },
+        };
+        const [series] = getEchartsSeriesFromPivotedData(
+            {
+                amount: {
+                    name: 'amount',
+                    displayName: '${ld.parameters.metric}',
+                    sql: '1',
+                },
+            },
+            chart,
+            { amount: 'amount' },
+            undefined,
+            { metric: 'Revenue' },
+        );
+        expect(series.name).toBe('Total Revenue');
+        expect(series.dimensions?.[1]).toEqual({
+            name: 'amount',
+            displayName: 'Revenue',
+        });
+        expect(chart.eChartsConfig.series?.[0].name).toBe(
+            'Total ${ld.parameters.metric}',
+        );
+    });
+
     test('resolves x-axis and y-axis name placeholders', () => {
         const result = resolveCartesianGranularityLabels({
             xAxis: [{ name: 'Revenue by ${orders_order_date.granularity}' }],

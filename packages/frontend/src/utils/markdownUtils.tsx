@@ -1,3 +1,4 @@
+import { getSafeMarkdownUrl } from '@lightdash/common';
 import { Divider, Title } from '@mantine/core';
 import type MarkdownPreview from '@uiw/react-markdown-preview';
 import type MDEditor from '@uiw/react-md-editor';
@@ -5,8 +6,12 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import type { PluggableList } from 'unified';
 import classes from './markdownUtils.module.css';
 
+// Stripping style drops its CSS too, instead of printing it as text.
 export const markdownSanitizeRehypePlugins = [
-    [rehypeSanitize, defaultSchema],
+    [
+        rehypeSanitize,
+        { ...defaultSchema, strip: [...(defaultSchema.strip ?? []), 'style'] },
+    ],
 ] satisfies PluggableList;
 
 /**
@@ -65,3 +70,14 @@ export const mdEditorComponents: React.ComponentProps<
         </Title>
     ),
 };
+
+/**
+ * Drops link and image URLs whose scheme is not allowed; the preview library ships with that check off.
+ */
+export const markdownUrlTransform: NonNullable<
+    React.ComponentProps<typeof MarkdownPreview>['urlTransform']
+> = (url, key, node) =>
+    getSafeMarkdownUrl(
+        url,
+        node.tagName === 'img' && key === 'src' ? 'image' : 'link',
+    );

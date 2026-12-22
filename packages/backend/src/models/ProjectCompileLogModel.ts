@@ -5,6 +5,7 @@ import {
     ProjectCompileLog,
     ProjectCompileLogInsert,
     type CompilationHistoryReport,
+    type UUID,
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import {
@@ -120,16 +121,22 @@ export class ProjectCompileLogModel {
         };
     }
 
-    async getByJob(
-        projectUuid: string,
-        jobUuid: string,
-    ): Promise<ProjectCompileLog | undefined> {
+    async getByJob({
+        organizationUuid,
+        projectUuid,
+        jobUuid,
+    }: {
+        organizationUuid: UUID;
+        projectUuid: UUID;
+        jobUuid: UUID;
+    }): Promise<ProjectCompileLog | undefined> {
         const row = await this.database(ProjectCompileLogTableName)
             .leftJoin(
                 'users',
                 'project_compile_log.user_uuid',
                 'users.user_uuid',
             )
+            .where('project_compile_log.organization_uuid', organizationUuid)
             .where('project_compile_log.project_uuid', projectUuid)
             .where('project_compile_log.job_uuid', jobUuid)
             .select(

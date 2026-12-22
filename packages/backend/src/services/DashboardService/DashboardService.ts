@@ -150,6 +150,7 @@ import { SavedSqlModel } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { SearchModel } from '../../models/SearchModel';
 import { SpaceModel } from '../../models/SpaceModel';
+import { logDeliveryChange } from '../../scheduler/deliveryAudit';
 import { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { createDashboardChartTiles } from '../../utils/dashboardTileUtils';
 import { withoutComposerChartTiles } from '../../utils/embedComposerChartTiles';
@@ -830,7 +831,10 @@ export class DashboardService
             deletableCharts.map(async (chart) => {
                 try {
                     const deletedChart =
-                        await this.savedChartModel.permanentDelete(chart.uuid);
+                        await this.savedChartModel.permanentDelete(chart.uuid, {
+                            projectUuid,
+                            deleted: false,
+                        });
                     this.analytics.track({
                         event: 'saved_chart.deleted',
                         userId: user.userUuid,
@@ -2435,23 +2439,22 @@ export class DashboardService
         const { organizationUuid } = user;
 
         // Throws NotFoundError when the user is not an org member
-        const targetMember =
-            await this.organizationMemberProfileModel.getOrganizationMemberByUuid(
-                organizationUuid,
-                targetUserUuid,
-            );
+        await this.organizationMemberProfileModel.getOrganizationMemberByUuid(
+            organizationUuid,
+            targetUserUuid,
+        );
 
-        const summary =
-            await this.dashboardModel.getDashboardsSummaryByOwner(
-                targetUserUuid,
-            );
+        const summary = await this.dashboardModel.getDashboardsSummaryByOwner(
+            organizationUuid,
+            targetUserUuid,
+        );
 
         const auditedAbility = this.createAuditedAbility(user);
         const accessResults = auditedAbility.canBulk(
             'manage',
             summary.byProject.map((project) =>
                 subject('Dashboard', {
-                    organizationUuid: targetMember.organizationUuid,
+                    organizationUuid,
                     projectUuid: project.projectUuid,
                     metadata: {
                         projectUuid: project.projectUuid,
@@ -2503,6 +2506,7 @@ export class DashboardService
         );
 
         const reassignedCount = await this.dashboardModel.updateOwnerByUser(
+            organizationUuid,
             fromUserUuid,
             newOwnerUserUuid,
             summary.byProject.map((project) => project.projectUuid),
@@ -3313,6 +3317,29 @@ export class DashboardService
                 );
         }
 
+        // Before the draft step, so a draft cannot record a move the caller may not make
+        if (
+            isDashboardUnversionedFields(dashboardFields) &&
+            dashboardFields.spaceUuid
+        ) {
+            const newSpace = await this.spacePermissionService.resolveAccess(
+                user.userUuid,
+                { type: 'space', spaceUuid: dashboardFields.spaceUuid },
+            );
+            const canUpdateDashboardInNewSpace = auditedAbility.can(
+                'update',
+                subject('Dashboard', {
+                    ...newSpace,
+                    metadata: { dashboardUuid: existingDashboardDao.uuid },
+                }),
+            );
+            if (!canUpdateDashboardInNewSpace) {
+                throw new ForbiddenError(
+                    "You don't have access to the space this dashboard is being moved to",
+                );
+            }
+        }
+
         const draftResult = await this.maybeStoreDraft(
             user,
             existingDashboardDao,
@@ -3330,26 +3357,6 @@ export class DashboardService
             });
 
         if (isDashboardUnversionedFields(dashboardFields)) {
-            if (dashboardFields.spaceUuid) {
-                const newSpace =
-                    await this.spacePermissionService.resolveAccess(
-                        user.userUuid,
-                        { type: 'space', spaceUuid: dashboardFields.spaceUuid },
-                    );
-                const canUpdateDashboardInNewSpace = auditedAbility.can(
-                    'update',
-                    subject('Dashboard', {
-                        ...newSpace,
-                        metadata: { dashboardUuid: existingDashboardDao.uuid },
-                    }),
-                );
-                if (!canUpdateDashboardInNewSpace) {
-                    throw new ForbiddenError(
-                        "You don't have access to the space this dashboard is being moved to",
-                    );
-                }
-            }
-
             if (dashboardFields.colorPaletteUuid) {
                 const palette = await this.organizationModel.findColorPalette(
                     existingDashboardDao.organizationUuid,
@@ -4124,7 +4131,7 @@ export class DashboardService
         user: SessionUser,
         dashboardUuidOrSlug: UuidOrSlug,
         options?: ContentAsCodeDeleteOptions,
-    ): Promise<void> {
+    ): Promise<UUID> {
         const dashboardToDelete = await this.dashboardModel.getByIdOrSlug(
             dashboardUuidOrSlug,
             {
@@ -4252,6 +4259,7 @@ export class DashboardService
                 softDelete: this.lightdashConfig.softDelete.enabled,
             },
         });
+        return resolvedUuid;
     }
 
     async softDelete(
@@ -4560,6 +4568,15 @@ export class DashboardService
             savedChartUuid: null,
             savedSqlUuid: null,
         });
+        logDeliveryChange({
+            action: 'created',
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuid,
+            before: null,
+            after: scheduler,
+        });
+
         const createSchedulerData: SchedulerDashboardUpsertEvent = {
             userId: user.userUuid,
             event: 'scheduler.created',
@@ -4697,8 +4714,8 @@ export class DashboardService
         const isActorAllowedToPerformAction = auditedAbility.can(
             action,
             subject('Dashboard', {
-                organizationUuid: actor.user.organizationUuid || '',
-                projectUuid: actor.projectUuid,
+                organizationUuid: dashboard.organizationUuid,
+                projectUuid: dashboard.projectUuid,
                 inheritsFromOrgOrProject,
                 access,
                 metadata: { dashboardUuid: dashboard.uuid },

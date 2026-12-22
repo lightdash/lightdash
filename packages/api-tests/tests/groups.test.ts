@@ -185,35 +185,6 @@ describe('Groups API', () => {
             expect(resp.status).toBe(403);
         });
 
-        it('should update a group access to a project', async () => {
-            const resp = await admin.patch<
-                Body<{
-                    groupUuid: string;
-                    projectUuid: string;
-                    role: string;
-                }>
-            >(
-                `api/v1/groups/${SEED_GROUP.groupUuid}/projects/${SEED_PROJECT.project_uuid}`,
-                { role: 'editor' },
-            );
-            expect(resp.status).toBe(200);
-            expect(resp.body.results).toEqual({
-                groupUuid: SEED_GROUP.groupUuid,
-                projectUuid: SEED_PROJECT.project_uuid,
-                role: 'editor',
-            });
-        });
-
-        it('should not update a group access to a project for another organization', async () => {
-            const other = await anotherLogin();
-            const resp = await other.patch(
-                `api/v1/groups/${SEED_GROUP.groupUuid}/projects/${SEED_PROJECT.project_uuid}`,
-                { role: 'editor' },
-                { failOnStatusCode: false },
-            );
-            expect(resp.status).toBe(403);
-        });
-
         it('should remove a group access from a project', async () => {
             const resp = await admin.delete(
                 `api/v1/groups/${SEED_GROUP.groupUuid}/projects/${SEED_PROJECT.project_uuid}`,

@@ -7,9 +7,32 @@ import {
     getParameterReferences,
     getReferencedParameterDefinitions,
     hasReservedParameterReference,
+    resolveParametersInLabel,
     validateParameterConfiguration,
     validateParameterNames,
 } from './parameters';
+
+describe('resolveParametersInLabel', () => {
+    it('renders both prefixes and scoped values without SQL quoting or recursive evaluation', () => {
+        expect(
+            resolveParametersInLabel(
+                '${ld.parameters.metric} by ${lightdash.parameters.orders.group} · ${ld.parameters.count}',
+                {
+                    metric: "Sam's $& ${ld.parameters.count}",
+                    'orders.group': ['City', 'Region'],
+                    count: 0,
+                },
+            ),
+        ).toBe("Sam's $& ${ld.parameters.count} by City, Region · 0");
+    });
+
+    it('preserves missing, inherited and unrelated references', () => {
+        const label =
+            '${ld.parameters.unknown} ${ld.parameters.constructor} ${orders.amount}';
+        expect(resolveParametersInLabel(label, {})).toBe(label);
+        expect(resolveParametersInLabel(label, undefined)).toBe(label);
+    });
+});
 
 describe('getParameterReferences', () => {
     describe('Project-level parameters', () => {

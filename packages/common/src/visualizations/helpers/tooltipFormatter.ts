@@ -660,7 +660,7 @@ export function createStack100TooltipFormatter(
                 );
                 return formatCartesianTooltipRow(
                     colorIndicator,
-                    seriesName,
+                    escapeTooltipText(seriesName),
                     formatTooltipValue(
                         escapeTooltipText(`${percentageStr} (${countStr})`),
                     ),
@@ -855,7 +855,7 @@ export const buildSqlRunnerCartesianTooltipFormatter =
                 );
                 return formatCartesianTooltipRow(
                     colorIndicator,
-                    seriesName || '',
+                    escapeTooltipText(seriesName || ''),
                     formatTooltipValue(escapeTooltipText(formattedValue)),
                 );
             })
@@ -1275,7 +1275,7 @@ export const buildCartesianTooltipFormatter =
                 );
                 return formatCartesianTooltipRow(
                     colorIndicator,
-                    displaySeriesName,
+                    escapeTooltipText(displaySeriesName),
                     formatTooltipValue(formattedValue),
                 );
             })

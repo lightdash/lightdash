@@ -1372,6 +1372,60 @@ describe('BigqueryWarehouseClient custom API endpoint', () => {
         ).toThrow(WarehouseConnectionError);
     });
 
+    it.each([
+        'https://bigquery-proxy.example.com',
+        'bigquery-proxy.example.com',
+        'https://BIGQUERY-PROXY.example.com:8443/bigquery',
+    ])(
+        'accepts the instance-allowed host %s for user sign-in credentials',
+        (accessUrl) => {
+            expect(
+                () =>
+                    new BigqueryWarehouseClient(
+                        {
+                            ...credentials,
+                            authenticationType: BigqueryAuthenticationType.SSO,
+                            keyfileContents: userKey,
+                            accessUrl,
+                        },
+                        {
+                            allowedBigqueryApiEndpointHosts: [
+                                ' Bigquery-Proxy.example.com ',
+                            ],
+                        },
+                    ),
+            ).not.toThrow();
+        },
+    );
+
+    it.each([
+        'http://bigquery-proxy.example.com',
+        'https://user:pass@bigquery-proxy.example.com',
+        'https://other.bigquery-proxy.example.com',
+        'https://bigquery-proxy.example.com.attacker.test',
+        'https://attacker.test/bigquery-proxy.example.com',
+    ])(
+        'rejects %s for user sign-in credentials when only an exact host is allowed',
+        (accessUrl) => {
+            expect(
+                () =>
+                    new BigqueryWarehouseClient(
+                        {
+                            ...credentials,
+                            authenticationType: BigqueryAuthenticationType.SSO,
+                            keyfileContents: userKey,
+                            accessUrl,
+                        },
+                        {
+                            allowedBigqueryApiEndpointHosts: [
+                                'bigquery-proxy.example.com',
+                            ],
+                        },
+                    ),
+            ).toThrow(WarehouseConnectionError);
+        },
+    );
+
     it('keeps any host for a service account key', () => {
         const warehouse = new BigqueryWarehouseClient({
             ...credentials,

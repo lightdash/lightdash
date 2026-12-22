@@ -1,4 +1,14 @@
-import { Input, Paper, Text } from '@mantine/core';
+import { type ParametersValuesMap } from '@lightdash/common';
+import {
+    Button,
+    Group,
+    ActionIcon,
+    Input,
+    Menu,
+    Paper,
+    Text,
+} from '@mantine/core';
+import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
 import { type IDisposable, type languages } from 'monaco-editor';
 import {
     useCallback,
@@ -8,10 +18,12 @@ import {
     useRef,
     useState,
     type FC,
+    type ReactNode,
 } from 'react';
 import { getLightdashMonacoTheme } from '../../../features/sqlRunner/utils/monaco';
 import { useEditorTheme } from '../../../hooks/useEditorTheme';
 import '../../../styles/monaco.css';
+import MantineIcon from '../../common/MantineIcon';
 import {
     Editor,
     type BeforeMount,
@@ -20,6 +32,10 @@ import {
     type OnMount,
 } from '../../MonacoEditor';
 import styles from './LabelEditor.module.css';
+import {
+    getLabelParameterWarning,
+    replaceLabelParameter,
+} from './labelParameterWarning';
 import { useDebouncedDraft } from './useDebouncedDraft';
 
 const MONACO_DEFAULT_OPTIONS: EditorProps['options'] = {
@@ -49,6 +65,7 @@ const registerCompletionProvider = (
     monaco: Monaco,
     language: string,
     fields: string[],
+    parameterNames: string[],
 ): IDisposable => {
     return monaco.languages.registerCompletionItemProvider(language, {
         provideCompletionItems: (model, position) => {
@@ -60,34 +77,80 @@ const registerCompletionProvider = (
                 endColumn: wordUntilPosition.endColumn,
             };
 
-            const suggestions: languages.CompletionItem[] = fields.map(
-                (field) => {
-                    const textBeforeCursor = model.getValueInRange({
-                        startLineNumber: position.lineNumber,
-                        endLineNumber: position.lineNumber,
-                        startColumn: position.column - 1,
-                        endColumn: position.column,
-                    });
-                    const insertText =
-                        textBeforeCursor === '$'
-                            ? `{${field}.granularity} `
-                            : `\${${field}.granularity}`;
-
-                    return {
-                        label: `${field}.granularity`,
-                        kind: monaco.languages.CompletionItemKind.Variable,
-                        insertText,
-                        range,
-                        detail: 'Date granularity (day, week, month...)',
-                    };
-                },
-            );
+            const afterDollar =
+                model.getLineContent(position.lineNumber)[
+                    position.column - 2
+                ] === '$';
+            const suggestion = (
+                label: string,
+                detail: string,
+                suffix = '',
+            ): languages.CompletionItem => ({
+                label,
+                kind: monaco.languages.CompletionItemKind.Variable,
+                insertText: afterDollar
+                    ? `{${label}}${suffix}`
+                    : `\${${label}}`,
+                range,
+                detail,
+            });
+            const suggestions = [
+                ...fields.map((field) =>
+                    suggestion(
+                        `${field}.granularity`,
+                        'Date granularity (day, week, month...)',
+                        ' ',
+                    ),
+                ),
+                ...parameterNames.map((name) =>
+                    suggestion(
+                        `ld.parameters.${name}`,
+                        'Selected parameter value',
+                    ),
+                ),
+            ];
 
             return { suggestions };
         },
         triggerCharacters: ['$'],
     });
 };
+
+const ParameterMenu: FC<{
+    parameters: ParametersValuesMap;
+    onSelect: (name: string) => void;
+}> = ({ parameters, onSelect }) => (
+    <Menu position="bottom-end" width={240} returnFocus={false}>
+        <Menu.Target>
+            <Button
+                className={styles.parameterButton}
+                variant="subtle"
+                size="compact-xs"
+                leftSection={<MantineIcon icon={IconPlus} size="xs" />}
+            >
+                Parameter
+            </Button>
+        </Menu.Target>
+        <Menu.Dropdown mah={260} className={styles.parameterMenu}>
+            {Object.entries(parameters).map(([name, value]) => {
+                return (
+                    <Menu.Item key={name} onClick={() => onSelect(name)}>
+                        <Group justify="space-between" gap="xs" wrap="nowrap">
+                            <Text size="xs" fw={500} truncate>
+                                {name}
+                            </Text>
+                            <Text size="xs" c="dimmed" truncate>
+                                {Array.isArray(value)
+                                    ? value.join(', ')
+                                    : String(value)}
+                            </Text>
+                        </Group>
+                    </Menu.Item>
+                );
+            })}
+        </Menu.Dropdown>
+    </Menu>
+);
 
 type LabelEditorProps = {
     label?: string;
@@ -96,6 +159,8 @@ type LabelEditorProps = {
     description?: string;
     onChange: (value: string) => void;
     fields: string[];
+    parameters?: ParametersValuesMap;
+    heading?: ReactNode;
     readOnly?: boolean;
 };
 
@@ -106,6 +171,8 @@ export const LabelEditor: FC<LabelEditorProps> = ({
     description,
     onChange,
     fields,
+    parameters,
+    heading,
     readOnly = false,
 }) => {
     const MONACO_LINE_HEIGHT = 19;
@@ -117,6 +184,11 @@ export const LabelEditor: FC<LabelEditorProps> = ({
         return lines * MONACO_LINE_HEIGHT + MONACO_PADDING;
     };
 
+    const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+    const parameterNames = useMemo(
+        () => parameters && Object.keys(parameters),
+        [parameters],
+    );
     const reactId = useId();
     const languageId = useMemo(
         () => `label-editor-${reactId.replace(/:/g, '')}`,
@@ -171,6 +243,7 @@ export const LabelEditor: FC<LabelEditorProps> = ({
                 monaco,
                 languageId,
                 fields,
+                parameterNames ?? [],
             );
 
             const lightTheme = getLightdashMonacoTheme('light');
@@ -189,10 +262,11 @@ export const LabelEditor: FC<LabelEditorProps> = ({
                 colors: { ...darkTheme.colors },
             });
         },
-        [fields, languageId],
+        [fields, languageId, parameterNames],
     );
 
     const onMount: OnMount = useCallback((monacoEditor) => {
+        editorRef.current = monacoEditor;
         const model = monacoEditor.getModel();
         if (model) {
             setEditorHeight(calculateEditorHeight(model.getLineCount()));
@@ -204,8 +278,37 @@ export const LabelEditor: FC<LabelEditorProps> = ({
 
     if (!monacoOptions) return null;
 
+    const warning =
+        !readOnly && parameterNames
+            ? getLabelParameterWarning(localValue, parameterNames)
+            : null;
+    const suggestion = warning?.suggestion;
+
     return (
-        <Input.Wrapper label={label} description={description}>
+        <Input.Wrapper className={styles.labelRow} description={description}>
+            {(heading || label) && (
+                <Group
+                    justify="space-between"
+                    gap={4}
+                    mb={heading ? 'xs' : 0}
+                    wrap="nowrap"
+                >
+                    {heading ?? <Input.Label>{label}</Input.Label>}
+                    {!readOnly && parameters && parameterNames?.length ? (
+                        <ParameterMenu
+                            parameters={parameters}
+                            onSelect={(name) => {
+                                const editor = editorRef.current;
+                                if (!editor) return;
+                                editor.focus();
+                                editor.trigger('parameter-picker', 'type', {
+                                    text: `\${ld.parameters.${name}}`,
+                                });
+                            }}
+                        />
+                    ) : null}
+                </Group>
+            )}
             <Paper
                 className={`${styles.editorWrapper} ${readOnly ? styles.editorWrapperReadOnly : ''}`}
                 radius="md"
@@ -231,12 +334,59 @@ export const LabelEditor: FC<LabelEditorProps> = ({
                     onChange={(v) => setLocalValue(v ?? '')}
                     language={languageId}
                     height={`${editorHeight}px`}
-                    width="100%"
+                    width={parameterNames ? 'calc(100% - 24px)' : '100%'}
                     theme={monacoTheme}
                     wrapperProps={{
                         id: 'label-editor',
                     }}
                 />
+                {warning && (
+                    <Menu
+                        trigger="click-hover"
+                        position="bottom-end"
+                        openDelay={100}
+                        closeDelay={200}
+                        withArrow
+                    >
+                        <Menu.Target>
+                            <ActionIcon
+                                aria-label={`Unknown parameter: ${warning.name}`}
+                                size="xs"
+                                variant="subtle"
+                                color="yellow.8"
+                                pos="absolute"
+                                top={8}
+                                right={5}
+                            >
+                                <MantineIcon
+                                    icon={IconAlertTriangle}
+                                    size={14}
+                                />
+                            </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown maw={280} className={styles.warningMenu}>
+                            <Menu.Label>
+                                Unknown parameter “{warning.name}”
+                            </Menu.Label>
+                            {suggestion && (
+                                <Menu.Item
+                                    onClick={() => {
+                                        setLocalValue(
+                                            replaceLabelParameter(
+                                                localValue,
+                                                warning.name,
+                                                suggestion,
+                                            ),
+                                        );
+                                        flushLocalValue();
+                                    }}
+                                >
+                                    Did you mean <strong>{suggestion}</strong>?
+                                </Menu.Item>
+                            )}
+                        </Menu.Dropdown>
+                    </Menu>
+                )}
             </Paper>
         </Input.Wrapper>
     );

@@ -52,9 +52,14 @@ const FILE_TYPE_TO_MIME: Record<string, string> = {
 @Tags('Files')
 export class FileController extends BaseController {
     /**
-     * Get a persistent file download. Streams the file body through the
-     * backend so self-hosted deployments don't need to expose their internal
-     * S3-compatible storage endpoint to browsers.
+     * Download a file from its link, such as the `url` of a finished export.
+     *
+     * If the link has a `downloadToken`, anyone with the link can open it until
+     * it expires. Otherwise, send the same credentials you used to create the
+     * export.
+     *
+     * Returns 404 if the file is missing or expired, or if your credentials
+     * can't open it.
      * @summary Get file
      * @param fileId the persistent file nanoid
      */
@@ -96,6 +101,10 @@ export class FileController extends BaseController {
             ),
         );
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        // The file is released only after the access check above. A cache
+        // that kept a copy would serve it to a request that never reaches
+        // that check, including after the download token expires.
+        res.setHeader('Cache-Control', 'private, no-store');
 
         try {
             await pipeline(stream, res);

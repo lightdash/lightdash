@@ -3,6 +3,7 @@ import {
     AlreadyExistsError,
     AnyType,
     ApiConnectorType,
+    assertNoInMemoryDuckdbCredentials,
     assertUnreachable,
     AthenaAuthenticationType,
     BigqueryAuthenticationType,
@@ -70,7 +71,6 @@ import {
     UnexpectedServerError,
     UpdateMetadata,
     UpdateProject,
-    UpdateProjectDetails,
     UpdateQueryTimezoneSettings,
     UpdateSchedulerSettings,
     UpdateVirtualViewPayload,
@@ -180,6 +180,7 @@ import {
 } from '../../database/entities/savedSql';
 import {
     DbSpace,
+    SpaceGroupAccessTableName,
     SpaceTableName,
     SpaceUserAccessTableName,
 } from '../../database/entities/spaces';
@@ -190,6 +191,7 @@ import {
     AiPromptTableName,
     AiThreadTableName,
     AiWebAppThreadTableName,
+    ProjectAiSettingsTableName,
 } from '../../ee/database/entities/ai';
 import {
     AiAgentGroupAccessTableName,
@@ -206,6 +208,7 @@ import {
 } from '../../ee/database/entities/aiDeepResearch';
 import { ExternalConnectionsTableName } from '../../ee/database/entities/externalConnections';
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
+import { exploreUsesUserAttributesInTableSql } from '../../ee/preAggregates/buildPreAggregateExplore';
 import {
     newExploreCacheReadContext,
     summarizeExploreCacheRead,
@@ -262,6 +265,7 @@ import { AwsWebIdentityAudienceModel } from '../AwsWebIdentityAudienceModel';
 import { FeatureFlagModel } from '../FeatureFlagModel/FeatureFlagModel';
 import { RefreshTokenSourceChangedError } from '../RefreshTokenRotation/RefreshTokenRotation';
 import { clearProjectExtraRoles } from '../roleSetUtils';
+import { spaceGroupAccessQuery } from '../spaceGroupAccessQuery';
 import {
     remapRowBinding,
     type WarehouseConnectionMap,
@@ -1140,8 +1144,10 @@ export class ProjectModel {
                 throw new UnexpectedServerError('Could not load credentials.');
             }
         }
+        const submittedCredentials = normalizeWarehouseCredentials(data);
+        assertNoInMemoryDuckdbCredentials(submittedCredentials);
         const credentials = withNewWarehouseCredentialVersion(
-            normalizeWarehouseCredentials(data),
+            submittedCredentials,
             storedCredentials,
         );
         const signIn = getPersonSignIn(credentials);
@@ -1568,6 +1574,24 @@ export class ProjectModel {
                         : {}),
                 })
                 .returning('*');
+
+            // The AI settings table only exists on Enterprise Edition installs.
+            if (
+                project.copied_from_project_uuid &&
+                (await trx.schema.hasTable(ProjectAiSettingsTableName))
+            ) {
+                await trx.raw(
+                    `INSERT INTO ?? (project_uuid, ai_organization_provider_credential_uuid)
+                     SELECT ?, ai_organization_provider_credential_uuid
+                     FROM ?? WHERE project_uuid = ?`,
+                    [
+                        ProjectAiSettingsTableName,
+                        project.project_uuid,
+                        ProjectAiSettingsTableName,
+                        project.copied_from_project_uuid,
+                    ],
+                );
+            }
 
             if (data.warehouseConnection) {
                 await this.upsertWarehouseConnection(
@@ -2131,13 +2155,10 @@ export class ProjectModel {
             : null;
     }
 
-    async updateDetails(
-        projectUuid: string,
-        details: UpdateProjectDetails,
-    ): Promise<void> {
+    async updateName(projectUuid: string, name: string): Promise<void> {
         const updatedProjects = await this.database(ProjectTableName)
             .where('project_uuid', projectUuid)
-            .update(details)
+            .update({ name })
             .returning('project_uuid');
 
         if (updatedProjects.length === 0) {
@@ -3065,6 +3086,103 @@ export class ProjectModel {
         return convertedExplore;
     };
 
+    // Explores cached before pre-aggregates rejected user attributes in table SQL can still carry them.
+    private async withoutUnsupportedPreAggregates(
+        projectUuid: string,
+        explores: Record<string, Explore | ExploreError>,
+    ): Promise<Record<string, Explore | ExploreError>> {
+        const byName = new Map(
+            Object.values(explores).map((explore) => [explore.name, explore]),
+        );
+        const sourceName = (explore: Explore | ExploreError) =>
+            explore.type === ExploreType.PRE_AGGREGATE
+                ? explore.preAggregateSource?.sourceExploreName
+                : undefined;
+        const missingSources = Object.values(explores).flatMap((explore) => {
+            const name = sourceName(explore);
+            return name && !byName.has(name) ? [name] : [];
+        });
+        if (missingSources.length > 0) {
+            const rows = await this.database(CachedExploreTableName)
+                .select<{ explore: Explore | ExploreError }[]>('explore')
+                .where('project_uuid', projectUuid)
+                .whereIn('name', missingSources);
+            rows.forEach(({ explore }) => byName.set(explore.name, explore));
+        }
+        const isUnsupported = (explore: Explore | ExploreError | undefined) =>
+            !!explore &&
+            !isExploreError(explore) &&
+            exploreUsesUserAttributesInTableSql(explore);
+
+        return Object.entries(explores).reduce<
+            Record<string, Explore | ExploreError>
+        >((acc, [key, explore]) => {
+            const source = sourceName(explore);
+            if (source) {
+                const sourceExplore = byName.get(source);
+                if (
+                    sourceExplore &&
+                    !isExploreError(sourceExplore) &&
+                    !exploreUsesUserAttributesInTableSql(sourceExplore)
+                )
+                    acc[key] = explore;
+            } else {
+                acc[key] =
+                    explore.preAggregates?.length && isUnsupported(explore)
+                        ? { ...explore, preAggregates: [] }
+                        : explore;
+            }
+            return acc;
+        }, Object.create(null));
+    }
+
+    // Summary projections lack the fields the check needs, so read just those for the returned pre-aggregates
+    private async getHiddenPreAggregateExploreNames(
+        projectUuid: string,
+        names: string[],
+    ): Promise<Set<string>> {
+        if (names.length === 0) return new Set();
+        const rows = await this.database(`${CachedExploreTableName} as pre`)
+            .select<
+                ({
+                    name: string;
+                    unavailable: boolean;
+                } & Parameters<typeof exploreUsesUserAttributesInTableSql>[0])[]
+            >(
+                this.database.raw(`
+                    pre.name,
+                    source.explore IS NULL OR jsonb_exists(source.explore, 'errors') AS "unavailable",
+                    COALESCE((
+                        SELECT jsonb_object_agg(t.key, jsonb_build_object('sqlTable', t.value->'sqlTable'))
+                        FROM jsonb_each(source.explore->'tables') t
+                    ), '{}'::jsonb) AS "tables",
+                    COALESCE((
+                        SELECT jsonb_agg(jsonb_build_object('sqlOn', j->'sqlOn', 'compiledSqlOn', j->'compiledSqlOn'))
+                        FROM jsonb_array_elements(source.explore->'joinedTables') j
+                    ), '[]'::jsonb) AS "joinedTables"
+                `),
+            )
+            .joinRaw(
+                `LEFT JOIN ${CachedExploreTableName} AS source
+                    ON source.project_uuid = pre.project_uuid
+                    AND source.name = pre.explore->'preAggregateSource'->>'sourceExploreName'`,
+            )
+            .where('pre.project_uuid', projectUuid)
+            .whereIn('pre.name', names)
+            .whereRaw(
+                `pre.explore->'preAggregateSource'->>'sourceExploreName' IS NOT NULL`,
+            );
+        return new Set(
+            rows
+                .filter(
+                    (row) =>
+                        row.unavailable ||
+                        exploreUsesUserAttributesInTableSql(row),
+                )
+                .map(({ name }) => name),
+        );
+    }
+
     /**
      * Find explores from cache (cached_explore) from a project.
      * @param projectUuid - The project uuid.
@@ -3126,7 +3244,10 @@ export class ProjectModel {
                         ),
                 );
 
-                return finalExplores;
+                return this.withoutUnsupportedPreAggregates(
+                    projectUuid,
+                    finalExplores,
+                );
             },
         );
     }
@@ -3353,6 +3474,15 @@ export class ProjectModel {
 
                 const rows = await query;
                 const explores = reduceExploreTableSummaryRows(rows);
+                const hidden = await this.getHiddenPreAggregateExploreNames(
+                    projectUuid,
+                    Object.values(explores)
+                        .filter(
+                            ({ type }) => type === ExploreType.PRE_AGGREGATE,
+                        )
+                        .map(({ name }) => name),
+                );
+                hidden.forEach((name) => delete explores[name]);
 
                 span.setAttribute(
                     'foundExplores',
@@ -3488,12 +3618,15 @@ export class ProjectModel {
             >(['explore', 'cached_explore_uuid'])
             .where('project_uuid', projectUuid);
 
-        return cachedExplores.reduce<Record<string, Explore | ExploreError>>(
-            (acc, { cached_explore_uuid, explore }) => {
-                acc[cached_explore_uuid] = explore;
-                return acc;
-            },
-            {},
+        return this.withoutUnsupportedPreAggregates(
+            projectUuid,
+            cachedExplores.reduce<Record<string, Explore | ExploreError>>(
+                (acc, { cached_explore_uuid, explore }) => {
+                    acc[cached_explore_uuid] = explore;
+                    return acc;
+                },
+                {},
+            ),
         );
     }
 
@@ -3519,7 +3652,7 @@ export class ProjectModel {
             }
         >
     > {
-        const summaries = await this.database(CachedExploreTableName)
+        const rows = await this.database(CachedExploreTableName)
             .select<RawSummaryRow[]>(
                 this.database.raw(`
                     explore_summary."name" as "name",
@@ -3575,6 +3708,13 @@ export class ProjectModel {
                 ) AS base_table ON TRUE`,
             )
             .where('project_uuid', projectUuid);
+        const hidden = await this.getHiddenPreAggregateExploreNames(
+            projectUuid,
+            rows
+                .filter(({ type }) => type === ExploreType.PRE_AGGREGATE)
+                .map(({ name }) => name),
+        );
+        const summaries = rows.filter(({ name }) => !hidden.has(name));
 
         return summaries.map((row) => ({
             name: row.name,
@@ -3856,9 +3996,17 @@ export class ProjectModel {
                     !!exploreCache,
                 );
                 return exploreCache
-                    ? ProjectModel.convertMetricFiltersFieldIdsToFieldRef(
-                          exploreCache.explore,
-                      )
+                    ? (
+                          await this.withoutUnsupportedPreAggregates(
+                              projectUuid,
+                              {
+                                  explore:
+                                      ProjectModel.convertMetricFiltersFieldIdsToFieldRef(
+                                          exploreCache.explore,
+                                      ),
+                              },
+                          )
+                      ).explore
                     : undefined;
             },
         );
@@ -3895,9 +4043,17 @@ export class ProjectModel {
                             !!exploreCache,
                         );
                         return exploreCache
-                            ? ProjectModel.convertMetricFiltersFieldIdsToFieldRef(
-                                  exploreCache.explore,
-                              )
+                            ? (
+                                  await this.withoutUnsupportedPreAggregates(
+                                      projectUuid,
+                                      {
+                                          explore:
+                                              ProjectModel.convertMetricFiltersFieldIdsToFieldRef(
+                                                  exploreCache.explore,
+                                              ),
+                                      },
+                                  )
+                              ).explore
                             : undefined;
                     }
                 }
@@ -7529,10 +7685,22 @@ export class ProjectModel {
                       )
                     : [];
 
-            const spaceGroupAccesses = await trx('space_group_access').whereRaw(
-                '?? = ANY(?::uuid[])',
-                ['space_uuid', spaceUuids],
-            );
+            const spaceGroupAccesses = await spaceGroupAccessQuery(trx)
+                .whereRaw('?? = ANY(?::uuid[])', [
+                    `${SpaceGroupAccessTableName}.space_uuid`,
+                    spaceUuids,
+                ])
+                .where(
+                    `${GroupTableName}.organization_id`,
+                    previewProject.organization_id,
+                )
+                .select(
+                    `${SpaceGroupAccessTableName}.space_uuid`,
+                    `${SpaceGroupAccessTableName}.group_uuid`,
+                    `${SpaceGroupAccessTableName}.space_role`,
+                    `${SpaceGroupAccessTableName}.created_at`,
+                    `${SpaceGroupAccessTableName}.updated_at`,
+                );
 
             Logger.info(
                 `Copying ${spaceGroupAccesses.length} space group accesses on ${previewProjectUuid}`,
@@ -7544,7 +7712,7 @@ export class ProjectModel {
                           (typeof spaceGroupAccesses)[number]
                       >(
                           trx,
-                          'space_group_access',
+                          SpaceGroupAccessTableName,
                           spaceGroupAccesses.map((d) => ({
                               ...d,
                               space_uuid: getNewSpaceUuid(d.space_uuid),
@@ -8977,6 +9145,15 @@ export class ProjectModel {
             allowDucklakeAmbientCredentials:
                 this.lightdashConfig.warehouseClient
                     .allowDucklakeAmbientCredentials,
+            allowRedshiftAmbientCredentials:
+                this.lightdashConfig.warehouseClient
+                    .allowRedshiftAmbientCredentials,
+            allowedBigqueryApiEndpointHosts:
+                this.lightdashConfig.warehouseClient
+                    .allowedBigqueryApiEndpointHosts,
+            allowedSnowflakeAccessUrlOrigins:
+                this.lightdashConfig.warehouseClient
+                    .allowedSnowflakeAccessUrlOrigins,
         });
     }
 

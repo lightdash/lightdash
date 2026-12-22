@@ -3,6 +3,7 @@ import {
     defineUserAbility,
     FeatureFlags,
     mcpToolDefinitions,
+    NotFoundError,
     OrganizationMemberRole,
     parseFilterExpression,
     ProjectMemberRole,
@@ -143,6 +144,11 @@ const makeMcpService = (
         get: vi.fn().mockResolvedValue({ enabled: false }),
     },
     canAuthorContent = true,
+    getSummary: (
+        projectUuid: string,
+    ) => Promise<{ organizationUuid: string | undefined }> = async () => ({
+        organizationUuid: defaultSessionUser.organizationUuid,
+    }),
 ): McpService =>
     new McpService({
         agentActionLogModel: { insert: vi.fn().mockResolvedValue(undefined) },
@@ -175,7 +181,7 @@ const makeMcpService = (
             siteUrl: 'https://lightdash.example',
         },
         mcpContextModel: {},
-        projectModel: {},
+        projectModel: { getSummary },
         projectService: {},
         searchModel: {},
         shareService: {},
@@ -1508,7 +1514,7 @@ describe('MCP tool contracts', () => {
     });
 
     describe('isRunSqlEnabled', () => {
-        const ORG_UUID = 'org-1';
+        const ORG_UUID = defaultSessionUser.organizationUuid!;
         const PROJECT_A = 'project-a';
         const PROJECT_B = 'project-b';
 
@@ -1589,7 +1595,7 @@ describe('MCP tool contracts', () => {
     });
 
     describe('isRunMetricQueryEnabled', () => {
-        const ORG_UUID = 'org-1';
+        const ORG_UUID = defaultSessionUser.organizationUuid!;
         const PROJECT_UUID = 'project-a';
 
         const buildUser = (
@@ -2006,3 +2012,55 @@ describe('MCP tool contracts', () => {
         });
     });
 });
+
+describe.each(['isRunSqlEnabled', 'isRunMetricQueryEnabled'] as const)(
+    '%s project ownership',
+    (method) => {
+        const organizationUuid = 'caller-org';
+        const userUuid = 'user-1';
+        const buildUser = (role: OrganizationMemberRole): SessionUser => ({
+            ...defaultSessionUser,
+            userUuid,
+            organizationUuid,
+            ability: defineUserAbility(
+                { role, organizationUuid, userUuid, roleUuid: undefined },
+                [],
+            ),
+        });
+        const service = makeMcpService(
+            true,
+            undefined,
+            true,
+            async (projectUuid) => {
+                if (projectUuid === 'missing')
+                    throw new NotFoundError('Missing project');
+                return {
+                    organizationUuid:
+                        projectUuid === 'own' ? organizationUuid : 'other-org',
+                };
+            },
+        );
+
+        it.each([
+            ['foreign', OrganizationMemberRole.ADMIN, false],
+            ['missing', OrganizationMemberRole.ADMIN, false],
+            ['own', OrganizationMemberRole.DEVELOPER, true],
+            ['own', OrganizationMemberRole.VIEWER, false],
+        ] as const)(
+            'checks a %s project for an organization %s',
+            async (project, role, expected) => {
+                await expect(
+                    service[method](buildUser(role), project),
+                ).resolves.toBe(expected);
+            },
+        );
+
+        it('denies a selected project without an active organization', async () => {
+            const user = {
+                ...buildUser(OrganizationMemberRole.ADMIN),
+                organizationUuid: undefined,
+            };
+            await expect(service[method](user, 'own')).resolves.toBe(false);
+        });
+    },
+);

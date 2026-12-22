@@ -1,5 +1,7 @@
 import {
+    CONTENT_AS_CODE_VERSIONS,
     ContentAsCodeType,
+    ParameterError,
     parseDocumentAsCodeFile,
     parseHomepageAsCode,
     parseVersionedContentAsCodeDocument,
@@ -77,13 +79,28 @@ export const AI_AGENT_CODE_RESOURCE: CodeResourceDefinition<AgentAsCodeFile> = {
     recursive: true,
     identity: ({ slug }) => slug,
     displayName: ({ name }) => name,
-    parse: (input, source) =>
-        parseVersionedContentAsCodeDocument<AgentAsCodeFile>({
+    parse: (input, source) => {
+        const version =
+            typeof input === 'object' &&
+            input !== null &&
+            'version' in input &&
+            input.version === 1
+                ? 1
+                : CONTENT_AS_CODE_VERSIONS.ai_agent;
+        const agent = parseVersionedContentAsCodeDocument<AgentAsCodeFile>({
             input,
             source,
             resourceLabel: 'AI agent',
             contentType: ContentAsCodeType.AI_AGENT,
-        }),
+            version,
+        });
+        if (version === 1 && agent.access !== undefined) {
+            throw new ParameterError(
+                `AI agent access in "${source}" requires version 2`,
+            );
+        }
+        return agent;
+    },
     serialize: ({ updatedAt, downloadedAt, ...agent }) => agent,
     sort: (left, right) => left.slug.localeCompare(right.slug),
 };

@@ -19,6 +19,7 @@ import {
     type Explore,
     type MetricQuery,
     type PreAggregateDef,
+    type PreAggregateMatchMiss,
 } from '@lightdash/common';
 
 const makeDimension = ({
@@ -3582,6 +3583,85 @@ describe('findMatch', () => {
         );
 
         expect(result.hit).toBe(true);
+    });
+});
+
+describe('findMatchForPersonalCredentials', () => {
+    const managed = {
+        name: 'managed',
+        dimensions: ['status'],
+        metrics: ['order_count'],
+    };
+    const external = { ...managed, name: 'external', table: 'rollups.orders' };
+    const personalCredentials: PreAggregateMatchMiss = {
+        reason: PreAggregateMissReason.PERSONAL_CREDENTIALS,
+    };
+    const dimensionMissing: PreAggregateMatchMiss = {
+        reason: PreAggregateMissReason.DIMENSION_NOT_IN_PRE_AGGREGATE,
+        fieldId: 'orders_status',
+    };
+
+    it.each<{
+        name: string;
+        preAggregates: PreAggregateDef[];
+        expected: ReturnType<typeof preAggregateUtils.findMatch>;
+    }>([
+        {
+            name: 'matches an external pre-aggregate over a managed one',
+            preAggregates: [managed, external],
+            expected: { hit: true, preAggregateName: 'external', miss: null },
+        },
+        {
+            name: 'blames the credentials when only managed ones exist',
+            preAggregates: [managed],
+            expected: {
+                hit: false,
+                preAggregateName: null,
+                miss: personalCredentials,
+            },
+        },
+        {
+            name: 'blames the credentials when only the managed one covers the query',
+            preAggregates: [managed, { ...external, dimensions: [] }],
+            expected: {
+                hit: false,
+                preAggregateName: null,
+                miss: personalCredentials,
+            },
+        },
+        {
+            name: 'keeps the query reason when neither covers the query',
+            preAggregates: [
+                { ...managed, dimensions: [] },
+                { ...external, dimensions: [] },
+            ],
+            expected: {
+                hit: false,
+                preAggregateName: null,
+                miss: dimensionMissing,
+            },
+        },
+        {
+            name: 'keeps the reason when none are defined',
+            preAggregates: [],
+            expected: {
+                hit: false,
+                preAggregateName: null,
+                miss: {
+                    reason: PreAggregateMissReason.NO_PRE_AGGREGATES_DEFINED,
+                },
+            },
+        },
+    ])('$name', ({ preAggregates, expected }) => {
+        expect(
+            preAggregateUtils.findMatchForPersonalCredentials(
+                makeMetricQuery({
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_order_count'],
+                }),
+                { ...baseExplore(), preAggregates },
+            ),
+        ).toStrictEqual(expected);
     });
 });
 

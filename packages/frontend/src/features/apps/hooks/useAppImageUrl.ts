@@ -25,5 +25,5 @@ export const useAppImageUrl = (
         queryKey: ['app-image-url', projectUuid, appUuid, imageId],
         queryFn: () => fetchImageUrl(projectUuid!, appUuid!, imageId!),
         enabled: !!projectUuid && !!appUuid && !!imageId,
-        staleTime: 10 * 60 * 1000, // 10 minutes (presigned URL lasts 15 min)
+        staleTime: 10 * 60 * 1000,
     });

@@ -160,6 +160,10 @@ const buildService = ({
         enabled: true,
     }));
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         analytics,
         featureFlagService: { get: getFeatureFlag },

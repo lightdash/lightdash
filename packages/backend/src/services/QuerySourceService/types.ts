@@ -18,6 +18,11 @@ import type {
     QueryRunAuthority,
 } from '../AsyncQueryService/types';
 
+export const getOwn = <Value>(
+    record: Record<string, Value>,
+    key: string,
+): Value | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
+
 export type ScanSchemaArgs = {
     account: Account;
     projectUuid: string;
@@ -64,6 +69,8 @@ export type ValidateSourceQueryArgs = SourceQueryExecutionContext & {
 export type SubmitSourceQueryArgs = SourceQueryExecutionContext & {
     authority: QueryRunAuthority;
     account: Account;
+    /** Set only by trusted rerun callers when execution and access identities differ. */
+    accessAccount?: Account;
     projectUuid: string;
     context: QueryExecutionContext;
     query: SourceQuery;

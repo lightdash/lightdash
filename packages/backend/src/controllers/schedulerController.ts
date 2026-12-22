@@ -75,6 +75,7 @@ export class SchedulerController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use GET /api/v1/schedulers/{projectUuid}/runs instead.',
         }),
@@ -608,6 +609,7 @@ export class SchedulerController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'This endpoint will be removed; there is no replacement.',
         }),

@@ -49,13 +49,6 @@ export class DownloadFileService extends BaseService {
         }
     }
 
-    async getDownloadFile(nanoid: string): Promise<DownloadFile> {
-        this.assertLocalDownloadsEnabled();
-        const file = await this.downloadFileModel.getDownloadFile(nanoid);
-        this.assertFileExists(file);
-        return file;
-    }
-
     async getDownloadFileForProject(
         account: Account,
         projectUuid: string,

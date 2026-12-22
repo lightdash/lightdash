@@ -8,6 +8,7 @@ import {
     ConflictError,
     DEFAULT_MANAGED_AGENT_POLICY,
     FeatureFlags,
+    ForbiddenError,
     InvalidUser,
     ManagedAgentActionType,
     ManagedAgentRunStatus,
@@ -95,8 +96,24 @@ const user = {
                 projectUuid: PROJECT_UUID,
             },
         },
+        {
+            action: 'manage',
+            subject: 'AiAgent',
+            conditions: {
+                organizationUuid: ORGANIZATION_UUID,
+                projectUuid: PROJECT_UUID,
+            },
+        },
     ]),
 } as AnyType as SessionUser;
+
+const userWithout = (action: 'update' | 'manage') =>
+    ({
+        ...user,
+        ability: new Ability<PossibleAbilities>(
+            user.ability.rules.filter((rule) => rule.action !== action),
+        ),
+    }) as AnyType as SessionUser;
 
 const buildService = ({
     suggestionsSpaces = [],
@@ -366,6 +383,40 @@ describe('ManagedAgentService.updateSettings', () => {
             schedulerClient.scheduleManagedAgentHeartbeat,
         ).toHaveBeenCalledWith('0 0 * * *', PROJECT_UUID);
     });
+
+    it.each([
+        ['manage AI agents', 'manage'],
+        ['update the project', 'update'],
+    ] as const)(
+        'refuses settings changes, manual runs and reversals from a user who cannot %s',
+        async (_name, missingAction) => {
+            const { managedAgentModel, schedulerClient, service } =
+                buildService();
+            const actor = userWithout(missingAction);
+
+            await expect(
+                service.updateSettings(actor, PROJECT_UUID, USER_UUID, {
+                    slackChannelId: 'C123',
+                }),
+            ).rejects.toThrow(ForbiddenError);
+            await expect(
+                service.startHeartbeat(actor, PROJECT_UUID),
+            ).rejects.toThrow(ForbiddenError);
+            await expect(
+                service.reverseAction(
+                    actor,
+                    PROJECT_UUID,
+                    'action-uuid',
+                    USER_UUID,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+
+            expect(managedAgentModel.upsertSettings).not.toHaveBeenCalled();
+            expect(
+                schedulerClient.scheduleManagedAgentHeartbeat,
+            ).not.toHaveBeenCalled();
+        },
+    );
 });
 
 describe('ManagedAgentService provider preflight', () => {
@@ -1881,6 +1932,31 @@ describe('ManagedAgentService heartbeat authority', () => {
 const blockedPersonMessage =
     'Run blocked: the person who enabled Autopilot can no longer run agents. Another admin can enable it again.';
 const blockedCheckMessage = 'Run blocked: the access check could not run.';
+
+describe('ManagedAgentService heartbeat acting user', () => {
+    it('blocks the run before any model call when the acting user can no longer manage AI agents', async () => {
+        const { service, managedAgentModel, userModel } = buildService();
+        userModel.findSessionUserAndOrgByUuid.mockResolvedValue(
+            userWithout('manage'),
+        );
+        const doGenerate = vi.fn();
+        vi.mocked(getModel).mockReturnValue({
+            ...resolvedModel,
+            model: new MockLanguageModelV3({ doGenerate }),
+        } as AnyType);
+
+        await service.runHeartbeat(PROJECT_UUID, 'run-uuid');
+
+        expect(doGenerate).not.toHaveBeenCalled();
+        expect(managedAgentModel.finishRun).toHaveBeenCalledWith(
+            'run-uuid',
+            expect.objectContaining({
+                status: 'error',
+                error: blockedPersonMessage,
+            }),
+        );
+    });
+});
 
 const buildAuthorityFixture = () => {
     const fixture = buildService({

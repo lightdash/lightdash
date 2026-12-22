@@ -1,4 +1,8 @@
-import { ChartType, type CreateSavedChartVersion } from '@lightdash/common';
+import {
+    ChartType,
+    type CreateSavedChartVersion,
+    type SavedChart,
+} from '@lightdash/common';
 import { fireEvent, screen } from '@testing-library/react';
 import { type PropsWithChildren } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,9 +36,12 @@ vi.mock('../../../../../features/mergeQuery/context/MergeContext', () => ({
 vi.mock('../../../../../components/Explorer', () => ({
     default: function MockExplorer() {
         const parameters = useExplorerSelector(selectParameters);
-        const { onExplore } = useEmbed();
+        const { onExplore, customSqlProvenanceChartUuid } = useEmbed();
         return (
             <>
+                <div data-testid="provenance">
+                    {customSqlProvenanceChartUuid}
+                </div>
                 <div data-testid="parameters">{JSON.stringify(parameters)}</div>
                 <button
                     onClick={() =>
@@ -109,5 +116,40 @@ describe('EmbedExplore', () => {
                 parameters: { region: 'EMEA' },
             }),
         });
+    });
+
+    it.each([
+        {
+            name: 'uses the uuid of the loaded chart when the host passed a slug',
+            savedChart: { ...chart, uuid: 'chart-uuid' } as SavedChart,
+            context: { savedQueryUuid: 'chart-slug' },
+            expected: 'chart-uuid',
+        },
+        {
+            name: 'keeps the source chart of a drill-down, which has no uuid',
+            savedChart: chart,
+            context: { customSqlProvenanceChartUuid: 'source-uuid' },
+            expected: 'source-uuid',
+        },
+        {
+            name: 'claims no source for a chart that was never saved',
+            savedChart: chart,
+            context: { savedQueryUuid: 'chart-slug' },
+            expected: '',
+        },
+    ])('custom SQL provenance: $name', ({ savedChart, context, expected }) => {
+        renderWithProviders(
+            <EmbedProviderContext.Provider value={{ ...embed, ...context }}>
+                <EmbedExplore
+                    exploreId="orders"
+                    savedChart={savedChart}
+                    allowChartUpdate
+                    isEditMode
+                    chartView
+                />
+            </EmbedProviderContext.Provider>,
+        );
+
+        expect(screen.getByTestId('provenance').textContent).toBe(expected);
     });
 });

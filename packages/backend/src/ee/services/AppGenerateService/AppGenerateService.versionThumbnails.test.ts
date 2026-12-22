@@ -18,6 +18,7 @@ import { Readable } from 'node:stream';
 import {
     buildAppThumbnailClientMock,
     createInMemoryAppThumbnailStorage,
+    download,
 } from '../../clients/AppThumbnailClient.mock';
 import { AppGenerateService } from './AppGenerateService';
 
@@ -230,6 +231,8 @@ function buildScenario({
     };
 
     const appModel = {
+        runInTransaction: async <T>(fn: (trx: never) => Promise<T>) =>
+            fn(undefined as never),
         getApp: async (appUuid: string, projectUuid: string) => {
             const app = apps.get(appUuid);
             if (!app || app.project_uuid !== projectUuid) {
@@ -416,12 +419,14 @@ function buildScenario({
         projectUuid: string = PREVIEW_PROJECT_UUID,
     ): Promise<string | null> => {
         try {
-            const { thumbnailUrl } = await service.getThumbnailUrl(
-                makeUser(),
-                projectUuid,
-                appUuid,
+            return await download(
+                await service.getThumbnail(
+                    makeUser(),
+                    projectUuid,
+                    appUuid,
+                    null,
+                ),
             );
-            return thumbnailStorage.download(thumbnailUrl);
         } catch (error) {
             if (error instanceof NotFoundError) return null;
             throw error;

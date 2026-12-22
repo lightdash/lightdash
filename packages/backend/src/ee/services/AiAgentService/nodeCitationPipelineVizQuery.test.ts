@@ -48,6 +48,14 @@ const net: ThreadComposerQueryNode = {
     sql: 'select 1',
     references: ['orders'],
 };
+const native: ThreadComposerQueryNode = {
+    sourceType: QuerySourceType.API,
+    nodeId: 'native',
+    connectionUuid: 'connection-uuid',
+    payload: { kind: 'query', query: 'SELECT 1' },
+    limit: 10,
+} as ThreadComposerQueryNode;
+
 const rawAudit: ThreadComposerQueryNode = {
     sourceType: QuerySourceType.SQL,
     nodeId: 'raw_audit',
@@ -105,6 +113,10 @@ const buildService = ({
         listComposerQueryNodes: vi.fn().mockResolvedValue(threadNodes),
     };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         querySourceService,
         asyncQueryService,
@@ -127,6 +139,7 @@ const buildService = ({
 
 const embedRuntimeOptions = {
     writeSpaceUuids: [],
+    queryOwnerAccountId: 'external::viewer',
     userAttributeOverrides: {},
 } as never;
 
@@ -270,8 +283,39 @@ describe('getNodeCitationVizQuery', () => {
         });
 
         expect(querySourceService.submitQueries).toHaveBeenCalledWith(
-            expect.objectContaining({ queries: [orders, net] }),
+            expect.objectContaining({
+                queries: [orders, net],
+                authority: {
+                    kind: 'request',
+                    embedViewerAccountId: 'external::viewer',
+                },
+            }),
         );
+    });
+
+    it('refuses a cited native integration outside the agent’s current tags', async () => {
+        const { service, querySourceService, aiAgentModel } = buildService({
+            threadNodes: [native],
+        });
+        aiAgentModel.getAgent.mockResolvedValue({
+            uuid: 'agent-uuid',
+            projectUuid: 'project-uuid',
+            tags: ['some-other-source'],
+        });
+        Object.assign(service, {
+            aiAgentToolsService: {
+                getAvailableExplores: vi.fn().mockResolvedValue([]),
+            },
+        });
+
+        await expect(
+            service.getNodeCitationVizQuery(user, {
+                ...ref,
+                nodeId: 'native',
+                runtimeOptions: null,
+            }),
+        ).rejects.toThrow(NotFoundError);
+        expect(querySourceService.submitQueries).not.toHaveBeenCalled();
     });
 
     it('rejects a node outside the thread registry', async () => {

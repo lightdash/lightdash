@@ -21,6 +21,8 @@ import {
     bigqueryOauthTarget,
     bigqueryWif,
     bigqueryWifFile,
+    leafStrings,
+    secretValues,
     targetCases,
 } from './targets.mock';
 
@@ -98,6 +100,21 @@ describe('legacy dbt target characterisation', () => {
             });
             expect(actual.environment).toEqual(environment);
             expect(actual.files).toEqual([]);
+        },
+    );
+
+    it.each(targetCases)(
+        '$name keeps every secret out of the profile and environment',
+        ({ credentials }) => {
+            const secrets = secretValues(credentials);
+            const actual = profileFromCredentials(credentials, '/tmp/profiles');
+            const exposed = [
+                ...leafStrings(yaml.load(actual.profile)),
+                ...Object.values(actual.environment),
+            ];
+            expect(exposed.filter((value) => secrets.includes(value))).toEqual(
+                [],
+            );
         },
     );
 

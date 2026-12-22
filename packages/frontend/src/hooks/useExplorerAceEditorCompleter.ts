@@ -299,11 +299,12 @@ export const useTableCalculationAceEditorCompleter = (): {
     };
 };
 
-export const useCustomDimensionsAceEditorCompleter = (): {
+export const useCustomDimensionsAceEditorCompleter = (
+    exploreName: string | undefined,
+): {
     setAceEditor: Dispatch<SetStateAction<Ace.Editor | undefined>>;
 } => {
-    const tableName = useExplorerSelector(selectTableName);
-    const { data: exploreData } = useExplore(tableName, {
+    const { data: exploreData } = useExplore(exploreName, {
         refetchOnMount: false,
         refetchOnWindowFocus: false,
     });

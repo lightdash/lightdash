@@ -28,7 +28,11 @@ import {
     explorerActions,
     useExplorerDispatch,
 } from '../../../../features/explorer/store';
-import { rehypeRemoveHeaderLinks } from '../../../../utils/markdownUtils';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+    rehypeRemoveHeaderLinks,
+} from '../../../../utils/markdownUtils';
 import { CopyActionIcon } from '../../../common/CopyActionIcon';
 import FieldIcon from '../../../common/Filters/FieldIcon';
 import { filterOperatorLabel } from '../../../common/Filters/FilterInputs/constants';
@@ -51,6 +55,7 @@ export const MetricTypeBadge: FC<{ type: string }> = ({ type }) => (
 export const ItemDetailMarkdown: FC<{ source: string }> = ({ source }) => {
     return (
         <ReactMarkdownPreview
+            urlTransform={markdownUrlTransform}
             className={classes.markdown}
             skipHtml
             components={{
@@ -67,7 +72,10 @@ export const ItemDetailMarkdown: FC<{ source: string }> = ({ source }) => {
                     <td className={classes.markdownCell}>{children}</td>
                 ),
             }}
-            rehypePlugins={[[rehypeExternalLinks, { target: '_blank' }]]}
+            rehypePlugins={[
+                ...markdownSanitizeRehypePlugins,
+                [rehypeExternalLinks, { target: '_blank' }],
+            ]}
             rehypeRewrite={rehypeRemoveHeaderLinks}
             source={source}
             disallowedElements={['img']}

@@ -13,8 +13,10 @@ import {
 } from '@lightdash/common';
 import { promises as fs, type Dirent } from 'fs';
 import * as path from 'path';
+import { getAgentConnectionSelection } from '../credentials';
 import GlobalState from '../globalState';
 import * as styles from '../styles';
+import { isSafePathSegment } from './contentAsCode/fileNames';
 import { lightdashApi } from './dbt/apiClient';
 
 export const SKILLS_FOLDER_NAME = 'skills';
@@ -138,16 +140,30 @@ const writeSkillFolder = async (
     ]);
 };
 
+const isSafeSkillFilePath = (filePath: string): boolean =>
+    filePath === AI_AGENT_SKILL_FILE_NAME ||
+    (filePath.startsWith(`${AI_AGENT_SKILL_RESOURCES_DIR}/`) &&
+        isSafePathSegment(
+            filePath.slice(AI_AGENT_SKILL_RESOURCES_DIR.length + 1),
+        ));
+
 export const writeSkillFolders = async (
     basePath: string,
     skills: SkillAsCode[],
 ): Promise<number> => {
-    // Names come from the server; only a valid skill name may become a path.
+    // Names and file keys come from the server; only safe ones may become paths
     const safe = skills.filter((skill) => {
-        if (AI_AGENT_SKILL_NAME_PATTERN.test(skill.name)) return true;
+        if (
+            AI_AGENT_SKILL_NAME_PATTERN.test(skill.name) &&
+            Object.keys(skill.files).every(isSafeSkillFilePath)
+        ) {
+            return true;
+        }
         GlobalState.log(
             styles.warning(
-                `  ⚠ Skipped skill "${skill.name}": its name is not a valid folder name`,
+                getAgentConnectionSelection() !== null
+                    ? '  ⚠ Skipped one skill: its name or one of its file paths is not safe to write.'
+                    : `  ⚠ Skipped skill ${JSON.stringify(skill.name)}: its name or one of its file paths is not safe to write.`,
             ),
         );
         return false;

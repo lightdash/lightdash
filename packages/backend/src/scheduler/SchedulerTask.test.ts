@@ -47,8 +47,10 @@ import {
     type DashboardParameters,
     type DashboardScheduler,
     type DeliveryCaptureManifest,
+    type DownloadAsyncQueryResultsPayload,
     type EmailNotificationPayload,
     type ExportContentPayload,
+    type ExportDocumentPdfPayload,
     type Filters,
     type GsheetsNotificationPayload,
     type LearnSandboxCommandPayload,
@@ -1040,6 +1042,14 @@ describe('uploadGsheetFromQuery', () => {
 type TaskDeps = ConstructorParameters<typeof SchedulerTask>[0];
 
 class TestSchedulerTask extends SchedulerTask {
+    public downloadResultsForTest(payload: DownloadAsyncQueryResultsPayload) {
+        return this.downloadAsyncQueryResults(
+            'download-job',
+            new Date(),
+            payload,
+        );
+    }
+
     public exportContentForTest(
         payload: ExportContentPayload,
         overrideAccount?: Account,
@@ -1084,6 +1094,38 @@ const makeTaskWithDeps = (overrides: Partial<TaskDeps> = {}) =>
 
 const asDep = <K extends keyof TaskDeps>(value: unknown): TaskDeps[K] =>
     value as TaskDeps[K];
+
+test('downloads as the verified PAT owner and preserves creator-only file access', async () => {
+    const reference = { uuid: 'token-1', rotatedAt: null };
+    const account = { authentication: { type: 'pat' } };
+    const restore = vi.fn().mockResolvedValue(account);
+    const download = vi.fn();
+    const task = makeTaskWithDeps({
+        userService: asDep<'userService'>({
+            getAccountForScheduledPatDownload: restore,
+        }),
+        asyncQueryService: asDep<'asyncQueryService'>({ download }),
+        schedulerService: asDep<'schedulerService'>({
+            logSchedulerJob: vi.fn(),
+        }),
+    });
+    const payload = {
+        projectUuid: 'project',
+        userUuid: 'user',
+        organizationUuid: 'org',
+        queryUuid: 'query',
+    };
+    await task.downloadResultsForTest({
+        ...payload,
+        personalAccessToken: reference,
+    });
+    expect(restore).toHaveBeenCalledWith('user', 'org', reference);
+    expect(download).toHaveBeenCalledWith({
+        ...payload,
+        account,
+        accessMode: PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+    });
+});
 
 test.each([false, true])(
     'restores catalog annotations using execution-time metadata when requested: %s',
@@ -1176,22 +1218,29 @@ describe('PDF content export', () => {
         parameters: { region: 'APAC' },
     };
 
+    const fileLink = 'https://lightdash.example/api/v1/file/abc';
+
     const setup = (storageEnabled = true) => {
         const logSchedulerJob = vi.fn();
         const getNotificationPageData = vi.fn().mockResolvedValue({
-            pdfFile: {
-                source: 'https://storage.example/export.pdf',
-                fileName: 'export.pdf',
-            },
+            pdfFile: { source: fileLink, fileName: 'export.pdf' },
         });
+        const createPersistentUrl = vi.fn().mockResolvedValue(fileLink);
         const task = makeTaskWithDeps({
             schedulerService: asDep<'schedulerService'>({ logSchedulerJob }),
             fileStorageClient: asDep<'fileStorageClient'>({
                 isEnabled: () => storageEnabled,
             }),
+            persistentDownloadFileService:
+                asDep<'persistentDownloadFileService'>({ createPersistentUrl }),
         });
         Object.assign(task, { getNotificationPageData });
-        return { task, logSchedulerJob, getNotificationPageData };
+        return {
+            task,
+            logSchedulerJob,
+            getNotificationPageData,
+            createPersistentUrl,
+        };
     };
 
     it('uses the scheduled PDF path and records a downloadable PDF result', async () => {
@@ -1215,7 +1264,7 @@ describe('PDF content export', () => {
             expect.objectContaining({
                 status: SchedulerJobStatus.COMPLETED,
                 details: expect.objectContaining({
-                    url: 'https://storage.example/export.pdf',
+                    url: fileLink,
                     fileType: SchedulerFormat.PDF,
                     numFailures: 0,
                 }),
@@ -1232,11 +1281,15 @@ describe('PDF content export', () => {
     });
 
     it('renders embed exports with the embed token instead of a user session', async () => {
-        const { task, logSchedulerJob, getNotificationPageData } = setup();
-        const exportEmbedDashboardPdf = vi.fn().mockResolvedValue({
-            source: 'https://storage.example/embed.pdf',
-            fileName: 'embed.pdf',
-        });
+        const {
+            task,
+            logSchedulerJob,
+            getNotificationPageData,
+            createPersistentUrl,
+        } = setup();
+        const exportEmbedDashboardPdf = vi
+            .fn()
+            .mockResolvedValue({ fileName: 'embed.pdf' });
         Object.assign(task, { unfurlService: { exportEmbedDashboardPdf } });
         const jwtAccount = { isJwtUser: () => true } as unknown as Account;
 
@@ -1256,21 +1309,33 @@ describe('PDF content export', () => {
                 parameters: payload.parameters,
             }),
         );
+        expect(createPersistentUrl).toHaveBeenCalledExactlyOnceWith({
+            s3Key: 'embed.pdf',
+            fileType: 'pdf',
+            organizationUuid: 'org-1',
+            projectUuid: 'project-1',
+            createdByUserUuid: null,
+            accessMode: PersistentDownloadFileAccessMode.SIGNED,
+            source: 'dashboard',
+        });
         expect(logSchedulerJob).toHaveBeenLastCalledWith(
             expect.objectContaining({
                 status: SchedulerJobStatus.COMPLETED,
-                details: expect.objectContaining({
-                    url: 'https://storage.example/embed.pdf',
-                }),
+                details: expect.objectContaining({ url: fileLink }),
             }),
         );
     });
 
     it('renders embed image exports with the embed token instead of a user session', async () => {
-        const { task, logSchedulerJob, getNotificationPageData } = setup();
+        const {
+            task,
+            logSchedulerJob,
+            getNotificationPageData,
+            createPersistentUrl,
+        } = setup();
         const exportEmbedDashboardImage = vi
             .fn()
-            .mockResolvedValue('https://storage.example/embed.png');
+            .mockResolvedValue('embed.png');
         Object.assign(task, { unfurlService: { exportEmbedDashboardImage } });
         const jwtAccount = { isJwtUser: () => true } as unknown as Account;
 
@@ -1293,11 +1358,20 @@ describe('PDF content export', () => {
                 selectedTabs: ['tab-1'],
             }),
         );
+        expect(createPersistentUrl).toHaveBeenCalledExactlyOnceWith({
+            s3Key: 'embed.png',
+            fileType: 'image',
+            organizationUuid: 'org-1',
+            projectUuid: 'project-1',
+            createdByUserUuid: null,
+            accessMode: PersistentDownloadFileAccessMode.SIGNED,
+            source: 'dashboard',
+        });
         expect(logSchedulerJob).toHaveBeenLastCalledWith(
             expect.objectContaining({
                 status: SchedulerJobStatus.COMPLETED,
                 details: expect.objectContaining({
-                    url: 'https://storage.example/embed.png',
+                    url: fileLink,
                     fileType: SchedulerFormat.IMAGE,
                 }),
             }),
@@ -1323,7 +1397,7 @@ describe('PDF content export', () => {
                 .fn()
                 .mockResolvedValue(
                     format === SchedulerFormat.PDF
-                        ? { source: 'url', fileName: 'file.pdf' }
+                        ? { fileName: 'file.pdf' }
                         : 'url',
                 );
             Object.assign(task, {
@@ -1382,6 +1456,54 @@ describe('PDF content export', () => {
                         excludedParameterKeys: [],
                     },
                 },
+            }),
+        );
+    });
+
+    it('links a document PDF to its creator only', async () => {
+        const { task, logSchedulerJob, createPersistentUrl } = setup();
+        Object.assign(task, {
+            unfurlService: {
+                exportDocumentPdf: vi.fn().mockResolvedValue({
+                    pdfFile: { fileName: 'document.pdf' },
+                    numFailures: 1,
+                }),
+            },
+        });
+
+        await (
+            task as unknown as {
+                exportDocumentPdf(
+                    jobId: string,
+                    scheduledTime: Date,
+                    payload: ExportDocumentPdfPayload,
+                ): Promise<void>;
+            }
+        ).exportDocumentPdf('document-job', new Date(), {
+            userUuid: 'user-1',
+            projectUuid: 'project-1',
+            organizationUuid: 'org-1',
+            documentUuid: 'document-1',
+            versionUuid: 'version-1',
+            documentName: 'Weekly',
+        });
+
+        expect(createPersistentUrl).toHaveBeenCalledExactlyOnceWith({
+            s3Key: 'document.pdf',
+            fileType: 'pdf',
+            organizationUuid: 'org-1',
+            projectUuid: 'project-1',
+            createdByUserUuid: 'user-1',
+            accessMode: PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+            source: 'other',
+        });
+        expect(logSchedulerJob).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                status: SchedulerJobStatus.COMPLETED,
+                details: expect.objectContaining({
+                    url: fileLink,
+                    numFailures: 1,
+                }),
             }),
         );
     });
@@ -2436,10 +2558,10 @@ describe('dashboard image and PDF live tile parameters', () => {
             };
             const unfurlImage = vi.fn().mockResolvedValue({
                 imageUrl: 'image',
-                pdfFile: { source: 'pdf', fileName: 'pdf' },
+                pdfFile: { fileName: 'pdf' },
             });
             const unfurlPdfCssPaged = vi.fn().mockResolvedValue({
-                pdfFile: { source: 'pdf', fileName: 'pdf' },
+                pdfFile: { fileName: 'pdf' },
                 pdfPageCount: 1,
             });
             const task = makeTaskWithDeps({
@@ -2450,6 +2572,10 @@ describe('dashboard image and PDF live tile parameters', () => {
                 fileStorageClient: asDep<'fileStorageClient'>({
                     isEnabled: () => false,
                 }),
+                persistentDownloadFileService:
+                    asDep<'persistentDownloadFileService'>({
+                        createPersistentUrl: vi.fn(),
+                    }),
                 lightdashConfig: asDep<'lightdashConfig'>({
                     scheduler: lightdashConfigMock.scheduler,
                     siteUrl: 'http://localhost:8090',
@@ -2491,6 +2617,95 @@ describe('dashboard image and PDF live tile parameters', () => {
             expect(
                 pagePerTab ? unfurlPdfCssPaged : unfurlImage,
             ).toHaveBeenCalledWith(expect.objectContaining({ tileParameters }));
+        },
+    );
+});
+
+describe('delivery PDF file links', () => {
+    it.each([
+        [SchedulerFormat.PDF, false],
+        [SchedulerFormat.PDF, true],
+        [SchedulerFormat.IMAGE, false],
+        [SchedulerFormat.IMAGE, true],
+    ] as const)(
+        'links the stored PDF for %s, page per tab %s, with the channel lifetime',
+        async (format, pagePerTab) => {
+            const createPersistentUrl = vi
+                .fn()
+                .mockResolvedValue('https://lightdash.example/api/v1/file/x');
+            const task = makeTaskWithDeps({
+                unfurlService: asDep<'unfurlService'>({
+                    unfurlImage: vi.fn().mockResolvedValue({
+                        imageUrl: 'image',
+                        pdfFile: { fileName: 'single.pdf' },
+                    }),
+                    unfurlPdfCssPaged: vi.fn().mockResolvedValue({
+                        pdfFile: { fileName: 'paged.pdf' },
+                        pdfPageCount: 2,
+                    }),
+                }),
+                fileStorageClient: asDep<'fileStorageClient'>({
+                    isEnabled: () => false,
+                }),
+                persistentDownloadFileService:
+                    asDep<'persistentDownloadFileService'>({
+                        createPersistentUrl,
+                    }),
+                lightdashConfig: asDep<'lightdashConfig'>({
+                    scheduler: lightdashConfigMock.scheduler,
+                    siteUrl: 'http://localhost:8090',
+                }),
+            });
+            Object.assign(task, {
+                getChartOrDashboard: vi.fn().mockResolvedValue({
+                    url: 'http://localhost:8090/dashboard',
+                    minimalUrl: 'http://localhost:8090/minimal',
+                    pageType: LightdashPage.DASHBOARD,
+                    details: { name: 'Dashboard' },
+                    organizationUuid: 'org-1',
+                    projectUuid: 'project-1',
+                }),
+            });
+            const page = await (
+                task as unknown as {
+                    getNotificationPageData(
+                        ...args: unknown[]
+                    ): Promise<PageData>;
+                }
+            ).getNotificationPageData(
+                {
+                    name: 'Delivery',
+                    createdBy: 'user-1',
+                    format,
+                    savedChartUuid: null,
+                    dashboardUuid: 'dashboard-1',
+                    appUuid: null,
+                    options:
+                        format === SchedulerFormat.IMAGE
+                            ? { withPdf: true, pagePerTab }
+                            : { pagePerTab },
+                    filters: [],
+                },
+                'job',
+                false,
+                3600,
+            );
+
+            const fileName = pagePerTab ? 'paged.pdf' : 'single.pdf';
+            expect(createPersistentUrl).toHaveBeenCalledWith({
+                s3Key: fileName,
+                fileType: 'pdf',
+                organizationUuid: 'org-1',
+                projectUuid: 'project-1',
+                createdByUserUuid: 'user-1',
+                accessMode: PersistentDownloadFileAccessMode.SIGNED,
+                expirationSeconds: 3600,
+                source: 'scheduler',
+            });
+            expect(page.pdfFile).toEqual({
+                fileName,
+                source: 'https://lightdash.example/api/v1/file/x',
+            });
         },
     );
 });
@@ -3418,6 +3633,7 @@ describe('handleScheduledDelivery execution identity', () => {
             userUuid,
         }));
         const setSchedulerEnabled = vi.fn().mockResolvedValue(undefined);
+        const canRunJobsAs = vi.fn().mockResolvedValue(true);
         const task = makeTaskWithDeps({
             schedulerService: asDep<'schedulerService'>({
                 schedulerModel: {
@@ -3432,6 +3648,7 @@ describe('handleScheduledDelivery execution identity', () => {
             userService: asDep<'userService'>({
                 getSessionByUserUuid,
                 getAccountByUserUuid,
+                canRunJobsAs,
             }),
             analytics: asDep<'analytics'>({ track: vi.fn() }),
         });
@@ -3467,6 +3684,7 @@ describe('handleScheduledDelivery execution identity', () => {
             getSessionByUserUuid,
             getAccountByUserUuid,
             setSchedulerEnabled,
+            canRunJobsAs,
         };
     };
 
@@ -3481,6 +3699,12 @@ describe('handleScheduledDelivery execution identity', () => {
         expect(pauseDeliveryWithoutTargets).toHaveBeenCalledExactlyOnceWith(
             persistedScheduler.schedulerUuid,
             new Date('2026-08-03T10:00:00Z'),
+            undefined,
+            {
+                actorUserUuid: null,
+                organizationUuid: 'org-1',
+                projectUuid: 'project-1',
+            },
         );
         expect(getAccountByUserUuid).not.toHaveBeenCalled();
         expect(logSchedulerJob).toHaveBeenCalledExactlyOnceWith(
@@ -3535,6 +3759,27 @@ describe('handleScheduledDelivery execution identity', () => {
             );
         },
     );
+
+    it('skips a queued delivery whose user may no longer run jobs', async () => {
+        const { run, canRunJobsAs, getAccountByUserUuid, logSchedulerJob } =
+            setup(withTargets);
+        canRunJobsAs.mockResolvedValueOnce(false);
+
+        await run();
+
+        expect(canRunJobsAs).toHaveBeenCalledExactlyOnceWith({
+            userUuid: 'scheduler-owner',
+        });
+        expect(getAccountByUserUuid).not.toHaveBeenCalled();
+        expect(logSchedulerJob).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                status: SchedulerJobStatus.ERROR,
+                details: expect.objectContaining({
+                    error: expect.stringContaining('deactivated'),
+                }),
+            }),
+        );
+    });
 
     it('ignores an execution-user override on an inline client payload', async () => {
         const { task, getSessionByUserUuid, getAccountByUserUuid } = setup();
@@ -5349,6 +5594,7 @@ describe('handleScheduledDelivery — app delivery capture', () => {
             }),
             userService: asDep<'userService'>({
                 getSessionByUserUuid: vi.fn().mockResolvedValue({}),
+                canRunJobsAs: vi.fn().mockResolvedValue(true),
                 getAccountByUserUuid: vi.fn().mockResolvedValue({
                     user: { id: 'user-id-1' },
                     organization: { organizationUuid: 'org-1' },
@@ -5587,6 +5833,7 @@ describe('handleScheduledDelivery — app delivery capture', () => {
             }),
             userService: asDep<'userService'>({
                 getSessionByUserUuid: vi.fn().mockResolvedValue({}),
+                canRunJobsAs: vi.fn().mockResolvedValue(true),
                 getAccountByUserUuid: vi.fn().mockResolvedValue({
                     user: { id: 'user-id-1' },
                     organization: { organizationUuid: 'org-1' },
@@ -6531,6 +6778,74 @@ describe('app delivery target senders', () => {
         // isApp — drives the app-aware headline in the template.
         expect(args[17]).toBe(true);
     });
+
+    it.each([
+        ['a PDF delivery', { format: SchedulerFormat.PDF }],
+        ['an image delivery with a PDF', { format: SchedulerFormat.IMAGE }],
+        [
+            'a data alert',
+            {
+                format: SchedulerFormat.IMAGE,
+                savedChartUuid: 'chart-1',
+                thresholds: [
+                    {
+                        fieldId: 'orders_total',
+                        operator: ThresholdOperator.GREATER_THAN,
+                        value: 1,
+                    },
+                ],
+            },
+        ],
+    ] satisfies [string, Partial<CreateSchedulerAndTargets>][])(
+        'attaches %s by its storage key, not by its link',
+        async (_label, overrides) => {
+            const getFileStream = vi.fn();
+            const sendImageNotificationEmail = vi
+                .fn()
+                .mockResolvedValue(undefined);
+            const task = makeTaskWithDeps({
+                ...senderBaseDeps(),
+                emailClient: asDep<'emailClient'>({
+                    sendImageNotificationEmail,
+                }),
+                emailWhitelabelService: asDep<'emailWhitelabelService'>({
+                    resolveSenderIdentity: vi.fn().mockResolvedValue(null),
+                }),
+                fileStorageClient: asDep<'fileStorageClient'>({
+                    isEnabled: () => true,
+                    getFileStream,
+                }),
+            });
+            const page = senderPage({
+                pageType: LightdashPage.DASHBOARD,
+                imageUrl: 'https://lightdash.example.com/image',
+                pdfFile: {
+                    source: 'https://unreachable.example/api/v1/file/x',
+                    fileName: 'report.pdf',
+                },
+            });
+
+            await task.sendEmailNotificationForTest(
+                'job-1',
+                notificationOf(
+                    appScheduler({
+                        appUuid: null,
+                        appName: null,
+                        dashboardUuid: 'dashboard-1',
+                        ...overrides,
+                    }),
+                    page,
+                    { recipient: 'recipient@example.com' },
+                ),
+            );
+
+            // The email client streams it from storage at send time.
+            expect(getFileStream).not.toHaveBeenCalled();
+            expect(sendImageNotificationEmail.mock.calls[0][11]).toBe(
+                'report.pdf',
+            );
+        },
+    );
 
     it('sends an inline plain-text dashboard email without a cron', async () => {
         const sendDashboardCsvNotificationEmail = vi

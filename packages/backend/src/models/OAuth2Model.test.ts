@@ -36,7 +36,7 @@ beforeEach(() => {
     >);
     getTracker()
         .on.select(/from "users"/)
-        .response({ user_uuid: 'user-uuid' });
+        .response({ user_uuid: 'user-uuid', is_active: true });
 });
 
 const mobileRedirectUri = 'com.lightdash.mobile://oauth/callback';
@@ -439,6 +439,29 @@ describe('OAuth2Model refresh token rotation', () => {
 
         expect(deleted).toBe(true);
         expect(tracker.history.delete[0].bindings).toContain('access-token');
+    });
+
+    it('issues no token to a deactivated user', async () => {
+        tracker.reset();
+        tracker.on.select(/from "users"/).response({ is_active: false });
+
+        await expect(
+            model.saveToken(
+                {
+                    accessToken: 'access-token',
+                    accessTokenExpiresAt: new Date('2026-12-01T00:00:00.000Z'),
+                    refreshToken: 'new-refresh-token',
+                    refreshTokenExpiresAt: new Date('2027-01-01T00:00:00.000Z'),
+                    scope: ['read'],
+                } as AnyType,
+                { id: 'oauth-mobile' } as AnyType,
+                {
+                    userId: 42,
+                    organizationUuid: 'organization-uuid',
+                } as AnyType,
+            ),
+        ).rejects.toBeInstanceOf(OAuth2Server.InvalidGrantError);
+        expect(tracker.history.insert).toHaveLength(0);
     });
 
     it('removes expired and long revoked tokens of the same user on save', async () => {
@@ -1162,7 +1185,9 @@ describe('OAuth2Model strict refresh rotation', () => {
     };
     beforeEach(() => {
         const tracker = getTracker();
-        tracker.on.select(/from "users"/).response({ user_uuid: 'user-uuid' });
+        tracker.on
+            .select(/from "users"/)
+            .response({ user_uuid: 'user-uuid', is_active: true });
         tracker.on.select('pg_advisory_xact_lock').response([]);
         vi.spyOn(Logger, 'warn').mockImplementation(() => Logger);
     });

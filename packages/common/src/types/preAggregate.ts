@@ -84,6 +84,7 @@ export enum PreAggregateMissReason {
     USER_BYPASS = 'user_bypass',
     EXPLORE_RESOLUTION_ERROR = 'explore_resolution_error',
     NO_ACTIVE_MATERIALIZATION = 'no_active_materialization',
+    PERSONAL_CREDENTIALS = 'personal_credentials',
 }
 
 export type PreAggregateMatchMiss =
@@ -160,6 +161,9 @@ export type PreAggregateMatchMiss =
       }
     | {
           reason: PreAggregateMissReason.NO_ACTIVE_MATERIALIZATION;
+      }
+    | {
+          reason: PreAggregateMissReason.PERSONAL_CREDENTIALS;
       };
 
 export type PreAggregateCheckResult =
@@ -245,6 +249,8 @@ export const preAggregateMissReasonLabels: Record<
         'Materialized explore not found',
     [PreAggregateMissReason.NO_ACTIVE_MATERIALIZATION]:
         'No active materialization',
+    [PreAggregateMissReason.PERSONAL_CREDENTIALS]:
+        'Not available with personal warehouse credentials',
 };
 
 export const PRE_AGGREGATE_ROW_COUNT_WARNING_THRESHOLD = 1_000_000;

@@ -19,7 +19,19 @@ import {
     DEFAULT_THREADS,
     envVar,
     envVarReference,
+    SECRET_PLACEHOLDER,
 } from './helpers';
+
+// Every other key file field is a secret and gets a placeholder.
+const NON_SECRET_KEYFILE_FIELDS = [
+    'type',
+    'project_id',
+    'client_email',
+    'client_id',
+    'token_uri',
+    'quota_project_id',
+    'universe_domain',
+];
 
 export const bigqueryTarget = (
     credentials: Extract<
@@ -81,13 +93,17 @@ export const bigqueryTarget = (
                 keyfile.token_uri = BIGQUERY_SERVICE_ACCOUNT_TOKEN_URI;
             }
             bqResult.target.keyfile_json = Object.fromEntries(
-                Object.keys(keyfile).map((key) => [key, envVarReference(key)]),
+                Object.keys(keyfile).map((key) => [
+                    key,
+                    NON_SECRET_KEYFILE_FIELDS.includes(key)
+                        ? envVarReference(key)
+                        : SECRET_PLACEHOLDER,
+                ]),
             );
             bqResult.environment = Object.fromEntries(
-                Object.entries(keyfile).map(([key, value]) => [
-                    envVar(key),
-                    value,
-                ]),
+                Object.entries(keyfile)
+                    .filter(([key]) => NON_SECRET_KEYFILE_FIELDS.includes(key))
+                    .map(([key, value]) => [envVar(key), value]),
             );
             return bqResult;
         case BigqueryAuthenticationType.ADC:

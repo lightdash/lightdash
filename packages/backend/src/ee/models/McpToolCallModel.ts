@@ -9,7 +9,10 @@ import {
     McpActivityStatsFilters,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { DatabaseError } from 'pg';
+import { validate as isValidUuid } from 'uuid';
 import { EmailTableName } from '../../database/entities/emails';
+import { OrganizationTableName } from '../../database/entities/organizations';
 import { ProjectTableName } from '../../database/entities/projects';
 import { UserTableName } from '../../database/entities/users';
 import KnexPaginate from '../../database/pagination';
@@ -53,6 +56,27 @@ const STATS_RECENT_ERRORS_LIMIT = 5;
 // chronological neighborhood when the session resumes days later
 const SESSION_SEGMENT_INACTIVITY_GAP_HOURS = 1;
 
+const OPTIONAL_REFERENCE_FOREIGN_KEYS = {
+    mcp_tool_call_project_uuid_foreign: 'project_uuid',
+    mcp_tool_call_agent_uuid_foreign: 'agent_uuid',
+} as const;
+
+const getVanishedOptionalReference = (
+    error: unknown,
+): 'project_uuid' | 'agent_uuid' | undefined => {
+    if (
+        !(error instanceof DatabaseError) ||
+        error.code !== '23503' ||
+        error.constraint === undefined ||
+        !Object.hasOwn(OPTIONAL_REFERENCE_FOREIGN_KEYS, error.constraint)
+    ) {
+        return undefined;
+    }
+    return OPTIONAL_REFERENCE_FOREIGN_KEYS[
+        error.constraint as keyof typeof OPTIONAL_REFERENCE_FOREIGN_KEYS
+    ];
+};
+
 const capToolArgs = (args: object): object => {
     const serialized = JSON.stringify(args);
     if (serialized.length <= MAX_TOOL_ARGS_BYTES) {
@@ -72,10 +96,65 @@ export class McpToolCallModel {
     }
 
     async createToolCall(data: CreateMcpToolCall): Promise<void> {
+        try {
+            await this.insertToolCall(data);
+        } catch (error) {
+            const vanished = getVanishedOptionalReference(error);
+            if (vanished === undefined) throw error;
+            await this.insertToolCall({ ...data, [vanished]: null });
+        }
+    }
+
+    private async insertToolCall(data: CreateMcpToolCall): Promise<void> {
         await this.database(McpToolCallTableName).insert({
             ...data,
+            project_uuid: this.projectInOrganization(
+                data.project_uuid,
+                data.organization_uuid,
+            ),
+            agent_uuid: this.agentInOrganization(
+                data.agent_uuid,
+                data.organization_uuid,
+            ),
             tool_args: capToolArgs(data.tool_args),
         });
+    }
+
+    private projectInOrganization(
+        projectUuid: string | null,
+        organizationUuid: string,
+    ): Knex.Raw<string> | null {
+        if (projectUuid === null || !isValidUuid(projectUuid)) return null;
+        return this.database.raw<string>('?', [
+            this.database(ProjectTableName)
+                .innerJoin(
+                    OrganizationTableName,
+                    `${OrganizationTableName}.organization_id`,
+                    `${ProjectTableName}.organization_id`,
+                )
+                .where(`${ProjectTableName}.project_uuid`, projectUuid)
+                .andWhere(
+                    `${OrganizationTableName}.organization_uuid`,
+                    organizationUuid,
+                )
+                .select(`${ProjectTableName}.project_uuid`),
+        ]);
+    }
+
+    private agentInOrganization(
+        agentUuid: string | null,
+        organizationUuid: string,
+    ): Knex.Raw<string> | null {
+        if (agentUuid === null || !isValidUuid(agentUuid)) return null;
+        return this.database.raw<string>('?', [
+            this.database(AiAgentTableName)
+                .where(`${AiAgentTableName}.ai_agent_uuid`, agentUuid)
+                .andWhere(
+                    `${AiAgentTableName}.organization_uuid`,
+                    organizationUuid,
+                )
+                .select(`${AiAgentTableName}.ai_agent_uuid`),
+        ]);
     }
 
     async saveSessionClientInfo(data: SaveMcpSessionClientInfo): Promise<void> {
@@ -105,12 +184,25 @@ export class McpToolCallModel {
 
     private buildActivityQuery(
         organizationUuid: string,
-        filters?: McpActivityFilters,
+        filters: McpActivityFilters | undefined,
+        excludedProjectUuids: string[],
     ): Knex.QueryBuilder {
         const query = this.database(McpToolCallTableName).where(
             `${McpToolCallTableName}.organization_uuid`,
             organizationUuid,
         );
+
+        // Calls with no project stay visible: NOT IN alone would drop them.
+        if (excludedProjectUuids.length > 0) {
+            void query.where((builder) => {
+                void builder
+                    .whereNull(`${McpToolCallTableName}.project_uuid`)
+                    .orWhereNotIn(
+                        `${McpToolCallTableName}.project_uuid`,
+                        excludedProjectUuids,
+                    );
+            });
+        }
 
         if (filters?.projectUuids && filters.projectUuids.length > 0) {
             void query.whereIn(
@@ -176,9 +268,14 @@ export class McpToolCallModel {
     private buildSessionGroupedQuery(
         organizationUuid: string,
         filters: McpActivityFilters | undefined,
+        excludedProjectUuids: string[],
         direction: 'asc' | 'desc',
     ): Knex.QueryBuilder {
-        const filteredCalls = this.buildActivityQuery(organizationUuid, filters)
+        const filteredCalls = this.buildActivityQuery(
+            organizationUuid,
+            filters,
+            excludedProjectUuids,
+        )
             .select(`${McpToolCallTableName}.*`)
             .select(
                 this.database.raw(
@@ -239,12 +336,14 @@ export class McpToolCallModel {
         organizationUuid,
         paginateArgs,
         filters,
+        excludedProjectUuids,
         sort,
         groupBySession = false,
     }: {
         organizationUuid: string;
         paginateArgs?: KnexPaginateArgs;
         filters?: McpActivityFilters;
+        excludedProjectUuids: string[];
         sort?: McpActivitySort;
         groupBySession?: boolean;
     }): Promise<KnexPaginatedData<McpActivityItem[]>> {
@@ -260,9 +359,14 @@ export class McpToolCallModel {
                 ? this.buildSessionGroupedQuery(
                       organizationUuid,
                       filters,
+                      excludedProjectUuids,
                       direction,
                   )
-                : this.buildActivityQuery(organizationUuid, filters)
+                : this.buildActivityQuery(
+                      organizationUuid,
+                      filters,
+                      excludedProjectUuids,
+                  )
         )
             .leftJoin(
                 UserTableName,
@@ -396,7 +500,11 @@ export class McpToolCallModel {
         const { data, pagination } = await KnexPaginate.paginate(
             query,
             paginateArgs,
-            this.buildActivityQuery(organizationUuid, filters),
+            this.buildActivityQuery(
+                organizationUuid,
+                filters,
+                excludedProjectUuids,
+            ),
         );
 
         return {
@@ -454,11 +562,17 @@ export class McpToolCallModel {
     async getActivityStats({
         organizationUuid,
         filters,
+        excludedProjectUuids,
     }: {
         organizationUuid: string;
         filters?: McpActivityStatsFilters;
+        excludedProjectUuids: string[];
     }): Promise<McpActivityStats> {
-        const countsQuery = this.buildActivityQuery(organizationUuid, filters)
+        const countsQuery = this.buildActivityQuery(
+            organizationUuid,
+            filters,
+            excludedProjectUuids,
+        )
             .select<{ total_calls: number; error_calls: number }[]>(
                 this.database.raw('count(*)::int as total_calls'),
                 this.database.raw(
@@ -467,7 +581,11 @@ export class McpToolCallModel {
             )
             .first();
 
-        const topToolsQuery = this.buildActivityQuery(organizationUuid, filters)
+        const topToolsQuery = this.buildActivityQuery(
+            organizationUuid,
+            filters,
+            excludedProjectUuids,
+        )
             .select<{ tool_name: string; count: number }[]>(
                 `${McpToolCallTableName}.tool_name`,
                 this.database.raw('count(*)::int as count'),
@@ -479,7 +597,11 @@ export class McpToolCallModel {
             ])
             .limit(STATS_TOP_TOOLS_LIMIT);
 
-        const agentsQuery = this.buildActivityQuery(organizationUuid, filters)
+        const agentsQuery = this.buildActivityQuery(
+            organizationUuid,
+            filters,
+            excludedProjectUuids,
+        )
             .leftJoin(
                 AiAgentTableName,
                 `${AiAgentTableName}.ai_agent_uuid`,
@@ -510,6 +632,7 @@ export class McpToolCallModel {
             organizationUuid,
             paginateArgs: { page: 1, pageSize: STATS_RECENT_ERRORS_LIMIT },
             filters: { ...filters, status: 'error' },
+            excludedProjectUuids,
             sort: { field: 'createdAt', direction: 'desc' },
         });
 

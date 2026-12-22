@@ -17,6 +17,17 @@ const BEDROCK_MODELS = [
         deprecated: false,
         supersededBy: null,
     },
+    {
+        name: 'gpt-6.1-terra',
+        provider: 'bedrock' as const,
+        displayName: 'GPT-6.1 Terra',
+        description: 'Bedrock model',
+        modelId: 'openai.gpt-6.1-terra',
+        default: false,
+        supportsReasoning: true,
+        deprecated: false,
+        supersededBy: null,
+    },
 ];
 
 const createMutation = vi.fn();
@@ -156,6 +167,42 @@ describe('AiProviderCredentialsCard', () => {
                 expect.anything(),
             );
         });
+    });
+
+    // Bedrock has no Japan profile for OpenAI models, so they need Global.
+    it('drops OpenAI models when the geography cannot serve them', async () => {
+        renderCard({
+            credentials: [
+                {
+                    ...TOKYO,
+                    allowedModels: ['claude-sonnet-4-5', 'gpt-6.1-terra'],
+                    inferenceGeography: 'global',
+                },
+            ],
+        });
+        await userEvent.click(
+            screen.getByRole('button', { name: /Actions for Japan/ }),
+        );
+        await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+        expect(
+            screen.queryByText(/OpenAI models need the United States/),
+        ).not.toBeInTheDocument();
+
+        await userEvent.click(
+            screen.getByRole('combobox', { name: 'Inference geography' }),
+        );
+        await userEvent.click(screen.getByRole('option', { name: 'Japan' }));
+
+        expect(
+            screen.getByText(/OpenAI models need the United States/),
+        ).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => {
+            expect(updateMutation).toHaveBeenCalledTimes(1);
+        });
+        expect(JSON.stringify(updateMutation.mock.calls[0][0])).toContain(
+            '"allowedModels":["claude-sonnet-4-5"]',
+        );
     });
 
     // EU residency needs an EU endpoint region; picking one must land on the

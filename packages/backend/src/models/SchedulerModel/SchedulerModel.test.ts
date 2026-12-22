@@ -184,7 +184,7 @@ describe('Scheduler model test', () => {
                 query.sql.includes(`from "${SchedulerTableName}"`),
             )?.sql;
 
-        it('includes active human creators or existing service accounts', async () => {
+        it('includes active human creators or unexpired service accounts', async () => {
             tracker.on
                 .select(/to_regclass/)
                 .response([{ has_service_accounts: true }]);
@@ -195,7 +195,7 @@ describe('Scheduler model test', () => {
             const sql = schedulerSelectSql();
             expect(sql).toContain('"users"."is_active"');
             expect(sql).toContain(
-                'exists (select * from "service_accounts" where service_accounts.service_account_user_uuid = scheduler.created_by)',
+                'exists (select * from "service_accounts" where service_accounts.service_account_user_uuid = scheduler.created_by and (service_accounts.expires_at is null or service_accounts.expires_at > now()))',
             );
         });
 
@@ -210,6 +210,65 @@ describe('Scheduler model test', () => {
             const sql = schedulerSelectSql();
             expect(sql).toContain('"users"."is_active"');
             expect(sql).not.toContain('service_accounts');
+        });
+    });
+
+    describe('offboarding scheduled deliveries', () => {
+        const database = knex({ client: MockClient, dialect: 'pg' });
+        const model = new SchedulerModel({ database });
+        let tracker: Tracker;
+
+        beforeAll(() => {
+            tracker = getTracker();
+        });
+
+        afterEach(() => {
+            tracker.reset();
+        });
+
+        test('scopes delivery summaries and reassignment candidates to the organization', async () => {
+            const organizationUuid = 'organization-uuid';
+            const fromUserUuid = 'previous-owner-uuid';
+            const projectUuid = 'project-uuid';
+            tracker.on.select(SchedulerTableName).response([]);
+
+            await expect(
+                model.getSchedulersSummaryByOwner(
+                    organizationUuid,
+                    fromUserUuid,
+                ),
+            ).resolves.toEqual({
+                totalCount: 0,
+                hasGsheetsSchedulers: false,
+                byProject: [],
+            });
+            await expect(
+                model.updateOwnerByUser(
+                    organizationUuid,
+                    fromUserUuid,
+                    'new-owner-uuid',
+                    [projectUuid],
+                ),
+            ).resolves.toBe(0);
+
+            const queries = tracker.history.select;
+            expect(queries).toHaveLength(4);
+            for (const query of queries) {
+                expect(query.sql).toContain(
+                    '"organizations"."organization_id" = "projects"."organization_id"',
+                );
+                expect(query.sql).toContain(
+                    '"organizations"."organization_uuid" =',
+                );
+                expect(query.bindings).toContain(organizationUuid);
+            }
+            for (const query of queries.slice(0, 2)) {
+                expect(query.bindings).toContain(SchedulerFormat.GSHEETS);
+            }
+            for (const query of queries.slice(2)) {
+                expect(query.sql).toContain('"projects"."project_uuid" in');
+                expect(query.bindings).toContain(projectUuid);
+            }
         });
     });
 

@@ -5,6 +5,7 @@ import {
     CreateAiProviderCredential,
     getBedrockInferenceGeographiesForRegion,
     getDefaultBedrockInferenceGeography,
+    isBedrockModelServedIn,
     MULTI_CREDENTIAL_AI_PROVIDERS,
     MultiCredentialAiProvider,
     NotFoundError,
@@ -23,6 +24,7 @@ import {
     ProjectAiSettingsTableName,
 } from '../database/entities/ai';
 import { AiAgentTableName } from '../database/entities/aiAgent';
+import { matchesPreset, MODEL_PRESETS } from '../services/ai/models/presets';
 import { buildProviderApiKeyHint } from './AiOrganizationSettingsModel';
 
 type Dependencies = {
@@ -53,6 +55,30 @@ export const assertInferenceGeographyForRegion = (
             `Inference geography "${config.inferenceGeography}" is not available for region ${
                 config.region
             }. Available: ${allowed.join(', ')}.`,
+        );
+    }
+};
+
+/** Refuses models with no inference profile in the credential's geography. */
+export const assertModelsServedInGeography = (
+    config: Pick<
+        AiProviderCredentialConfig,
+        'region' | 'inferenceGeography' | 'allowedModels'
+    >,
+): void => {
+    const geography =
+        config.inferenceGeography ??
+        getDefaultBedrockInferenceGeography(config.region);
+    const unserved = MODEL_PRESETS.bedrock.filter(
+        (preset) =>
+            config.allowedModels.some((name) => matchesPreset(preset, name)) &&
+            !isBedrockModelServedIn(preset.modelId, geography),
+    );
+    if (unserved.length > 0) {
+        throw new ParameterError(
+            `Not available in the "${geography}" inference geography: ${unserved
+                .map((preset) => preset.displayName)
+                .join(', ')}. Use the "us" or "global" geography instead.`,
         );
     }
 };
@@ -363,6 +389,29 @@ export class AiOrganizationProviderCredentialModel {
     }
 
     /**
+     * True when any of these projects has a credential of its own. A project
+     * set to the organization default routes the same as one with no setting.
+     */
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
+        const row = await this.database<ProjectAiSettingsTable>(
+            ProjectAiSettingsTableName,
+        )
+            .select('project_uuid')
+            .whereIn('project_uuid', projectUuids)
+            .whereNotNull('ai_organization_provider_credential_uuid')
+            .whereNotIn(
+                'ai_organization_provider_credential_uuid',
+                this.database<AiOrganizationProviderCredentialTable>(
+                    AiOrganizationProviderCredentialTableName,
+                )
+                    .select('ai_organization_provider_credential_uuid')
+                    .where('is_default', true),
+            )
+            .first();
+        return row !== undefined;
+    }
+
+    /**
      * Projects pinned to a credential. The delete path reports these instead of
      * letting the FK error surface, so an admin is told which projects to
      * repoint rather than seeing a constraint violation.
@@ -416,6 +465,7 @@ export class AiOrganizationProviderCredentialModel {
             inferenceGeography: data.inferenceGeography,
         });
         assertInferenceGeographyForRegion(config);
+        assertModelsServedInGeography(config);
 
         return this.database.transaction(async (trx) => {
             const existingCount = await this.countByOrganizationUuid(
@@ -499,6 +549,7 @@ export class AiOrganizationProviderCredentialModel {
         });
         // Also catches a region change that leaves a stored geography behind.
         assertInferenceGeographyForRegion(config);
+        assertModelsServedInGeography(config);
 
         const updated =
             await this.database<AiOrganizationProviderCredentialTable>(
@@ -542,6 +593,7 @@ export class AiOrganizationProviderCredentialModel {
             inferenceGeography: data.inferenceGeography,
         });
         assertInferenceGeographyForRegion(config);
+        assertModelsServedInGeography(config);
 
         const updated =
             await this.database<AiOrganizationProviderCredentialTable>(

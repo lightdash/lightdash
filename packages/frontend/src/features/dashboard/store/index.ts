@@ -87,6 +87,7 @@ export type {
 export {
     selectActiveTab,
     selectActiveTabUuid,
+    selectCanCloseTileGaps,
     selectCanRedoTileLayout,
     selectCanTidyTiles,
     selectCanUndoTileLayout,

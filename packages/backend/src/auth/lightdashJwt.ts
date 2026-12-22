@@ -1,6 +1,7 @@
 /* eslint-disable */
 import {
     CreateEmbedJwt,
+    EmbedAiAgentActivitySchema,
     EmbedJwtSchema,
     EmbedSourceSpaceUuidsSchema,
     EmbedWriteSpaceUuidsSchema,
@@ -55,6 +56,12 @@ export function decodeLightdashJwt(
         );
         const verifiedToken = verify(token, secret) as CreateEmbedJwt;
         const decodedToken = normalizeEmbedJwt(verifiedToken);
+
+        if (decodedToken.content?.type === 'aiAgent') {
+            EmbedAiAgentActivitySchema.optional().parse(
+                decodedToken.content.agentActivity,
+            );
+        }
 
         // Unknown authorization modes must not fall back to default permissions.
         if (

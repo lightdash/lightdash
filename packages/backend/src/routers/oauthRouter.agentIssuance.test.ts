@@ -68,7 +68,7 @@ it('registered authorize and token handlers cannot issue an agent connection wit
     };
     const inserted: Record<string, unknown>[] = [];
     tracker.on.select(/from "oauth2_clients"/).response(client);
-    tracker.on.select('users').response({ user_uuid: 'user' });
+    tracker.on.select('users').response({ user_uuid: 'user', is_active: true });
     tracker.on.insert(/oauth2_/).response((query) => {
         const columns = query.sql
             .match(/\(([^)]+)\) values/)![1]
@@ -102,7 +102,12 @@ it('registered authorize and token handlers cannot issue an agent connection wit
                     : undefined,
             query: attemptedBinding,
             body,
-            user: { userId: 42, userUuid: 'user', organizationUuid: 'org' },
+            user: {
+                userId: 42,
+                userUuid: 'user',
+                organizationUuid: 'org',
+                isActive: true,
+            },
             services: { getOauthService: () => service },
         } as unknown as Request;
         const res = {
@@ -112,7 +117,7 @@ it('registered authorize and token handlers cannot issue an agent connection wit
             json: vi.fn(),
         } as unknown as Response;
         const next = vi.fn();
-        await route.stack[0].handle(req, res, next);
+        await route.stack.at(-1)!.handle(req, res, next);
         expect(next).not.toHaveBeenCalled();
         return res;
     };

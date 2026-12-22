@@ -10,6 +10,7 @@ import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual, omit } from 'es-toolkit/compat';
 import { reconcileDashboardParameters } from '../../../providers/Dashboard/dashboardParametersUrl';
 import { dashboardEditActions } from './dashboardEditReducer';
+import { hydrateDashboard } from './dashboardHydration';
 
 export type DashboardParametersState = {
     isEditMode: boolean;
@@ -270,12 +271,67 @@ const withControls = (
               haveParameterControlsChanged: true,
           };
 
+const setParameter = (
+    state: DashboardParametersState,
+    key: string,
+    value: ParameterValue | null,
+): DashboardParametersState => {
+    if (value === null || isEmptyParameterValue(value)) {
+        const { [key]: _removedPick, ...otherPicks } = state.parameterPicks;
+        const withPicks = {
+            ...state,
+            parameterPicks: state.isEditMode
+                ? { ...otherPicks, [key]: null }
+                : otherPicks,
+        };
+        // In view mode, reverting to "no value" falls back to the
+        // dashboard-saved default (which the tile queries also use). In
+        // edit mode, clearing fully removes the override.
+        const savedParameter = state.savedParameters[key];
+        if (!state.isEditMode && savedParameter) {
+            return withParameters(withPicks, {
+                ...state.parameters,
+                [key]: savedParameter,
+            });
+        }
+        const { [key]: _removed, ...rest } = state.parameters;
+        return withParameters(withPicks, rest);
+    }
+    return withParameters(
+        {
+            ...state,
+            parameterPicks: { ...state.parameterPicks, [key]: value },
+        },
+        {
+            ...state.parameters,
+            [key]: { parameterName: key, value },
+        },
+    );
+};
+
 // Plain reducer rather than createSlice: Immer would deep-freeze the react-query
 // dashboard objects stored here and break any code that still mutates them.
 export const dashboardParametersReducer = (
     state: DashboardParametersState = initialDashboardParametersState,
     action: UnknownAction,
 ): DashboardParametersState => {
+    if (hydrateDashboard.match(action)) {
+        const { parameters, controlPicks, tilePicks } = action.payload;
+        const next = Object.entries(parameters).reduce(
+            (current, [key, value]) => setParameter(current, key, value),
+            state,
+        );
+        if (!Object.keys(controlPicks).length && !Object.keys(tilePicks).length)
+            return next;
+        return {
+            ...next,
+            parameterControlPicks: {
+                ...next.parameterControlPicks,
+                ...controlPicks,
+            },
+            parameterTilePicks: { ...next.parameterTilePicks, ...tilePicks },
+        };
+    }
     if (dashboardParametersActions.setIsEditMode.match(action)) {
         if (state.isEditMode === action.payload) return state;
         // Edit mode starts from the saved values; before controls seed, picks from the URL stay unused
@@ -334,37 +390,7 @@ export const dashboardParametersReducer = (
     }
     if (dashboardParametersActions.setParameter.match(action)) {
         const { key, value } = action.payload;
-        if (value === null || isEmptyParameterValue(value)) {
-            const { [key]: _removedPick, ...otherPicks } = state.parameterPicks;
-            const withPicks = {
-                ...state,
-                parameterPicks: state.isEditMode
-                    ? { ...otherPicks, [key]: null }
-                    : otherPicks,
-            };
-            // In view mode, reverting to "no value" falls back to the
-            // dashboard-saved default (which the tile queries also use). In
-            // edit mode, clearing fully removes the override.
-            const savedParameter = state.savedParameters[key];
-            if (!state.isEditMode && savedParameter) {
-                return withParameters(withPicks, {
-                    ...state.parameters,
-                    [key]: savedParameter,
-                });
-            }
-            const { [key]: _removed, ...rest } = state.parameters;
-            return withParameters(withPicks, rest);
-        }
-        return withParameters(
-            {
-                ...state,
-                parameterPicks: { ...state.parameterPicks, [key]: value },
-            },
-            {
-                ...state.parameters,
-                [key]: { parameterName: key, value },
-            },
-        );
+        return setParameter(state, key, value);
     }
     if (dashboardParametersActions.clearAllParameters.match(action)) {
         const parameterPicks = state.isEditMode

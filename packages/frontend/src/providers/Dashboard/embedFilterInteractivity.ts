@@ -42,11 +42,12 @@ export const applyEmbedFilterInteractivity = (
     );
 
     if (filterInteractivityValue === FilterInteractivityValues.some) {
+        const isAllowed = (filter: DashboardFilterRule) =>
+            !!interactivityOptions.allowedFilters?.includes(filter.id);
         return {
-            ...filters,
-            dimensions: filters.dimensions.filter((filter) =>
-                interactivityOptions.allowedFilters?.includes(filter.id),
-            ),
+            dimensions: filters.dimensions.filter(isAllowed),
+            metrics: filters.metrics.filter(isAllowed),
+            tableCalculations: filters.tableCalculations.filter(isAllowed),
         };
     }
 
@@ -60,10 +61,10 @@ const allRules = (filters: DashboardFilters): DashboardFilterRule[] => [
     ...filters.tableCalculations,
 ];
 
-/** The saved rules an embedded dashboard's token keeps out of the store */
-export const getEmbedHiddenFilters = (
+/** The saved rules an embedded dashboard's token keeps out of the store, by kind */
+export const getEmbedHiddenFiltersByKind = (
     embedDashboard: EmbedFilterInteractivity,
-): DashboardFilterRule[] => {
+): DashboardFilters => {
     const shownIds = new Set(
         allRules(
             applyEmbedFilterInteractivity(
@@ -72,7 +73,17 @@ export const getEmbedHiddenFilters = (
             ),
         ).map(({ id }) => id),
     );
-    return allRules(embedDashboard.filters).filter(
-        ({ id }) => !shownIds.has(id),
-    );
+    const hidden = (rules: DashboardFilterRule[]) =>
+        rules.filter(({ id }) => !shownIds.has(id));
+    return {
+        dimensions: hidden(embedDashboard.filters.dimensions),
+        metrics: hidden(embedDashboard.filters.metrics),
+        tableCalculations: hidden(embedDashboard.filters.tableCalculations),
+    };
 };
+
+/** The saved rules an embedded dashboard's token keeps out of the store */
+export const getEmbedHiddenFilters = (
+    embedDashboard: EmbedFilterInteractivity,
+): DashboardFilterRule[] =>
+    allRules(getEmbedHiddenFiltersByKind(embedDashboard));

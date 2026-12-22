@@ -25,6 +25,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
         status = QueryHistoryStatus.EXECUTING,
         project = projectUuid,
         createdBy = account.user.id,
+        createdByAccount = null,
         duckdbReferences = null,
         requestReferences = null,
         context = QueryExecutionContext.EXPLORE,
@@ -35,6 +36,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
         status?: QueryHistoryStatus;
         project?: string;
         createdBy?: string;
+        createdByAccount?: string | null;
         duckdbReferences?: Record<string, string> | null;
         requestReferences?: Record<string, string> | null;
         context?: QueryExecutionContext;
@@ -46,6 +48,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             project_uuid: string;
             status: QueryHistoryStatus;
             created_by_user_uuid: string;
+            created_by_account: string | null;
             context: QueryExecutionContext;
             duckdb_execution: { references: Record<string, string> } | null;
             request_parameters: { references?: Record<string, string> };
@@ -56,6 +59,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             project_uuid: project,
             status,
             created_by_user_uuid: createdBy,
+            created_by_account: createdByAccount,
             context,
             request_chart_uuid: chartUuid,
             request_dashboard_uuid: dashboardUuid,
@@ -200,6 +204,55 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
 
         expect(await cancel([leg])).toEqual([]);
         expect(await statusOf(leg)).toBe(QueryHistoryStatus.EXECUTING);
+    });
+
+    it('scopes shared-writer AI rows to the stamped embed viewer', async () => {
+        const writeActor = randomUUID();
+        const viewerA = {
+            ...buildAccount({ accountType: 'jwt' }),
+            user: {
+                ...buildAccount({ accountType: 'jwt' }).user,
+                id: 'external::viewer-a',
+            },
+        };
+        const viewerB = {
+            ...viewerA,
+            user: { ...viewerA.user, id: 'external::viewer-b' },
+        };
+        const queryUuid = await insert({
+            createdBy: writeActor,
+            createdByAccount: viewerA.user.id,
+            context: QueryExecutionContext.AI,
+        });
+
+        await expect(
+            model.get(queryUuid, projectUuid, viewerA),
+        ).resolves.toMatchObject({
+            createdByUserUuid: writeActor,
+            createdByAccount: viewerA.user.id,
+        });
+        await expect(
+            model.get(queryUuid, projectUuid, viewerB),
+        ).rejects.toThrow(`Query ${queryUuid} not found`);
+    });
+
+    it('refuses legacy shared-writer AI rows without a viewer stamp', async () => {
+        const viewerA = {
+            ...buildAccount({ accountType: 'jwt' }),
+            user: {
+                ...buildAccount({ accountType: 'jwt' }).user,
+                id: 'external::viewer-a',
+            },
+        };
+        const queryUuid = await insert({
+            createdBy: randomUUID(),
+            createdByAccount: null,
+            context: QueryExecutionContext.AI,
+        });
+
+        await expect(
+            model.get(queryUuid, projectUuid, viewerA),
+        ).rejects.toThrow(`Query ${queryUuid} not found`);
     });
 
     it('runs no query without legs', async () => {

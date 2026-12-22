@@ -891,17 +891,23 @@ export class ContentService extends BaseService {
                 );
             case ContentType.CHART:
                 switch (item.source) {
-                    case ChartSourceType.DBT_EXPLORE:
-                        await this.savedChartService.delete(user, item.uuid, {
-                            projectUuid,
-                        });
+                    case ChartSourceType.DBT_EXPLORE: {
+                        const resolvedChartUuid =
+                            await this.savedChartService.delete(
+                                user,
+                                item.uuid,
+                                {
+                                    projectUuid,
+                                },
+                            );
                         // Clear the chart's validation errors so the Validator
                         // list updates without waiting for the next run
                         await this.validationModel.deleteChartValidations(
-                            item.uuid,
+                            resolvedChartUuid,
                             projectUuid,
                         );
                         return;
+                    }
                     case ChartSourceType.SQL:
                         await this.savedSqlService.delete(user, item.uuid);
                         return;
@@ -911,15 +917,17 @@ export class ContentService extends BaseService {
                             `Unknown chart source in content delete: ${item.source}`,
                         );
                 }
-            case ContentType.DASHBOARD:
-                await this.dashboardService.delete(user, item.uuid, {
-                    projectUuid,
-                });
+            case ContentType.DASHBOARD: {
+                const resolvedDashboardUuid =
+                    await this.dashboardService.delete(user, item.uuid, {
+                        projectUuid,
+                    });
                 await this.validationModel.deleteDashboardValidations(
-                    item.uuid,
+                    resolvedDashboardUuid,
                     projectUuid,
                 );
                 return;
+            }
             case ContentType.SPACE:
                 await this.spaceService.delete(user, item.uuid);
                 return;

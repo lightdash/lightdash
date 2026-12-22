@@ -121,19 +121,3 @@ export const classifyOperationAccess = (
         ? 'read'
         : 'write';
 };
-
-export const oauthScopeAllows = (
-    scopes: readonly string[],
-    action: string,
-    subjectType: string,
-): boolean => {
-    const operation = classifyOperationAccess(action, subjectType);
-    if (operation === null) return false;
-    return scopes.some(
-        (scope) =>
-            scope === 'write' ||
-            scope === 'mcp:write' ||
-            (operation === 'read' &&
-                (scope === 'read' || scope === 'mcp:read')),
-    );
-};

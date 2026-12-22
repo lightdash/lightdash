@@ -11,7 +11,7 @@ import {
 import { GOOGLE_TOKEN_URL } from '../../../services/QuerySourceService/live/integrations/google/signIn';
 import { getSearchConsoleQueryPath } from '../../../services/QuerySourceService/live/integrations/searchConsole/run';
 import {
-    assertSupabaseKey,
+    assertApiSourceKey,
     validateApiSourceConnection,
     withApiSourceAccessRules,
 } from './apiSourceConnection';
@@ -277,20 +277,91 @@ describe('Supabase keys', () => {
 
     it('accepts a secret key', () => {
         expect(() =>
-            assertSupabaseKey(apiSource, 'sb_secret_abc'),
+            assertApiSourceKey(apiSource, 'sb_secret_abc'),
         ).not.toThrow();
     });
 
     it('refuses a legacy JWT key that would read no rows', () => {
-        expect(() => assertSupabaseKey(apiSource, 'eyJhbGciOi.x.y')).toThrow(
+        expect(() => assertApiSourceKey(apiSource, 'eyJhbGciOi.x.y')).toThrow(
             'Legacy JWT keys return no rows',
         );
     });
 
     it('refuses a publishable key that cannot scan the table', () => {
         expect(() =>
-            assertSupabaseKey(apiSource, 'sb_publishable_abc'),
+            assertApiSourceKey(apiSource, 'sb_publishable_abc'),
         ).toThrow('Publishable keys cannot read the table columns');
+    });
+});
+
+describe('where an api_key source sends its key', () => {
+    const amplitude = {
+        apiSource: { connector: ApiConnectorType.AMPLITUDE },
+        type: 'api_key',
+        origin: 'https://amplitude.com',
+    } as const;
+
+    it("accepts the integration's own header, whatever its case", () => {
+        expect(() =>
+            validateApiSourceConnection({
+                ...amplitude,
+                apiKeyName: 'authorization',
+                apiKeyLocation: 'header',
+            }),
+        ).not.toThrow();
+    });
+
+    it.each([
+        [
+            'in the URL',
+            { apiKeyName: 'Authorization', apiKeyLocation: 'query' },
+        ],
+        [
+            'in another header',
+            { apiKeyName: 'X-Key', apiKeyLocation: 'header' },
+        ],
+        ['nowhere', {}],
+    ] as const)('refuses a key sent %s', (_, placement) => {
+        expect(() =>
+            validateApiSourceConnection({ ...amplitude, ...placement }),
+        ).toThrow('send their key in the Authorization header');
+    });
+});
+
+describe('Stripe keys', () => {
+    const apiSource = { connector: ApiConnectorType.STRIPE } as const;
+
+    it.each(['rk_live_abc', 'rk_test_abc', ' rk_live_abc '])(
+        'accepts the restricted key %s',
+        (key) => {
+            expect(() => assertApiSourceKey(apiSource, key)).not.toThrow();
+        },
+    );
+
+    it.each(['sk_live_abc', 'sk_test_abc'])(
+        'refuses the secret key %s',
+        (key) => {
+            expect(() => assertApiSourceKey(apiSource, key)).toThrow(
+                'Secret keys are not accepted',
+            );
+        },
+    );
+
+    it('refuses anything else and says what a restricted key looks like', () => {
+        expect(() => assertApiSourceKey(apiSource, 'pk_live_abc')).toThrow(
+            'it starts with rk_',
+        );
+    });
+
+    it('refuses a secret key when the source is created', () => {
+        expect(() =>
+            validateApiSourceConnection({
+                apiSource,
+                type: 'bearer_token',
+                origin: 'https://api.stripe.com',
+                secret: 'sk_live_abc',
+            }),
+        ).toThrow('Secret keys are not accepted');
     });
 });
 

@@ -175,7 +175,10 @@ const buildService = ({
     return new AppGenerateService({
         agentActionLogModel: { insert: vi.fn().mockResolvedValue(undefined) },
         aiCreditService: { assertAiCreditsAvailable: async () => undefined },
-        lightdashConfig: { appRuntime: {} } as never,
+        lightdashConfig: {
+            appRuntime: {},
+            siteUrl: 'https://lightdash.example.com',
+        } as never,
         analytics: { track: vi.fn() } as never,
         analyticsModel: {} as never,
         catalogModel: {} as never,
@@ -297,7 +300,7 @@ describe('AppGenerateService version thumbnails', () => {
         ]);
     });
 
-    it('gives a viewer of the app a link to a version thumbnail', async () => {
+    it('gives a viewer of the app a link to a version thumbnail on the app', async () => {
         const service = buildService({ canView: true });
 
         const { thumbnailUrl } = await service.getVersionThumbnailUrl(
@@ -307,7 +310,11 @@ describe('AppGenerateService version thumbnails', () => {
             3,
         );
 
-        expect(() => new URL(thumbnailUrl)).not.toThrow();
+        const url = new URL(thumbnailUrl);
+        expect(url.origin).toBe('https://lightdash.example.com');
+        expect(url.pathname).toBe(
+            `/api/v1/ee/projects/${PROJECT_UUID}/apps/${APP_UUID}/versions/3/thumbnail/content`,
+        );
     });
 
     it('finds no thumbnail for a version with only an automatic one', async () => {

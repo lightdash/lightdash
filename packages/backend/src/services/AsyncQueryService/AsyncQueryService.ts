@@ -16,6 +16,7 @@ import {
     assertIsAccountWithOrg,
     assertRegisteredAccount,
     assertUnreachable,
+    AttachmentNotOwnedError,
     BigqueryTokenError,
     buildMergeQueryFromMergeDefinition,
     buildWarehouseColumnTotals,
@@ -40,6 +41,7 @@ import {
     ExploreCompiler,
     ExploreError,
     ExploreType,
+    EXTERNAL_SOURCE_NOT_READY_MESSAGE,
     ExternalSourceScope,
     ExternalSourceStatus,
     FeatureFlags,
@@ -95,6 +97,7 @@ import {
     isDateZoomRefusedOnExplore,
     isExecuteAsyncChartRequestParams,
     isExploreError,
+    isExternalSourceReady,
     isField,
     isJwtUser,
     isMergeMetricSource,
@@ -248,9 +251,11 @@ import {
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
 import { omit } from 'es-toolkit/compat';
+import moment from 'moment';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Readable, Writable } from 'stream';
+import { pipeline as pipeStreams } from 'stream/promises';
 import { getEmbeddedUsageAttribution } from '../../analytics/embeddedUsage';
 import { DownloadCsv } from '../../analytics/LightdashAnalytics';
 import { getEmbedActorChartSpaceUuids } from '../../auth/account';
@@ -259,6 +264,7 @@ import {
     fromSession,
     toSessionUser,
 } from '../../auth/account/account';
+import { refuseCapture } from '../../auth/operationAccess/accessLimit';
 import { destroyS3Body } from '../../clients/Aws/s3Streams';
 import { transformAndExportResults } from '../../clients/Aws/transformAndExportResults';
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
@@ -271,13 +277,23 @@ import { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClie
 import { type DbExternalSourceTable } from '../../database/entities/externalSources';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { QueryHistoryCacheOutcome } from '../../database/entities/queryHistory';
+import { exploreUsesUserAttributesInTableSql } from '../../ee/preAggregates/buildPreAggregateExplore';
 import { isAgentScopedQueryContext } from '../../ee/services/ai/utils/scopedSqlContexts';
 import {
     findSqlScopeViolations,
     formatSqlScopeError,
 } from '../../ee/services/ai/utils/sqlScope';
+import {
+    logQueryResultsExported,
+    logQueryResultsPageServed,
+    logQueryResultsStreamed,
+} from '../../logging/dataAccessAudit';
 import Logger from '../../logging/logger';
 import { measureTime } from '../../logging/measureTime';
+import {
+    getStorageAuditContext,
+    withStorageAudit,
+} from '../../logging/storageAudit';
 import {
     getAppContext,
     getQueryRequestContext,
@@ -318,8 +334,14 @@ import { getDuckdbRuntimeConfig } from '../../utils/duckdb/getDuckdbRuntimeConfi
 import { sanitizeDuckdbError } from '../../utils/duckdb/sanitizeDuckdbError';
 import { isAiAgentEmbedAccount } from '../../utils/embedAiAgentAccount';
 import { redactItemsMapSql } from '../../utils/embedCompiledSql';
-import { getEffectiveEmbedDashboardFilters } from '../../utils/embedDashboardFilters';
 import {
+    canSearchEmbedDashboardFilterValues,
+    getEffectiveEmbedDashboardFilters,
+    isEmbedParameterOptionsField,
+} from '../../utils/embedDashboardFilters';
+import { getSavedTileDateZoom } from '../../utils/embedDateZoom';
+import {
+    generateGenericFileId,
     processFieldsForExport,
     streamJsonlData,
 } from '../../utils/FileDownloadUtils/FileDownloadUtils';
@@ -360,6 +382,7 @@ import {
     type ResultEntitlementFingerprintForms,
     type ResultEntitlementScope,
 } from '../../utils/queryResultProducer';
+import { runWithConcurrency } from '../../utils/runWithConcurrency';
 import {
     personaliseSharedSignInError,
     personaliseStoredSharedSignInError,
@@ -374,6 +397,7 @@ import {
     buildResultReader,
     getContentWriteAgentIdentity,
 } from '../AiAccessService/agentExecutionContext';
+import type { AiAccessEvaluation } from '../AiAccessService/AiAccessService';
 import {
     getQueryResultEntitlementFingerprint,
     getQueryResultEntitlementFingerprintForms,
@@ -408,6 +432,7 @@ import {
 } from '../ProjectService/fieldValuesQueryBuilder';
 import {
     convertDashboardParametersToValuesMap,
+    getAvailableParameterDefinitions,
     getDashboardTileParameterLayer,
     getEnabledParameterControls,
 } from '../ProjectService/parameters';
@@ -505,7 +530,11 @@ import { WarehouseClientFactory } from '../WarehouseClientFactory/WarehouseClien
 import { captureAiAgentQueryError } from './captureAiAgentQueryError';
 import { getChartImageRenderOverrides } from './chartImageRender';
 import { discoverColumns } from './columnDiscovery';
-import { type ComposeEngineClient } from './ComposeEngineClient';
+import {
+    COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
+    EXTERNAL_SOURCES_OBJECT_PREFIX,
+    type ComposeEngineClient,
+} from './ComposeEngineClient';
 import {
     assertPivotColumnsExist,
     assertPivotWithinColumnLimit,
@@ -518,7 +547,10 @@ import {
     type ComposerQueryStage,
     type ComposerStageTimedCallback,
 } from './composerQueryStage';
-import { stageComposerResults } from './ComposerResultStaging';
+import {
+    stageComposerFiles,
+    stageComposerResults,
+} from './ComposerResultStaging';
 import {
     createDashboardFieldResolver,
     resolveDashboardDateFilters,
@@ -606,6 +638,7 @@ import {
     ExecuteAsyncSqlQueryArgs,
     getComposerChartSource,
     getDocumentQueryContext,
+    getEmbedViewerAccountId,
     isExecuteAsyncDashboardSqlChartByUuid,
     isExecuteAsyncSqlChartByUuid,
     REQUEST_AUTHORITY,
@@ -634,12 +667,14 @@ import {
     type ExecuteAsyncSavedChartQueryArgs,
     type ExecuteAsyncSqlChartArgs,
     type ExecuteAsyncUnderlyingDataQueryArgs,
+    type ExternalSourceQueryFile,
     type GetAsyncQueryResultsArgs,
     type MergeRunAuthority,
     type PollingOptions,
     type PreAggregateExecutionEngine,
     type PreAggregationRoute,
     type QueryHistoryActor,
+    type QueryRunAuthority,
     type RequestAuthority,
     type RunAsyncPreAggregateQueryArgs,
     type RunAsyncWarehouseQueryArgs,
@@ -722,10 +757,39 @@ type ExternalSourceBinding =
     | {
           cte: string;
           cacheKeySalt: string;
-          objectScope: string;
           tableUuid: string;
+          file: ExternalSourceQueryFile;
       }
     | { error: string };
+
+const getExternalSourceObjectKey = (
+    locator: ExternalSourceQueryFile['locator'],
+    expectedBucket: string,
+): string => {
+    const url = (() => {
+        try {
+            return new URL(locator.uri);
+        } catch {
+            throw new UnexpectedServerError(
+                'External source data is outside its configured storage',
+            );
+        }
+    })();
+    const key = url.pathname.replace(/^\//, '');
+    if (
+        locator.storage !== 's3' ||
+        url.protocol !== 's3:' ||
+        url.hostname !== expectedBucket ||
+        url.search !== '' ||
+        url.hash !== '' ||
+        !key.startsWith(EXTERNAL_SOURCES_OBJECT_PREFIX)
+    ) {
+        throw new UnexpectedServerError(
+            'External source data is outside its configured storage',
+        );
+    }
+    return key;
+};
 
 type AsyncQueryExecutionPlan =
     | {
@@ -752,7 +816,8 @@ type AsyncQueryExecutionPlan =
     | {
           target: 'external_source';
           warehouseQuery: string;
-          objectScope: string;
+          userQuery: string;
+          file: ExternalSourceQueryFile;
           preAggregateResolved?: false;
           preAggregateResolveReason?: string;
       }
@@ -814,6 +879,7 @@ type ExecuteAsyncQueryArgs = Pick<
     CommonAsyncQueryArgs,
     'account' | 'projectUuid' | 'invalidateCache' | 'context' | 'querySurface'
 > & {
+    authority?: QueryRunAuthority;
     queryTags: RunQueryTags;
     // Saved chart (metric or SQL) the query was executed from, for analytics attribution
     chart?: { uuid: string };
@@ -1130,16 +1196,16 @@ export class AsyncQueryService extends ProjectService {
             table?.external_source_scope === ExternalSourceScope.ATTACHMENT &&
             table.external_source_created_by_user_uuid !== attachmentOwnerUuid
         ) {
-            throw new ForbiddenError('This attachment belongs to another user');
+            throw new AttachmentNotOwnedError();
         }
         if (!table || !table.locator || !table.columns) {
             return {
                 error: 'The external source table has no ingested data yet. Refresh the source and try again',
             };
         }
-        if (table.external_source_status !== ExternalSourceStatus.READY) {
+        if (!isExternalSourceReady(table.external_source_status)) {
             return {
-                error: 'The external source is not ready. Wait for its ingest to finish and try again',
+                error: EXTERNAL_SOURCE_NOT_READY_MESSAGE,
             };
         }
         const cte = `${quoteDuckdbIdentifier(
@@ -1151,8 +1217,12 @@ export class AsyncQueryService extends ProjectService {
         return {
             cte,
             cacheKeySalt: `esv:${tableUuid}:${table.version}`,
-            objectScope: table.locator.uri,
             tableUuid: table.external_source_table_uuid,
+            file: {
+                tableName: baseTable,
+                locator: table.locator,
+                columns: table.columns,
+            },
         };
     }
 
@@ -1162,18 +1232,20 @@ export class AsyncQueryService extends ProjectService {
      * fragments (custom metrics, table calculations), so file access is
      * re-validated before the server-built CTE is attached.
      */
-    private static resolveExternalSourceExecutionPlan(
+    private static async resolveExternalSourceExecutionPlan(
         query: string,
         reference: ExternalSourceBinding,
-    ): Extract<
-        AsyncQueryExecutionPlan,
-        { target: 'external_source' | 'error' }
+    ): Promise<
+        Extract<
+            AsyncQueryExecutionPlan,
+            { target: 'external_source' | 'error' }
+        >
     > {
         if ('error' in reference) {
             return { target: 'error', error: reference.error };
         }
         try {
-            DuckdbWarehouseClient.validateUserSqlFileAccess(query);
+            await DuckdbWarehouseClient.validateUserSqlFileAccess(query);
         } catch (e) {
             return { target: 'error', error: getErrorMessage(e) };
         }
@@ -1182,7 +1254,53 @@ export class AsyncQueryService extends ProjectService {
             warehouseQuery: AsyncQueryService.wrapSqlWithReferenceCtes(query, [
                 reference.cte,
             ]),
-            objectScope: reference.objectScope,
+            userQuery: query,
+            file: reference.file,
+        };
+    }
+
+    private async stageExternalSourceFiles(
+        files: ExternalSourceQueryFile[],
+    ): Promise<{
+        warehouseClient: WarehouseClient;
+        referenceCtes: string[];
+        cleanup: () => Promise<void>;
+    }> {
+        const expectedBucket = this.lightdashConfig.preAggregates.s3?.bucket;
+        if (!expectedBucket) {
+            throw new MissingConfigError(
+                COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
+            );
+        }
+        const storageClient =
+            this.preAggregateStrategy.getResultsStorageClient();
+        if (!storageClient) {
+            throw new MissingConfigError(
+                COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
+            );
+        }
+        const staged = await stageComposerFiles(
+            storageClient,
+            files.map(({ locator }) => ({
+                key: getExternalSourceObjectKey(locator, expectedBucket),
+                fileExtension: locator.format,
+            })),
+        );
+        return {
+            warehouseClient:
+                this.composeEngineClient.createLocalFilesWarehouseClient(
+                    Object.values(staged.localPathByKey),
+                ),
+            referenceCtes: files.map(({ tableName, locator, columns }) => {
+                const key = getExternalSourceObjectKey(locator, expectedBucket);
+                return `${quoteDuckdbIdentifier(
+                    tableName,
+                )} AS (SELECT * FROM ${getDuckdbPreAggregateSqlTable(
+                    { ...locator, uri: staged.localPathByKey[key] },
+                    columns,
+                )})`;
+            }),
+            cleanup: staged.cleanup,
         };
     }
 
@@ -1193,16 +1311,23 @@ export class AsyncQueryService extends ProjectService {
      */
     private async runExternalSourceQuery(
         warehouseArgs: RunAsyncWarehouseQueryArgs,
-        objectScope: string,
+        executionPlan: Extract<
+            AsyncQueryExecutionPlan,
+            { target: 'external_source' }
+        >,
     ): Promise<void> {
+        let staged: Awaited<
+            ReturnType<AsyncQueryService['stageExternalSourceFiles']>
+        > | null = null;
         try {
-            const warehouseClient =
-                this.composeEngineClient.createExecutionWarehouseClient({
-                    storage: 'externalSources',
-                    scope: [objectScope],
-                });
+            staged = await this.stageExternalSourceFiles([executionPlan.file]);
+            const { warehouseClient, referenceCtes } = staged;
             await this.runAsyncWarehouseQuery({
                 ...warehouseArgs,
+                query: AsyncQueryService.wrapSqlWithReferenceCtes(
+                    executionPlan.userQuery,
+                    referenceCtes,
+                ),
                 warehouseClientOverride: {
                     client: warehouseClient,
                     executionSource: 'external_source_duckdb',
@@ -1236,6 +1361,13 @@ export class AsyncQueryService extends ProjectService {
                     isRegisteredUser: () => warehouseArgs.isRegisteredUser,
                 },
             );
+        } finally {
+            await staged?.cleanup().catch((error: unknown) => {
+                this.logger.warn(
+                    'Failed to remove staged external data',
+                    error,
+                );
+            });
         }
     }
 
@@ -1285,7 +1417,7 @@ export class AsyncQueryService extends ProjectService {
             throw error;
         }
         const executionPlan =
-            AsyncQueryService.resolveExternalSourceExecutionPlan(
+            await AsyncQueryService.resolveExternalSourceExecutionPlan(
                 args.query,
                 binding,
             );
@@ -1302,7 +1434,7 @@ export class AsyncQueryService extends ProjectService {
                 query: executionPlan.warehouseQuery,
                 warehouseConnectionUuid,
             },
-            executionPlan.objectScope,
+            executionPlan,
         );
         return true;
     }
@@ -1442,37 +1574,42 @@ export class AsyncQueryService extends ProjectService {
         }
     }
 
-    private async assertDashboardViewAccessForUser(
+    private async canUserAccessDashboard(
         user: SessionUser,
-        dashboard: {
-            uuid: string;
-            name: string;
-            organizationUuid: string;
-            projectUuid: string;
-            spaceUuid: string;
-        },
-    ) {
+        action: 'view' | 'update',
+        dashboard: Pick<
+            DashboardDAO,
+            'uuid' | 'name' | 'organizationUuid' | 'projectUuid' | 'spaceUuid'
+        >,
+    ): Promise<boolean> {
         const ctx = await this.spacePermissionService.resolveAccess(
             user.userUuid,
             { type: 'space', spaceUuid: dashboard.spaceUuid },
         );
 
-        const auditedAbility = this.createAuditedAbility(user);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('Dashboard', {
-                    organizationUuid: dashboard.organizationUuid,
-                    projectUuid: dashboard.projectUuid,
-                    inheritsFromOrgOrProject: ctx.inheritsFromOrgOrProject,
-                    access: ctx.access,
-                    metadata: {
-                        dashboardUuid: dashboard.uuid,
-                        dashboardName: dashboard.name,
-                    },
-                }),
-            )
-        ) {
+        return this.createAuditedAbility(user).can(
+            action,
+            subject('Dashboard', {
+                organizationUuid: dashboard.organizationUuid,
+                projectUuid: dashboard.projectUuid,
+                inheritsFromOrgOrProject: ctx.inheritsFromOrgOrProject,
+                access: ctx.access,
+                metadata: {
+                    dashboardUuid: dashboard.uuid,
+                    dashboardName: dashboard.name,
+                },
+            }),
+        );
+    }
+
+    private async assertDashboardViewAccessForUser(
+        user: SessionUser,
+        dashboard: Pick<
+            DashboardDAO,
+            'uuid' | 'name' | 'organizationUuid' | 'projectUuid' | 'spaceUuid'
+        >,
+    ) {
+        if (!(await this.canUserAccessDashboard(user, 'view', dashboard))) {
             throw new ForbiddenError(
                 "You don't have access to the space this dashboard belongs to",
             );
@@ -1563,12 +1700,19 @@ export class AsyncQueryService extends ProjectService {
         }
         const identityChecksEnabled =
             identityEnabled ?? (await this.isResultIdentityEnabled(account));
+        // Managed pre-aggregates are built with other credentials, so personal ones never read them.
+        // External ones run with the viewer's own login.
+        const usesPersonalCredentials =
+            warehouseCredentials.userWarehouseCredentialsUuid != null;
+        const readsSkippedManaged =
+            usesPersonalCredentials &&
+            explore.type === ExploreType.PRE_AGGREGATE &&
+            !explore.preAggregateSource?.externalTable;
         const bypassPreAggregates =
+            readsSkippedManaged ||
             (identityChecksEnabled &&
                 (buildResultReader(account, context, null).kind === 'agent' ||
-                    aiPlan?.agentIdentity != null ||
-                    warehouseCredentials.userWarehouseCredentialsUuid !=
-                        null)) ||
+                    aiPlan?.agentIdentity != null)) ||
             getAiExecutionCredentialUuid(aiPlan ?? null) !== null ||
             (await this.isAiAccessCacheBypassEnabled(account, context));
         if (forceWarehouse || bypassPreAggregates) {
@@ -1576,11 +1720,14 @@ export class AsyncQueryService extends ProjectService {
                 bypassPreAggregates &&
                 explore.type === ExploreType.PRE_AGGREGATE
             ) {
-                throw new NotSupportedError(
-                    isAiAccessQueryContext(context)
-                        ? 'Agents cannot query a pre-aggregate explore.'
-                        : 'This pre-aggregate has no compatible producer provenance. Run a warehouse query instead.',
-                );
+                let message =
+                    'This pre-aggregate has no compatible producer provenance. Run a warehouse query instead.';
+                if (isAiAccessQueryContext(context))
+                    message = 'Agents cannot query a pre-aggregate explore.';
+                else if (readsSkippedManaged)
+                    message =
+                        "This pre-aggregate can't be queried with personal warehouse credentials.";
+                throw new NotSupportedError(message);
             }
             return { target: 'warehouse' };
         }
@@ -1588,7 +1735,17 @@ export class AsyncQueryService extends ProjectService {
         return this.preAggregateStrategy.getRoutingDecision({
             organizationUuid: account.organization.organizationUuid,
             metricQuery,
-            explore,
+            // A build needs its managed definitions to keep its own route
+            explore:
+                usesPersonalCredentials &&
+                context !== QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION
+                    ? {
+                          ...explore,
+                          preAggregates: explore.preAggregates?.filter(
+                              ({ table }) => table,
+                          ),
+                      }
+                    : explore,
             context,
         });
     }
@@ -2141,6 +2298,11 @@ export class AsyncQueryService extends ProjectService {
         accountAlreadyRefreshed = false,
         exportResults = false,
         accessControlOverrides: UserAccessControlOverrides = {},
+        accessEvaluation: {
+            evaluation: AiAccessEvaluation;
+            queryContext: QueryExecutionContext;
+            onIdentityEnabled: () => void;
+        } | null = null,
     ): Promise<void> {
         let projectPromise: ReturnType<
             typeof this.projectModel.getSummary
@@ -2526,11 +2688,14 @@ export class AsyncQueryService extends ProjectService {
                     getExplore: getUnfilteredExplore,
                 }),
             internalLookup,
+            validateCurrentAccessWhenIdentityDisabled:
+                accessEvaluation !== null,
         };
         if (
             queries.length === 1 &&
             identityEnabled === null &&
-            !internalLookup
+            !internalLookup &&
+            accessEvaluation === null
         ) {
             await this.aiAccessService.assertCanReadResults(
                 account,
@@ -2563,7 +2728,7 @@ export class AsyncQueryService extends ProjectService {
                     aiAccessOnly || isAiAccessQueryContext(queryHistory.context)
                 ),
             })),
-            {
+            accessEvaluation?.evaluation ?? {
                 kind: 'result_read',
                 ...(exportResults &&
                 account.authentication.type === 'oauth' &&
@@ -2571,8 +2736,8 @@ export class AsyncQueryService extends ProjectService {
                     ? { export: true }
                     : {}),
             },
-            undefined,
-            null,
+            accessEvaluation?.onIdentityEnabled,
+            accessEvaluation?.queryContext ?? null,
             options,
         );
     }
@@ -2715,7 +2880,7 @@ export class AsyncQueryService extends ProjectService {
             isJwtUser(account) &&
             account.embedWriteContext?.canUseAiAgent === true &&
             queryHistory.context === QueryExecutionContext.AI &&
-            queryHistory.createdByUserUuid === account.embedWriteUser?.userUuid;
+            queryHistory.createdByAccount === account.user.id;
 
         const isForbidden =
             !canReadEmbedAiQuery &&
@@ -2765,6 +2930,31 @@ export class AsyncQueryService extends ProjectService {
         return this.cannotViewEmbedCompiledSql(account, projectUuid)
             ? { ...results, fields: redactItemsMapSql(results.fields) }
             : results;
+    }
+
+    /** Whether an embed token may run a dashboard tile past its saved row limit */
+    private canEmbedSetTileRowLimit(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        dashboardUuid: string,
+    ): boolean {
+        const ability = this.createAuditedAbility(account);
+        const target = { organizationUuid, projectUuid };
+        // The dashboard-level export runs each tile with the export's row limit
+        return (
+            ability.can(
+                'export',
+                subject('Dashboard', { ...target, type: 'csv' }),
+            ) ||
+            ability.can(
+                'manage',
+                subject('ExportCsv', {
+                    ...target,
+                    metadata: { dashboardUuid },
+                }),
+            )
+        );
     }
 
     private assertEmbedCanDownload(
@@ -3157,6 +3347,19 @@ export class AsyncQueryService extends ProjectService {
                 resultReader,
             );
 
+        logQueryResultsPageServed({
+            account,
+            organizationUuid,
+            projectUuid,
+            queryUuid: queryHistory.queryUuid,
+            queryContext: context,
+            page,
+            pageSize: defaultedPageSize,
+            rowCount: rows.length,
+            totalRowCount,
+            totalPageCount: pageCount,
+        });
+
         return {
             rows,
             columns,
@@ -3398,11 +3601,20 @@ export class AsyncQueryService extends ProjectService {
                 throw new Error('Results file name not found for query');
             }
 
-            return this.getProtectedResultsStream(
+            const stream = await this.getProtectedResultsStream(
                 account,
                 projectUuid,
                 queryHistory,
             );
+            logQueryResultsStreamed({
+                account,
+                organizationUuid: project.organizationUuid,
+                projectUuid,
+                queryUuid,
+                queryContext: queryHistory.context,
+                rowCount: queryHistory.totalRowCount,
+            });
+            return stream;
         }
 
         throw new Error('Invalid query status');
@@ -3502,6 +3714,8 @@ export class AsyncQueryService extends ProjectService {
     ) {
         const { account, ...payload } = args;
         assertIsAccountWithOrg(account);
+        if (payload.xlsxContent === XlsxExportContent.CHART_IMAGE)
+            refuseCapture(account.user.ability, 'export', 'ChartImageXlsx');
         const project = await this.projectModel.getSummary(payload.projectUuid);
         await this.assertAnalyticsProjectAccess(account, project);
         this.assertAnalyticsDownloadSupported(project, payload.type);
@@ -3548,8 +3762,18 @@ export class AsyncQueryService extends ProjectService {
             ? account.authentication.source
             : undefined;
 
+        const personalAccessToken =
+            account.authentication.type === 'pat'
+                ? account.authentication.reference
+                : undefined;
+        if (account.authentication.type === 'pat' && !personalAccessToken)
+            throw new ForbiddenError(
+                'Unable to verify the token for this download',
+            );
+
         return this.schedulerClient.downloadAsyncQueryResults({
             ...payload,
+            personalAccessToken,
             organizationUuid,
             userUuid,
             encodedJwt,
@@ -3596,6 +3820,11 @@ export class AsyncQueryService extends ProjectService {
     // Subtotal rows are regrouped in memory, so larger exports go without them
     private static readonly SUBTOTALS_EXPORT_MAX_ROWS = 100_000;
 
+    // Each level runs its own warehouse query and in-memory regroup
+    private static readonly SUBTOTALS_EXPORT_MAX_LEVELS = 50;
+
+    private static readonly SUBTOTALS_EXPORT_CONCURRENCY = 4;
+
     /**
      * Subtotals for an unpivoted table export: one `calculate-total` query per
      * group level, like the table chart runs. A level whose query fails is
@@ -3630,6 +3859,17 @@ export class AsyncQueryService extends ProjectService {
             return [];
         }
         if (
+            dimensionGroups.length >
+            AsyncQueryService.SUBTOTALS_EXPORT_MAX_LEVELS
+        ) {
+            this.logger.warn('Too many subtotal levels to export', {
+                projectUuid,
+                sourceQueryUuid,
+                levelCount: dimensionGroups.length,
+            });
+            return [];
+        }
+        if (
             (queryHistory.totalRowCount ?? 0) >
             AsyncQueryService.SUBTOTALS_EXPORT_MAX_ROWS
         ) {
@@ -3641,8 +3881,10 @@ export class AsyncQueryService extends ProjectService {
             return [];
         }
 
-        const levels = await Promise.all(
-            dimensionGroups.map(async (dimensions) => {
+        const levels = await runWithConcurrency(
+            dimensionGroups,
+            AsyncQueryService.SUBTOTALS_EXPORT_CONCURRENCY,
+            async (dimensions) => {
                 try {
                     const { rows } =
                         await this.executeCalculateTotalAndGetResults({
@@ -3662,7 +3904,7 @@ export class AsyncQueryService extends ProjectService {
                     });
                     return undefined;
                 }
-            }),
+            },
         );
         return levels.filter((level) => level !== undefined);
     }
@@ -3820,6 +4062,27 @@ export class AsyncQueryService extends ProjectService {
     }
 
     private async downloadAsyncQueryResults(
+        args: DownloadAsyncQueryResultsArgs,
+        dashboardExportUuid?: string,
+    ): Promise<DownloadAsyncQueryResultsInternal> {
+        const { account, projectUuid } = args;
+        assertIsAccountWithOrg(account);
+        return withStorageAudit(
+            getStorageAuditContext() ?? {
+                organizationUuid: account.organization.organizationUuid,
+                projectUuid,
+                userUuid: isJwtUser(account) ? null : account.user.userUuid,
+                purpose: 'persistent_download',
+            },
+            () =>
+                this.downloadAsyncQueryResultsWithStorage(
+                    args,
+                    dashboardExportUuid,
+                ),
+        );
+    }
+
+    private async downloadAsyncQueryResultsWithStorage(
         {
             account,
             projectUuid,
@@ -3955,6 +4218,22 @@ export class AsyncQueryService extends ProjectService {
                 error: getErrorMessage(error),
             });
         }
+        const exported = <T extends DownloadAsyncQueryResultsInternal>(
+            result: T,
+        ): T => {
+            logQueryResultsExported({
+                account,
+                organizationUuid,
+                projectUuid,
+                queryUuid,
+                queryContext: queryHistory.context,
+                fileType: type ?? DownloadFileType.JSONL,
+                values: onlyRaw ? 'raw' : 'formatted',
+                totalRowCount: queryHistory.totalRowCount,
+                truncated: 'truncated' in result ? result.truncated : false,
+            });
+            return result;
+        };
 
         // TODO: We should use the columns data instead of fields. We need to: add format expression to columns type and refactor csv service, etc to use columns instead of fields
         // Note: Generate fields for SQL queries. As a workaround, we check the explore name to identify SQL queries and generate fields from columns.
@@ -4068,33 +4347,37 @@ export class AsyncQueryService extends ProjectService {
                     pivotDetails &&
                     queryHistory.metricQuery
                 ) {
-                    return this.pivotTableService.downloadAsyncPivotTableCsv({
-                        resultsFileName,
-                        fields,
-                        metricQuery: queryHistory.metricQuery,
-                        projectUuid,
-                        storageClient: resultsStorageClient,
-                        pivotDetails,
-                        warehouseRowTotals,
-                        warehouseColumnTotals,
-                        warehouseGrandTotals,
-                        options: {
-                            onlyRaw,
-                            showTableNames,
-                            customLabels,
-                            columnOrder: validColumnOrder,
-                            hiddenFields,
-                            pivotConfig: downloadPivotConfig,
-                            attachmentDownloadName,
-                        },
-                        organizationUuid,
-                        createdByUserUuid: isJwtUser(account)
-                            ? null
-                            : account.user.userUuid,
-                        accessMode,
-                        expirationSecondsOverride,
-                        timezone: displayTimezone ?? undefined,
-                    });
+                    return exported(
+                        await this.pivotTableService.downloadAsyncPivotTableCsv(
+                            {
+                                resultsFileName,
+                                fields,
+                                metricQuery: queryHistory.metricQuery,
+                                projectUuid,
+                                storageClient: resultsStorageClient,
+                                pivotDetails,
+                                warehouseRowTotals,
+                                warehouseColumnTotals,
+                                warehouseGrandTotals,
+                                options: {
+                                    onlyRaw,
+                                    showTableNames,
+                                    customLabels,
+                                    columnOrder: validColumnOrder,
+                                    hiddenFields,
+                                    pivotConfig: downloadPivotConfig,
+                                    attachmentDownloadName,
+                                },
+                                organizationUuid,
+                                createdByUserUuid: isJwtUser(account)
+                                    ? null
+                                    : account.user.userUuid,
+                                accessMode,
+                                expirationSecondsOverride,
+                                timezone: displayTimezone ?? undefined,
+                            },
+                        ),
+                    );
                 }
                 const csv = await this.downloadAsyncQueryResultsAsFormattedFile(
                     resultsFileName,
@@ -4128,7 +4411,7 @@ export class AsyncQueryService extends ProjectService {
                     },
                     displayTimezone ?? undefined,
                 );
-                return withCellLimitTruncation(csv);
+                return exported(await withCellLimitTruncation(csv));
             }
             case DownloadFileType.XLSX: {
                 if (xlsxContent === XlsxExportContent.CHART_IMAGE) {
@@ -4154,11 +4437,11 @@ export class AsyncQueryService extends ProjectService {
                                 source: 'async_query',
                             },
                         );
-                    return {
+                    return exported({
                         fileUrl: chartImagePersistentUrl,
                         s3FileUrl: chartImageXlsx.fileUrl,
                         truncated: false,
-                    };
+                    });
                 }
 
                 // Check if this is a pivot table download
@@ -4258,18 +4541,55 @@ export class AsyncQueryService extends ProjectService {
                 const { truncated } = isPivotXlsx
                     ? xlsxResult
                     : await withCellLimitTruncation(xlsxResult);
-                return {
+                return exported({
                     fileUrl: xlsxPersistentUrl,
                     s3FileUrl: xlsxResult.fileUrl,
                     truncated,
-                };
+                });
             }
             case undefined:
-            case DownloadFileType.JSONL:
-                return this.downloadAsyncQueryResultsAsJson(
+            case DownloadFileType.JSONL: {
+                const { s3Key } = await transformAndExportResults(
                     resultsFileName,
-                    queryHistory.context,
+                    generateGenericFileId({
+                        fileName: resultsFileName,
+                        fileExtension: DownloadFileType.JSONL,
+                        truncated: false,
+                        time: moment(),
+                    }),
+                    async (readStream, writeStream) => {
+                        await pipeStreams(readStream, writeStream);
+                        return { truncated: false };
+                    },
+                    {
+                        resultsStorageClient,
+                        exportsStorageClient: this.exportsStorageClient,
+                    },
+                    {
+                        fileType: DownloadFileType.JSONL,
+                        attachmentDownloadName: attachmentDownloadName
+                            ? `${attachmentDownloadName}.jsonl`
+                            : undefined,
+                    },
                 );
+                return exported({
+                    fileUrl:
+                        await this.persistentDownloadFileService.createPersistentUrl(
+                            {
+                                s3Key,
+                                fileType: DownloadFileType.JSONL,
+                                organizationUuid,
+                                projectUuid,
+                                createdByUserUuid: isJwtUser(account)
+                                    ? null
+                                    : account.user.userUuid,
+                                accessMode,
+                                expirationSeconds: expirationSecondsOverride,
+                                source: 'async_query',
+                            },
+                        ),
+                });
+            }
             case DownloadFileType.S3_JSONL:
                 throw new Error('S3_JSONL download not supported yet');
             case DownloadFileType.IMAGE:
@@ -4429,21 +4749,8 @@ export class AsyncQueryService extends ProjectService {
         return result;
     }
 
-    private async downloadAsyncQueryResultsAsJson(
-        resultsFileName: string,
-        queryContext?: QueryExecutionContext | null,
-    ): Promise<ApiDownloadAsyncQueryResults> {
-        return {
-            fileUrl:
-                await this.getResultsStorageClientForContext(
-                    queryContext,
-                ).getFileUrl(resultsFileName),
-        };
-    }
-
     /**
      * Runs the query and transforms the rows if pivoting is enabled
-     * Code pivot transformation taken from ProjectService.pivotQueryWorkerTask
      */
     static async runQueryAndTransformRows({
         warehouseClient,
@@ -5096,7 +5403,7 @@ export class AsyncQueryService extends ProjectService {
                     queryTags,
                     queryCreatedAt,
                     queryUsage,
-                    errorMessage: `Pre-aggregate execution failed, and execution fallback is disabled for this project ('pre_aggregate_execution_fallback' under 'defaults' in lightdash.config.yml).\nCause: ${getErrorMessage(
+                    errorMessage: `Pre-aggregate execution failed, and execution fallback is disabled for this project ('pre_aggregate_execution_fallback' under 'defaults' in lightdash.config.yml).\nCause: ${sanitizeDuckdbError(
                         personaliseSharedSignInError(preAggregateError, null),
                     )}`,
                     executionSource:
@@ -5188,6 +5495,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseConnectionUuid,
                 connectionRoute,
                 connectionWarehouseType,
+                resultEntitlementFingerprint,
             });
         }
     }
@@ -5217,6 +5525,7 @@ export class AsyncQueryService extends ProjectService {
         semanticUsage?: QueryUsageMetadata['semanticUsage'],
         querySurface?: QuerySurface,
         trustedResultParameters: TrustedQueryResultParameters = {},
+        authority?: QueryRunAuthority,
     ) {
         const context = getQueryRequestContext();
         let actorType = 'anonymous';
@@ -5257,8 +5566,14 @@ export class AsyncQueryService extends ProjectService {
                 ? { chartKind: 'composer_chart' as const }
                 : {}),
         };
+        const embedViewerAccountId = authority
+            ? getEmbedViewerAccountId(authority)
+            : undefined;
         const enriched = {
             ...history,
+            ...(embedViewerAccountId
+                ? { createdByAccount: embedViewerAccountId }
+                : {}),
             requestParameters: {
                 ...getQueryResultRequestParameters(
                     history.requestParameters,
@@ -5549,14 +5864,9 @@ export class AsyncQueryService extends ProjectService {
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
     ): Promise<boolean> {
-        let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
             queryUuid,
             workerLabel,
-            undefined,
-            () => {
-                connectionClaimed = true;
-            },
         );
 
         if (!canRun) {
@@ -5564,24 +5874,17 @@ export class AsyncQueryService extends ProjectService {
         }
 
         let args: RunAsyncPreAggregateQueryArgs;
-        if (connectionClaimed) {
-            try {
-                args = await this.buildPreAggregateQueryArgs(
-                    queryUuid,
-                    queryTagsOverride,
-                );
-            } catch (error) {
-                await this.queryHistoryModel.updateClaimedQueryToError(
-                    queryUuid,
-                    getErrorMessage(error),
-                );
-                throw error;
-            }
-        } else {
+        try {
             args = await this.buildPreAggregateQueryArgs(
                 queryUuid,
                 queryTagsOverride,
             );
+        } catch (error) {
+            await this.queryHistoryModel.updateClaimedQueryToError(
+                queryUuid,
+                getErrorMessage(error),
+            );
+            throw error;
         }
         await this.runAsyncPreAggregateQuery(args);
         return true;
@@ -6419,6 +6722,7 @@ export class AsyncQueryService extends ProjectService {
                     warehouseClientOverride.client.credentials.type;
                 await executeWithWarehouseClient(
                     warehouseClientOverride.client,
+                    () => this.isQueryCancelled(queryUuid),
                 );
             } else {
                 const attempt = await withWarehouseAttempt(
@@ -6436,13 +6740,13 @@ export class AsyncQueryService extends ProjectService {
                 await this.queryHistoryModel.updateStatusToError(
                     queryUuid,
                     projectUuid,
-                    getErrorMessage(personaliseSharedSignInError(e, null)),
+                    sanitizeDuckdbError(personaliseSharedSignInError(e, null)),
                     queryHistoryAccount,
                 );
                 throw e;
             }
             this.logger.error(
-                `Query ${queryUuid} execution error: ${getErrorMessage(e)}`,
+                `Query ${queryUuid} execution error: ${sanitizeDuckdbError(e)}`,
                 {
                     queryUuid,
                     projectUuid,
@@ -6500,17 +6804,16 @@ export class AsyncQueryService extends ProjectService {
                 queryTags,
                 queryCreatedAt,
                 queryUsage,
-                errorMessage:
+                errorMessage: sanitizeDuckdbError(
                     inheritedFromProjectUuid !== null &&
-                    !(e instanceof AiAccessRefusedError) &&
-                    isAiServiceAccountPermissionError(
-                        warehouseCredentialsType ?? null,
-                        e,
-                    )
+                        !(e instanceof AiAccessRefusedError) &&
+                        isAiServiceAccountPermissionError(
+                            warehouseCredentialsType ?? null,
+                            e,
+                        )
                         ? `This preview uses the parent's shared agent account, which can't read this preview's data. Ask an admin to grant it access. ${getErrorMessage(e)}`
-                        : getErrorMessage(
-                              personaliseSharedSignInError(e, null),
-                          ),
+                        : personaliseSharedSignInError(e, null),
+                ),
                 executionSource,
                 warehouseType: warehouseCredentialsType ?? null,
                 warehouseConnectionUuid,
@@ -6651,6 +6954,28 @@ export class AsyncQueryService extends ProjectService {
             throw new NotFoundError(
                 `Pre-aggregate query not found in query_history for ${queryUuid}`,
             );
+        }
+
+        // The explore may have changed since queueing, so don't serve a pre-aggregate it no longer supports
+        if (query.projectUuid && query.metricQuery.exploreName) {
+            const explore = await this.projectModel
+                .getExploreFromCache(
+                    query.projectUuid,
+                    query.metricQuery.exploreName,
+                )
+                .catch((error) => {
+                    if (error instanceof NotFoundError) return undefined;
+                    throw error;
+                });
+            if (
+                !explore ||
+                isExploreError(explore) ||
+                exploreUsesUserAttributesInTableSql(explore)
+            ) {
+                throw new NotFoundError(
+                    "This query used a pre-aggregate that's no longer available for this model. Run the query again.",
+                );
+            }
         }
 
         const actor = AsyncQueryService.getQueryHistoryActor(query);
@@ -7353,25 +7678,32 @@ export class AsyncQueryService extends ProjectService {
                         | ResultEntitlementScope
                         | null
                         | undefined;
+                    const resolveSnapshotScope = (snapshot: Explore) =>
+                        resolveResultEntitlementScope({
+                            exploreName: explore.name,
+                            initialExplores: [snapshot],
+                            executionExplores: [explore],
+                            getExplore: (name) =>
+                                this.projectModel.getExploreFromCache(
+                                    projectUuid,
+                                    name,
+                                ),
+                            getProjectParameterDefinitions: async () =>
+                                queryComposer.getAvailableParameterDefinitions() ??
+                                {},
+                            parameterValues: resultEffectiveParameters ?? {},
+                        });
                     if (identityEnabled && semanticResult) {
                         executionScope = executionSnapshot
-                            ? await resolveResultEntitlementScope({
-                                  exploreName: explore.name,
-                                  initialExplores: [executionSnapshot],
-                                  executionExplores: [explore],
-                                  getExplore: (name) =>
-                                      this.projectModel.getExploreFromCache(
-                                          projectUuid,
-                                          name,
-                                      ),
-                                  getProjectParameterDefinitions: async () =>
-                                      queryComposer.getAvailableParameterDefinitions() ??
-                                      {},
-                                  parameterValues:
-                                      resultEffectiveParameters ?? {},
-                              })
+                            ? await resolveSnapshotScope(executionSnapshot)
                             : null;
                     }
+                    // With identity off the scope only feeds the fingerprint;
+                    // without a snapshot the fingerprint resolves its own
+                    const fingerprintScope =
+                        !identityEnabled && semanticResult && executionSnapshot
+                            ? await resolveSnapshotScope(executionSnapshot)
+                            : executionScope;
                     const executionExplore =
                         executionScope === undefined
                             ? undefined
@@ -7393,34 +7725,27 @@ export class AsyncQueryService extends ProjectService {
                                   ...requestParameters,
                                   parameters: resultEffectiveParameters,
                               };
-                    const entitlementFingerprint = identityEnabled
-                        ? await (async () => {
-                              const controls =
-                                  queryComposer.getUserAccessControls() ??
-                                  (await this.getUserAttributes({ account }));
-                              return this.getCurrentResultEntitlementFingerprint(
-                                  {
-                                      projectUuid,
-                                      parameters:
-                                          getQueryResultRequestParameters(
-                                              executionRequestParameters,
-                                              {
-                                                  resultEffectiveParameters,
-                                                  resultSource:
-                                                      args.resultSource,
-                                                  composerChartSource:
-                                                      args.composerChartSource,
-                                              },
-                                          ),
-                                      controls,
-                                      executionScope,
-                                      explore: queryComposer.getExplore(),
-                                      metricQuery:
-                                          queryComposer.getMetricQuery(),
-                                  },
-                              );
-                          })()
-                        : null;
+                    // Stamped with identity off too, so a later reuse of the
+                    // result can be compared with the reader's current access
+                    const entitlementFingerprint =
+                        await this.getCurrentResultEntitlementFingerprint({
+                            projectUuid,
+                            parameters: getQueryResultRequestParameters(
+                                executionRequestParameters,
+                                {
+                                    resultEffectiveParameters,
+                                    resultSource: args.resultSource,
+                                    composerChartSource:
+                                        args.composerChartSource,
+                                },
+                            ),
+                            controls:
+                                queryComposer.getUserAccessControls() ??
+                                (await this.getUserAttributes({ account })),
+                            executionScope: fingerprintScope,
+                            explore: queryComposer.getExplore(),
+                            metricQuery: queryComposer.getMetricQuery(),
+                        });
                     let requesterProducer: QueryResultProducer | null = null;
                     if (identityEnabled) {
                         const claim =
@@ -7592,6 +7917,7 @@ export class AsyncQueryService extends ProjectService {
                                         ? resultsCache.queryUuid
                                         : undefined,
                             },
+                            args.authority ?? REQUEST_AUTHORITY,
                         );
                     const historyCreateMs = Date.now() - historyCreateStart;
                     const connectionAnalytics =
@@ -7811,7 +8137,7 @@ export class AsyncQueryService extends ProjectService {
 
                     const resolveStart = Date.now();
                     const executionPlan = externalSourceReference
-                        ? AsyncQueryService.resolveExternalSourceExecutionPlan(
+                        ? await AsyncQueryService.resolveExternalSourceExecutionPlan(
                               query,
                               externalSourceReference,
                           )
@@ -7998,7 +8324,7 @@ export class AsyncQueryService extends ProjectService {
                                 case 'external_source':
                                     return this.runExternalSourceQuery(
                                         warehouseArgs,
-                                        executionPlan.objectScope,
+                                        executionPlan,
                                     );
                                 case 'materialization':
                                 case 'warehouse':
@@ -8016,7 +8342,7 @@ export class AsyncQueryService extends ProjectService {
 
                         void runQueryPromise.catch((e) => {
                             this.logger.error(
-                                `Async query ${queryHistoryUuid} failed: ${getErrorMessage(e)}`,
+                                `Async query ${queryHistoryUuid} failed: ${sanitizeDuckdbError(e)}`,
                             );
                         });
                     };
@@ -8827,6 +9153,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseConnectionUuid,
                 connectionRoute,
                 routingTarget: routingDecision.target,
+                authority,
                 composerChartSource: getComposerChartSource(authority),
                 identityEnabled,
                 ...(liveSql ? { liveSql } : {}),
@@ -9188,12 +9515,22 @@ export class AsyncQueryService extends ProjectService {
                 `Dashboard ${dashboardUuid} is not embedded`,
             );
         }
+        const canSearchFilterValues = canSearchEmbedDashboardFilterValues(
+            account,
+            this.createAuditedAbility(account),
+            projectUuid,
+        );
+        const filterInteractivityError = new ForbiddenError(
+            'Filter interactivity is not enabled for this embedded dashboard',
+        );
 
         const dashboard = await this.dashboardModel.getByIdOrSlug(
             dashboardUuid,
             { projectUuid },
         );
         if (savedChartUuid) {
+            // Chart custom dimensions are only searched by dashboard filters
+            if (!canSearchFilterValues) throw filterInteractivityError;
             // A chart custom dimension is scoped by its chart being on the dashboard
             await this.permissionsService.checkEmbedPermissions(
                 account,
@@ -9234,6 +9571,25 @@ export class AsyncQueryService extends ProjectService {
             throw new ForbiddenError(
                 `Field ${fieldId} is not available on this dashboard`,
             );
+        }
+        if (!canSearchFilterValues) {
+            // Parameter controls still load options from their dimension
+            const projectParameters =
+                await this.projectParametersModel.find(projectUuid);
+            const isParameterOptionsField = explores.some(
+                (explore) =>
+                    !isExploreError(explore) &&
+                    isEmbedParameterOptionsField(
+                        account,
+                        getAvailableParameterDefinitions(
+                            projectParameters,
+                            explore,
+                        ),
+                        table,
+                        fieldId,
+                    ),
+            );
+            if (!isParameterOptionsField) throw filterInteractivityError;
         }
 
         return {
@@ -10974,13 +11330,13 @@ export class AsyncQueryService extends ProjectService {
         tileUuid,
         chartUuid,
         dashboardUuid,
-        dashboardFilters,
+        dashboardFilters: requestedDashboardFilters,
         dashboardSorts,
         dateZoom: requestedDateZoom,
         context,
         querySurface,
         invalidateCache,
-        limit,
+        limit: requestedLimit,
         parameters: requestedParameters,
         excludedParameterKeys: requestedExcludedParameterKeys,
         pivotResults,
@@ -11028,14 +11384,10 @@ export class AsyncQueryService extends ProjectService {
             ),
         ]);
 
-        // A live source whose integration refuses date zoom keeps its
-        // saved grain, so one zoom never fails its tiles. Direct metric
-        // queries still refuse the zoom.
-        const dateZoom = isDateZoomRefusedOnExplore(explore)
-            ? undefined
-            : requestedDateZoom;
-
         let effectiveDashboardUuid: string | undefined = dashboardUuid;
+        let dashboardFilters = requestedDashboardFilters;
+        let tileDateZoom = requestedDateZoom;
+        let limit = requestedLimit;
 
         if (isJwtUser(account)) {
             const jwtDashboardContext = await this.getJwtDashboardQueryContext(
@@ -11044,16 +11396,18 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
             );
             effectiveDashboardUuid = jwtDashboardContext.dashboardUuid;
-            // Tile-scoped controls only hold if the tile shows this chart
+            // Tile-scoped filters and controls only hold if the tile shows this chart
             if (effectiveDashboardUuid) {
-                const { tiles } =
+                const dashboard =
                     preloadedDashboard?.uuid === effectiveDashboardUuid
                         ? preloadedDashboard
                         : await this.dashboardModel.getByIdOrSlug(
                               effectiveDashboardUuid,
                               { projectUuid },
                           );
-                const tile = tiles.find(({ uuid }) => uuid === tileUuid);
+                const tile = dashboard.tiles.find(
+                    ({ uuid }) => uuid === tileUuid,
+                );
                 if (
                     !tile ||
                     !isDashboardChartTileType(tile) ||
@@ -11062,6 +11416,49 @@ export class AsyncQueryService extends ProjectService {
                     throw new ForbiddenError(
                         'This dashboard tile does not show the requested chart',
                     );
+                }
+                // Every embed token runs a saved tile under its stored dashboard filters
+                const { filters, droppedCount, tileTabUuid } =
+                    getEffectiveEmbedDashboardFilters(
+                        dashboard,
+                        tileUuid,
+                        account.access.filtering,
+                        requestedDashboardFilters,
+                    );
+                if (droppedCount > 0) {
+                    this.logger.debug(
+                        `Stripped ${droppedCount} embed filter override(s) targeting filters locked on tab ${tileTabUuid} or outside allowedFilters (dashboard ${dashboard.uuid})`,
+                    );
+                }
+                dashboardFilters = filters;
+
+                // Row limits and date zoom are viewer controls the token must allow
+                if (
+                    !this.canEmbedSetTileRowLimit(
+                        account,
+                        organizationUuid,
+                        projectUuid,
+                        dashboard.uuid,
+                    )
+                ) {
+                    limit = undefined;
+                }
+                if (
+                    this.createAuditedAbility(account).cannot(
+                        'view',
+                        subject('Dashboard', {
+                            organizationUuid,
+                            projectUuid,
+                            dateZoom: true,
+                        }),
+                    )
+                ) {
+                    tileDateZoom = getSavedTileDateZoom({
+                        dashboard,
+                        tileUuid,
+                        chartConfig: savedChart.chartConfig,
+                        explore,
+                    });
                 }
             }
         }
@@ -11072,6 +11469,13 @@ export class AsyncQueryService extends ProjectService {
             );
         }
         const resolvedDashboardUuid = effectiveDashboardUuid;
+
+        // A live source whose integration refuses date zoom keeps its
+        // saved grain, so one zoom never fails its tiles. Direct metric
+        // queries still refuse the zoom.
+        const dateZoom = isDateZoomRefusedOnExplore(explore)
+            ? undefined
+            : tileDateZoom;
 
         await this.checkDashboardChartQueryPermissions(
             account,
@@ -11660,11 +12064,22 @@ export class AsyncQueryService extends ProjectService {
             query_context: context,
         });
 
+        // An embed token cannot drop the row filters its source query ran with
+        const underlyingDataFilters = isJwtUser(account)
+            ? addFiltersToMetricQuery(
+                  {
+                      ...metricQuery,
+                      filters: { dimensions: metricQuery.filters?.dimensions },
+                  },
+                  filters,
+              ).filters
+            : filters;
+
         const underlyingDataMetricQuery: MetricQuery = {
             exploreName,
             dimensions: availableDimensions.map(getItemId),
             customDimensions: availableCustomDimensions,
-            filters,
+            filters: underlyingDataFilters,
             metrics: availableMetrics.map(getItemId),
             sorts: sorts ?? [],
             limit: 500,
@@ -11796,10 +12211,9 @@ export class AsyncQueryService extends ProjectService {
         }
 
         // Agent-run SQL is additionally constrained to the project's agent SQL
-        // scope. Both the AI agent and the MCP run_sql tool land here, so this
-        // is the one place a new agent SQL path cannot bypass. The human SQL
-        // Runner is deliberately not scoped.
-        if (isAgentScopedQueryContext(context)) {
+        // scope. AI, MCP, and OAuth query-source execution lands here, so this
+        // is the shared enforcement point. The human SQL Runner is not scoped.
+        if (isAgentScopedQueryContext(context, account.authentication.type)) {
             const sqlScope =
                 await this.projectModel.getAgentSqlScope(projectUuid);
             const violations = findSqlScopeViolations(sql, sqlScope);
@@ -12339,9 +12753,8 @@ export class AsyncQueryService extends ProjectService {
     /**
      * Validates and authorizes a compose query's references at submit time:
      * well-formed table names and query uuids, and each referenced query
-     * authorized with the exact checks used when fetching its results by
-     * uuid (the creator-scoped QueryHistoryModel.get lookup plus
-     * throwIfCannotReadQueryHistory). The referenced query does NOT need to
+     * authorized with the same current access and entitlement checks used
+     * when fetching its results by uuid. The referenced query does NOT need to
      * be finished — waiting for results happens in the background execution
      * phase (waitForQueryReferences).
      */
@@ -12382,7 +12795,7 @@ export class AsyncQueryService extends ProjectService {
             }
         }
         const project = await this.projectModel.getSummary(projectUuid);
-        const roots = await Promise.all(
+        const queries = await Promise.all(
             [...new Set(Object.values(references))].map(async (queryUuid) => {
                 const queryHistory = await this.getSubmissionQueryHistory(
                     account,
@@ -12395,25 +12808,9 @@ export class AsyncQueryService extends ProjectService {
                     project,
                     queryHistory,
                 );
-                return {
-                    queryHistory,
-                    agentProducedOnly: !isAiAccessQueryContext(
-                        queryHistory.context,
-                    ),
-                };
+                return queryHistory;
             }),
         );
-        if (
-            account.authentication.type === 'oauth' &&
-            account.authentication.agentConnectionGrant
-        ) {
-            await this.assertCanReadStoredResultsForQueries(
-                account,
-                projectUuid,
-                roots.map(({ queryHistory }) => queryHistory),
-                buildResultReader(account, context, querySurface ?? null),
-            );
-        }
         const connectionContext = connectionContextFromAccount(account, {
             organizationUuid: project.organizationUuid,
             queryContext: context,
@@ -12423,37 +12820,32 @@ export class AsyncQueryService extends ProjectService {
                     : connectionSurfaceFromQuerySurface(querySurface, context),
         });
         let agentIdentity: AgentIdentityClaim | null = null;
-        await this.aiAccessService.assertCanReadResultsForQueries(
+        await this.assertCanReadStoredResultsForQueries(
             account,
             projectUuid,
-            roots,
+            queries,
+            buildResultReader(account, context, querySurface ?? null),
+            null,
+            false,
+            false,
+            false,
+            false,
+            {},
             {
-                kind: 'query',
-                surface: querySurfaceFromConnectionSurface(
-                    connectionContext.actor.surface,
-                ),
-            },
-            () => {
-                agentIdentity = buildQueryAgentIdentity(
-                    account,
-                    context,
-                    querySurface ?? null,
-                );
-            },
-            context,
-            {
-                reader: buildResultReader(
-                    account,
-                    context,
-                    querySurface ?? null,
-                ),
-                authorizeNode: async (node) =>
-                    this.assertQueryHistoryReadAccess(
-                        account,
-                        projectUuid,
-                        project.organizationUuid,
-                        node,
+                evaluation: {
+                    kind: 'query',
+                    surface: querySurfaceFromConnectionSurface(
+                        connectionContext.actor.surface,
                     ),
+                },
+                queryContext: context,
+                onIdentityEnabled: () => {
+                    agentIdentity = buildQueryAgentIdentity(
+                        account,
+                        context,
+                        querySurface ?? null,
+                    );
+                },
             },
         );
         return agentIdentity;
@@ -12879,17 +13271,16 @@ export class AsyncQueryService extends ProjectService {
         // A python result is derived from the results it reads, so it is
         // stamped like a DuckDB result over references: the agent reader
         // check refuses a derived row that carries no producer
-        const resultEntitlementFingerprint = identityEnabled
-            ? getQueryResultEntitlementFingerprint({
-                  parameters: getQueryResultRequestParameters(
-                      requestParameters,
-                      {},
-                  ),
-                  controls: await this.getUserAttributes({ account }),
-                  explore: null,
-                  metricQuery,
-              })
-            : null;
+        const resultEntitlementFingerprint =
+            getQueryResultEntitlementFingerprint({
+                parameters: getQueryResultRequestParameters(
+                    requestParameters,
+                    {},
+                ),
+                controls: await this.getUserAttributes({ account }),
+                explore: null,
+                metricQuery,
+            });
         const reader = buildResultReader(
             account,
             context,
@@ -12938,6 +13329,7 @@ export class AsyncQueryService extends ProjectService {
                 resultEntitlementFingerprint,
                 composerChartSource: getComposerChartSource(authority),
             },
+            authority,
         );
         await this.queryHistoryModel.recordResultProducer(
             queryUuid,
@@ -13369,6 +13761,7 @@ export class AsyncQueryService extends ProjectService {
         querySurface,
         limit,
         parameters,
+        authority = REQUEST_AUTHORITY,
     }: ExecuteAsyncApiQueryArgs): Promise<{ queryUuid: string }> {
         assertIsAccountWithOrg(account);
         this.getLiveSourceResolver();
@@ -13407,6 +13800,7 @@ export class AsyncQueryService extends ProjectService {
             context,
             querySurface,
             invalidateCache: false,
+            authority,
             history: {
                 fields: null,
                 requestParameters,
@@ -13884,6 +14278,7 @@ export class AsyncQueryService extends ProjectService {
             }),
             context,
             querySurface,
+            authority: args.authority ?? REQUEST_AUTHORITY,
             invalidateCache:
                 requestParameters.invalidateCache ??
                 args.invalidateCache ??
@@ -13974,6 +14369,7 @@ export class AsyncQueryService extends ProjectService {
         querySurface,
         invalidateCache,
         history,
+        authority = REQUEST_AUTHORITY,
         notices = [],
         toResult,
         toError,
@@ -13988,6 +14384,7 @@ export class AsyncQueryService extends ProjectService {
         context: QueryExecutionContext;
         querySurface: QuerySurface | undefined;
         invalidateCache: boolean;
+        authority?: QueryRunAuthority;
         history: {
             fields: ItemsMap | null;
             requestParameters: ExecuteAsyncQueryRequestParams;
@@ -14013,18 +14410,17 @@ export class AsyncQueryService extends ProjectService {
         const identityEnabled = await this.isResultIdentityEnabled(account);
         // Same inputs as the result read check, which fingerprints a live
         // explore's results with the explore and its scope.
-        const resultEntitlementFingerprint = identityEnabled
-            ? await this.getCurrentResultEntitlementFingerprint({
-                  projectUuid,
-                  parameters: getQueryResultRequestParameters(
-                      history.requestParameters,
-                      {},
-                  ),
-                  controls: await this.getUserAttributes({ account }),
-                  explore: history.explore,
-                  metricQuery: history.metricQuery,
-              })
-            : null;
+        const resultEntitlementFingerprint =
+            await this.getCurrentResultEntitlementFingerprint({
+                projectUuid,
+                parameters: getQueryResultRequestParameters(
+                    history.requestParameters,
+                    {},
+                ),
+                controls: await this.getUserAttributes({ account }),
+                explore: history.explore,
+                metricQuery: history.metricQuery,
+            });
         const reader = buildResultReader(
             account,
             context,
@@ -14085,6 +14481,7 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             querySurface,
             { resultEntitlementFingerprint },
+            authority,
         );
         await this.queryHistoryModel.recordResultProducer(
             queryUuid,
@@ -14903,9 +15300,23 @@ export class AsyncQueryService extends ProjectService {
         // user SQL; the only file reads in the executed SQL are the reference
         // CTEs injected below after authorizing them.
         try {
-            DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
+            await DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
+            DuckdbWarehouseClient.validateSqlFunctions(sql);
         } catch (e) {
             throw new ParameterError(getErrorMessage(e));
+        }
+
+        const { maxLimit, defaultLimit } = this.lightdashConfig.query;
+        const effectiveLimit = limit ?? defaultLimit;
+        if (plan.columns.mode === 'discover') {
+            if (!Number.isInteger(effectiveLimit) || effectiveLimit < 1) {
+                throw new ParameterError('limit must be a positive integer');
+            }
+            if (effectiveLimit > maxLimit) {
+                throw new ParameterError(
+                    `limit must be at most ${maxLimit} rows`,
+                );
+            }
         }
 
         const normalizedReferences =
@@ -14950,7 +15361,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             context,
             sql,
-            limit,
+            limit: effectiveLimit,
             references,
             parameters,
             pivotConfiguration,
@@ -14961,24 +15372,24 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
         };
-        const resultEntitlementFingerprint = identityEnabled
-            ? getQueryResultEntitlementFingerprint({
-                  parameters: getQueryResultRequestParameters(
-                      resolved.requestParameters,
-                      {},
-                  ),
-                  controls: applyUserAccessControlOverrides(
-                      await this.getUserAttributes({ account }),
-                      accessControlOverrides,
-                  ),
-                  explore: null,
-                  metricQuery: resolved.metricQuery,
-              })
-            : null;
+        const resultEntitlementFingerprint =
+            getQueryResultEntitlementFingerprint({
+                parameters: getQueryResultRequestParameters(
+                    resolved.requestParameters,
+                    {},
+                ),
+                controls: applyUserAccessControlOverrides(
+                    await this.getUserAttributes({ account }),
+                    accessControlOverrides,
+                ),
+                explore: null,
+                metricQuery: resolved.metricQuery,
+            });
         // The statement that runs is the composed one, so it is checked too:
         // a plan's composer must not be able to reach a file the raw SQL could not
         try {
-            DuckdbWarehouseClient.validateUserSqlFileAccess(resolved.sql);
+            await DuckdbWarehouseClient.validateUserSqlFileAccess(resolved.sql);
+            DuckdbWarehouseClient.validateSqlFunctions(resolved.sql);
         } catch (e) {
             throw new ParameterError(getErrorMessage(e));
         }
@@ -15028,6 +15439,7 @@ export class AsyncQueryService extends ProjectService {
                 resultEntitlementFingerprint,
                 composerChartSource: getComposerChartSource(authority),
             },
+            authority,
         );
         await this.queryHistoryModel.recordResultProducer(
             queryUuid,
@@ -15101,9 +15513,7 @@ export class AsyncQueryService extends ProjectService {
             queryTags,
         ).catch((e) => {
             this.logger.error(
-                `Async DuckDB source query ${queryUuid} failed: ${getErrorMessage(
-                    e,
-                )}`,
+                `Async DuckDB source query ${queryUuid} failed: ${sanitizeDuckdbError(e)}`,
             );
         });
     }
@@ -15219,12 +15629,12 @@ export class AsyncQueryService extends ProjectService {
             if (connectionClaimed)
                 await this.queryHistoryModel.updateClaimedQueryToError(
                     queryUuid,
-                    getErrorMessage(e),
+                    sanitizeDuckdbError(e),
                 );
             else
                 await this.markClaimedQueryAsErrored(
                     queryUuid,
-                    getErrorMessage(personaliseSharedSignInError(e, null)),
+                    sanitizeDuckdbError(personaliseSharedSignInError(e, null)),
                 );
             throw e;
         }
@@ -15587,6 +15997,7 @@ export class AsyncQueryService extends ProjectService {
         limit,
         tables,
         parameters,
+        authority = REQUEST_AUTHORITY,
     }: ExecuteAsyncExternalSqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
         assertIsAccountWithOrg(account);
 
@@ -15620,7 +16031,7 @@ export class AsyncQueryService extends ProjectService {
         }
 
         try {
-            DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
+            await DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
         } catch (e) {
             throw new ParameterError(getErrorMessage(e));
         }
@@ -15652,9 +16063,10 @@ export class AsyncQueryService extends ProjectService {
                     table.external_source_created_by_user_uuid !==
                         account.user.id
                 ) {
-                    throw new ForbiddenError(
-                        'This attachment belongs to another user',
-                    );
+                    throw new AttachmentNotOwnedError();
+                }
+                if (!isExternalSourceReady(table.external_source_status)) {
+                    throw new ParameterError(EXTERNAL_SOURCE_NOT_READY_MESSAGE);
                 }
                 if (!table.locator || !table.columns) {
                     throw new ParameterError(
@@ -15750,17 +16162,16 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
         };
 
-        const resultEntitlementFingerprint = identityEnabled
-            ? getQueryResultEntitlementFingerprint({
-                  parameters: getQueryResultRequestParameters(
-                      requestParameters,
-                      {},
-                  ),
-                  controls: await this.getUserAttributes({ account }),
-                  explore: null,
-                  metricQuery: placeholderComposer.getMetricQuery(),
-              })
-            : null;
+        const resultEntitlementFingerprint =
+            getQueryResultEntitlementFingerprint({
+                parameters: getQueryResultRequestParameters(
+                    requestParameters,
+                    {},
+                ),
+                controls: await this.getUserAttributes({ account }),
+                explore: null,
+                metricQuery: placeholderComposer.getMetricQuery(),
+            });
 
         const queryCreatedAt = new Date();
         const { queryUuid, queryUsage } = await this.createQueryHistory(
@@ -15787,6 +16198,7 @@ export class AsyncQueryService extends ProjectService {
                     ({ tableUuid }) => tableUuid,
                 ),
             },
+            authority,
         );
         const reader = buildResultReader(
             account,
@@ -15848,7 +16260,10 @@ export class AsyncQueryService extends ProjectService {
                 },
                 // Only persist the user SQL; resolved SQL contains private URIs.
                 storedCompiledSql: sql,
-                engine: { kind: 'client', warehouseClient },
+                engine: {
+                    kind: 'externalSources',
+                    files: resolvedTables,
+                },
                 queryTags,
                 queryCreatedAt,
                 queryUsage,
@@ -15858,9 +16273,7 @@ export class AsyncQueryService extends ProjectService {
             null,
         ).catch((e) => {
             this.logger.error(
-                `Async external SQL query ${queryUuid} failed: ${getErrorMessage(
-                    e,
-                )}`,
+                `Async external SQL query ${queryUuid} failed: ${sanitizeDuckdbError(e)}`,
             );
         });
 
@@ -16010,10 +16423,13 @@ export class AsyncQueryService extends ProjectService {
                     bound.aiSignInCredentialUuid,
                 );
             }
-            const warehouseClient = this.resolveDuckdbQueryEngine(
-                engine,
-                bound,
-            );
+            localResults =
+                engine.kind === 'externalSources'
+                    ? await this.stageExternalSourceFiles(engine.files)
+                    : null;
+            const warehouseClient =
+                localResults?.warehouseClient ??
+                this.resolveDuckdbQueryEngine(engine, bound);
             const identityEnabled =
                 resolvedIdentityEnabled ??
                 (
@@ -16130,7 +16546,7 @@ export class AsyncQueryService extends ProjectService {
                     outcome,
                 );
             }
-            localResults =
+            localResults ??=
                 fastReferences && engine.kind === 'scopedToReferencedResults'
                     ? await this.downloadReferencedResults(bound.resultFiles)
                     : null;
@@ -16158,6 +16574,8 @@ export class AsyncQueryService extends ProjectService {
                         columns,
                         warehouseClient: queryClient,
                         queryTags,
+                        isQueuedQueryCancelled: () =>
+                            this.isQueryCancelled(queryUuid),
                     }),
             );
 
@@ -16219,6 +16637,9 @@ export class AsyncQueryService extends ProjectService {
                     ),
             });
         } catch (e) {
+            if (e instanceof AnalyticsQueryCancelledError) {
+                return;
+            }
             // A refusal is the feature working, and whoever reports the
             // outcome must tell it from a failure by reading the row alone,
             // so the refusal lands with the error status in one write
@@ -16227,7 +16648,7 @@ export class AsyncQueryService extends ProjectService {
                     queryUuid,
                     projectUuid,
                     e.refusal,
-                    getErrorMessage(e),
+                    sanitizeDuckdbError(e),
                     account,
                 );
                 return;
@@ -16242,7 +16663,7 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 {
                     status: QueryHistoryStatus.ERROR,
-                    error: getErrorMessage(
+                    error: sanitizeDuckdbError(
                         personaliseSharedSignInError(e, null),
                     ),
                     errored_at: new Date(),
@@ -16459,6 +16880,10 @@ export class AsyncQueryService extends ProjectService {
         switch (engine.kind) {
             case 'client':
                 return engine.warehouseClient;
+            case 'externalSources':
+                throw new UnexpectedServerError(
+                    'External source files must be staged before execution',
+                );
             case 'scopedToReferencedResults':
                 return this.composeEngineClient.createExecutionWarehouseClient({
                     storage: 'results',
@@ -16719,12 +17144,14 @@ export class AsyncQueryService extends ProjectService {
         columns,
         warehouseClient,
         queryTags,
+        isQueuedQueryCancelled,
     }: {
         sql: string;
         referenceCtes: string[];
         columns: DuckdbQueryColumns;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
+        isQueuedQueryCancelled?: () => Promise<boolean>;
     }): Promise<DuckdbQueryExecution> {
         switch (columns.mode) {
             case 'supplied':
@@ -16744,6 +17171,7 @@ export class AsyncQueryService extends ProjectService {
                     pivotConfiguration: columns.pivotConfiguration,
                     warehouseClient,
                     queryTags,
+                    isQueuedQueryCancelled,
                 });
             default:
                 return assertUnreachable(
@@ -16760,12 +17188,14 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         warehouseClient,
         queryTags,
+        isQueuedQueryCancelled,
     }: {
         sql: string;
         referenceCtes: string[];
         parameters: ParametersValuesMap;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
+        isQueuedQueryCancelled?: () => Promise<boolean>;
     }): Promise<SqlQueryColumn[]> {
         const { replacedSql: sqlWithParameters, missingReferences } =
             safeReplaceParametersWithSqlBuilder(
@@ -16805,6 +17235,9 @@ export class AsyncQueryService extends ProjectService {
                 },
                 {
                     tags: queryTags,
+                    ...(isQueuedQueryCancelled && {
+                        isQueuedQueryCancelled,
+                    }),
                     onPhaseTiming: (phase, durationMs) => {
                         phaseTimings[phase] =
                             (phaseTimings[phase] ?? 0) + durationMs;
@@ -16814,7 +17247,12 @@ export class AsyncQueryService extends ProjectService {
             setPhaseTimingAttributes(trace.getActiveSpan(), phaseTimings);
         } catch (e) {
             // The DuckDB client throws raw errors (validation + engine)
-            if (e instanceof LightdashError) throw e;
+            if (
+                e instanceof LightdashError ||
+                e instanceof AnalyticsQueryCancelledError
+            ) {
+                throw e;
+            }
             const error = new WarehouseQueryError(getErrorMessage(e));
             error.cause = e;
             throw error;
@@ -16832,6 +17270,7 @@ export class AsyncQueryService extends ProjectService {
         pivotConfiguration,
         warehouseClient,
         queryTags,
+        isQueuedQueryCancelled,
     }: {
         sql: string;
         referenceCtes: string[];
@@ -16840,6 +17279,7 @@ export class AsyncQueryService extends ProjectService {
         pivotConfiguration: PivotConfiguration | undefined;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
+        isQueuedQueryCancelled?: () => Promise<boolean>;
     }): Promise<DuckdbQueryExecution> {
         const columns = await this.probeDuckdbQueryColumns({
             sql,
@@ -16847,6 +17287,7 @@ export class AsyncQueryService extends ProjectService {
             parameters,
             warehouseClient,
             queryTags,
+            isQueuedQueryCancelled,
         });
         if (pivotConfiguration) {
             assertPivotColumnsExist(
@@ -17159,7 +17600,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
         };
         const joinNodeId = COMPOSE_MERGE_JOIN_NODE_ID;
-        const { joinNode, plan } = this.buildMergeJoin({
+        const { joinNode, plan } = await this.buildMergeJoin({
             nodeId: joinNodeId,
             mergeQuery,
             compiledMerge,
@@ -17333,7 +17774,7 @@ export class AsyncQueryService extends ProjectService {
         userAttributeOverrides: UserAttributeValueMap;
         intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
     }): Promise<{ queryUuid: string }> {
-        const { joinNode, references, plan } = this.buildMergeJoin({
+        const { joinNode, references, plan } = await this.buildMergeJoin({
             nodeId: COMPOSE_MERGE_JOIN_NODE_ID,
             mergeQuery,
             compiledMerge,
@@ -17365,7 +17806,7 @@ export class AsyncQueryService extends ProjectService {
     }
 
     /** A compiled merge's join as a duckdb node and its supplied-columns plan; the caller submits the legs. */
-    private buildMergeJoin({
+    private async buildMergeJoin({
         nodeId,
         mergeQuery,
         compiledMerge,
@@ -17384,11 +17825,11 @@ export class AsyncQueryService extends ProjectService {
         legsRunAtOwnLimit: boolean;
         requestParameters: ExecuteAsyncQueryRequestParams;
         pivotConfiguration: PivotConfiguration | undefined;
-    }): {
+    }): Promise<{
         joinNode: DuckdbSourceQuery;
         references: Record<string, string>;
         plan: DuckdbQueryPlan;
-    } {
+    }> {
         const sourceRowCap = this.lightdashConfig.query.maxLimit;
         const columnOrder = Object.values(compiledMerge.fieldIdByColumn);
         const referenceTableBySourceId = Object.fromEntries(
@@ -17499,7 +17940,7 @@ export class AsyncQueryService extends ProjectService {
         // A statement that reads files is refused before any leg runs; the
         // join node checks it again when it submits
         try {
-            DuckdbWarehouseClient.validateUserSqlFileAccess(
+            await DuckdbWarehouseClient.validateUserSqlFileAccess(
                 compiledMerge.coreSql,
             );
         } catch (e) {
@@ -18057,16 +18498,15 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
             dashboardFilters: requestedDashboardFilters,
             dashboardSorts,
-            limit,
         } = args;
 
         let dashboardUuid: string | undefined = requestDashboardUuid;
         let tileUuid = requestedTileUuid;
         let dashboardFilters = requestedDashboardFilters;
+        let { limit } = args;
 
         // For JWT users without write actions, the dashboard scope is bound to
-        // the token. Write-action embeds may use a dashboard from their write
-        // space so newly added draft tiles can preview with dashboard context.
+        // the token. Write-action embeds may also use a dashboard from their write space.
         if (isJwtUser(account)) {
             const jwtDashboardContext = await this.getJwtDashboardQueryContext(
                 account,
@@ -18105,39 +18545,60 @@ export class AsyncQueryService extends ProjectService {
                 );
             }
 
-            // Write-action embeds can preview new tiles that have not been
-            // saved. A published tile query uses its stored dashboard context.
+            // Every embed token runs a saved tile under its stored dashboard filters
             const dashboard =
                 embedDashboard ??
-                (canUseWriteDashboard
-                    ? undefined
-                    : await this.dashboardModel.getByIdOrSlug(
-                          resolvedDashboardUuid,
-                          { projectUuid },
-                      ));
+                (await this.dashboardModel.getByIdOrSlug(
+                    resolvedDashboardUuid,
+                    { projectUuid },
+                ));
             // Tile-scoped filters and controls only hold if the tile shows this chart
-            if (dashboard) {
-                const matchingTiles = dashboard.tiles.filter(
-                    (tile) =>
-                        isDashboardSqlChartTile(tile) &&
-                        tile.properties.savedSqlUuid ===
-                            savedChart.savedSqlUuid &&
-                        (!requestedTileUuid || tile.uuid === requestedTileUuid),
-                );
-                if (matchingTiles.length !== 1) {
-                    throw new ParameterError(
-                        'Select a matching dashboard tile for this SQL chart',
-                    );
-                }
+            const matchingTiles = dashboard.tiles.filter(
+                (tile) =>
+                    isDashboardSqlChartTile(tile) &&
+                    tile.properties.savedSqlUuid === savedChart.savedSqlUuid &&
+                    (!requestedTileUuid || tile.uuid === requestedTileUuid),
+            );
+            if (matchingTiles.length === 1) {
                 tileUuid = matchingTiles[0].uuid;
-            }
-            if (dashboard) {
                 dashboardFilters = getEffectiveEmbedDashboardFilters(
                     dashboard,
                     tileUuid,
                     account.access.filtering,
                     requestedDashboardFilters,
                 ).filters;
+            } else {
+                // Only an actor who can edit the dashboard may preview a tile it has not saved yet
+                const canPreviewUnsavedTile =
+                    !!embedWriteUser &&
+                    canUseWriteDashboard &&
+                    !!requestedTileUuid &&
+                    !dashboard.tiles.some(
+                        (tile) => tile.uuid === requestedTileUuid,
+                    ) &&
+                    getEmbedWriteSpaceUuids(
+                        account.authentication.data.writeActions,
+                    ).includes(dashboard.spaceUuid) &&
+                    (await this.canUserAccessDashboard(
+                        embedWriteUser,
+                        'update',
+                        dashboard,
+                    ));
+                if (!canPreviewUnsavedTile) {
+                    throw new ParameterError(
+                        'Select a matching dashboard tile for this SQL chart',
+                    );
+                }
+            }
+            if (
+                !this.canEmbedSetTileRowLimit(
+                    account,
+                    savedChart.organization.organizationUuid,
+                    projectUuid,
+                    dashboard.uuid,
+                )
+            ) {
+                limit = undefined;
             }
         } else {
             await this.assertSavedChartAccess(account, 'view', savedChart);
@@ -19452,6 +19913,14 @@ export class AsyncQueryService extends ProjectService {
             throw new ForbiddenError();
         }
 
+        await this.assertCustomSqlAuthorizedForQuery({
+            account,
+            projectUuid,
+            organizationUuid,
+            exploreName: data.explore,
+            metricQuery: data.metricQuery,
+        });
+
         const explore = await this.getExplore(
             account,
             projectUuid,
@@ -19519,6 +19988,14 @@ export class AsyncQueryService extends ProjectService {
         ) {
             throw new ForbiddenError();
         }
+
+        await this.assertCustomSqlAuthorizedForQuery({
+            account,
+            projectUuid,
+            organizationUuid,
+            exploreName: data.explore,
+            metricQuery: data.metricQuery,
+        });
 
         const explore = await this.getExplore(
             account,

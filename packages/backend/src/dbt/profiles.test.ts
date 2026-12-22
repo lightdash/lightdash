@@ -200,6 +200,7 @@ describe('BigQuery key file in dbt profiles', () => {
             bigqueryCredentials({
                 type: 'service_account',
                 project_id: 'project',
+                private_key_id: 'private-key-id',
                 private_key: 'private-key',
                 client_email: 'robot@project.iam.gserviceaccount.com',
                 token_uri: 'https://example.com/token',
@@ -218,14 +219,19 @@ describe('BigQuery key file in dbt profiles', () => {
         expect(Object.keys(target.keyfile_json as object).sort()).toEqual([
             'client_email',
             'private_key',
+            'private_key_id',
             'project_id',
             'token_uri',
             'type',
         ]);
+        expect(target.keyfile_json).toMatchObject({
+            private_key_id: 'placeholder',
+            private_key: 'placeholder',
+        });
+        expect(profile).not.toContain('private-key');
         expect(environment).toEqual({
             LIGHTDASH_DBT_PROFILE_VAR_TYPE: 'service_account',
             LIGHTDASH_DBT_PROFILE_VAR_PROJECT_ID: 'project',
-            LIGHTDASH_DBT_PROFILE_VAR_PRIVATE_KEY: 'private-key',
             LIGHTDASH_DBT_PROFILE_VAR_CLIENT_EMAIL:
                 'robot@project.iam.gserviceaccount.com',
             LIGHTDASH_DBT_PROFILE_VAR_TOKEN_URI:

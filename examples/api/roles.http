@@ -119,7 +119,15 @@ Content-Type: application/json
 }
 
 ### STEP 9: Remove a specific scope to restrict permissions
-DELETE {{baseUrl}}/api/v2/orgs/{{orgId}}/roles/{{roleId}}/scopes/manage_space
+PATCH {{baseUrl}}/api/v2/orgs/{{orgId}}/roles/{{roleId}}
+Content-Type: application/json
+
+{
+  "scopes": {
+    "add": [],
+    "remove": ["manage_space"]
+  }
+}
 
 ###
 ### ORGANIZATION-LEVEL ROLE ASSIGNMENTS (NEW NAMESPACE)

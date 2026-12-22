@@ -227,6 +227,8 @@ describe('AiAgentService SQL artifact visualization query', () => {
                 versionUuid: 'version-uuid',
                 runtimeOptions: {
                     writeSpaceUuids: ['space-uuid'],
+                    agentActivity: 'full',
+                    queryOwnerAccountId: 'external::viewer',
                     externalUserId: null,
                     threadOwnerIdentifier: null,
                     threadScope: {

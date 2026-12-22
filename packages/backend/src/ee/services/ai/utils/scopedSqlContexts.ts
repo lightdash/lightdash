@@ -1,4 +1,4 @@
-import { QueryExecutionContext } from '@lightdash/common';
+import { QueryExecutionContext, type AuthType } from '@lightdash/common';
 
 /**
  * Query execution contexts whose raw SQL is subject to the project's agent SQL
@@ -9,10 +9,10 @@ import { QueryExecutionContext } from '@lightdash/common';
  * query. Restricting the SQL Runner here would silently shrink a surface
  * customers rely on.
  *
- * Both agent-facing entry points funnel through
- * `AsyncQueryService.executeAsyncSqlQuery`, so gating there rather than at each
- * caller means a new agent SQL path cannot be added without inheriting the
- * scope.
+ * Agent-facing entry points funnel through
+ * `AsyncQueryService.executeAsyncSqlQuery`. Query-sources shares its default
+ * context with people, so OAuth authentication identifies the agent surface
+ * there without narrowing human query-sources.
  */
 const AGENT_SCOPED_QUERY_CONTEXTS: ReadonlySet<QueryExecutionContext> = new Set(
     [
@@ -24,4 +24,9 @@ const AGENT_SCOPED_QUERY_CONTEXTS: ReadonlySet<QueryExecutionContext> = new Set(
 
 export const isAgentScopedQueryContext = (
     context: QueryExecutionContext | undefined,
-): boolean => !!context && AGENT_SCOPED_QUERY_CONTEXTS.has(context);
+    authenticationType: AuthType,
+): boolean =>
+    !!context &&
+    (AGENT_SCOPED_QUERY_CONTEXTS.has(context) ||
+        (context === QueryExecutionContext.MULTI_SOURCE_QUERY &&
+            authenticationType === 'oauth'));

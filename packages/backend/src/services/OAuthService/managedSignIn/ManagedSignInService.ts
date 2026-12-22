@@ -229,6 +229,7 @@ export class ManagedSignInService {
                             tenantId: claims.tid,
                             organizationUuid: organizationUuid ?? null,
                         },
+                        ssoOrganizationUuid: organizationUuid,
                         deferSuccessAudit: true,
                     },
                 );

@@ -331,11 +331,13 @@ export class GroupsModel {
     }
 
     async createGroup({
+        organizationUuid,
         createdByUserUuid,
         createGroup,
     }: {
+        organizationUuid: string;
         createdByUserUuid: string | null;
-        createGroup: CreateGroup & { organizationUuid: string };
+        createGroup: CreateGroup;
     }): Promise<GroupWithMembers> {
         const groupUuid = await this.database.transaction(async (trx) => {
             try {
@@ -351,7 +353,7 @@ export class GroupsModel {
                     [
                         createGroup.name.trim(),
                         createdByUserUuid,
-                        createGroup.organizationUuid,
+                        organizationUuid,
                     ],
                 );
 

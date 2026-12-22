@@ -16,6 +16,7 @@
 
 import {
     assertUnreachable,
+    createNullPrototypeRecord,
     type AgentSqlScope,
     type WarehouseTablesCatalog,
 } from '@lightdash/common';
@@ -195,18 +196,24 @@ export const filterWarehouseCatalogToScope = (
 ): WarehouseTablesCatalog => {
     if (!isSqlScopeConfigured(scope)) return catalog;
 
-    return Object.entries(catalog).reduce<WarehouseTablesCatalog>(
-        (acc, [database, schemas]) => {
-            const allowed = Object.entries(schemas).filter(([schema]) =>
-                isSchemaInScope(scope, schema, database),
-            );
-            if (allowed.length > 0) {
-                acc[database] = Object.fromEntries(allowed);
-            }
-            return acc;
-        },
-        {},
-    );
+    const filtered =
+        createNullPrototypeRecord<WarehouseTablesCatalog[string]>();
+    Object.entries(catalog).forEach(([database, schemas]) => {
+        const allowed = Object.entries(schemas).filter(([schema]) =>
+            isSchemaInScope(scope, schema, database),
+        );
+        if (allowed.length > 0) {
+            const allowedSchemas =
+                createNullPrototypeRecord<
+                    WarehouseTablesCatalog[string][string]
+                >();
+            allowed.forEach(([schema, tables]) => {
+                allowedSchemas[schema] = tables;
+            });
+            filtered[database] = allowedSchemas;
+        }
+    });
+    return filtered;
 };
 
 /**

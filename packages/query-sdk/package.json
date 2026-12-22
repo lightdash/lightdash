@@ -1,6 +1,6 @@
 {
     "name": "@lightdash/query-sdk",
-    "version": "3.553.9",
+    "version": "3.554.0",
     "private": false,
     "description": "SDK for building custom data apps against the Lightdash semantic layer",
     "license": "MIT",
@@ -41,7 +41,7 @@
         "@types/node": "22.13.1",
         "@types/react": "19.3.0",
         "@types/react-dom": "19.3.0",
-        "jsdom": "26.1.0",
+        "jsdom": "27.4.0",
         "react-dom": "19.3.0",
         "tsrs": "7.1.0-beta.tsrs6",
         "typescript": "7.0.2",

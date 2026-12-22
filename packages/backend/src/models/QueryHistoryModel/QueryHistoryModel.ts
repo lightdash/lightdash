@@ -297,6 +297,8 @@ export class QueryHistoryModel {
         > & {
             agentIdentity?: AgentIdentityClaim | null;
             cacheOutcome?: QueryHistoryCacheOutcome;
+            /** The original embed viewer when execution uses the shared write actor. */
+            createdByAccount?: string | null;
         },
         binding?: { warehouseConnectionUuid: string | null },
     ) {
@@ -311,7 +313,7 @@ export class QueryHistoryModel {
                     : null,
                 created_by_account: account.isAnonymousUser()
                     ? account.user.id
-                    : null,
+                    : (queryHistory.createdByAccount ?? null),
                 created_by_actor_type: account.authentication.type,
                 organization_uuid: queryHistory.organizationUuid,
                 project_uuid: queryHistory.projectUuid,
@@ -629,38 +631,12 @@ export class QueryHistoryModel {
     }
 
     private getAccountScopedQuery(projectUuid: string, account: Account) {
-        const query = this.database(QueryHistoryTableName).where(
-            'project_uuid',
-            projectUuid,
-        );
-
-        const canReadEmbedAiQuery =
-            isJwtUser(account) &&
-            account.embedWriteContext?.canUseAiAgent === true &&
-            !!account.embedWriteUser;
-
-        if (canReadEmbedAiQuery) {
-            void query.andWhere((builder) => {
-                void builder
-                    .where('created_by_account', account.user.id)
-                    .orWhere((embedAiBuilder) => {
-                        void embedAiBuilder
-                            .where(
-                                'created_by_user_uuid',
-                                account.embedWriteUser!.userUuid,
-                            )
-                            .andWhere('context', QueryExecutionContext.AI);
-                    });
-            });
-        } else {
-            const createdByColumn = account.isRegisteredUser()
-                ? 'created_by_user_uuid'
-                : 'created_by_account';
-
-            void query.andWhere(createdByColumn, account.user.id);
-        }
-
-        return query;
+        const createdByColumn = account.isRegisteredUser()
+            ? 'created_by_user_uuid'
+            : 'created_by_account';
+        return this.database(QueryHistoryTableName)
+            .where('project_uuid', projectUuid)
+            .andWhere(createdByColumn, account.user.id);
     }
 
     async get(queryUuid: string, projectUuid: string, account: Account) {
@@ -889,14 +865,10 @@ export class QueryHistoryModel {
         account: Account,
     ): QueryHistory {
         const queryHistory = convertDbQueryHistoryToQueryHistory(row);
-        const isOwnedByAccount = queryHistory.createdBy === account.user.id;
-        const isOwnedByEmbedAiWriteUser =
-            isJwtUser(account) &&
-            account.embedWriteContext?.canUseAiAgent === true &&
-            !!account.embedWriteUser &&
-            queryHistory.context === QueryExecutionContext.AI &&
-            queryHistory.createdByUserUuid === account.embedWriteUser?.userUuid;
-        if (!isOwnedByAccount && !isOwnedByEmbedAiWriteUser) {
+        const isOwnedByAccount = isJwtUser(account)
+            ? queryHistory.createdByAccount === account.user.id
+            : queryHistory.createdBy === account.user.id;
+        if (!isOwnedByAccount) {
             throw new ForbiddenError(
                 'User is not authorized to access this query',
             );

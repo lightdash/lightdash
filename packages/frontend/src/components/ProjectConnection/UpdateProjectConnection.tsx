@@ -3,7 +3,6 @@ import {
     DbtProjectType,
     ProjectType,
     WarehouseTypes,
-    type CreateWarehouseCredentials,
     type Project,
 } from '@lightdash/common';
 import { Alert, Anchor, Box, Button, Flex, Card } from '@mantine/core';
@@ -32,7 +31,7 @@ import ProjectStatusCallout from './ProjectStatusCallout';
 import { type ProjectConnectionForm } from './types';
 import classes from './UpdateProjectConnection.module.css';
 import { useOnProjectError } from './useOnProjectError';
-import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
+import { getSavedWarehouseFormValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
 
 const UpdateProjectConnection: FC<{
@@ -78,10 +77,7 @@ const UpdateProjectConnection: FC<{
                 ...dbtDefaults.formValues[project.dbtConnection!.type],
                 ...project.dbtConnection,
             },
-            warehouse: {
-                ...warehouseDefaultValues[warehouseType],
-                ...project.warehouseConnection,
-            } as CreateWarehouseCredentials,
+            warehouse: getSavedWarehouseFormValues(project.warehouseConnection),
             dbtVersion: project.dbtVersion,
         },
         validate: {

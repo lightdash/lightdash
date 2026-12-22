@@ -121,7 +121,6 @@ export const useAppThumbnailUrl = (
     });
 };
 
-// Signed URLs last 15 minutes.
 const VERSION_THUMBNAIL_STALE_TIME_MS = 10 * 60 * 1000;
 
 // Errors when the version has no thumbnail. The key extends the app thumbnail
@@ -168,7 +167,7 @@ export const refreshAppThumbnailQueries = (
     const thumbnailKey = { queryKey: ['app-thumbnail', projectUuid, appUuid] };
     return Promise.all([
         // A removed thumbnail refetches as a 404, and an invalidated query
-        // would keep the stale signed URL as data.
+        // would keep the stale URL as data.
         change === 'removed'
             ? queryClient.resetQueries(thumbnailKey)
             : queryClient.invalidateQueries(thumbnailKey),

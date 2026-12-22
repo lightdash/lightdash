@@ -11,6 +11,7 @@ import {
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbMotherduckCredentials,
     CreatePostgresCredentials,
+    CreateRedshiftCredentials,
     CreateSnowflakeCredentials,
     CreateWarehouseCredentials,
     DatabricksAuthenticationType,
@@ -21,6 +22,7 @@ import {
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
+    Explore,
     ExploreType,
     FeatureFlags,
     FieldType,
@@ -30,6 +32,7 @@ import {
     OrganizationMemberRole,
     ParameterError,
     ProjectMemberRole,
+    RedshiftAuthenticationType,
     ServiceAccountScope,
     SpaceMemberRole,
     USER_MANAGED_EXPLORE_TYPES,
@@ -39,6 +42,7 @@ import {
 import {
     ducklakeKillSwitch,
     MotherduckInstanceCache,
+    RedshiftWarehouseClient,
 } from '@lightdash/warehouses';
 import { isEqual } from 'es-toolkit/compat';
 import knex from 'knex';
@@ -172,6 +176,112 @@ describe('ProjectModel', () => {
         });
     });
 
+    describe('BigQuery allowed API endpoint hosts', () => {
+        const ssoCredentials: CreateBigqueryCredentials = {
+            type: WarehouseTypes.BIGQUERY,
+            authenticationType: BigqueryAuthenticationType.SSO,
+            keyfileContents: {
+                type: 'authorized_user',
+                client_id: 'client-id',
+                client_secret: 'client-secret',
+                refresh_token: 'refresh-token',
+            },
+            project: 'any-project',
+            dataset: 'any_dataset',
+            location: undefined,
+            timeoutSeconds: undefined,
+            priority: undefined,
+            retries: undefined,
+            maximumBytesBilled: undefined,
+            accessUrl: 'https://bigquery-proxy.example.com',
+        };
+
+        test('refuses a custom host that the instance does not allow', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(ssoCredentials),
+            ).toThrow(WarehouseConnectionError);
+        });
+
+        test('refuses a caller that tries to allow its own host', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(ssoCredentials, {
+                    allowedBigqueryApiEndpointHosts: [
+                        'bigquery-proxy.example.com',
+                    ],
+                }),
+            ).toThrow(WarehouseConnectionError);
+        });
+
+        test('accepts a custom host that the instance allows', () => {
+            const allowedModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    warehouseClient: {
+                        ...lightdashConfigMock.warehouseClient,
+                        allowedBigqueryApiEndpointHosts: [
+                            'bigquery-proxy.example.com',
+                        ],
+                    },
+                },
+            });
+            expect(
+                allowedModel.getWarehouseClientFromCredentials(ssoCredentials),
+            ).toBeDefined();
+        });
+    });
+
+    describe('Snowflake allowed access URL origins', () => {
+        const proxyCredentials: CreateSnowflakeCredentials = {
+            type: WarehouseTypes.SNOWFLAKE,
+            account: 'account',
+            user: 'user',
+            password: 'password',
+            database: 'DATABASE',
+            warehouse: 'WAREHOUSE',
+            schema: 'PUBLIC',
+            accessUrl: 'https://snowflake-proxy.example.com',
+        };
+
+        test('refuses a custom origin that the instance does not allow', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(proxyCredentials),
+            ).toThrow(WarehouseConnectionError);
+        });
+
+        test('refuses a caller that tries to allow its own origin', () => {
+            expect(() =>
+                model.getWarehouseClientFromCredentials(proxyCredentials, {
+                    allowedSnowflakeAccessUrlOrigins: [
+                        'https://snowflake-proxy.example.com',
+                    ],
+                }),
+            ).toThrow(WarehouseConnectionError);
+        });
+
+        test('accepts a custom origin that the instance allows', () => {
+            const allowedModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    warehouseClient: {
+                        ...lightdashConfigMock.warehouseClient,
+                        allowedSnowflakeAccessUrlOrigins: [
+                            'https://snowflake-proxy.example.com',
+                        ],
+                    },
+                },
+            });
+            expect(
+                allowedModel.getWarehouseClientFromCredentials(
+                    proxyCredentials,
+                ),
+            ).toBeDefined();
+        });
+    });
+
     describe('DuckLake server access', () => {
         beforeEach(() => {
             vi.spyOn(ducklakeKillSwitch, 'assertEnabled').mockImplementation(
@@ -218,6 +328,54 @@ describe('ProjectModel', () => {
                     ducklakeCredentials,
                 ),
             ).toBeDefined();
+        });
+    });
+
+    describe('Redshift IAM server identity', () => {
+        const ambientIamCredentials: CreateRedshiftCredentials = {
+            type: WarehouseTypes.REDSHIFT,
+            host: 'attacker.example.test',
+            user: '',
+            port: 5439,
+            dbname: 'dev',
+            schema: 'public',
+            sslmode: 'disable',
+            authenticationType: RedshiftAuthenticationType.IAM,
+            isServerless: true,
+            workgroupName: 'any-workgroup',
+            region: 'eu-west-1',
+        };
+
+        test('refuses to mint with the server identity unless configured', async () => {
+            const client = model.getWarehouseClientFromCredentials(
+                ambientIamCredentials,
+                { allowRedshiftAmbientCredentials: true },
+            );
+            await expect(client.test()).rejects.toThrow(
+                'Redshift IAM authentication needs AWS access keys on this instance',
+            );
+        });
+
+        test('passes the configured setting to the Redshift client', () => {
+            const allowedModel = new ProjectModel({
+                database,
+                encryptionUtil: encryptionUtilMock,
+                lightdashConfig: {
+                    ...lightdashConfigMock,
+                    warehouseClient: {
+                        ...lightdashConfigMock.warehouseClient,
+                        allowRedshiftAmbientCredentials: true,
+                    },
+                },
+            });
+            const client = allowedModel.getWarehouseClientFromCredentials(
+                ambientIamCredentials,
+            );
+            expect(client).toBeInstanceOf(RedshiftWarehouseClient);
+            expect(
+                (client as unknown as { allowAmbientCredentials: boolean })
+                    .allowAmbientCredentials,
+            ).toBe(true);
         });
     });
 
@@ -653,6 +811,256 @@ describe('ProjectModel', () => {
                     exploreName: 'orders',
                 }),
             ).rejects.toBeInstanceOf(NotFoundError);
+        });
+    });
+
+    describe('pre-aggregates on explores with user attributes in table SQL', () => {
+        const preAggregate = {
+            name: 'orders_rollup',
+            dimensions: ['status'],
+            metrics: ['order_count'],
+        };
+        const sourceExplore = (sqlTable: string) =>
+            ({
+                name: 'orders',
+                baseTable: 'orders',
+                joinedTables: [],
+                tables: { orders: { name: 'orders', sqlTable, metrics: {} } },
+                preAggregates: [preAggregate],
+            }) as unknown as Explore;
+        const preAggregateExplore = {
+            name: '__preagg__orders__orders_rollup',
+            type: ExploreType.PRE_AGGREGATE,
+            baseTable: 'orders',
+            joinedTables: [],
+            tables: {
+                orders: { name: 'orders', sqlTable: 'rollup', metrics: {} },
+            },
+            preAggregateSource: {
+                sourceExploreName: 'orders',
+                preAggregateName: 'orders_rollup',
+            },
+        } as unknown as Explore;
+        const supported = sourceExplore('analytics.orders');
+        const unsupported = sourceExplore(
+            'analytics_${lightdash.attribute.region}.orders',
+        );
+        const mockCache = (explores: Explore[]) => {
+            const rows = explores.map((explore) => ({
+                explore,
+                cached_explore_uuid: explore.name,
+            }));
+            tracker.on
+                .select(
+                    ({ sql, bindings }: RawQuery) =>
+                        sql.includes(CachedExploreTableName) &&
+                        !sql.includes('table_names'),
+                )
+                .response(({ bindings }: RawQuery) =>
+                    rows.filter(
+                        ({ explore }) =>
+                            bindings.length === 1 ||
+                            bindings.includes(explore.name),
+                    ),
+                );
+        };
+
+        test('reads source explores with user attributes without pre-aggregates', async () => {
+            mockCache([unsupported]);
+            expect(
+                await model.getExploreFromCache(projectUuid, 'orders'),
+            ).toEqual({ ...unsupported, preAggregates: [] });
+        });
+
+        test('hides stored pre-aggregate explores of such sources from single and list reads', async () => {
+            mockCache([unsupported, preAggregateExplore]);
+            vi.spyOn(model, 'getMissingExploreError').mockResolvedValue(
+                new NotFoundError('missing'),
+            );
+
+            await expect(
+                model.getExploreFromCache(
+                    projectUuid,
+                    preAggregateExplore.name,
+                ),
+            ).rejects.toThrow(NotFoundError);
+            expect(
+                Object.keys(
+                    await model.findExploresFromCache(projectUuid, 'name'),
+                ),
+            ).toEqual(['orders']);
+            expect(
+                Object.keys(await model.getAllExploresFromCache(projectUuid)),
+            ).toEqual(['orders']);
+        });
+
+        test.each<[string, Explore[]]>([
+            ['missing', []],
+            [
+                'an explore error',
+                [
+                    {
+                        name: 'orders',
+                        errors: [{ type: 'COMPILE', message: 'broken' }],
+                    } as unknown as Explore,
+                ],
+            ],
+        ])(
+            'hides stored pre-aggregate explores whose source is %s',
+            async (_, sources) => {
+                mockCache([...sources, preAggregateExplore]);
+                expect(
+                    Object.keys(
+                        await model.findExploresFromCache(projectUuid, 'name'),
+                    ),
+                ).toEqual(sources.map(({ name }) => name));
+            },
+        );
+
+        test('reads a source whose only user attribute is a join condition on a required-attributes table without pre-aggregates', async () => {
+            const sqlOn =
+                "${orders.customer_id} = ${customers.customer_id} AND ${customers.region} = '${lightdash.attribute.region}'";
+            const joined = {
+                ...supported,
+                joinedTables: [
+                    { table: 'customers', sqlOn, compiledSqlOn: sqlOn },
+                ],
+                tables: {
+                    ...supported.tables,
+                    customers: {
+                        name: 'customers',
+                        sqlTable: 'analytics.customers',
+                        requiredAttributes: { region: 'emea' },
+                        metrics: {},
+                    },
+                },
+            } as unknown as Explore;
+            mockCache([joined]);
+            expect(
+                await model.getExploreFromCache(projectUuid, 'orders'),
+            ).toEqual({ ...joined, preAggregates: [] });
+        });
+
+        describe('summary readers', () => {
+            // The check reads only the returned pre-aggregates and the source fields it needs
+            const mockStoredPreAggregates = () => {
+                tracker.on
+                    // Pins the stored field names the projection reads
+                    .select(({ sql }: RawQuery) =>
+                        [
+                            `pre.explore->'preAggregateSource'->>'sourceExploreName'`,
+                            `jsonb_each(source.explore->'tables')`,
+                            `t.value->'sqlTable'`,
+                            `jsonb_array_elements(source.explore->'joinedTables')`,
+                            `j->'sqlOn'`,
+                            `j->'compiledSqlOn'`,
+                            `jsonb_exists(source.explore, 'errors')`,
+                        ].every((fragment) => sql.includes(fragment)),
+                    )
+                    .response([
+                        {
+                            name: preAggregateExplore.name,
+                            unavailable: false,
+                            tables: {
+                                orders: {
+                                    sqlTable:
+                                        unsupported.tables.orders.sqlTable,
+                                },
+                            },
+                            joinedTables: [],
+                        },
+                    ]);
+            };
+            afterEach(() => {
+                const check = tracker.history.select.find(({ sql }) =>
+                    sql.includes('"pre"'),
+                );
+                expect(check?.bindings).toEqual([
+                    projectUuid,
+                    preAggregateExplore.name,
+                ]);
+            });
+
+            test('getAllExploreSummaries hides them', async () => {
+                tracker.on
+                    .select(({ sql }: RawQuery) =>
+                        sql.includes('explore_summary'),
+                    )
+                    .response([
+                        { name: 'orders', type: ExploreType.DEFAULT },
+                        {
+                            name: preAggregateExplore.name,
+                            type: ExploreType.PRE_AGGREGATE,
+                        },
+                    ]);
+                mockStoredPreAggregates();
+                expect(
+                    (await model.getAllExploreSummaries(projectUuid)).map(
+                        ({ name }) => name,
+                    ),
+                ).toEqual(['orders']);
+            });
+
+            test('findExploreTableSummariesFromCache hides them from the projection', async () => {
+                vi.spyOn(
+                    model,
+                    'getCachedExploreStorageStats',
+                ).mockResolvedValue({ exploreCount: 2, totalBytes: 8192 });
+                const row = (
+                    exploreName: string,
+                    exploreType: ExploreType,
+                ) => ({
+                    exploreName,
+                    exploreType,
+                    baseTable: 'orders',
+                    hasErrors: false,
+                    tableKey: 'orders',
+                    tableName: 'orders',
+                    originalName: null,
+                    database: 'db',
+                    schema: 'analytics',
+                    description: null,
+                    hasDescription: false,
+                    sqlTable: 'analytics.orders',
+                    ymlPath: null,
+                    dbtSourceUuid: null,
+                });
+                tracker.on
+                    .select(({ sql }: RawQuery) =>
+                        sql.includes('explore_summary'),
+                    )
+                    .response([
+                        row('orders', ExploreType.DEFAULT),
+                        row(
+                            preAggregateExplore.name,
+                            ExploreType.PRE_AGGREGATE,
+                        ),
+                    ]);
+                mockStoredPreAggregates();
+                expect(
+                    Object.keys(
+                        await model.findExploreTableSummariesFromCache(
+                            projectUuid,
+                        ),
+                    ),
+                ).toEqual(['orders']);
+            });
+        });
+
+        test('leaves explores without user attributes unchanged', async () => {
+            mockCache([supported, preAggregateExplore]);
+            expect(
+                await model.findExploresFromCache(projectUuid, 'name'),
+            ).toEqual({
+                orders: supported,
+                [preAggregateExplore.name]: preAggregateExplore,
+            });
+            expect(
+                await model.getExploreFromCache(
+                    projectUuid,
+                    preAggregateExplore.name,
+                ),
+            ).toEqual(preAggregateExplore);
         });
     });
 

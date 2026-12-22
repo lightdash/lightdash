@@ -22,6 +22,7 @@ import yaml from 'js-yaml';
 import os from 'os';
 import path from 'path';
 import Logger from '../logging/logger';
+import { assertDbtProjectPathsAreContained } from '../projectAdapters/projectFiles';
 import { traceSpan } from '../tracing/tracing';
 import { DbtClient, DbtManifestFetchOptions } from '../types';
 import { awaitDetachedProcess } from '../utils/detachedProcess';
@@ -37,12 +38,14 @@ import {
 import {
     getDbtProcessEnvironment,
     getMissingEnvironmentVariableHint,
+    type DbtProcessCredentials,
 } from './dbtProcessEnvironment';
 
 type DbtCliArgs = {
     dbtProjectDirectory: string;
     dbtProfilesDirectory: string;
     environment: Record<string, string>;
+    profileEnvironment: Record<string, string>;
     environmentVariableAllowlist: string[];
 
     explicitCredentials: boolean;
@@ -74,6 +77,8 @@ export class DbtCliClient implements DbtClient {
 
     environment: Record<string, string>;
 
+    profileEnvironment: Record<string, string>;
+
     environmentVariableAllowlist: string[];
 
     explicitCredentials: boolean;
@@ -83,6 +88,8 @@ export class DbtCliClient implements DbtClient {
     target: string | undefined;
 
     targetDirectory: string | undefined;
+
+    homeDirectory: string | undefined;
 
     dbtVersion: SupportedDbtVersions;
 
@@ -100,6 +107,7 @@ export class DbtCliClient implements DbtClient {
         dbtProjectDirectory,
         dbtProfilesDirectory,
         environment,
+        profileEnvironment,
         environmentVariableAllowlist,
         explicitCredentials,
         profileName,
@@ -114,11 +122,13 @@ export class DbtCliClient implements DbtClient {
         this.dbtProjectDirectory = path.resolve(dbtProjectDirectory);
         this.dbtProfilesDirectory = path.resolve(dbtProfilesDirectory);
         this.environment = environment;
+        this.profileEnvironment = profileEnvironment;
         this.environmentVariableAllowlist = environmentVariableAllowlist;
         this.explicitCredentials = explicitCredentials;
         this.profileName = profileName;
         this.target = target;
         this.targetDirectory = undefined;
+        this.homeDirectory = undefined;
         this.dbtVersion = dbtVersion;
         this.selector = selector;
         this.gitConfigGlobalPath = gitConfigGlobalPath;
@@ -151,7 +161,23 @@ export class DbtCliClient implements DbtClient {
         return this.targetDirectory;
     }
 
+    // Kept outside the target directory, which a project may install packages
+    // into (see assertDbtProjectPathsAreContained).
+    private async _getHomeDirectory(): Promise<string> {
+        this.homeDirectory ??= await fs.mkdtemp(
+            path.join(os.tmpdir(), 'dbt_home_'),
+        );
+        return this.homeDirectory;
+    }
+
     async cleanup(): Promise<void> {
+        if (this.homeDirectory) {
+            await fs.rm(this.homeDirectory, {
+                recursive: true,
+                force: true,
+            });
+            this.homeDirectory = undefined;
+        }
         if (this.targetDirectory) {
             await fs.rm(this.targetDirectory, {
                 recursive: true,
@@ -264,6 +290,7 @@ export class DbtCliClient implements DbtClient {
 
     private async _runDbtCommand(
         command: string[],
+        credentials: DbtProcessCredentials,
         signal?: AbortSignal,
     ): Promise<{
         logs: DbtLog[];
@@ -273,8 +300,13 @@ export class DbtCliClient implements DbtClient {
         if (signal?.aborted) throw new DbtAbortError(signal.reason);
         const dbtExec = this.getDbtExec();
         const targetPath = await this._getTargetDirectory();
+        const homePath = await this._getHomeDirectory();
         const temporaryPath = path.join(targetPath, 'tmp');
         await fs.mkdir(temporaryPath, { recursive: true, mode: 0o700 });
+        await assertDbtProjectPathsAreContained({
+            projectDirectory: this.dbtProjectDirectory,
+            targetDirectory: targetPath,
+        });
         const dbtArgs = [
             '--no-use-colors',
             '--log-format',
@@ -316,7 +348,10 @@ export class DbtCliClient implements DbtClient {
                         environmentVariableAllowlist:
                             this.environmentVariableAllowlist,
                         projectEnvironment: this.environment,
+                        profileEnvironment: this.profileEnvironment,
+                        credentials,
                         targetPath,
+                        homePath,
                         partialParse: this.partialParseBaseline !== null,
                         gitConfigGlobalPath: this.gitConfigGlobalPath,
                     }),
@@ -409,7 +444,7 @@ export class DbtCliClient implements DbtClient {
             async () => {
                 const startTime = Date.now();
                 try {
-                    await this._runDbtCommand(['deps'], signal);
+                    await this._runDbtCommand(['deps'], 'none', signal);
                 } catch (error) {
                     if (error instanceof DbtError && this.dbtDepsErrorHint) {
                         throw new DbtError(
@@ -507,7 +542,11 @@ export class DbtCliClient implements DbtClient {
                 }
                 const startTime = Date.now();
                 const { logs, stdout, emptySelectionInvocationId } =
-                    await this._runDbtCommand(dbtCommand, options?.signal);
+                    await this._runDbtCommand(
+                        dbtCommand,
+                        'warehouse',
+                        options?.signal,
+                    );
                 const elapsed = Date.now() - startTime;
                 const selectedModelIds =
                     DbtCliClient.parseModelIdsFromStdout(stdout);
@@ -634,7 +673,11 @@ export class DbtCliClient implements DbtClient {
             async () => {
                 await this.ensureDbtProjectDir();
                 await prepareDependencies();
-                const { logs } = await this._runDbtCommand(['parse'], signal);
+                const { logs } = await this._runDbtCommand(
+                    ['parse'],
+                    'warehouse',
+                    signal,
+                );
                 await this.keepPartialParse('parse', logs);
             },
         );

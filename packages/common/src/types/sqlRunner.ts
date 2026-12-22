@@ -160,9 +160,6 @@ type ApiSqlRunnerPivotQueryPayload = PivotConfiguration & {
     savedSqlUuid?: string;
 };
 
-export type SqlRunnerPivotQueryPayload = SqlRunnerPayload &
-    ApiSqlRunnerPivotQueryPayload;
-
 export type SqlRunnerBody = {
     sql: string;
     limit?: number;

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { AnalyticsQueryCancelledError } from './AnalyticsQueryError';
 import { DuckdbWarehouseClient } from './DuckdbWarehouseClient';
 
 describe('local file DuckDB sessions', () => {
@@ -34,6 +35,43 @@ describe('local file DuckDB sessions', () => {
         );
         expect(rows).toEqual([{ amount: '2' }]);
     });
+
+    it('interrupts active DuckDB work when the query is cancelled', async () => {
+        let cancelled = false;
+        const startedAt = Date.now();
+        const query = client.streamQuery(
+            'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(100000000) t(i) ORDER BY h)',
+            () => {},
+            { isQueuedQueryCancelled: async () => cancelled },
+        );
+        await new Promise((resolve) => {
+            setTimeout(resolve, 100);
+        });
+        cancelled = true;
+
+        await expect(query).rejects.toBeInstanceOf(
+            AnalyticsQueryCancelledError,
+        );
+        expect(Date.now() - startedAt).toBeLessThan(1500);
+    }, 10_000);
+
+    it('stops active DuckDB work at its execution deadline', async () => {
+        const boundedClient = DuckdbWarehouseClient.createForLocalFiles(
+            [path.join(directory, "allowed-'quoted.jsonl")],
+            {
+                resourceLimits: { memoryLimit: '128MB', threads: 1 },
+                queryTimeoutMs: 100,
+            },
+        );
+        const startedAt = Date.now();
+
+        await expect(
+            boundedClient.runQuery(
+                'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(100000000) t(i) ORDER BY h)',
+            ),
+        ).rejects.toThrow('execution limit');
+        expect(Date.now() - startedAt).toBeLessThan(1500);
+    }, 10_000);
 
     it('spills to disk when a query outgrows its memory', async () => {
         const { rows } = await client.runQuery(

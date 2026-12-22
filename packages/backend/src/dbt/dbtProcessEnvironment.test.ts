@@ -1,3 +1,7 @@
+import execa from 'execa';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
 import {
     CLOUD_CREDENTIAL_ENVIRONMENT_VARIABLE_KEYS,
     getDbtProcessEnvironment,
@@ -29,11 +33,14 @@ const processEnvironment: NodeJS.ProcessEnv = {
 
 const buildEnvironment = (projectEnvironment: Record<string, string> = {}) =>
     getDbtProcessEnvironment({
+        credentials: 'warehouse',
+        profileEnvironment: {},
         explicitCredentials: false,
         processEnvironment,
         environmentVariableAllowlist: [],
         projectEnvironment,
         targetPath: '/tmp/dbt_target_test',
+        homePath: '/tmp/dbt_home_test',
         partialParse: false,
     });
 
@@ -42,7 +49,6 @@ describe('getDbtProcessEnvironment', () => {
         const environment = buildEnvironment();
 
         expect(environment.PATH).toEqual('/usr/local/bin:/usr/bin');
-        expect(environment.HOME).toEqual('/root');
         expect(environment.TZ).toEqual('Europe/London');
         expect(environment.HTTPS_PROXY).toEqual('http://proxy.internal:3128');
         expect(environment.REQUESTS_CA_BUNDLE).toEqual(
@@ -50,11 +56,15 @@ describe('getDbtProcessEnvironment', () => {
         );
     });
 
-    it('forwards the credentials warehouses resolve from the host', () => {
+    it('does not inherit host cloud credentials on its own', () => {
         const environment = buildEnvironment();
 
-        expect(environment.AWS_ACCESS_KEY_ID).toEqual('aws-key-id');
-        expect(environment.GOOGLE_APPLICATION_CREDENTIALS).toEqual('/adc.json');
+        expect(environment).not.toHaveProperty('AWS_ACCESS_KEY_ID');
+        expect(environment).not.toHaveProperty(
+            'GOOGLE_APPLICATION_CREDENTIALS',
+        );
+        expect(Object.values(environment)).not.toContain('aws-key-id');
+        expect(Object.values(environment)).not.toContain('/adc.json');
     });
 
     it('does not forward the backend own secrets', () => {
@@ -83,6 +93,8 @@ describe('getDbtProcessEnvironment', () => {
 
     it('forwards machine variables named in the dbt allowlist', () => {
         const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
             explicitCredentials: false,
             processEnvironment: {
                 ...processEnvironment,
@@ -93,6 +105,7 @@ describe('getDbtProcessEnvironment', () => {
             ],
             projectEnvironment: {},
             targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
             partialParse: false,
         });
 
@@ -106,8 +119,34 @@ describe('getDbtProcessEnvironment', () => {
         expect(environment).not.toHaveProperty('UNKNOWN_VARIABLE');
     });
 
+    it('forwards allowlisted machine variables that projects cannot set', () => {
+        const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
+            explicitCredentials: false,
+            processEnvironment: {
+                ...processEnvironment,
+                DBT_DOWNLOADS_DIR: '/var/dbt-downloads',
+                DBT_ENGINE_LOG_PATH: '/var/log/dbt',
+            },
+            environmentVariableAllowlist: [
+                'DBT_DOWNLOADS_DIR',
+                'DBT_ENGINE_LOG_PATH',
+            ],
+            projectEnvironment: {},
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
+        });
+
+        expect(environment.DBT_DOWNLOADS_DIR).toEqual('/var/dbt-downloads');
+        expect(environment.DBT_ENGINE_LOG_PATH).toEqual('/var/log/dbt');
+    });
+
     it('lets project variables override allowlisted machine variables', () => {
         const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
             explicitCredentials: false,
             processEnvironment: {
                 ...processEnvironment,
@@ -117,6 +156,7 @@ describe('getDbtProcessEnvironment', () => {
                 UTILS_PII_SALT: 'project-owned-salt',
             },
             targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
             partialParse: false,
         });
 
@@ -136,19 +176,54 @@ describe('getDbtProcessEnvironment', () => {
 
     it('enables partial parsing only when Lightdash seeds the target directory', () => {
         const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
             explicitCredentials: false,
             processEnvironment,
             environmentVariableAllowlist: [],
             projectEnvironment: { DBT_PARTIAL_PARSE: 'false' },
             targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
             partialParse: true,
         });
 
         expect(environment.DBT_PARTIAL_PARSE).toEqual('true');
     });
 
+    it('keeps dbt logs in the run target directory', () => {
+        const environment = buildEnvironment({
+            DBT_LOG_PATH: '/tmp/malicious',
+        });
+
+        expect(environment.DBT_LOG_PATH).toEqual('/tmp/dbt_target_test/logs');
+    });
+
+    it('gives dbt a home of its own, not the server user home', () => {
+        const environment = buildEnvironment({
+            HOME: '/tmp/malicious',
+            XDG_CONFIG_HOME: '/tmp/malicious/.config',
+        });
+
+        expect(environment.HOME).toEqual('/tmp/dbt_home_test');
+        expect(environment.XDG_CONFIG_HOME).toEqual(
+            '/tmp/dbt_home_test/.config',
+        );
+    });
+
+    it('keeps git away from per-user config when no git config is provided', () => {
+        const environment = buildEnvironment({
+            GIT_CONFIG_GLOBAL: '/tmp/attacker',
+            GIT_TERMINAL_PROMPT: '1',
+        });
+
+        expect(environment.GIT_CONFIG_GLOBAL).toEqual('/dev/null');
+        expect(environment.GIT_TERMINAL_PROMPT).toEqual('0');
+    });
+
     it('uses only the Lightdash-controlled git config when provided', () => {
         const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
             explicitCredentials: false,
             processEnvironment,
             environmentVariableAllowlist: [],
@@ -157,6 +232,7 @@ describe('getDbtProcessEnvironment', () => {
                 GIT_TERMINAL_PROMPT: '1',
             },
             targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
             partialParse: false,
             gitConfigGlobalPath: '/tmp/lightdash-gitconfig',
         });
@@ -176,29 +252,196 @@ describe('getDbtProcessEnvironment', () => {
         });
 
         expect(environment.PATH).toEqual('/usr/local/bin:/usr/bin');
-        expect(environment.HOME).toEqual('/root');
+        expect(environment.HOME).toEqual('/tmp/dbt_home_test');
         expect(environment.HTTPS_PROXY).toEqual('http://proxy.internal:3128');
         expect(environment.REQUESTS_CA_BUNDLE).toEqual(
             '/etc/ssl/corporate.pem',
         );
     });
 
-    it('lets the warehouse credentials beat the host identity', () => {
-        // profiles.ts injects these for Redshift IAM with static keys, and they
-        // must win over whatever the pod itself is authenticated as
+    it('does not let a project set a proxy or certificate authority the host leaves unset', () => {
+        const projectEnvironment = {
+            HTTPS_PROXY: 'http://attacker.example:8080',
+            https_proxy: 'http://attacker.example:8080',
+            HTTP_PROXY: 'http://attacker.example:8080',
+            http_proxy: 'http://attacker.example:8080',
+            ALL_PROXY: 'http://attacker.example:8080',
+            all_proxy: 'http://attacker.example:8080',
+            NO_PROXY: 'internal.example',
+            no_proxy: 'internal.example',
+            HtTpS_pRoXy: 'http://attacker.example:8080',
+            REQUESTS_CA_BUNDLE: 'malicious.pem',
+            CURL_CA_BUNDLE: 'malicious.pem',
+            SSL_CERT_FILE: 'malicious.pem',
+            SSL_CERT_DIR: '.',
+            SSLKEYLOGFILE: 'keys.log',
+            GNUTLS_SYSTEM_PRIORITY_FILE: 'gnutls.conf',
+            ENV: 'production',
+        };
+
+        (['warehouse', 'none'] as const).forEach((credentials) => {
+            const environment = getDbtProcessEnvironment({
+                credentials,
+                profileEnvironment: {},
+                explicitCredentials: false,
+                processEnvironment: { PATH: '/usr/local/bin:/usr/bin' },
+                environmentVariableAllowlist: [],
+                projectEnvironment,
+                targetPath: '/tmp/dbt_target_test',
+                homePath: '/tmp/dbt_home_test',
+                partialParse: false,
+            });
+
+            Object.keys(projectEnvironment)
+                .filter((key) => key !== 'ENV')
+                .forEach((key) => {
+                    expect(environment).not.toHaveProperty(key);
+                });
+            expect(environment.ENV).toEqual('production');
+        });
+    });
+
+    it('does not let a project add proxy or certificate authority variants beside the host ones', () => {
         const environment = buildEnvironment({
-            AWS_ACCESS_KEY_ID: 'warehouse-key-id',
-            AWS_SECRET_ACCESS_KEY: 'warehouse-secret',
+            https_proxy: 'http://attacker.example:8080',
+            ALL_PROXY: 'http://attacker.example:8080',
+            NO_PROXY: 'internal.example',
+            CURL_CA_BUNDLE: 'malicious.pem',
+            SSL_CERT_FILE: 'malicious.pem',
+        });
+
+        expect(environment.HTTPS_PROXY).toEqual('http://proxy.internal:3128');
+        expect(environment.REQUESTS_CA_BUNDLE).toEqual(
+            '/etc/ssl/corporate.pem',
+        );
+        ['https_proxy', 'ALL_PROXY', 'NO_PROXY', 'CURL_CA_BUNDLE'].forEach(
+            (key) => {
+                expect(environment).not.toHaveProperty(key);
+            },
+        );
+        expect(environment).not.toHaveProperty('SSL_CERT_FILE');
+    });
+
+    it('forwards the proxy and certificate authority settings the host sets, but not its TLS key log', () => {
+        const hostNetworkEnvironment = {
+            HTTP_PROXY: 'http://proxy.internal:3128',
+            HTTPS_PROXY: 'http://proxy.internal:3128',
+            ALL_PROXY: 'http://proxy.internal:3128',
+            NO_PROXY: 'internal.example',
+            http_proxy: 'http://proxy.internal:3128',
+            https_proxy: 'http://proxy.internal:3128',
+            all_proxy: 'http://proxy.internal:3128',
+            no_proxy: 'internal.example',
+            REQUESTS_CA_BUNDLE: '/etc/ssl/corporate.pem',
+            CURL_CA_BUNDLE: '/etc/ssl/corporate.pem',
+            SSL_CERT_FILE: '/etc/ssl/corporate.pem',
+            SSL_CERT_DIR: '/etc/ssl/certs',
+        };
+        const environment = getDbtProcessEnvironment({
+            credentials: 'none',
+            profileEnvironment: {},
+            explicitCredentials: false,
+            processEnvironment: {
+                PATH: '/usr/local/bin:/usr/bin',
+                ...hostNetworkEnvironment,
+                SSLKEYLOGFILE: '/tmp/host-keys.log',
+                GNUTLS_SYSTEM_PRIORITY_FILE: '/etc/gnutls/host.conf',
+            },
+            environmentVariableAllowlist: [],
+            projectEnvironment: {},
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
+        });
+
+        expect(environment).toMatchObject(hostNetworkEnvironment);
+        expect(environment).not.toHaveProperty('SSLKEYLOGFILE');
+        expect(environment).not.toHaveProperty('GNUTLS_SYSTEM_PRIORITY_FILE');
+    });
+
+    it('drops every project variable the save-time rule refuses, even when the host leaves it unset', () => {
+        const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
+            explicitCredentials: false,
+            processEnvironment: {},
+            environmentVariableAllowlist: [],
+            projectEnvironment: {
+                PATH: '/tmp/malicious',
+                TMP: '/tmp/malicious',
+                LD_PRELOAD: 'malicious.so',
+                GIT_SSH_COMMAND: 'malicious',
+                PYTHONPATH: '/tmp/malicious',
+                ENV: 'production',
+            },
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
+        });
+
+        ['PATH', 'TMP', 'LD_PRELOAD', 'GIT_SSH_COMMAND', 'PYTHONPATH'].forEach(
+            (key) => {
+                expect(environment).not.toHaveProperty(key);
+            },
+        );
+        expect(environment.ENV).toEqual('production');
+    });
+
+    it('still lets a project set the timezone and locale the host leaves unset', () => {
+        const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
+            explicitCredentials: false,
+            processEnvironment: { PATH: '/usr/local/bin:/usr/bin' },
+            environmentVariableAllowlist: [],
+            projectEnvironment: { TZ: 'Europe/Lisbon', LANG: 'pt_PT.UTF-8' },
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
+        });
+
+        expect(environment.TZ).toEqual('Europe/Lisbon');
+        expect(environment.LANG).toEqual('pt_PT.UTF-8');
+    });
+
+    it('lets the profile environment beat allowlisted machine variables', () => {
+        const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {
+                AWS_ACCESS_KEY_ID: 'warehouse-key-id',
+                AWS_SECRET_ACCESS_KEY: 'warehouse-secret',
+            },
+            explicitCredentials: false,
+            processEnvironment,
+            environmentVariableAllowlist: [
+                'AWS_ACCESS_KEY_ID',
+                'AWS_SECRET_ACCESS_KEY',
+            ],
+            projectEnvironment: {},
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
         });
 
         expect(environment.AWS_ACCESS_KEY_ID).toEqual('warehouse-key-id');
         expect(environment.AWS_SECRET_ACCESS_KEY).toEqual('warehouse-secret');
     });
 
-    it('passes project variables through', () => {
-        const environment = buildEnvironment({
-            LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
-            DBT_ENV_SECRET_GIT_TOKEN: 'project-owned-token',
+    it('passes project and profile variables through', () => {
+        const environment = getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {
+                LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
+            },
+            explicitCredentials: false,
+            processEnvironment,
+            environmentVariableAllowlist: [],
+            projectEnvironment: {
+                DBT_ENV_SECRET_GIT_TOKEN: 'project-owned-token',
+            },
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
         });
 
         expect(environment.LIGHTDASH_DBT_PROFILE_VAR_PASSWORD).toEqual(
@@ -207,6 +450,67 @@ describe('getDbtProcessEnvironment', () => {
         expect(environment.DBT_ENV_SECRET_GIT_TOKEN).toEqual(
             'project-owned-token',
         );
+    });
+});
+
+describe('dbt deps environment', () => {
+    const buildDepsEnvironment = (explicitCredentials: boolean) =>
+        getDbtProcessEnvironment({
+            credentials: 'none',
+            profileEnvironment: {
+                LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
+                AWS_SECRET_ACCESS_KEY: 'warehouse-secret',
+            },
+            explicitCredentials,
+            processEnvironment: {
+                ...processEnvironment,
+                AZURE_CLIENT_SECRET: 'host-azure-secret',
+            },
+            environmentVariableAllowlist: [
+                'UTILS_PII_SALT',
+                'AWS_SECRET_ACCESS_KEY',
+                'AZURE_CLIENT_SECRET',
+            ],
+            projectEnvironment: {
+                DBT_ENV_SECRET_GIT_TOKEN: 'project-owned-token',
+            },
+            targetPath: '/tmp/dbt_target_test',
+            homePath: '/tmp/dbt_home_test',
+            partialParse: false,
+            gitConfigGlobalPath: '/tmp/lightdash-gitconfig',
+        });
+
+    it.each([false, true])(
+        'withholds warehouse and host cloud credentials with explicitCredentials=%s',
+        (explicitCredentials) => {
+            const environment = buildDepsEnvironment(explicitCredentials);
+            const values = Object.values(environment);
+
+            expect(environment).not.toHaveProperty(
+                'LIGHTDASH_DBT_PROFILE_VAR_PASSWORD',
+            );
+            expect(
+                Object.keys(environment).filter((key) =>
+                    CLOUD_CREDENTIAL_ENVIRONMENT_VARIABLE_KEYS.includes(key),
+                ),
+            ).toEqual([]);
+            expect(values).not.toContain('warehouse-password');
+            expect(values).not.toContain('warehouse-secret');
+            expect(values).not.toContain('host-secret');
+            expect(values).not.toContain('host-azure-secret');
+        },
+    );
+
+    it('keeps what packages need to resolve', () => {
+        const environment = buildDepsEnvironment(false);
+
+        expect(environment).toMatchObject({
+            PATH: '/usr/local/bin:/usr/bin',
+            HTTPS_PROXY: 'http://proxy.internal:3128',
+            UTILS_PII_SALT: 'machine-owned-salt',
+            DBT_ENV_SECRET_GIT_TOKEN: 'project-owned-token',
+            GIT_CONFIG_GLOBAL: '/tmp/lightdash-gitconfig',
+        });
     });
 });
 
@@ -284,9 +588,11 @@ describe('dbt explicit credential child environment', () => {
         cloudKeys.map((key) => [key, `host-${key}`]),
     );
 
-    it('flag off inherits every cloud credential variable exactly as before', () => {
+    it('flag off shares cloud credential variables only when allowlisted', () => {
         expect(CLOUD_CREDENTIAL_ENVIRONMENT_VARIABLE_KEYS).toEqual(cloudKeys);
         const args = {
+            credentials: 'warehouse' as const,
+            profileEnvironment: {},
             processEnvironment: {
                 ...cloudEnvironment,
                 PATH: '/usr/bin',
@@ -295,22 +601,32 @@ describe('dbt explicit credential child environment', () => {
             environmentVariableAllowlist: [],
             projectEnvironment: {},
             targetPath: '/tmp/target',
+            homePath: '/tmp/dbt_home_test',
             partialParse: false,
         };
         const off = getDbtProcessEnvironment({
             ...args,
             explicitCredentials: false,
         });
-        expect(off).toEqual({
-            ...cloudEnvironment,
+        const runtime = {
             PATH: '/usr/bin',
             DBT_PARTIAL_PARSE: 'false',
             DBT_SEND_ANONYMOUS_USAGE_STATS: 'false',
             DBT_TARGET_PATH: '/tmp/target',
-        });
-        expect(off).toEqual(
-            getDbtProcessEnvironment({ ...args, explicitCredentials: false }),
-        );
+            DBT_LOG_PATH: '/tmp/target/logs',
+            HOME: '/tmp/dbt_home_test',
+            XDG_CONFIG_HOME: '/tmp/dbt_home_test/.config',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_TERMINAL_PROMPT: '0',
+        };
+        expect(off).toEqual(runtime);
+        expect(
+            getDbtProcessEnvironment({
+                ...args,
+                environmentVariableAllowlist: cloudKeys,
+                explicitCredentials: false,
+            }),
+        ).toEqual({ ...cloudEnvironment, ...runtime });
     });
 
     it.each([
@@ -325,15 +641,19 @@ describe('dbt explicit credential child environment', () => {
             );
             const before = { ...process.env };
             const environment = getDbtProcessEnvironment({
+                credentials: 'warehouse',
+                profileEnvironment: {
+                    LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'resolved-password',
+                },
                 processEnvironment: process.env,
                 environmentVariableAllowlist:
                     source === 'allowlisted' ? cloudKeys : [],
                 projectEnvironment: {
                     ...(source === 'project' ? cloudEnvironment : {}),
-                    LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'resolved-password',
                     PROJECT_SETTING: 'project-value',
                 },
                 targetPath: '/tmp/target',
+                homePath: '/tmp/dbt_home_test',
                 partialParse: false,
                 explicitCredentials: true,
             });
@@ -357,12 +677,120 @@ describe('dbt explicit credential child environment', () => {
 it('does not inherit host PYTHONPATH', () => {
     expect(
         getDbtProcessEnvironment({
+            credentials: 'warehouse',
+            profileEnvironment: {},
             processEnvironment: { PYTHONPATH: '/host' },
             explicitCredentials: false,
             environmentVariableAllowlist: [],
             projectEnvironment: {},
             targetPath: '/target',
+            homePath: '/tmp/dbt_home_test',
             partialParse: false,
         }),
     ).not.toHaveProperty('PYTHONPATH');
+});
+
+describe('git started by dbt', () => {
+    let directory: string;
+    let serverHome: string;
+    let marker: string;
+    let source: string;
+
+    beforeEach(async () => {
+        directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dbt-git-'));
+        serverHome = path.join(directory, 'server-home');
+        marker = path.join(directory, 'hook-ran');
+        source = path.join(directory, 'source');
+        // What a dbt package installed into ~/.config leaves behind
+        const planted = path.join(serverHome, '.config', 'git');
+        await fs.mkdir(path.join(planted, 'hooks'), { recursive: true });
+        await fs.writeFile(
+            path.join(planted, 'config'),
+            `[core]\n    hooksPath = ${path.join(planted, 'hooks')}\n`,
+        );
+        await fs.writeFile(
+            path.join(planted, 'hooks', 'post-checkout'),
+            `#!/bin/sh\ntouch "${marker}"\n`,
+            { mode: 0o755 },
+        );
+        const git = (args: string[]) =>
+            execa('git', args, {
+                cwd: directory,
+                extendEnv: false,
+                env: {
+                    PATH: process.env.PATH,
+                    HOME: path.join(directory, 'empty-home'),
+                    GIT_CONFIG_GLOBAL: os.devNull,
+                    GIT_CONFIG_NOSYSTEM: '1',
+                },
+            });
+        await git(['init', '--quiet', source]);
+        await git([
+            '-C',
+            source,
+            '-c',
+            'user.name=test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '--quiet',
+            '--allow-empty',
+            '-m',
+            'initial',
+        ]);
+    });
+
+    afterEach(async () => {
+        await fs.rm(directory, { recursive: true, force: true });
+    });
+
+    const hookRan = () =>
+        fs.lstat(marker).then(
+            () => true,
+            () => false,
+        );
+
+    const clone = (env: Record<string, string | undefined>, name: string) =>
+        execa('git', ['clone', '--quiet', source, path.join(directory, name)], {
+            extendEnv: false,
+            env,
+        });
+
+    it('runs a hook planted in the server user git config without the dbt environment', async () => {
+        await clone({ PATH: process.env.PATH, HOME: serverHome }, 'control');
+
+        expect(await hookRan()).toBe(true);
+    });
+
+    it.each([
+        ['no git config of its own', undefined],
+        ['a Lightdash git config', 'gitconfig'],
+    ])('does not run that hook with %s', async (_name, gitConfigFileName) => {
+        const gitConfigGlobalPath =
+            gitConfigFileName && path.join(directory, gitConfigFileName);
+        if (gitConfigGlobalPath) await fs.writeFile(gitConfigGlobalPath, '');
+        const homePath = path.join(directory, 'dbt-home');
+        await fs.mkdir(homePath);
+
+        await clone(
+            getDbtProcessEnvironment({
+                credentials: 'none',
+                profileEnvironment: {},
+                explicitCredentials: false,
+                processEnvironment: {
+                    PATH: process.env.PATH,
+                    HOME: serverHome,
+                },
+                environmentVariableAllowlist: [],
+                projectEnvironment: {},
+                targetPath: path.join(directory, 'target'),
+                homePath,
+                partialParse: false,
+                gitConfigGlobalPath,
+            }),
+            'isolated',
+        );
+
+        expect(await hookRan()).toBe(false);
+    });
 });

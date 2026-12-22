@@ -21,6 +21,8 @@ import type { ModelPreset, ModelPresetProvider } from './ai/models/presets';
 import {
     AiOrganizationSettingsService,
     areReviewsEnabledForSettings,
+    describeRequestedAiSettingsFields,
+    diffAiOrganizationSettings,
     findBaseUrlRemovalsBlockedByInstanceGateway,
     findUnconfiguredProviderKeyWrites,
     isModelConfigAvailable,
@@ -57,6 +59,88 @@ const settingsWithKeys: AiOrganizationSettings = {
     bedrockConfig: null,
     providerBaseUrls: { anthropic: null, google: null, openai: null },
 };
+
+describe('diffAiOrganizationSettings', () => {
+    type Stored = Parameters<typeof diffAiOrganizationSettings>[1];
+    const stored = (overrides: Record<string, unknown>) =>
+        ({
+            aiAgentsVisible: true,
+            providerBaseUrls: { anthropic: null, google: null, openai: null },
+            ...overrides,
+        }) as unknown as Stored;
+
+    it('reports only the fields whose stored value changed', () => {
+        const to = {
+            anthropic: null,
+            google: 'https://gateway.example.com',
+            openai: null,
+        };
+        expect(
+            diffAiOrganizationSettings(
+                stored({}),
+                stored({ providerBaseUrls: to }),
+            ),
+        ).toEqual({
+            providerBaseUrls: {
+                from: { anthropic: null, google: null, openai: null },
+                to,
+            },
+        });
+    });
+
+    it('clips long free text so the event fits in one log entry', () => {
+        const { to } = diffAiOrganizationSettings(
+            stored({ dataAppAnalysisDefaultInstructions: null }),
+            stored({ dataAppAnalysisDefaultInstructions: 'x'.repeat(5000) }),
+        ).dataAppAnalysisDefaultInstructions;
+        expect(to).toBe(`${'x'.repeat(2000)}… (5000 chars)`);
+    });
+
+    it('clips large nested values, which a caller can store', () => {
+        const junk = Object.fromEntries(
+            Array.from({ length: 500 }, (_, i) => [`junk-${i}`, 1]),
+        );
+        const { to } = diffAiOrganizationSettings(
+            stored({}),
+            stored({ deepResearchLimits: junk }),
+        ).deepResearchLimits;
+        expect(typeof to).toBe('string');
+        expect((to as string).length).toBeLessThan(2100);
+    });
+
+    it('keeps the whole diff small when many fields are large', () => {
+        const big = (seed: string) =>
+            Object.fromEntries(
+                Array.from({ length: 12 }, (_, i) => [
+                    `field${i}`,
+                    seed.repeat(5000),
+                ]),
+            );
+        const changes = diffAiOrganizationSettings(
+            stored(big('a')),
+            stored(big('b')),
+        );
+        expect(Object.keys(changes)).toHaveLength(12);
+        expect(JSON.stringify(changes).length).toBeLessThan(16_000);
+    });
+
+    it('reports every set field when no settings were stored', () => {
+        expect(
+            diffAiOrganizationSettings(null, stored({})).aiAgentsVisible,
+        ).toEqual({ from: null, to: true });
+    });
+});
+
+describe('describeRequestedAiSettingsFields', () => {
+    it('never echoes field names the caller invented', () => {
+        expect(
+            describeRequestedAiSettingsFields({
+                mcpEnabled: true,
+                ...{ ['x'.repeat(1000)]: 1, constructor: 1 },
+            }),
+        ).toEqual({ requestedFields: ['mcpEnabled'], unknownFieldCount: 2 });
+    });
+});
 
 describe('validateDeepResearchLimits', () => {
     it('accepts the default limits', () => {
@@ -564,6 +648,37 @@ describe('upsertSettings model validation', () => {
         expect(upsert).not.toHaveBeenCalled();
     });
 
+    it('records a refused save with the fields that were sent', async () => {
+        const audit = vi
+            .spyOn(auditLogger, 'logAuditEvent')
+            .mockImplementation(() => undefined);
+        try {
+            const { service } = buildService();
+            await expect(
+                service.upsertSettings(user, {
+                    mcpProjectAccess: {
+                        mode: 'selected',
+                        projectUuids: ['foreign-project'],
+                    },
+                }),
+            ).rejects.toThrow(ParameterError);
+            expect(audit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    status: 'denied',
+                    reason: 'Invalid MCP project selection',
+                    resource: expect.objectContaining({
+                        metadata: {
+                            requestedFields: ['mcpProjectAccess'],
+                            unknownFieldCount: 0,
+                        },
+                    }),
+                }),
+            );
+        } finally {
+            audit.mockRestore();
+        }
+    });
+
     it('deduplicates the allow-list and audits the saved policy', async () => {
         const audit = vi
             .spyOn(auditLogger, 'logAuditEvent')
@@ -586,7 +701,10 @@ describe('upsertSettings model validation', () => {
             expect(audit).toHaveBeenCalledWith(
                 expect.objectContaining({
                     resource: expect.objectContaining({
-                        metadata: { mcpProjectAccess: policy },
+                        metadata: expect.objectContaining({
+                            mcpProjectAccess: policy,
+                            requestedFields: ['mcpProjectAccess'],
+                        }),
                     }),
                     status: 'allowed',
                 }),
@@ -1355,6 +1473,58 @@ describe('credential writes while custom providers are disabled', () => {
             service.adoptLegacyProviderCredential(user),
         ).rejects.toThrow(/not enabled/);
         expect(credentialModel.create).not.toHaveBeenCalled();
+    });
+
+    it('records a refused credential write in the audit log', async () => {
+        const audit = vi
+            .spyOn(auditLogger, 'logAuditEvent')
+            .mockImplementation(() => undefined);
+        try {
+            const { service } = buildService();
+            await expect(
+                service.setDefaultProviderCredential(user, 'cred-1'),
+            ).rejects.toThrow(/not enabled/);
+            expect(audit).toHaveBeenCalledTimes(1);
+            expect(audit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    status: 'denied',
+                    resource: expect.objectContaining({
+                        type: 'AiProviderCredential',
+                        metadata: {
+                            operation: 'setDefaultCredential',
+                            credentialUuid: 'cred-1',
+                        },
+                    }),
+                }),
+            );
+        } finally {
+            audit.mockRestore();
+        }
+    });
+
+    it('records a credential deletion in the audit log', async () => {
+        const audit = vi
+            .spyOn(auditLogger, 'logAuditEvent')
+            .mockImplementation(() => undefined);
+        try {
+            const { service } = buildService();
+            await service.deleteProviderCredential(user, 'cred-1');
+            expect(audit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'delete',
+                    status: 'allowed',
+                    resource: expect.objectContaining({
+                        type: 'AiProviderCredential',
+                        metadata: expect.objectContaining({
+                            operation: 'deleteCredential',
+                            credentialUuid: 'cred-1',
+                        }),
+                    }),
+                }),
+            );
+        } finally {
+            audit.mockRestore();
+        }
     });
 
     // Deletion stays allowed so a flag-off organization can clean up.

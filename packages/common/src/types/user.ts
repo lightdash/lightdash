@@ -5,6 +5,7 @@ import { type AnyType } from './any';
 import { type ManagedSignIn } from './managedSignIn';
 import { OpenIdIdentityIssuerType } from './openIdIdentity';
 import { type OrganizationMemberRole } from './organizationMemberProfile';
+import { type PersonalAccessTokenContext } from './personalAccessToken';
 import { type PromotionAction } from './promotion';
 import { type UserAvatarColorValue } from './userAvatars';
 
@@ -196,9 +197,7 @@ export interface SessionUser extends LightdashUserWithAbilityRules {
      * token. Carries the token flags for code paths that receive
      * `SessionUser` rather than `Account`.
      */
-    personalAccessToken?: {
-        cliOAuthPatCompat: boolean;
-    };
+    personalAccessToken?: PersonalAccessTokenContext;
 }
 
 export interface ImpersonationContext {
@@ -264,8 +263,30 @@ export type ApiRegisterUserResponse = {
     results: LightdashUser;
 };
 
+/* A sign-up waiting for its email to be verified; no user exists yet. */
+export type PendingSignup = {
+    pendingSignupUuid: string;
+    email: string;
+    expiresAt: Date;
+};
+
+export type ApiCreatePendingSignupResponse = {
+    status: 'ok';
+    results: PendingSignup;
+};
+
+export type ApiVerifyPendingSignupRequest = {
+    passcode: string;
+};
+
+export type ApiVerifyPendingSignupResponse = {
+    status: 'ok';
+    results: LightdashUser;
+};
+
 export type ApiLoginEmailOtpRequest = {
     email: string;
+    recaptchaToken?: string;
 };
 
 export type ApiLoginEmailOtpResponse = {
@@ -324,6 +345,11 @@ export type LoginOptions = {
     showOptions: LoginOptionTypes[];
     forceRedirect?: boolean;
     redirectUri?: string;
+    /**
+     * The options come from the email's domain because the caller did not
+     * pass the CAPTCHA. The page can check again to get the account's options.
+     */
+    needsVerification?: boolean;
     ssoPresentation?: MobileLoginSsoPresentation;
     localEmailAvailable?: boolean;
     managedSignIn?: ManagedSignIn;
@@ -331,7 +357,7 @@ export type LoginOptions = {
 
 export type UserLoginOptions = Pick<
     LoginOptions,
-    'showOptions' | 'forceRedirect' | 'redirectUri'
+    'showOptions' | 'forceRedirect' | 'redirectUri' | 'needsVerification'
 >;
 
 export type MobileLoginOptions = UserLoginOptions &

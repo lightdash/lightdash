@@ -102,6 +102,7 @@ import type { AiCreditService } from '../AiCreditService';
 import type { AiOrganizationSettingsService } from '../AiOrganizationSettingsService';
 import { runAutopilotAgent } from './AutopilotAgentRunner';
 import {
+    AUTOPILOT_AUTHORITY_REFUSED_MESSAGE,
     createAutopilotAuthority,
     getAutopilotAuthorityError,
     type AutopilotAuthority,
@@ -806,6 +807,14 @@ export class ManagedAgentService extends BaseService {
                     projectUuid,
                     metadata: { projectUuid },
                 }),
+            ) ||
+            auditedAbility.cannot(
+                'manage',
+                subject('AiAgent', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata: { projectUuid },
+                }),
             )
         ) {
             throw new ForbiddenError(
@@ -1243,7 +1252,7 @@ export class ManagedAgentService extends BaseService {
         }
     }
 
-    private async assertCanManageProject(
+    private async assertCanManageAutopilot(
         user: SessionUser,
         projectUuid: string,
     ): Promise<void> {
@@ -1254,6 +1263,10 @@ export class ManagedAgentService extends BaseService {
             auditedAbility.cannot(
                 'update',
                 subject('Project', { organizationUuid, projectUuid }),
+            ) ||
+            auditedAbility.cannot(
+                'manage',
+                subject('AiAgent', { organizationUuid, projectUuid }),
             )
         ) {
             throw new ForbiddenError();
@@ -1346,7 +1359,7 @@ export class ManagedAgentService extends BaseService {
         userUuid: string,
         update: UpdateManagedAgentSettings,
     ): Promise<ManagedAgentSettings> {
-        await this.assertCanManageProject(user, projectUuid);
+        await this.assertCanManageAutopilot(user, projectUuid);
         const previous = await this.managedAgentModel.getSettings(projectUuid);
 
         // Fail the enable request, not the first scheduled run, when the org
@@ -1506,7 +1519,7 @@ export class ManagedAgentService extends BaseService {
     // Worker-only entry point: creates the run row at the start of a
     // heartbeat. No permission check because the only caller is the scheduler
     // worker (system context, no SessionUser). User-facing triggers go
-    // through `startHeartbeat` which performs `assertCanManageProject`
+    // through `startHeartbeat` which performs `assertCanManageAutopilot`
     // before enqueueing the worker job.
     async startRun(
         projectUuid: string,
@@ -1588,7 +1601,7 @@ export class ManagedAgentService extends BaseService {
         actionUuid: string,
         userUuid: string,
     ): Promise<ManagedAgentAction> {
-        await this.assertCanManageProject(user, projectUuid);
+        await this.assertCanManageAutopilot(user, projectUuid);
         const action = await this.managedAgentModel.getAction(actionUuid);
         if (!action) {
             throw new NotFoundError(`Action ${actionUuid} not found`);
@@ -1926,6 +1939,14 @@ export class ManagedAgentService extends BaseService {
 
         const actor = await this.getAutopilotActor(projectUuid);
         await this.assertActorCanViewProject(actor, projectUuid);
+        // Block the run before any AI spend, with a message the page shows.
+        await this.assertActorCanManageProject(actor, projectUuid).catch(
+            (error) => {
+                throw error instanceof ForbiddenError
+                    ? new ForbiddenError(AUTOPILOT_AUTHORITY_REFUSED_MESSAGE)
+                    : error;
+            },
+        );
 
         const [{ toolSettings, policy }, project, resolvedModel] =
             await Promise.all([
@@ -2375,7 +2396,7 @@ export class ManagedAgentService extends BaseService {
         projectUuid: string,
         triggeredBy: 'manual' | 'on_enable' = 'manual',
     ): Promise<void> {
-        await this.assertCanManageProject(user, projectUuid);
+        await this.assertCanManageAutopilot(user, projectUuid);
 
         // Stale runs already read as errors, so only a live one blocks.
         const latestRun =
@@ -3966,12 +3987,15 @@ chartConfig:
             protectCutoff.getDate() - policy.protectRecentDays,
         );
 
-        const chart = await this.savedChartModel.get(chartUuid);
+        const chart = await this.savedChartModel.get(chartUuid, undefined, {
+            projectUuid,
+        });
+        const resolvedChartUuid = chart.uuid;
         ManagedAgentService.assertProjectOwnership(
             chart.projectUuid,
             projectUuid,
             'Chart',
-            chartUuid,
+            resolvedChartUuid,
         );
         await this.assertActorCanDeleteChart(actor, chart);
         // Hard guardrail: never delete agent-created charts
@@ -3983,7 +4007,9 @@ chartConfig:
         }
         // Hard guardrail: never delete recently created or edited charts
         const chartModifiedAt =
-            await this.managedAgentModel.getChartLastModifiedAt(chartUuid);
+            await this.managedAgentModel.getChartLastModifiedAt(
+                resolvedChartUuid,
+            );
         if (chartModifiedAt && chartModifiedAt > protectCutoff) {
             return JSON.stringify({
                 error: `Chart "${chartName}" was created or last edited on ${chartModifiedAt.toISOString().split('T')[0]}, less than ${policy.protectRecentDays} days ago. Cannot soft-delete recently touched content.`,
@@ -3993,7 +4019,7 @@ chartConfig:
         if (
             await this.managedAgentModel.isOnlyChartOnDashboard(
                 projectUuid,
-                chartUuid,
+                resolvedChartUuid,
             )
         ) {
             return JSON.stringify({
@@ -4004,7 +4030,7 @@ chartConfig:
         const chartEscalationBlock = await this.checkEscalationGuard(
             projectUuid,
             ManagedAgentTargetType.CHART,
-            chartUuid,
+            resolvedChartUuid,
             chartName,
             policy,
             { flagFirstAlways },
@@ -4013,11 +4039,13 @@ chartConfig:
             return chartEscalationBlock;
         }
         args.abortSignal?.throwIfAborted();
-        await this.savedChartModel.softDelete(chartUuid, actorUuid);
+        await this.savedChartModel.softDelete(resolvedChartUuid, actorUuid, {
+            projectUuid,
+        });
         // Clear the chart's validation errors so the Validator updates
         // without waiting for the next validation run
         await this.validationModel.deleteChartValidations(
-            chartUuid,
+            resolvedChartUuid,
             projectUuid,
         );
         return null;
@@ -4102,19 +4130,22 @@ chartConfig:
             protectCutoff.setDate(
                 protectCutoff.getDate() - policy.protectRecentDays,
             );
-            const dashboard =
-                await this.dashboardModel.getByIdOrSlug(targetUuid);
+            const dashboard = await this.dashboardModel.getByIdOrSlug(
+                targetUuid,
+                { projectUuid },
+            );
+            const resolvedDashboardUuid = dashboard.uuid;
             ManagedAgentService.assertProjectOwnership(
                 dashboard.projectUuid,
                 projectUuid,
                 'Dashboard',
-                targetUuid,
+                resolvedDashboardUuid,
             );
             await this.assertActorCanDeleteDashboard(actor, dashboard);
             // Hard guardrail: never delete recently created or edited dashboards
             const dashModifiedAt =
                 await this.managedAgentModel.getDashboardLastModifiedAt(
-                    targetUuid,
+                    resolvedDashboardUuid,
                 );
             if (dashModifiedAt && dashModifiedAt > protectCutoff) {
                 return JSON.stringify({
@@ -4125,7 +4156,7 @@ chartConfig:
             const dashEscalationBlock = await this.checkEscalationGuard(
                 projectUuid,
                 targetType,
-                targetUuid,
+                resolvedDashboardUuid,
                 targetName,
                 policy,
                 { flagFirstAlways: true },
@@ -4134,11 +4165,14 @@ chartConfig:
                 return dashEscalationBlock;
             }
             abortSignal?.throwIfAborted();
-            await this.dashboardModel.softDelete(targetUuid, actorUuid);
+            await this.dashboardModel.softDelete(
+                resolvedDashboardUuid,
+                actorUuid,
+            );
             // Clear the dashboard's validation errors so the Validator
             // updates without waiting for the next validation run
             await this.validationModel.deleteDashboardValidations(
-                targetUuid,
+                resolvedDashboardUuid,
                 projectUuid,
             );
         } else {
@@ -4860,8 +4894,9 @@ chartConfig:
                         : (settings?.enabledByUserUuid ?? projectUuid);
                     abortSignal?.throwIfAborted();
                     await this.savedChartModel.softDelete(
-                        action.targetUuid,
+                        chart.uuid,
                         actorUuid,
+                        { projectUuid },
                     );
                 }
                 break;

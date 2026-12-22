@@ -31,6 +31,47 @@ For `chart` and `explore`, `exportRequest` holds the `queryUuid` of the query on
 
 For dashboards, `exportRequest` holds the filters, parameters, tile parameters and date zoom the embed's own exports send. With parameter controls, `dashboard.parameters` and `exportRequest.parameters` also carry, by parameter name, a value the user picked on a control when every control of that parameter shows it; when its controls show different values, `exportRequest.tileParameters` has each tile's.
 
+#### Restoring a React SDK dashboard
+
+Pass the dashboard event payload to `Lightdash.Dashboard` as `initialState`, or keep just the fields below. Load the snapshot before mounting. The SDK reads it once per mount. Use a new React `key` to open a different snapshot. Inline Explore and Back preserve the current viewer state automatically.
+
+```tsx
+import Lightdash, { type DashboardInitialState } from '@lightdash/sdk';
+
+function Report({
+    token,
+    instanceUrl,
+    snapshot,
+    save,
+}: {
+    token: string;
+    instanceUrl: string;
+    snapshot?: DashboardInitialState;
+    save: (state: DashboardInitialState) => void;
+}) {
+    return (
+        <Lightdash.Dashboard
+            token={token}
+            instanceUrl={instanceUrl}
+            initialState={snapshot}
+            onEvent={({ type, payload }) => {
+                if (
+                    type !== 'contentStateChanged' ||
+                    payload.type !== 'dashboard'
+                )
+                    return;
+                const { dashboardUuid, activeTabUuid, exportRequest } = payload;
+                save({ dashboardUuid, activeTabUuid, ...exportRequest });
+            }}
+        />
+    );
+}
+```
+
+For reloads and shared links, store the snapshot in your app and put its ID in the link. Check access before loading it. The SDK leaves the host URL alone.
+
+The snapshot accepts `activeTabUuid` and the four fields from `exportRequest` (nested or spread). A mismatched `dashboardUuid` skips restoration. Hidden or deleted tabs fall back to the first visible tab. Only current saved filters with matching IDs and targets can be restored. Locked filters and token restrictions still apply. If you pass `filters` (even `[]`), it takes precedence over `dashboardFilters` and retains its existing tab-change behavior.
+
 #### Exporting with an embed token
 
 Both export endpoints schedule a job. Send the embed token in the `Lightdash-Embed-Token` header, poll `GET /api/v1/schedulers/job/{jobId}/status` with the same token until it is `completed`, then download the signed, expiring file from `details.url`. The token needs the embed export permission for the format (`canExportPagePdf`, `canExportImages`, `canExportDashboardCsv` or `canExportCsv`).

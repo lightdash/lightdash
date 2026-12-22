@@ -566,6 +566,7 @@ export const DEFAULT_UI_STRINGS = {
     'dataApp.inspector.show': 'Show network activity',
     'dataApp.inspector.queries': 'Queries {count}',
     'dataApp.inspector.requests': 'Requests {count}',
+    'aiAgent.activity.stopped': 'Stopped',
     'aiAgent.activity.working': 'Working',
     'aiAgent.activity.failed': 'Failed',
     'aiAgent.activity.partlyFailed': '{failed} of {total} failed',

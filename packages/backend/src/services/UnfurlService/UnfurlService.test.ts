@@ -4,6 +4,7 @@ import {
     AiAccessRefusalReason,
     AiAccessRefusedError,
     AuthorizationError,
+    ChartKind,
     DELIVERY_CAPTURE_GLOBAL,
     DownloadFileType,
     ForbiddenError,
@@ -12,6 +13,8 @@ import {
     LightdashRequestMethodHeader,
     NotFoundError,
     ParameterError,
+    PersistentDownloadFileAccessMode,
+    PersistentDownloadFileStorage,
     RequestMethod,
     SCREENSHOT_FAILED_STATUS,
     SCREENSHOT_SELECTORS,
@@ -21,20 +24,28 @@ import {
     type DeliveryCaptureManifest,
     type Document,
     type PossibleAbilities,
+    type ProjectSummary,
+    type SessionUser,
 } from '@lightdash/common';
 import type { Route, WebSocketRoute } from 'playwright';
+import { Readable } from 'stream';
 import { type LightdashAnalytics } from '../../analytics/LightdashAnalytics';
+import { fromSession } from '../../auth/account';
+import { defaultSessionUser } from '../../auth/account/account.mock';
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
 import { type SlackClient } from '../../clients/Slack/SlackClient';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { type LightdashConfig } from '../../config/parseConfig';
 import { setupGrantAuthentication } from '../../controllers/authentication/agentConnectionGrants.mock';
 import { allowApiKeyAuthentication } from '../../controllers/authentication/middlewares';
+import type { DbPersistentDownloadFile } from '../../database/entities/persistentDownloadFile';
+import { hashAuditDestination } from '../../logging/hashAuditDestination';
+import { winstonLogger } from '../../logging/winston';
 import { type AppModel } from '../../models/AppModel';
 import { type DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { type DocumentModel } from '../../models/DocumentModel';
-import { type DownloadFileModel } from '../../models/DownloadFileModel';
 import { type HeadlessBrowserLoginGrantModel } from '../../models/HeadlessBrowserLoginGrantModel';
+import { type PersistentDownloadFileModel } from '../../models/PersistentDownloadFileModel';
 import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { type SavedChartModel } from '../../models/SavedChartModel';
 import { type SavedSqlModel } from '../../models/SavedSqlModel';
@@ -43,6 +54,7 @@ import { type SlackAuthenticationModel } from '../../models/SlackAuthenticationM
 import { type SlackUnfurlImageModel } from '../../models/SlackUnfurlImageModel';
 import { type UserModel } from '../../models/UserModel';
 import type { DocumentService } from '../DocumentService/DocumentService';
+import { PersistentDownloadFileService } from '../PersistentDownloadFileService/PersistentDownloadFileService';
 import { User as SessionUserMock } from '../ShareService/ShareService.mock';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { HeadlessBrowserDisabledError } from './headlessBrowserPrecondition';
@@ -52,6 +64,7 @@ import {
     MAX_PRE_READY_VIEWPORT_HEIGHT,
     parseCaptureSessionCookie,
     ScreenshotContext,
+    SlackPreviewExpiredError,
     UnfurlService,
 } from './UnfurlService';
 
@@ -81,7 +94,6 @@ const mockFileStorageClient = {
     isEnabled: vi.fn(),
     uploadImage: vi.fn(),
     getFileUrl: vi.fn(),
-    objectExists: vi.fn(),
     uploadPdf: vi.fn(),
     uploadTxt: vi.fn(),
     uploadCsv: vi.fn(),
@@ -97,11 +109,6 @@ const mockSlackUnfurlImageModel = {
     create: vi.fn(),
     get: vi.fn(),
     delete: vi.fn().mockResolvedValue(undefined),
-};
-
-const mockDownloadFileModel = {
-    createDownloadFile: vi.fn(),
-    getDownloadFile: vi.fn(),
 };
 
 const SESSION_SET_COOKIE =
@@ -124,6 +131,9 @@ function createService(
         headlessBrowser: Record<string, unknown>;
         lightdashConfig: Record<string, unknown>;
         organizationSettingsModel: { get: () => Promise<unknown> };
+        fileStorageClient: Partial<FileStorageClient>;
+        spacePermissionService: Partial<SpacePermissionService>;
+        persistentDownloadFileService: PersistentDownloadFileService;
     }> = {},
 ) {
     return new UnfurlService({
@@ -145,18 +155,17 @@ function createService(
             {}) as unknown as SavedSqlModel,
         appModel: {} as unknown as AppModel,
         shareModel: {} as unknown as ShareModel,
-        fileStorageClient:
-            mockFileStorageClient as unknown as FileStorageClient,
+        fileStorageClient: (overrides.fileStorageClient ??
+            mockFileStorageClient) as unknown as FileStorageClient,
         slackClient: {} as unknown as SlackClient,
         projectModel: (overrides.projectModel ?? {}) as unknown as ProjectModel,
-        downloadFileModel:
-            mockDownloadFileModel as unknown as DownloadFileModel,
         slackUnfurlImageModel:
             mockSlackUnfurlImageModel as unknown as SlackUnfurlImageModel,
         analytics: { track: vi.fn() } as unknown as LightdashAnalytics,
         slackAuthenticationModel: (overrides.slackAuthenticationModel ??
             {}) as unknown as SlackAuthenticationModel,
-        spacePermissionService: {} as unknown as SpacePermissionService,
+        spacePermissionService: (overrides.spacePermissionService ??
+            {}) as unknown as SpacePermissionService,
         headlessBrowserLoginGrantModel:
             {} as unknown as HeadlessBrowserLoginGrantModel,
         sessionModel: mockSessionModel,
@@ -169,6 +178,9 @@ function createService(
         organizationSettingsModel: (overrides.organizationSettingsModel ?? {
             get: async () => ({}),
         }) as never,
+        persistentDownloadFileService:
+            overrides.persistentDownloadFileService ??
+            ({ createPersistentUrl: vi.fn() } as never),
     });
 }
 
@@ -478,7 +490,7 @@ describe('UnfurlService', () => {
             expect(playwrightMocks.connectOverCDP).not.toHaveBeenCalled();
         });
 
-        it('returns an expiring storage URL for images, not a preview link', async () => {
+        it('returns the stored image key, not a raw or preview link', async () => {
             const { service } = setup();
             vi.spyOn(
                 service as unknown as {
@@ -496,9 +508,7 @@ describe('UnfurlService', () => {
 
             await expect(
                 service.exportEmbedDashboardImage(exportArgs),
-            ).resolves.toBe(
-                'https://storage.example/embed-image_id.png?X-Amz-Expires=259200',
-            );
+            ).resolves.toBe('embed-image_id.png');
             expect(mockFileStorageClient.uploadImage).toHaveBeenCalledWith(
                 Buffer.from('png-bytes'),
                 'embed-image_id',
@@ -637,34 +647,23 @@ describe('UnfurlService', () => {
             artifact: customChartArtifact as never,
         };
 
-        it.each(['upload', 'download'] as const)(
-            'checks deferred image authority before %s persistence',
-            async (stage) => {
-                const { service } = setupScreenshot();
-                mockFileStorageClient.isEnabled.mockReturnValue(
-                    stage !== 'download',
-                );
-                const refusal = new AiAccessRefusedError(
-                    AiAccessRefusalReason.AGENT_PROJECT_DENIED,
-                );
-                const assert = vi.fn().mockRejectedValue(refusal);
-                await expect(
-                    service.exportAiAgentArtifact(ACTING_USER, EXPORT_ARGS, {
-                        assert,
-                        assertIfStale: assert,
-                        getFailure: () => ({ error: refusal }),
-                    }),
-                ).rejects.toBe(refusal);
-                expect(assert).toHaveBeenCalledTimes(1);
-                expect(
-                    mockFileStorageClient.uploadImage,
-                ).not.toHaveBeenCalled();
-                expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
-                expect(
-                    mockDownloadFileModel.createDownloadFile,
-                ).not.toHaveBeenCalled();
-            },
-        );
+        it('checks deferred image authority before persistence', async () => {
+            const { service } = setupScreenshot();
+            const refusal = new AiAccessRefusedError(
+                AiAccessRefusalReason.AGENT_PROJECT_DENIED,
+            );
+            const assert = vi.fn().mockRejectedValue(refusal);
+            await expect(
+                service.exportAiAgentArtifact(ACTING_USER, EXPORT_ARGS, {
+                    assert,
+                    assertIfStale: assert,
+                    getFailure: () => ({ error: refusal }),
+                }),
+            ).rejects.toBe(refusal);
+            expect(assert).toHaveBeenCalledTimes(1);
+            expect(mockFileStorageClient.uploadImage).not.toHaveBeenCalled();
+            expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
+        });
 
         it('rejects artifacts that are not custom chart type answers', async () => {
             const { service } = setupScreenshot();
@@ -1073,10 +1072,7 @@ describe('UnfurlService', () => {
             await expect(
                 service.exportDocumentPdf(EXPORT_ARGS),
             ).resolves.toEqual({
-                pdfFile: {
-                    source: 'https://s3.example.com/weekly.pdf',
-                    fileName: 'weekly.pdf',
-                },
+                pdfFile: { fileName: 'weekly.pdf' },
                 numFailures: 2,
             });
             expect(page.goto).toHaveBeenCalledWith(
@@ -1121,9 +1117,9 @@ describe('UnfurlService', () => {
                 'https://s3.example.com/preview.png',
             );
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            vi.spyOn(service as any, 'unfurlDetails').mockResolvedValue(
-                undefined,
-            );
+            vi.spyOn(service as any, 'unfurlDetails').mockResolvedValue({
+                organizationUuid: 'org-uuid',
+            });
 
             await service.unfurlImage({
                 url: 'http://headless-browser:8080/minimal/projects/project-uuid/documents/document-uuid?versionUuid=version-uuid',
@@ -1143,50 +1139,21 @@ describe('UnfurlService', () => {
         });
     });
 
-    describe('getPreviewSignedUrl', () => {
+    describe('getPreviewImageStream', () => {
         const service = createService();
 
-        it('returns a signed URL when the storage object exists', async () => {
-            mockSlackUnfurlImageModel.get.mockResolvedValueOnce({
-                nanoid: 'abcdefghijklmnopqrstu',
-                s3_key: 'slack-image-xyz.png',
-                organization_uuid: '00000000-0000-0000-0000-000000000001',
-                created_at: new Date(),
-            });
-            mockFileStorageClient.objectExists.mockResolvedValueOnce(true);
-            mockFileStorageClient.getFileUrl.mockResolvedValueOnce(
-                'https://s3.example.com/signed-url',
-            );
-
-            const result = await service.getPreviewSignedUrl(
-                'abcdefghijklmnopqrstu',
-            );
-
-            expect(result).toBe('https://s3.example.com/signed-url');
-        });
-
-        it('throws NotFoundError when the DB row does not exist', async () => {
+        it('throws NotFoundError (not expired) when the DB row does not exist', async () => {
             mockSlackUnfurlImageModel.get.mockRejectedValueOnce(
                 new NotFoundError('Slack unfurl image not found'),
             );
 
-            await expect(
-                service.getPreviewSignedUrl('nonexistentnanoid12345'),
-            ).rejects.toThrow(NotFoundError);
-        });
+            const error = await service
+                .getPreviewImageStream('nonexistentnanoid12345')
+                .catch((e) => e);
 
-        it('throws NotFoundError when the storage object is missing', async () => {
-            mockSlackUnfurlImageModel.get.mockResolvedValueOnce({
-                nanoid: 'deadkeyabcdefghijklmn',
-                s3_key: 'slack-image-deleted.png',
-                organization_uuid: '00000000-0000-0000-0000-000000000001',
-                created_at: new Date(),
-            });
-            mockFileStorageClient.objectExists.mockResolvedValueOnce(false);
-
-            await expect(
-                service.getPreviewSignedUrl('deadkeyabcdefghijklmn'),
-            ).rejects.toThrow(NotFoundError);
+            expect(error).toBeInstanceOf(NotFoundError);
+            expect(error).not.toBeInstanceOf(SlackPreviewExpiredError);
+            expect(mockSlackUnfurlImageModel.delete).not.toHaveBeenCalled();
         });
     });
 
@@ -1229,8 +1196,7 @@ describe('UnfurlService', () => {
             });
         };
 
-        it('S3 enabled + orgUuid → creates preview record and returns preview URL', async () => {
-            mockFileStorageClient.isEnabled.mockReturnValue(true);
+        it('with an organization, returns a preview link that streams the uploaded bytes', async () => {
             mockFileStorageClient.uploadImage.mockResolvedValue(
                 'https://s3.example.com/raw-signed-url',
             );
@@ -1242,45 +1208,44 @@ describe('UnfurlService', () => {
                 imageBuffer,
                 'slack-image-test_abc',
             );
-            expect(mockSlackUnfurlImageModel.create).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    s3Key: 'slack-image-test_abc.png',
-                    organizationUuid: 'org-uuid-1',
+            const previewUrl = new URL(result.imageUrl!);
+            expect(previewUrl.origin).toBe('https://app.lightdash.cloud');
+            const previewId = previewUrl.pathname.replace(
+                '/api/v1/slack/preview/',
+                '',
+            );
+            const [record] = mockSlackUnfurlImageModel.create.mock.calls[0];
+            expect(record).toEqual({
+                nanoid: previewId,
+                s3Key: 'slack-image-test_abc.png',
+                organizationUuid: 'org-uuid-1',
+            });
+
+            mockSlackUnfurlImageModel.get.mockResolvedValueOnce({
+                s3_key: record.s3Key,
+            });
+            mockFileStorageClient.getFileStream.mockImplementationOnce(
+                async (key: string) => ({
+                    stream: Readable.from(
+                        key === record.s3Key ? [imageBuffer] : [],
+                    ),
                 }),
             );
-            expect(result.imageUrl).toMatch(
-                /^https:\/\/app\.lightdash\.cloud\/api\/v1\/slack\/preview\//,
-            );
+            const chunks: Buffer[] = [];
+            for await (const chunk of await service.getPreviewImageStream(
+                previewId,
+            )) {
+                chunks.push(chunk as Buffer);
+            }
+            expect(Buffer.concat(chunks)).toEqual(imageBuffer);
         });
 
-        it('missing orgUuid → returns raw S3 URL, no DB create', async () => {
-            mockFileStorageClient.isEnabled.mockReturnValue(true);
-            mockFileStorageClient.uploadImage.mockResolvedValue(
-                'https://s3.example.com/raw-signed-url',
+        it('without an organization, fails instead of handing out a raw link', async () => {
+            await expect(callUnfurlImage(undefined)).rejects.toThrow(
+                'Cannot host an image without an organization',
             );
-
-            const result = await callUnfurlImage(undefined);
-
-            expect(mockFileStorageClient.uploadImage).toHaveBeenCalled();
+            expect(mockFileStorageClient.uploadImage).not.toHaveBeenCalled();
             expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
-            expect(result.imageUrl).toBe(
-                'https://s3.example.com/raw-signed-url',
-            );
-        });
-
-        it('S3 disabled → uses local /tmp path', async () => {
-            mockFileStorageClient.isEnabled.mockReturnValue(false);
-            mockDownloadFileModel.createDownloadFile.mockResolvedValue(
-                undefined,
-            );
-
-            const result = await callUnfurlImage('org-uuid-1');
-
-            expect(mockSlackUnfurlImageModel.create).not.toHaveBeenCalled();
-            expect(mockDownloadFileModel.createDownloadFile).toHaveBeenCalled();
-            expect(result.imageUrl).toMatch(
-                /^https:\/\/app\.lightdash\.cloud\/api\/v1\/slack\/image\//,
-            );
         });
     });
 
@@ -1348,6 +1313,79 @@ describe('UnfurlService', () => {
             );
 
             expect(result.isValid).toBe(false);
+        });
+
+        describe('a shared slug link previews through its minimal URL', () => {
+            const sqlChart = {
+                savedSqlUuid: SQL_CHART_UUID,
+                slug: 'my-saved-chart',
+                name: 'my chart',
+                description: null,
+                chartKind: ChartKind.VERTICAL_BAR,
+                organization: { organizationUuid: 'org-uuid-1' },
+            };
+            // Like SavedSqlModel: slugs and UUIDs are separate columns.
+            const savedSqlModel = {
+                getBySlug: async (projectUuid: string, slug: string) => {
+                    if (projectUuid === PROJECT_UUID && slug === sqlChart.slug)
+                        return sqlChart;
+                    throw new NotFoundError('Saved sql not found');
+                },
+                getByUuid: async (
+                    uuid: string,
+                    options?: { projectUuid?: string },
+                ) => {
+                    if (
+                        uuid === sqlChart.savedSqlUuid &&
+                        (options?.projectUuid ?? PROJECT_UUID) === PROJECT_UUID
+                    )
+                        return sqlChart;
+                    throw new NotFoundError('Saved sql not found');
+                },
+            } as unknown as Partial<SavedSqlModel>;
+
+            it('hosts the image behind a preview link', async () => {
+                const service = createService({ savedSqlModel });
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                vi.spyOn(service as any, 'saveScreenshot').mockResolvedValue({
+                    imageBuffer: Buffer.from('fake-png'),
+                    pdfBuffer: undefined,
+                });
+                mockSlackUnfurlImageModel.create.mockResolvedValue(undefined);
+
+                const details = await service.unfurlDetails(
+                    `https://app.lightdash.cloud/projects/${PROJECT_UUID}/sql-runner/my-saved-chart`,
+                    null,
+                );
+                const { imageUrl } = await service.unfurlImage({
+                    url: details!.minimalUrl,
+                    lightdashPage: details!.pageType,
+                    imageId: 'slack-image-sql',
+                    authUserUuid: 'user-uuid-1',
+                    context: ScreenshotContext.SLACK,
+                    selectedTabs: null,
+                });
+
+                expect(imageUrl).toMatch(
+                    /^https:\/\/app\.lightdash\.cloud\/api\/v1\/slack\/preview\//,
+                );
+                expect(mockSlackUnfurlImageModel.create).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        s3Key: 'slack-image-sql.png',
+                        organizationUuid: 'org-uuid-1',
+                    }),
+                );
+            });
+
+            it('does not resolve the UUID in another project', async () => {
+                const service = createService({ savedSqlModel });
+
+                const result = await service.parseUrl(
+                    `https://app.lightdash.cloud/projects/22222222-2222-2222-2222-222222222222/sql-runner/${SQL_CHART_UUID}`,
+                );
+
+                expect(result.isValid).toBe(false);
+            });
         });
 
         it('returns isValid: false for `/sql-runner` with no slug (unsaved chart)', async () => {
@@ -1511,6 +1549,91 @@ describe('UnfurlService', () => {
 
             expect(result.isValid).toBe(false);
         });
+    });
+
+    it('joins the Slack request to the capture as the installer', async () => {
+        const service = createService({
+            lightdashConfig: { slack: { linkShareImagePreviewEnabled: true } },
+            slackAuthenticationModel: {
+                getUnfurlsEnabled: vi.fn().mockResolvedValue(true),
+                getOrganizationUuidFromTeamId: vi
+                    .fn()
+                    .mockResolvedValue('org-uuid'),
+                getUserUuid: vi.fn().mockResolvedValue('installer-uuid'),
+                getInstallationFromOrganizationUuid: vi
+                    .fn()
+                    .mockResolvedValue({}),
+            },
+        });
+        vi.spyOn(service, 'unfurlDetails').mockResolvedValue({
+            title: 'Chart',
+            organizationUuid: 'org-uuid',
+            projectUuid: 'project-uuid',
+            resourceUuid: 'chart-uuid',
+            pageType: LightdashPage.CHART,
+            minimalUrl: 'https://app.lightdash.cloud/minimal/chart',
+            imageUrl: undefined,
+        });
+        const render = vi.spyOn(service, 'unfurlImage').mockResolvedValue({});
+        const enabled = vi
+            .spyOn(winstonLogger, 'isLevelEnabled')
+            .mockReturnValue(true);
+        const log = vi
+            .spyOn(winstonLogger, 'log')
+            .mockReturnValue(winstonLogger);
+        try {
+            const message = {
+                event: {
+                    channel: 'CPRIVATECHANNEL',
+                    user: 'UPRIVATEUSER',
+                    message_ts: '1.0',
+                    links: [
+                        {
+                            url: 'https://app.lightdash.cloud/chart?secret=private-query',
+                            domain: 'app.lightdash.cloud',
+                        },
+                    ],
+                },
+                client: {
+                    chat: { unfurl: vi.fn().mockResolvedValue({ ok: true }) },
+                },
+                context: { teamId: 'T1', botUserId: 'B1' },
+            };
+            await service.unfurlSlackUrls(
+                message as unknown as Parameters<
+                    UnfurlService['unfurlSlackUrls']
+                >[0],
+            );
+            await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
+            const capture = render.mock.calls[0]?.[0];
+            expect(capture?.captureId).toMatch(/^[\w-]{21}$/u);
+            expect(log).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'slack.link_preview_requested',
+                    organizationUuid: 'org-uuid',
+                    projectUuid: 'project-uuid',
+                    resourceUuid: 'chart-uuid',
+                    resourceType: 'chart',
+                    teamId: 'T1',
+                    userUuid: 'installer-uuid',
+                    channelHash: hashAuditDestination(
+                        'slack',
+                        'cprivatechannel',
+                    ),
+                    slackUserHash: hashAuditDestination(
+                        'slack_user',
+                        'uprivateuser',
+                    ),
+                    captureId: capture?.captureId,
+                }),
+            );
+            expect(JSON.stringify(log.mock.calls)).not.toMatch(
+                /CPRIVATECHANNEL|UPRIVATEUSER|private-query/iu,
+            );
+        } finally {
+            log.mockRestore();
+            enabled.mockRestore();
+        }
     });
 
     describe('unfurlSlackUrls - data apps', () => {
@@ -2780,12 +2903,17 @@ it.each([true, false])(
             },
             'getUserCookie',
         );
-        const render = vi.spyOn(service, 'unfurlImage').mockResolvedValue({
-            imageUrl: 'https://server.example/preview/image',
-        } as never);
+        const render = vi
+            .spyOn(
+                service as unknown as {
+                    exportImageForCreator: () => Promise<string>;
+                },
+                'exportImageForCreator',
+            )
+            .mockResolvedValue('https://server.example/api/v1/file/image');
         auth.downstream.mockImplementation(async () => {
             expect(await service.exportChart('chart', auth.req.user!)).toBe(
-                'https://server.example/preview/image',
+                'https://server.example/api/v1/file/image',
             );
         });
         const result = await auth.run(allowApiKeyAuthentication);
@@ -2802,3 +2930,230 @@ it.each([true, false])(
         }
     },
 );
+
+describe('interactive image exports', () => {
+    const PNG = Buffer.from('png-bytes');
+    const ORG = 'org-uuid-1';
+    const PROJECT = '11111111-1111-4111-8111-111111111111';
+    const userWith = (userUuid: string): SessionUser => ({
+        ...defaultSessionUser,
+        userUuid,
+        organizationUuid: ORG,
+        ability: new Ability<PossibleAbilities>([
+            { subject: 'Project', action: 'view' },
+            { subject: 'SavedChart', action: 'view' },
+            { subject: 'Dashboard', action: 'view' },
+        ]),
+    });
+    const creator = userWith('creator-uuid');
+    const projectMember = userWith('member-uuid');
+
+    const setup = (persistentDownloadUrlsEnabled: boolean) => {
+        const bucket = new Map<string, Buffer>();
+        const fileRows = new Map<string, DbPersistentDownloadFile>();
+        const storage = {
+            uploadImage: vi.fn(async (image: Buffer, imageId: string) => {
+                bucket.set(`${imageId}.png`, image);
+                return `https://bucket.example/${imageId}.png?X-Amz-Signature=raw`;
+            }),
+            getFileUrl: vi.fn(async () => {
+                throw new Error('exports must not sign a raw link');
+            }),
+            getFileStream: vi.fn(async (key: string) => ({
+                stream: Readable.from([bucket.get(key)!]),
+                contentDisposition: null,
+            })),
+        };
+        const config = {
+            ...lightdashConfigMock,
+            persistentDownloadUrls: {
+                ...lightdashConfigMock.persistentDownloadUrls,
+                enabled: persistentDownloadUrlsEnabled,
+            },
+        } as LightdashConfig;
+        const files = new PersistentDownloadFileService({
+            analytics: { track: vi.fn() } as unknown as LightdashAnalytics,
+            lightdashConfig: config,
+            projectModel: {
+                getSummary: async () =>
+                    ({
+                        projectUuid: PROJECT,
+                        organizationUuid: ORG,
+                        provisioningSource: null,
+                    }) as unknown as ProjectSummary,
+            },
+            getProjectService: () => ({
+                assertAnalyticsProjectAccess: async () => {},
+            }),
+            persistentDownloadFileModel: {
+                create: async (data: {
+                    nanoid: string;
+                    s3Key: string;
+                    fileType: string;
+                    organizationUuid: string;
+                    projectUuid: string | null;
+                    createdByUserUuid: string | null;
+                    accessMode: PersistentDownloadFileAccessMode;
+                    storage: PersistentDownloadFileStorage;
+                    expiresAt: Date;
+                }) => {
+                    fileRows.set(data.nanoid, {
+                        nanoid: data.nanoid,
+                        s3_key: data.s3Key,
+                        file_type: data.fileType,
+                        organization_uuid: data.organizationUuid,
+                        project_uuid: data.projectUuid,
+                        created_by_user_uuid: data.createdByUserUuid,
+                        access_mode: data.accessMode,
+                        storage: data.storage,
+                        created_at: new Date(),
+                        expires_at: data.expiresAt,
+                    });
+                },
+                get: async (nanoid: string) => {
+                    const row = fileRows.get(nanoid);
+                    if (!row) throw new NotFoundError('Cannot find file');
+                    return row;
+                },
+                delete: async () => {},
+            } as unknown as PersistentDownloadFileModel,
+            fileStorageClient: storage as unknown as FileStorageClient,
+            uploadsFileStorageClient: null,
+        });
+        const service = createService({
+            lightdashConfig: { siteUrl: config.siteUrl },
+            fileStorageClient: storage as unknown as FileStorageClient,
+            persistentDownloadFileService: files,
+            savedChartModel: {
+                get: async () => ({
+                    uuid: 'chart-uuid',
+                    name: 'Revenue',
+                    projectUuid: PROJECT,
+                    organizationUuid: ORG,
+                    spaceUuid: 'space-uuid',
+                    dashboardUuid: null,
+                }),
+            } as unknown as SavedChartModel,
+            dashboardModel: {
+                getByIdOrSlug: async () => ({
+                    uuid: 'dashboard-uuid',
+                    name: 'Sales',
+                    projectUuid: PROJECT,
+                    organizationUuid: ORG,
+                    spaceUuid: 'space-uuid',
+                    tiles: [],
+                }),
+            } as unknown as DashboardModel,
+            spacePermissionService: {
+                resolveAccess: async () => ({
+                    inheritsFromOrgOrProject: true,
+                    access: [],
+                }),
+            } as unknown as SpacePermissionService,
+        });
+        const internals = service as unknown as {
+            unfurlDetails: () => Promise<unknown>;
+            saveScreenshot: () => Promise<unknown>;
+        };
+        vi.spyOn(internals, 'unfurlDetails').mockResolvedValue({
+            organizationUuid: ORG,
+            projectUuid: PROJECT,
+        });
+        vi.spyOn(internals, 'saveScreenshot').mockResolvedValue({
+            imageBuffer: PNG,
+        });
+
+        const open = async (url: string, user: SessionUser | undefined) => {
+            const { stream } = await files.getFileStream(
+                new URL(url).pathname.split('/').at(-1)!,
+                {
+                    account: user
+                        ? fromSession(user, 'session-cookie')
+                        : undefined,
+                    downloadToken: undefined,
+                    ip: '127.0.0.1',
+                    userAgent: 'test',
+                },
+            );
+            const chunks: Buffer[] = [];
+            for await (const chunk of stream) chunks.push(chunk as Buffer);
+            return Buffer.concat(chunks);
+        };
+        return { service, fileRows, storage, open };
+    };
+
+    describe.each([false, true])(
+        'with persistent download URLs enabled=%s',
+        (enabled) => {
+            it.each([
+                [
+                    'chart',
+                    (service: UnfurlService) =>
+                        service.exportChart('chart-uuid', creator, PROJECT),
+                ],
+                [
+                    'dashboard',
+                    (service: UnfurlService) =>
+                        service.exportDashboard(
+                            'dashboard-uuid',
+                            '',
+                            undefined,
+                            creator,
+                            null,
+                        ),
+                ],
+            ])(
+                'returns a %s file link only its creator can open',
+                async (_source, exportImage) => {
+                    const { service, fileRows, storage, open } = setup(enabled);
+
+                    const url = await exportImage(service);
+
+                    const link = new URL(url);
+                    expect(link.origin).toBe(lightdashConfigMock.siteUrl);
+                    expect(link.pathname).toMatch(
+                        /^\/api\/v1\/file\/[\w-]{21}$/,
+                    );
+                    expect(link.search).toBe('');
+                    const [row] = [...fileRows.values()];
+                    expect({
+                        ...row,
+                        nanoid: '<id>',
+                        s3_key: '<key>',
+                    }).toMatchInlineSnapshot(
+                        {
+                            created_at: expect.any(Date),
+                            expires_at: expect.any(Date),
+                        },
+                        `
+                      {
+                        "access_mode": "authenticated_creator",
+                        "created_at": Any<Date>,
+                        "created_by_user_uuid": "creator-uuid",
+                        "expires_at": Any<Date>,
+                        "file_type": "image",
+                        "nanoid": "<id>",
+                        "organization_uuid": "org-uuid-1",
+                        "project_uuid": "11111111-1111-4111-8111-111111111111",
+                        "s3_key": "<key>",
+                        "storage": "exports",
+                      }
+                    `,
+                    );
+                    expect(
+                        mockSlackUnfurlImageModel.create,
+                    ).not.toHaveBeenCalled();
+                    expect(storage.getFileUrl).not.toHaveBeenCalled();
+
+                    await expect(open(url, creator)).resolves.toEqual(PNG);
+                    await expect(open(url, projectMember)).rejects.toThrow(
+                        NotFoundError,
+                    );
+                    await expect(open(url, undefined)).rejects.toThrow(
+                        NotFoundError,
+                    );
+                },
+            );
+        },
+    );
+});

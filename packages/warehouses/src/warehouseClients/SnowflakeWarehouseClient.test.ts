@@ -488,6 +488,25 @@ describe('SnowflakeWarehouseClient', () => {
         expect(alterSessionSql).toContain('CLIENT_RESULT_CHUNK_SIZE = 16');
     });
 
+    it.each([
+        ['Europe/London', "TIMEZONE = 'Europe/London', "],
+        [
+            "Europe/London'; SELECT 'INJECTED'; --",
+            "TIMEZONE = 'Europe/London''; SELECT ''INJECTED''; --', ",
+        ],
+        ["UTC\\'; SELECT 1; --", "TIMEZONE = 'UTC\\\\''; SELECT 1; --', "],
+    ])(
+        'keeps the session timezone %p inside one quoted literal',
+        async (timezone, expected) => {
+            const warehouse = new SnowflakeWarehouseClient(credentials);
+            await warehouse.streamQuery('SELECT 1', () => {}, { timezone });
+            const alterSessionSql = executeMock.mock.calls
+                .map((call) => call[0].sqlText as string)
+                .find((sql) => sql.startsWith('ALTER SESSION SET'));
+            expect(alterSessionSql).toContain(expected);
+        },
+    );
+
     it.each(['', null, undefined, NaN])(
         'falls back to the default STATEMENT_TIMEOUT_IN_SECONDS when timeoutSeconds is %p',
         async (timeoutSeconds) => {
@@ -1844,4 +1863,156 @@ describe('AI service account sessions', () => {
             agent_client: "client's",
         });
     });
+});
+
+describe('Snowflake custom access URL', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        executeMock.mockReset().mockImplementation(defaultExecute);
+    });
+
+    it.each([undefined, '', '  '])(
+        'uses the default URL for %j',
+        (accessUrl) => {
+            expect(
+                new SnowflakeWarehouseClient({ ...credentials, accessUrl })
+                    .connectionOptions.accessUrl,
+            ).toBeUndefined();
+        },
+    );
+
+    it.each([
+        [
+            'https://xy12345.eu-west-1.snowflakecomputing.com',
+            'https://xy12345.eu-west-1.snowflakecomputing.com',
+        ],
+        [
+            'https://myorg-my_account.privatelink.snowflakecomputing.com/',
+            'https://myorg-my_account.privatelink.snowflakecomputing.com',
+        ],
+        [
+            ' https://XY12345.us-gov-west-1.aws.SnowflakeComputing.com:443 ',
+            'https://xy12345.us-gov-west-1.aws.snowflakecomputing.com',
+        ],
+        [
+            'https://xy12345.cn-north-1.snowflakecomputing.cn',
+            'https://xy12345.cn-north-1.snowflakecomputing.cn',
+        ],
+        [
+            'https://xy12345.privatelink.snowflakecomputing.mil/',
+            'https://xy12345.privatelink.snowflakecomputing.mil',
+        ],
+    ])('connects to the Snowflake host %s', (accessUrl, expected) => {
+        expect(
+            new SnowflakeWarehouseClient({ ...credentials, accessUrl })
+                .connectionOptions.accessUrl,
+        ).toBe(expected);
+    });
+
+    it.each([
+        'http://xy12345.snowflakecomputing.com',
+        'https://attacker.test',
+        'https://snowflakecomputing.com',
+        'https://snowflakecomputing.cn',
+        'https://snowflakecomputing.mil',
+        'http://xy12345.snowflakecomputing.cn',
+        'https://xy12345.snowflakecomputing.cn.attacker.test',
+        'https://xy12345.snowflakecomputing.mil:8443',
+        'https://xy12345.snowflakecomputing.org',
+        'https://xy12345snowflakecomputing.cn',
+        'https://xy12345.snowflakecomputing.com.attacker.test',
+        'https://attacker.test/xy12345.snowflakecomputing.com',
+        'https://attacker.test#.snowflakecomputing.com',
+        'https://attacker.test?.snowflakecomputing.com',
+        'https://attacker.test\\@xy12345.snowflakecomputing.com',
+        'https://user:pass@xy12345.snowflakecomputing.com',
+        'https://xy12345.snowflakecomputing.com:8443',
+        'https://xy12345.snowflakecomputing.com/path',
+        'https://xy12345.snowflakecomputing.com/?query=1',
+        'https://xy12345.snowflakecomputing.com/#fragment',
+        'xy12345.snowflakecomputing.com',
+        'http://127.0.0.1:8080',
+        'http://169.254.169.254',
+    ])('refuses to connect to %s', (accessUrl) => {
+        expect(
+            () => new SnowflakeWarehouseClient({ ...credentials, accessUrl }),
+        ).toThrow(WarehouseConnectionError);
+    });
+
+    it.each([
+        [
+            'https://snowflake-proxy.example.com',
+            ['https://snowflake-proxy.example.com'],
+        ],
+        [
+            'https://Snowflake-Proxy.example.com/',
+            [' https://snowflake-proxy.EXAMPLE.com '],
+        ],
+        ['http://localhost:3900', ['http://localhost:3900']],
+    ])('connects to the instance-allowed origin %s', (accessUrl, allowed) => {
+        expect(
+            new SnowflakeWarehouseClient(
+                { ...credentials, accessUrl },
+                { allowedSnowflakeAccessUrlOrigins: allowed },
+            ).connectionOptions.accessUrl,
+        ).toBe(new URL(accessUrl).origin);
+    });
+
+    it.each([
+        'http://snowflake-proxy.example.com',
+        'https://snowflake-proxy.example.com:8443',
+        'https://other.snowflake-proxy.example.com',
+        'https://snowflake-proxy.example.com.attacker.test',
+        'https://user:pass@snowflake-proxy.example.com',
+        'https://snowflake-proxy.example.com/path',
+    ])('refuses %s when only an exact origin is allowed', (accessUrl) => {
+        expect(
+            () =>
+                new SnowflakeWarehouseClient(
+                    { ...credentials, accessUrl },
+                    {
+                        allowedSnowflakeAccessUrlOrigins: [
+                            'https://snowflake-proxy.example.com',
+                        ],
+                    },
+                ),
+        ).toThrow(WarehouseConnectionError);
+    });
+
+    it('checks a token sign-in session on the normalized Snowflake host', async () => {
+        await checkSnowflakeAgentSessionWithToken('test', 'token', {
+            accessUrl: 'https://XY12345.snowflakecomputing.com/',
+        });
+        expect(vi.mocked(createConnection).mock.calls[0][0]).toMatchObject({
+            accessUrl: 'https://xy12345.snowflakecomputing.com',
+        });
+    });
+
+    it('checks a token sign-in session on an instance-allowed origin', async () => {
+        await checkSnowflakeAgentSessionWithToken('test', 'token', {
+            accessUrl: 'http://localhost:3900',
+            allowedAccessUrlOrigins: ['http://localhost:3900'],
+        });
+        expect(vi.mocked(createConnection).mock.calls[0][0]).toMatchObject({
+            accessUrl: 'http://localhost:3900',
+        });
+    });
+
+    it.each([true, false])(
+        'never sends a sign-in token to another host (throwOnError %s)',
+        async (throwOnError) => {
+            const check = checkSnowflakeAgentSessionWithToken('test', 'token', {
+                accessUrl: 'https://attacker.test',
+                throwOnError,
+            });
+            if (throwOnError) {
+                await expect(check).rejects.toThrow(WarehouseConnectionError);
+            } else {
+                await expect(check).resolves.toMatchObject({
+                    agentActivated: false,
+                });
+            }
+            expect(createConnection).not.toHaveBeenCalled();
+        },
+    );
 });

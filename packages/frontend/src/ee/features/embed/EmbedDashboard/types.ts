@@ -1,4 +1,13 @@
 import { type FilterOperator } from '@lightdash/common';
+import { type DashboardContentState } from '../events/types';
+
+export type DashboardInitialState = Partial<
+    Pick<
+        DashboardContentState,
+        'dashboardUuid' | 'activeTabUuid' | 'exportRequest'
+    >
+> &
+    DashboardContentState['exportRequest'];
 
 export type SdkFilter = {
     model: string;

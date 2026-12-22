@@ -2,6 +2,7 @@ import {
     DEFAULT_RESULTS_PAGE_SIZE,
     getMergeColumnTotals,
     QueryHistoryStatus,
+    resolveParametersInLabel,
     type ColumnProperties,
     type ConditionalFormattingConfig,
     type ConditionalFormattingMinMaxMap,
@@ -190,11 +191,11 @@ const useTableConfig = () => {
 
     const getFieldLabel = useCallback(
         (fieldId: string | null | undefined) => {
-            return (
-                getFieldLabelOverride(fieldId) || getFieldLabelDefault(fieldId)
-            );
+            const label =
+                getFieldLabelOverride(fieldId) || getFieldLabelDefault(fieldId);
+            return label && resolveParametersInLabel(label, parameters);
         },
-        [getFieldLabelOverride, getFieldLabelDefault],
+        [getFieldLabelOverride, getFieldLabelDefault, parameters],
     );
 
     const isColumnVisible = useCallback(

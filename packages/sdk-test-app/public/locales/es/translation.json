@@ -404,6 +404,7 @@
         "aiAgent.composer.engine": "Fusion query engine",
         "aiAgent.composer.resultError": "No se pudo cargar este resultado",
         "aiAgent.thread.loadError": "No se pudo cargar este hilo",
+        "aiAgent.activity.stopped": "Detenido",
         "aiAgent.thread.startNew": "Iniciar un hilo nuevo",
         "aiAgent.nodeCitation.open": "Abrir el resultado de la consulta: {figure}",
         "aiAgent.nodeCitation.loading": "Cargando la consulta…",

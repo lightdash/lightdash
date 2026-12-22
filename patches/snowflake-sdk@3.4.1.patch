@@ -1,0 +1,35 @@
+diff --git a/dist/lib/authentication/auth_oauth_authorization_code.js b/dist/lib/authentication/auth_oauth_authorization_code.js
+index 2cfae30..6b41ac7 100644
+--- a/dist/lib/authentication/auth_oauth_authorization_code.js
++++ b/dist/lib/authentication/auth_oauth_authorization_code.js
+@@ -4,7 +4,11 @@ const authUtil = require('../authentication/authentication_util');
+ const { getFreePort, format } = require('../util');
+ const { withBrowserActionTimeout, writeToCache, removeFromCache, readCache, } = require('./authentication_util');
+ const querystring = require('querystring');
+-const open = require('open');
++// Loads `open` on first use and accepts both its CommonJS and its ES module shape.
++const open = (...args) => {
++    const openModule = require('open');
++    return (openModule.default || openModule)(...args);
++};
+ const Util = require('../util');
+ const AuthenticationTypes = require('./authentication_types');
+ const { coordinateAuth } = require('./auth_coordinator');
+diff --git a/dist/lib/authentication/auth_web.js b/dist/lib/authentication/auth_web.js
+index a7e7db4..7090947 100644
+--- a/dist/lib/authentication/auth_web.js
++++ b/dist/lib/authentication/auth_web.js
+@@ -34,7 +34,12 @@ function AuthWeb(connectionConfig, httpClient) {
+     if (!Util.number.isPositiveInteger(browserActionTimeout)) {
+         throw new Error(`Invalid value for browser action timeout: ${browserActionTimeout}`);
+     }
+-    const open = connectionConfig.openExternalBrowserCallback || require('open');
++    // Loads `open` on first use and accepts both its CommonJS and its ES module shape.
++    const open = connectionConfig.openExternalBrowserCallback ||
++        ((...args) => {
++            const openModule = require('open');
++            return (openModule.default || openModule)(...args);
++        });
+     let proofKey;
+     let token;
+     /**

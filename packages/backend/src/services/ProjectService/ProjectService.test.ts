@@ -90,8 +90,6 @@ import {
     TableCalculationTemplateType,
     TimeFrames,
     UserWarehouseCredentialPurpose,
-    VizAggregationOptions,
-    VizIndexType,
     WarehouseConnectionError,
     WarehouseTableType,
     WarehouseTypes,
@@ -148,7 +146,7 @@ import fs from 'fs/promises';
 import knex from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
 import fetch, { Response } from 'node-fetch';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { text } from 'node:stream/consumers';
 import os from 'os';
 import nodePath from 'path';
@@ -433,6 +431,7 @@ const projectModel = {
         async () => [],
     ),
     updateExpiresAt: vi.fn(async () => undefined),
+    updateName: vi.fn<ProjectModel['updateName']>(async () => undefined),
     getSummary: vi.fn(async (_projectUuid: string) => projectSummary),
     getProjectAccess: vi.fn<ProjectModel['getProjectAccess']>(async () => []),
     getDbtSourceIdentity: vi.fn(async () => ({
@@ -685,6 +684,9 @@ const jobModel = {
     appendJobStepWarning: vi.fn(async () => undefined),
     get: vi.fn(async () => job),
     findActiveCreateProjectJob: vi.fn<JobModel['findActiveCreateProjectJob']>(),
+    getJobCreatorOrganizationUuid: vi.fn<
+        JobModel['getJobCreatorOrganizationUuid']
+    >(async () => null),
     findStaleCreateProjectJobUuids: vi.fn<
         JobModel['findStaleCreateProjectJobUuids']
     >(async () => []),
@@ -832,6 +834,7 @@ const getMockedProjectService = (
         savedChartModel: savedChartModel as unknown as SavedChartModel,
         jobModel: overrides.jobModel ?? (jobModel as unknown as JobModel),
         emailClient: new EmailClient({
+            fileStorageClient: { getFileStream: vi.fn() },
             lightdashConfig: lightdashConfigWithNoSMTP,
         }),
         spaceModel:
@@ -2491,6 +2494,29 @@ describe('ProjectService', () => {
         });
     });
 
+    describe('updateProjectDetails', () => {
+        test('writes and returns only the name, whatever else the body carries', async () => {
+            projectModel.updateName.mockClear();
+            const body = {
+                name: ' Renamed ',
+                project_type: 'PREVIEW',
+                expires_at: '2000-01-01T00:00:00Z',
+            };
+
+            const result = await service.updateProjectDetails(
+                projectUuid,
+                developerAccount,
+                body,
+            );
+
+            expect(projectModel.updateName).toHaveBeenCalledWith(
+                projectUuid,
+                'Renamed',
+            );
+            expect(result).toEqual({ ...projectSummary, name: 'Renamed' });
+        });
+    });
+
     describe('getProjectAccess', () => {
         const member: ProjectMemberProfile = {
             userUuid: 'member-uuid',
@@ -3420,6 +3446,18 @@ describe('ProjectService', () => {
             },
         );
 
+        test('relinks a preview for a user whose own organization is a different one', async () => {
+            await linkService.updateMetadata(
+                { ...sessionUser, organizationUuid: 'users-own-organization' },
+                preview.projectUuid,
+                { upstreamProjectUuid: upstream.projectUuid },
+            );
+            expect(projectModel.updateMetadata).toHaveBeenCalledWith(
+                preview.projectUuid,
+                { upstreamProjectUuid: upstream.projectUuid },
+            );
+        });
+
         test('links a default project to an upstream the user can view', async () => {
             await linkService.updateMetadata(
                 sessionUser,
@@ -3599,6 +3637,58 @@ describe('ProjectService', () => {
             expect(
                 schedulerClient.createProjectWithCompile,
             ).toHaveBeenCalledOnce();
+        });
+
+        describe('GitHub App connection', () => {
+            const githubCreate: CreateProject = {
+                ...createProject,
+                dbtConnection: {
+                    type: DbtProjectType.GITHUB,
+                    authorization_method: 'installation_id',
+                    installation_id: '777',
+                    repository: 'org/repo',
+                    branch: 'main',
+                    project_sub_path: '/',
+                },
+            };
+            const serviceWithOrgInstallation = (
+                installationId: string | undefined,
+            ) =>
+                getMockedProjectService(lightdashConfigWithGoogleOAuthMock, {
+                    githubAppInstallationsModel: {
+                        findInstallationId: vi.fn(async () => installationId),
+                    } as unknown as GithubAppInstallationsModel,
+                });
+
+            test("refuses another org's installation id when the org has none", async () => {
+                await expect(
+                    serviceWithOrgInstallation(undefined).scheduleCreate(
+                        projectCreator,
+                        githubCreate,
+                        RequestMethod.WEB_APP,
+                    ),
+                ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
+                expect(
+                    schedulerClient.createProjectWithCompile,
+                ).not.toHaveBeenCalled();
+            });
+
+            test("schedules the create with the org's own installation id", async () => {
+                const scheduled = serviceWithOrgInstallation('555');
+                await scheduled.scheduleCreate(
+                    projectCreator,
+                    githubCreate,
+                    RequestMethod.WEB_APP,
+                );
+
+                const { encrypt } = (
+                    scheduled as unknown as { encryptionUtil: EncryptionUtil }
+                ).encryptionUtil;
+                const payload = JSON.parse(
+                    vi.mocked(encrypt).mock.calls[0][0] as string,
+                );
+                expect(payload.dbtConnection.installation_id).toBe('555');
+            });
         });
 
         test('rejects a create when the active job is older than an hour', async () => {
@@ -3841,6 +3931,27 @@ describe('ProjectService', () => {
                     projectUuid,
                     developerAccount,
                     updateData,
+                    RequestMethod.WEB_APP,
+                ),
+            ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
+            expect(projectModel.update).not.toHaveBeenCalled();
+            expect(jobModel.create).not.toHaveBeenCalled();
+        });
+
+        test("refuses another org's installation id when the org has no GitHub App installation", async () => {
+            await expect(
+                serviceWithOrgInstallation(
+                    undefined,
+                ).updateAndScheduleAsyncWork(
+                    projectUuid,
+                    developerAccount,
+                    {
+                        ...updateData,
+                        dbtConnection: {
+                            ...updateData.dbtConnection,
+                            installation_id: '777',
+                        } as UpdateProject['dbtConnection'],
+                    },
                     RequestMethod.WEB_APP,
                 ),
             ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
@@ -4421,6 +4532,11 @@ describe('ProjectService', () => {
                     projectDbtSourcesModel: {
                         copySources,
                     } as unknown as ProjectDbtSourcesModel,
+                    githubAppInstallationsModel: {
+                        findInstallationId: vi.fn(
+                            async () => 'primary-installation-id',
+                        ),
+                    } as unknown as GithubAppInstallationsModel,
                 },
             );
             const previewUser: SessionUser = {
@@ -5558,6 +5674,68 @@ describe('ProjectService', () => {
             ).toThrow(ForbiddenError);
         });
     });
+
+    test.each(['createWithoutCompile', 'scheduleCreate'] as const)(
+        '%s rejects a preview whose upstream project is in another organization',
+        async (creationMethod) => {
+            const upstream = {
+                ...projectWithSensitiveFields,
+                type: ProjectType.DEFAULT,
+                organizationUuid: 'another-organization-uuid',
+            };
+            const getProject = vi
+                .spyOn(projectModel, 'get')
+                .mockReset()
+                .mockResolvedValue(upstream);
+            const getCredentials = vi.spyOn(
+                projectModel,
+                'getWarehouseCredentialsForBinding',
+            );
+            getCredentials.mockClear();
+            try {
+                await expect(
+                    service[creationMethod](
+                        {
+                            ...user,
+                            organizationUuid: 'own-organization-uuid',
+                            organizationName: 'Organization',
+                            organizationCreatedAt: new Date(),
+                            // Every permission, including view on the
+                            // upstream: the organization alone decides.
+                            ability: new Ability<PossibleAbilities>([
+                                { subject: 'all', action: 'manage' },
+                            ]),
+                        },
+                        {
+                            name: 'Cross-organization preview',
+                            warehouseConnection: {
+                                type: WarehouseTypes.DUCKDB,
+                                connectionType: DuckdbConnectionType.EMBEDDED,
+                                dataset: 'jaffle_shop',
+                            },
+                            copyWarehouseConnectionFromUpstreamProject: true,
+                            type: ProjectType.PREVIEW,
+                            upstreamProjectUuid: upstream.projectUuid,
+                            dbtConnection: { type: DbtProjectType.NONE },
+                            dbtVersion: upstream.dbtVersion,
+                        },
+                        RequestMethod.WEB_APP,
+                    ),
+                ).rejects.toThrow(
+                    'The upstream project must belong to the same organization as the preview',
+                );
+                expect(getCredentials).not.toHaveBeenCalled();
+                expect(
+                    projectModel.createWithOptionalCredentials,
+                ).not.toHaveBeenCalled();
+                expect(
+                    schedulerClient.createProjectWithCompile,
+                ).not.toHaveBeenCalled();
+            } finally {
+                getProject.mockRestore();
+            }
+        },
+    );
 
     test.each(['createWithoutCompile', 'scheduleCreate'] as const)(
         '%s rejects previews of managed analytics before creating or scheduling work',
@@ -6717,16 +6895,6 @@ describe('ProjectService', () => {
                 ]),
             },
         } as typeof account;
-        const indexColumn = {
-            reference: 'a_dim1',
-            type: VizIndexType.CATEGORY,
-        };
-        const valuesColumns = [
-            {
-                reference: 'tc',
-                aggregation: VizAggregationOptions.SUM,
-            },
-        ];
         const payload = {
             userUuid: user.userUuid,
             organizationUuid: projectSummary.organizationUuid,
@@ -6871,38 +7039,6 @@ describe('ProjectService', () => {
                 binding: { kind: 'connection', warehouseConnectionUuid: null },
                 userUuid: user.userUuid,
             },
-            ...[undefined, 'saved-sql-chart'].map((sqlChartUuid) => ({
-                name: sqlChartUuid
-                    ? 'pivotQueryWorkerTask saved chart'
-                    : 'pivotQueryWorkerTask',
-                run: (configured: ProjectService) =>
-                    configured.pivotQueryWorkerTask({
-                        ...payload,
-                        sqlChartUuid,
-                        indexColumn,
-                        valuesColumns,
-                        groupByColumns: undefined,
-                        sortBy: undefined,
-                    }),
-                expected: {
-                    fileUrl,
-                    indexColumn: [indexColumn],
-                    valuesColumns: [
-                        {
-                            referenceField: 'tc',
-                            pivotColumnName: 'tc_sum',
-                            aggregation: VizAggregationOptions.SUM,
-                            pivotValues: [],
-                        },
-                    ],
-                },
-                method: 'streamQuery' as const,
-                queryContext: payload.context,
-                binding: sqlChartUuid
-                    ? { kind: 'sqlChart', savedSqlUuid: sqlChartUuid }
-                    : { kind: 'connection', warehouseConnectionUuid: null },
-                userUuid: user.userUuid,
-            })),
             {
                 name: 'searchFieldUniqueValues',
                 run: (configured: ProjectService) =>
@@ -10631,9 +10767,152 @@ describe('ProjectService', () => {
             (jobModel.get as import('vitest').Mock).mockImplementationOnce(
                 async () => jobWithoutProjectUuid,
             );
+            jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                'job-org',
+            );
 
-            const result = await service.getJobStatus('jobUuid', user);
+            const result = await service.getJobStatus('jobUuid', {
+                ...user,
+                organizationUuid: 'job-org',
+            });
             expect(result).toEqual(jobWithoutProjectUuid);
+        });
+
+        describe('jobs without a project', () => {
+            const projectlessJob = { ...job, projectUuid: undefined };
+            const editor: SessionUser = {
+                ...user,
+                userUuid: 'editor-uuid',
+                organizationUuid: 'job-org',
+                ability: new Ability<PossibleAbilities>([
+                    { subject: 'Job', action: ['manage'] },
+                ]),
+            };
+
+            beforeEach(() => {
+                (jobModel.get as import('vitest').Mock).mockImplementationOnce(
+                    async () => projectlessJob,
+                );
+            });
+
+            test('rejects an editor from another organization', async () => {
+                jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                    'job-org',
+                );
+                await expect(
+                    service.getJobStatus('jobUuid', {
+                        ...editor,
+                        organizationUuid: 'other-org',
+                    }),
+                ).rejects.toThrow(NotFoundError);
+            });
+
+            test('allows an editor from the same organization', async () => {
+                jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                    'job-org',
+                );
+                await expect(
+                    service.getJobStatus('jobUuid', editor),
+                ).resolves.toEqual(projectlessJob);
+            });
+
+            test('rejects when the job creator has no organization', async () => {
+                jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                    null,
+                );
+                await expect(
+                    service.getJobStatus('jobUuid', editor),
+                ).rejects.toThrow(NotFoundError);
+            });
+
+            describe('audit log', () => {
+                let auditLogSpy: import('vitest').MockInstance<
+                    typeof winston.logAuditEvent
+                >;
+                let levelSpy: import('vitest').MockInstance<
+                    typeof winston.winstonLogger.isLevelEnabled
+                >;
+
+                beforeEach(() => {
+                    levelSpy = vi
+                        .spyOn(winston.winstonLogger, 'isLevelEnabled')
+                        .mockReturnValue(true);
+                    auditLogSpy = vi
+                        .spyOn(winston, 'logAuditEvent')
+                        .mockImplementation(() => {});
+                });
+
+                afterEach(() => {
+                    levelSpy.mockRestore();
+                    auditLogSpy.mockRestore();
+                });
+
+                test('records a denied event when the creator organization is unknown', async () => {
+                    jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                        null,
+                    );
+                    await expect(
+                        service.getJobStatus('jobUuid', editor),
+                    ).rejects.toThrow(NotFoundError);
+
+                    expect(auditLogSpy).toHaveBeenCalledTimes(1);
+                    expect(auditLogSpy).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            action: 'view',
+                            status: 'denied',
+                            reason: 'Job organization could not be determined',
+                            actor: expect.objectContaining({
+                                organizationUuid: 'job-org',
+                            }),
+                            resource: {
+                                type: 'Job',
+                                organizationUuid: 'unknown',
+                                metadata: { jobUuid: 'jobUuid' },
+                            },
+                        }),
+                    );
+                });
+
+                test('records a denied event when the job belongs to another organization', async () => {
+                    jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                        'job-org',
+                    );
+                    await expect(
+                        service.getJobStatus('jobUuid', {
+                            ...editor,
+                            organizationUuid: 'other-org',
+                        }),
+                    ).rejects.toThrow(NotFoundError);
+
+                    expect(auditLogSpy).toHaveBeenCalledTimes(1);
+                    expect(auditLogSpy).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            action: 'view',
+                            status: 'denied',
+                            reason: 'Job belongs to another organization',
+                            actor: expect.objectContaining({
+                                organizationUuid: 'other-org',
+                            }),
+                            resource: {
+                                type: 'Job',
+                                organizationUuid: 'job-org',
+                                metadata: { jobUuid: 'jobUuid' },
+                            },
+                        }),
+                    );
+                });
+
+                test('does not record a denied event when the same organization is allowed', async () => {
+                    jobModel.getJobCreatorOrganizationUuid.mockResolvedValueOnce(
+                        'job-org',
+                    );
+                    await service.getJobStatus('jobUuid', editor);
+
+                    expect(auditLogSpy).not.toHaveBeenCalledWith(
+                        expect.objectContaining({ status: 'denied' }),
+                    );
+                });
+            });
         });
 
         test('should not get job without projectUuid if user is different', async () => {
@@ -13914,6 +14193,10 @@ describe('ProjectService', () => {
                     enabled: true,
                 },
             });
+            vi.spyOn(
+                serviceWithPreAggregatesEnabled,
+                'usesPersonalWarehouseCredentials',
+            ).mockResolvedValue(false);
             const sourceExplore = {
                 ...validExplore,
                 tables: {
@@ -13984,6 +14267,175 @@ describe('ProjectService', () => {
             expect(
                 preAggregateModel.getActiveMaterialization,
             ).toHaveBeenCalledWith(projectUuid, preAggregateExplore.name);
+        });
+
+        describe('checkPreAggregateMatch with personal credentials', () => {
+            const managed = {
+                name: 'managed',
+                dimensions: ['dim1'],
+                metrics: ['met1'],
+            };
+            const external = {
+                ...managed,
+                name: 'external',
+                table: '"analytics"."rollup_mv"',
+            };
+            const managedHit = { hit: true, preAggregateName: 'managed' };
+            const skipped = {
+                hit: false,
+                reason: { reason: PreAggregateMissReason.PERSONAL_CREDENTIALS },
+            };
+            const optional = { requireUserCredentials: false };
+            const required = { requireUserCredentials: true };
+
+            test.each([
+                {
+                    name: 'required login, managed only',
+                    settings: required,
+                    warehouseConnectionUuid: null,
+                    savedLogin: true,
+                    preAggregates: [managed],
+                    expected: skipped,
+                },
+                {
+                    name: 'required login that is not saved yet',
+                    settings: required,
+                    warehouseConnectionUuid: null,
+                    savedLogin: false,
+                    preAggregates: [managed],
+                    expected: skipped,
+                },
+                {
+                    name: 'saved optional login, managed only',
+                    settings: optional,
+                    warehouseConnectionUuid: null,
+                    savedLogin: true,
+                    preAggregates: [managed],
+                    expected: skipped,
+                },
+                {
+                    name: 'saved optional login, managed and external',
+                    settings: optional,
+                    warehouseConnectionUuid: null,
+                    savedLogin: true,
+                    preAggregates: [managed, external],
+                    expected: { hit: true, preAggregateName: 'external' },
+                },
+                {
+                    name: 'saved optional login on an additional connection',
+                    settings: optional,
+                    warehouseConnectionUuid: 'additional',
+                    savedLogin: true,
+                    preAggregates: [managed],
+                    expected: skipped,
+                },
+                {
+                    name: 'no saved login on an additional connection',
+                    settings: optional,
+                    warehouseConnectionUuid: 'additional',
+                    savedLogin: false,
+                    preAggregates: [managed],
+                    expected: managedHit,
+                },
+                {
+                    name: 'shared login',
+                    settings: optional,
+                    warehouseConnectionUuid: null,
+                    savedLogin: false,
+                    preAggregates: [managed, external],
+                    expected: managedHit,
+                },
+            ])(
+                '$name',
+                async ({
+                    settings,
+                    warehouseConnectionUuid,
+                    savedLogin,
+                    preAggregates,
+                    expected,
+                }) => {
+                    const preAggregatesService = getMockedProjectService({
+                        ...lightdashConfigWithGoogleOAuthMock,
+                        preAggregates: {
+                            ...lightdashConfigWithGoogleOAuthMock.preAggregates,
+                            enabled: true,
+                        },
+                    });
+                    const sourceExplore: Explore = {
+                        ...validExplore,
+                        tables: {
+                            ...validExplore.tables,
+                            a: {
+                                ...validExplore.tables.a,
+                                metrics: {
+                                    ...validExplore.tables.a.metrics,
+                                    met1: {
+                                        ...validExplore.tables.a.metrics.met1,
+                                        type: MetricType.COUNT,
+                                    },
+                                },
+                            },
+                        },
+                        preAggregates,
+                    };
+                    vi.spyOn(
+                        preAggregatesService,
+                        'getExplore',
+                    ).mockResolvedValue(sourceExplore);
+                    (
+                        preAggregateModel.getActiveMaterialization as import('vitest').Mock
+                    )
+                        .mockReset()
+                        .mockResolvedValueOnce({
+                            materializationUuid: 'materialization',
+                        });
+                    vi.spyOn(
+                        preAggregatesService,
+                        'loadBase',
+                    ).mockResolvedValue({
+                        credentials: {
+                            type: WarehouseTypes.DATABRICKS,
+                            ...settings,
+                        },
+                        warehouseConnectionUuid,
+                    } as Awaited<ReturnType<ProjectService['loadBase']>>);
+                    Object.assign(preAggregatesService, {
+                        userWarehouseCredentialsModel: {
+                            findForProject: async () =>
+                                savedLogin && warehouseConnectionUuid === null
+                                    ? { uuid: 'personal' }
+                                    : undefined,
+                        },
+                        warehouseConnectionModel: {
+                            findPreferredUserCredentialsUuid: async () =>
+                                savedLogin && warehouseConnectionUuid !== null
+                                    ? 'personal'
+                                    : null,
+                        },
+                    });
+                    // Resolving credentials can refresh sign-ins and save a preference
+                    const resolveCredentials = vi.spyOn(
+                        preAggregatesService as unknown as {
+                            getWarehouseCredentialsWithConnection: () => Promise<unknown>;
+                        },
+                        'getWarehouseCredentialsWithConnection',
+                    );
+
+                    await expect(
+                        preAggregatesService.checkPreAggregateMatch({
+                            account: developerAccount,
+                            projectUuid,
+                            exploreName: sourceExplore.name,
+                            metricQuery: {
+                                ...metricQueryMock,
+                                tableCalculations: [],
+                            },
+                            usePreAggregateCache: true,
+                        }),
+                    ).resolves.toMatchObject(expected);
+                    expect(resolveCredentials).not.toHaveBeenCalled();
+                },
+            );
         });
 
         test('refreshPreAggregates schedules only materializable definitions', async () => {
@@ -14723,8 +15175,15 @@ describe('ProjectService', () => {
                         credentials,
                     );
                 }
+                const rawBody = Buffer.from('{"runId":2}');
                 projectModel.getWithSensitiveFields.mockResolvedValueOnce({
                     ...projectWithSensitiveFields,
+                    dbtConnection: {
+                        type: DbtProjectType.DBT_CLOUD_IDE,
+                        api_key: 'api_key',
+                        environment_id: 'environment_id',
+                        webhook_hmac_secret: 'webhook-secret',
+                    },
                     warehouseConnection: credentials,
                 });
                 vi.mocked(fetch).mockResolvedValueOnce(
@@ -14787,7 +15246,12 @@ describe('ProjectService', () => {
                         'projectUuid',
                         1,
                         2,
-                        { rawBody: null, signature: null },
+                        {
+                            rawBody,
+                            signature: createHmac('sha256', 'webhook-secret')
+                                .update(rawBody)
+                                .digest('hex'),
+                        },
                     );
                     if (fails) {
                         await expect(result).rejects.toBe(error);
@@ -15212,13 +15676,9 @@ describe('ProjectService', () => {
             },
         );
 
-        test.each(
-            ['stream', 'pivot'].flatMap((writer) =>
-                [false, true].map((oldRecord) => ({ writer, oldRecord })),
-            ),
-        )(
-            'downloads the $writer writer output using its real sidecar with old record=$oldRecord',
-            async ({ writer, oldRecord }) => {
+        test.each([false, true].map((oldRecord) => ({ oldRecord })))(
+            'downloads the stream writer output using its real sidecar with old record=$oldRecord',
+            async ({ oldRecord }) => {
                 const configured = getMockedProjectService(
                     lightdashConfigWithGoogleOAuthMock,
                 );
@@ -15343,24 +15803,7 @@ describe('ProjectService', () => {
                     limit: 10,
                     context: QueryExecutionContext.SQL_RUNNER,
                 };
-                const result =
-                    writer === 'stream'
-                        ? await configured.streamSqlQueryIntoFile(payload)
-                        : await configured.pivotQueryWorkerTask({
-                              ...payload,
-                              indexColumn: {
-                                  reference: 'a_dim1',
-                                  type: VizIndexType.CATEGORY,
-                              },
-                              valuesColumns: [
-                                  {
-                                      reference: 'tc',
-                                      aggregation: VizAggregationOptions.SUM,
-                                  },
-                              ],
-                              groupByColumns: undefined,
-                              sortBy: undefined,
-                          });
+                const result = await configured.streamSqlQueryIntoFile(payload);
                 if (!result.fileUrl)
                     throw new Error('Expected result file URL');
                 const fileId = result.fileUrl.split('/').at(-1)!;
@@ -19806,6 +20249,116 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         },
     );
 
+    it("refuses to create a project with another org's installation id in the worker", async () => {
+        const projectService = getMockedProjectService(
+            lightdashConfigWithGoogleOAuthMock,
+            {
+                githubAppInstallationsModel: {
+                    findInstallationId: vi.fn(async () => undefined),
+                } as unknown as GithubAppInstallationsModel,
+            },
+        );
+        const internals = projectService as unknown as {
+            testProjectAdapter: () => Promise<unknown>;
+        };
+        const testAdapter = vi.spyOn(internals, 'testProjectAdapter');
+
+        await expect(
+            projectService._create(
+                {
+                    ...compileUser,
+                    organizationUuid: 'org-without-installation',
+                    organizationName: 'Organization',
+                    organizationCreatedAt: new Date(),
+                } as SessionUser,
+                {
+                    name: 'Foreign installation',
+                    type: ProjectType.DEFAULT,
+                    dbtVersion: DbtVersionOptionLatest.LATEST,
+                    warehouseConnection: warehouseClientMock.credentials,
+                    dbtConnection: {
+                        type: DbtProjectType.GITHUB,
+                        authorization_method: 'installation_id',
+                        installation_id: '777',
+                        repository: 'org/repo',
+                        branch: 'main',
+                        project_sub_path: '/',
+                    },
+                },
+                'foreign-installation-job',
+                RequestMethod.WEB_APP,
+            ),
+        ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
+        expect(testAdapter).not.toHaveBeenCalled();
+        // Fails inside the testing step so the job shows the actionable error.
+        expect(jobModel.tryJobStep).toHaveBeenCalledWith(
+            'foreign-installation-job',
+            JobStepType.TESTING_ADAPTOR,
+            expect.any(Function),
+        );
+    });
+
+    it("tests a GitHub App connection with the project org's installation, not the caller's", async () => {
+        const adapterFromConfig = vi
+            .spyOn(projectAdapterModule, 'projectAdapterFromConfig')
+            .mockRejectedValueOnce(new Error('stop after resolution'));
+        const projectService = getMockedProjectService(
+            lightdashConfigWithGoogleOAuthMock,
+            {
+                githubAppInstallationsModel: {
+                    findInstallationId: vi.fn(async (orgUuid: string) =>
+                        orgUuid === 'project-org-uuid'
+                            ? 'project-org-installation'
+                            : 'caller-org-installation',
+                    ),
+                } as unknown as GithubAppInstallationsModel,
+            },
+        );
+        const internals = projectService as unknown as {
+            testProjectAdapter: (
+                data: Omit<UpdateProject, 'warehouseConnection'> & {
+                    warehouseConnection: {
+                        kind: 'submitted_resolved';
+                        credentials: CreateWarehouseCredentials;
+                    };
+                },
+                caller: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
+                context: 'project_update',
+                method: RequestMethod,
+                projectUuid: string,
+                projectOrganizationUuid: string,
+            ) => Promise<unknown>;
+        };
+
+        await expect(
+            internals.testProjectAdapter(
+                {
+                    ...projectWithSensitiveFields,
+                    dbtConnection: {
+                        type: DbtProjectType.GITHUB,
+                        authorization_method: 'installation_id',
+                        installation_id: '777',
+                        repository: 'org/repo',
+                        branch: 'main',
+                        project_sub_path: '/',
+                    },
+                    warehouseConnection: {
+                        kind: 'submitted_resolved',
+                        credentials: warehouseClientMock.credentials,
+                    },
+                },
+                { ...compileUser, organizationUuid: 'caller-org-uuid' },
+                'project_update',
+                RequestMethod.WEB_APP,
+                'projectUuid',
+                'project-org-uuid',
+            ),
+        ).rejects.toThrow('stop after resolution');
+        expect(adapterFromConfig.mock.calls[0][0]).toMatchObject({
+            installation_id: 'project-org-installation',
+        });
+    });
+
     it('a failed adapter test destroys the adapter and releases the lease', async () => {
         const adapter = {
             test: vi.fn(async () => {
@@ -23160,6 +23713,61 @@ describe('preview BigQuery SSO credentials', () => {
         );
 
         expect(refreshTokenOf(stored.get(previewProjectUuid)!)).toBe('token-b');
+    });
+
+    test.each([
+        {
+            name: 'a CLI update keeps saved limits the profile does not mention',
+            method: RequestMethod.CLI,
+            sent: {},
+            expected: [5e10, { viewer: 1e9 }, 2e9],
+        },
+        {
+            name: 'a CLI update can still change a limit',
+            method: RequestMethod.CLI_CI,
+            sent: { maximumBytesBilled: 1e10 },
+            expected: [1e10, { viewer: 1e9 }, 2e9],
+        },
+        {
+            name: 'a web update can clear the limits',
+            method: RequestMethod.WEB_APP,
+            sent: {},
+            expected: [undefined, undefined, undefined],
+        },
+    ])('$name', async ({ method, sent, expected }) => {
+        Object.assign(service, {
+            schedulerClient: {
+                testAndCompileProject: vi.fn(async () => undefined),
+            },
+        });
+        stored.set(upstreamProjectUuid, {
+            ...bigquerySso('token-a'),
+            maximumBytesBilled: 5e10,
+            maximumBytesBilledByRole: { viewer: 1e9 },
+            agentMaximumBytesBilled: 2e9,
+        });
+
+        await service.updateAndScheduleAsyncWork(
+            upstreamProjectUuid,
+            account,
+            {
+                name: 'Production',
+                dbtConnection: { type: DbtProjectType.NONE },
+                dbtVersion: DefaultSupportedDbtVersion,
+                warehouseConnection: { ...bigquerySso('token-b'), ...sent },
+            },
+            method,
+        );
+
+        const saved = stored.get(
+            upstreamProjectUuid,
+        ) as CreateBigqueryCredentials;
+        expect(refreshTokenOf(saved)).toBe('token-b');
+        expect([
+            saved.maximumBytesBilled,
+            saved.maximumBytesBilledByRole,
+            saved.agentMaximumBytesBilled,
+        ]).toEqual(expected);
     });
 
     test('two saves that both started from token A leave the preview on the parent token', async () => {

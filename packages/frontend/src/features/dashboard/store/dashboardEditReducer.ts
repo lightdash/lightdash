@@ -13,10 +13,12 @@ import {
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual, sortBy } from 'es-toolkit/compat';
 import {
+    closeTileGaps,
     getTilesWithTileAt,
     getTilesWithTileWidth,
     tidyTiles,
 } from '../../dashboardTabs/gridUtils';
+import { hydrateDashboard } from './dashboardHydration';
 
 /**
  * An unsaved edit of a saved setting. It applies only while the saved value
@@ -157,6 +159,7 @@ export const dashboardEditActions = {
     moveTiles: createAction<TileLayout[]>('dashboardEdit/moveTiles'),
     /** Closes gaps and widens rows to the full grid: one undo step */
     tidyTiles: createAction('dashboardEdit/tidyTiles'),
+    closeTileGaps: createAction('dashboardEdit/closeTileGaps'),
     /** A width picked for one tile on the tab in view: one undo step */
     setTileWidth: createAction<{ uuid: string; w: number }>(
         'dashboardEdit/setTileWidth',
@@ -371,6 +374,9 @@ const canMoveTilesTo = (state: DashboardEditState, layout: TileLayout[]) =>
 export const canTidyTiles = (state: DashboardEditState) =>
     canMoveTilesTo(state, tidyTiles(tilesInView(state)));
 
+export const canCloseTileGaps = (state: DashboardEditState) =>
+    canMoveTilesTo(state, closeTileGaps(tilesInView(state)));
+
 export const canStepTileLayout = (
     state: DashboardEditState,
     direction: HistoryDirection,
@@ -458,6 +464,10 @@ export const dashboardEditReducer = (
     state: DashboardEditState = initialDashboardEditState,
     action: UnknownAction,
 ): DashboardEditState => {
+    if (hydrateDashboard.match(action)) {
+        const { activeTab } = action.payload;
+        return activeTab ? set(state, 'activeTab', activeTab) : state;
+    }
     if (dashboardEditActions.setTiles.match(action)) {
         const next = set(state, 'tiles', action.payload);
         return action.payload?.some(
@@ -498,6 +508,9 @@ export const dashboardEditReducer = (
     }
     if (dashboardEditActions.tidyTiles.match(action)) {
         return moveTilesTo(state, tidyTiles(tilesInView(state)));
+    }
+    if (dashboardEditActions.closeTileGaps.match(action)) {
+        return moveTilesTo(state, closeTileGaps(tilesInView(state)));
     }
     if (dashboardEditActions.undoTileLayout.match(action)) {
         return stepThroughHistory(state, 'undo');

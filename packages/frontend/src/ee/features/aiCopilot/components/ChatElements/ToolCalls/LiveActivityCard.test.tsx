@@ -213,26 +213,34 @@ describe('LiveActivityCard composer approval', () => {
         },
     ];
 
-    it('shows inline approval even when the card is not live', () => {
-        renderWithProviders(
-            <Provider store={store}>
-                <LiveActivityCard
-                    isLive={false}
-                    toolGroups={sqlPipeline}
-                    approval={{
-                        projectUuid: 'project',
-                        agentUuid: 'agent',
-                        threadUuid: 'thread',
-                        pendingToolCallIds: ['composer-approval'],
-                        decidedToolCallIds: [],
-                    }}
-                />
-            </Provider>,
-        );
+    it.each(['full', 'summary', 'hidden'] as const)(
+        'keeps required approval actionable in %s mode',
+        (agentActivity) => {
+            renderWithProviders(
+                <Provider store={store}>
+                    <LiveActivityCard
+                        isLive={false}
+                        agentActivity={agentActivity}
+                        toolGroups={sqlPipeline}
+                        approval={{
+                            projectUuid: 'project',
+                            agentUuid: 'agent',
+                            threadUuid: 'thread',
+                            pendingToolCallIds: ['composer-approval'],
+                            decidedToolCallIds: [],
+                        }}
+                    />
+                </Provider>,
+            );
 
-        expect(screen.getByLabelText('Awaiting approval')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Approve' })).toBeVisible();
-    });
+            expect(
+                screen.getByLabelText('Awaiting approval'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Approve' }),
+            ).toBeVisible();
+        },
+    );
 });
 
 describe('LiveActivityCard runSql', () => {
@@ -908,4 +916,47 @@ describe('LiveActivityCard composer dependencies', () => {
         expect(screen.getAllByLabelText('Running')).toHaveLength(1);
         expect(screen.queryByLabelText('Queued')).not.toBeInTheDocument();
     });
+});
+
+it('keeps the same generic step number after a grouped summary finishes', async () => {
+    const toolGroups: LiveActivityToolGroup[] = [
+        {
+            keyId: 'search',
+            toolName: 'findExplores',
+            calls: ['a', 'b'].map((toolCallId) => ({
+                toolCallId,
+                toolName: 'findExplores',
+                toolArgs: {},
+            })),
+        },
+        {
+            keyId: 'unknown',
+            toolName: 'mcp_private__tool',
+            calls: [
+                {
+                    toolCallId: 'c',
+                    toolName: 'mcp_private__tool',
+                    toolArgs: {},
+                },
+            ],
+        },
+    ];
+    const { rerender } = renderWithProviders(
+        <LiveActivityCard
+            agentActivity="summary"
+            isLive
+            toolGroups={toolGroups}
+        />,
+    );
+    expect(screen.getByText('Step 2')).toBeVisible();
+    rerender(
+        <LiveActivityCard
+            agentActivity="summary"
+            isLive={false}
+            toolGroups={toolGroups}
+        />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /3 steps/ }));
+    expect(screen.getByText('Step 2')).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/private/i);
 });

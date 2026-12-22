@@ -9,7 +9,7 @@ import { MetricQueryBuilder } from '../../utils/QueryBuilder/MetricQueryBuilder'
 import { compactedStreamSchemas } from '../eventStream/registry';
 import { usageDimensionSchemas } from '../eventStream/usageDimensions';
 
-const compile = (dimensions: string[], metrics: string[]) => {
+const compile = async (dimensions: string[], metrics: string[]) => {
     const explore = createAnalyticsExplores().find(
         (e) => e.name === 'data_app_reach',
     )!;
@@ -32,7 +32,7 @@ const compile = (dimensions: string[], metrics: string[]) => {
         parameterDefinitions: {},
         timezone: 'UTC',
     }).compileQuery();
-    DuckdbWarehouseClient.validateUserSqlFileAccess(query);
+    await DuckdbWarehouseClient.validateUserSqlFileAccess(query);
     return query;
 };
 
@@ -44,7 +44,7 @@ describe('Data app reach from existing loads', () => {
         metrics = ['total_loads', 'distinct_viewers'],
     ) =>
         (
-            await db.runAndReadAll(compile(dimensions, metrics))
+            await db.runAndReadAll(await compile(dimensions, metrics))
         ).getRowObjectsJS();
 
     beforeAll(async () => {
@@ -170,8 +170,8 @@ describe('Data app reach from existing loads', () => {
         },
     );
 
-    it('reads only the event table when names are not requested', () => {
-        const sql = compile([], ['total_loads']);
+    it('reads only the event table when names are not requested', async () => {
+        const sql = await compile([], ['total_loads']);
         expect(sql).toContain('data_app_events');
         expect(sql).not.toContain('lightdash_content');
         expect(sql).not.toContain('lightdash_users');

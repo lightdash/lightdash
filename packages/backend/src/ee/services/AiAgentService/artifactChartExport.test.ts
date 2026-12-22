@@ -91,6 +91,10 @@ const setup = (runtimeOptions?: EmbedAiAgentRuntimeOptions) => {
     };
     const getExplore = vi.fn().mockResolvedValue(validExplore);
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         lightdashConfig: { ai: { copilot: { maxQueryLimit: 5000 } } },
         featureFlagService: {
@@ -163,6 +167,8 @@ describe('artifact export access', () => {
     it('rechecks embedded conversation scope before exporting', async () => {
         const { access, getExplore } = setup({
             writeSpaceUuids: ['other-space'],
+            agentActivity: 'full',
+            queryOwnerAccountId: 'external::viewer',
             externalUserId: null,
             threadOwnerIdentifier: null,
             threadScope: {

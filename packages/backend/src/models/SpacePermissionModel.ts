@@ -38,6 +38,7 @@ import { UserTableName } from '../database/entities/users';
 import KnexPaginate from '../database/pagination';
 import { wrapSentryTransaction } from '../utils';
 import { getColumnMatchRegexQuery } from './SearchModel/utils/search';
+import { spaceGroupAccessQuery } from './spaceGroupAccessQuery';
 
 type UserMetadataRow = {
     userUuid: string;
@@ -136,7 +137,7 @@ export class SpacePermissionModel {
         const directGrants = db(SpaceUserAccessTableName)
             .select('space_uuid')
             .where('user_uuid', userUuid);
-        const groupGrants = db(SpaceGroupAccessTableName)
+        const groupGrants = spaceGroupAccessQuery(db)
             .select(`${SpaceGroupAccessTableName}.space_uuid`)
             .join(
                 GroupMembershipTableName,
@@ -241,29 +242,7 @@ export class SpacePermissionModel {
                 .orderBy(`${SpaceUserAccessTableName}.space_uuid`)
                 .orderBy(`${EmailTableName}.email`)
                 .orderBy(`${SpaceUserAccessTableName}.user_uuid`),
-            trx(SpaceGroupAccessTableName)
-                .innerJoin(
-                    SpaceTableName,
-                    `${SpaceTableName}.space_uuid`,
-                    `${SpaceGroupAccessTableName}.space_uuid`,
-                )
-                .innerJoin(
-                    ProjectTableName,
-                    `${ProjectTableName}.project_id`,
-                    `${SpaceTableName}.project_id`,
-                )
-                .leftJoin(
-                    GroupTableName,
-                    function joinSourceOrganizationGroup() {
-                        this.on(
-                            `${GroupTableName}.group_uuid`,
-                            `${SpaceGroupAccessTableName}.group_uuid`,
-                        ).andOn(
-                            `${GroupTableName}.organization_id`,
-                            `${ProjectTableName}.organization_id`,
-                        );
-                    },
-                )
+            spaceGroupAccessQuery(trx)
                 .whereIn(`${SpaceGroupAccessTableName}.space_uuid`, spaceUuids)
                 .select<
                     Array<
@@ -341,7 +320,7 @@ export class SpacePermissionModel {
                         }
                     })
                     .union(
-                        trx(SpaceGroupAccessTableName)
+                        spaceGroupAccessQuery(trx)
                             .select({
                                 userUuid: `${UserTableName}.user_uuid`,
                                 spaceUuid: `${SpaceGroupAccessTableName}.space_uuid`,
@@ -917,19 +896,16 @@ export class SpacePermissionModel {
             'SpacePermissionModel.getGroupAccess',
             {},
             async () => {
-                const access = await trx
-                    .table(SpaceGroupAccessTableName)
+                const access = await spaceGroupAccessQuery(trx)
                     .select({
                         groupUuid: `${SpaceGroupAccessTableName}.group_uuid`,
                         spaceRole: `${SpaceGroupAccessTableName}.space_role`,
                         groupName: `${GroupTableName}.name`,
                     })
-                    .leftJoin(
-                        `${GroupTableName}`,
-                        `${GroupTableName}.group_uuid`,
-                        `${SpaceGroupAccessTableName}.group_uuid`,
-                    )
-                    .where('space_uuid', spaceUuid);
+                    .where(
+                        `${SpaceGroupAccessTableName}.space_uuid`,
+                        spaceUuid,
+                    );
                 return access;
             },
         );

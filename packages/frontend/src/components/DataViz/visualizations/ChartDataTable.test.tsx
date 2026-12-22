@@ -1,4 +1,8 @@
-import { DimensionType, type RawResultRow } from '@lightdash/common';
+import {
+    CustomFormatType,
+    DimensionType,
+    type RawResultRow,
+} from '@lightdash/common';
 import { ColumnGrouping } from '@tanstack/react-table';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -142,6 +146,62 @@ describe('wide SQL results', () => {
         expect(
             screen.getAllByRole('cell').map((cell) => cell.textContent),
         ).toEqual(['2024-05-25', midnight]);
+    });
+
+    it('applies saved number formats only to current number columns', () => {
+        const runner = new BaseResultsRunner({
+            fields: [],
+            columnTypes: {
+                revenue: DimensionType.NUMBER,
+                rate: DimensionType.NUMBER,
+                orders: DimensionType.NUMBER,
+                code: DimensionType.STRING,
+            },
+            columnNames: ['revenue', 'rate', 'orders', 'code'],
+            rows: [
+                { revenue: 1234.5, rate: 0.856, orders: null, code: '0012' },
+            ],
+            runPivotQuery: vi.fn(),
+        });
+        const column = (reference: string) => ({
+            reference,
+            label: reference,
+            visible: true,
+            frozen: false,
+        });
+        renderWithProviders(
+            <Table
+                resultsRunner={runner}
+                columnsConfig={{
+                    revenue: {
+                        ...column('revenue'),
+                        formatOptions: {
+                            type: CustomFormatType.CURRENCY,
+                            currency: 'USD',
+                            round: 2,
+                        },
+                    },
+                    rate: {
+                        ...column('rate'),
+                        formatOptions: {
+                            type: CustomFormatType.PERCENT,
+                            round: 1,
+                        },
+                    },
+                    orders: {
+                        ...column('orders'),
+                        formatOptions: { type: CustomFormatType.PERCENT },
+                    },
+                    code: {
+                        ...column('code'),
+                        formatOptions: { type: CustomFormatType.PERCENT },
+                    },
+                }}
+            />,
+        );
+        expect(
+            screen.getAllByRole('cell').map((cell) => cell.textContent),
+        ).toEqual(['$1,234.50', '85.6%', '∅', '0012']);
     });
 });
 

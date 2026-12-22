@@ -3,7 +3,16 @@
  * Supporting both row-based and pivot-based functions
  */
 
+import { CompileError } from '../types/errors';
 import type { WarehouseSqlBuilder } from '../types/warehouse';
+
+// Bounds synchronous SQL expansion for offset_list() and pivot_offset_list().
+export const MAX_OFFSET_LIST_COUNT = 500;
+export const MAX_TOTAL_OFFSET_LIST_VALUES = 2_000;
+export const MAX_OFFSET_LIST_SQL_CHARS = 1_000_000;
+
+const OFFSET_LIST_ELEMENT_SQL_OVERHEAD = 32;
+const PIVOT_OFFSET_LIST_ELEMENT_SQL_OVERHEAD = 220;
 
 // ============================================================================
 // Function Type Enums
@@ -355,14 +364,14 @@ export function parseTableCalculationFunctions(
 
     // Parse pivot_offset_list function calls
     const pivotOffsetListRegex =
-        /pivot_offset_list\s*\(\s*([^,()]+(?:\([^)]*\))?[^,()]*)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)/gi;
+        /pivot_offset_list\s*\(\s*([^,()]+(?:\([^)]*\))?[^,()]*)\s*,\s*(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi;
     match = pivotOffsetListRegex.exec(sql);
     while (match !== null) {
         functions.push({
             type: TableCalculationFunctionType.PIVOT_OFFSET_LIST,
             expression: match[1].trim(),
             columnOffset: parseInt(match[2], 10),
-            numValues: parseInt(match[3], 10),
+            numValues: Number(match[3]),
             rawSql: match[0],
         });
         match = pivotOffsetListRegex.exec(sql);
@@ -528,7 +537,7 @@ export function parseTableCalculationFunctions(
 
     // Parse offset_list function calls (but not pivot_offset_list)
     const offsetListRegex =
-        /\boffset_list\s*\(\s*([^,()]+(?:\([^)]*\))?[^,()]*)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)/gi;
+        /\boffset_list\s*\(\s*([^,()]+(?:\([^)]*\))?[^,()]*)\s*,\s*(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi;
     match = offsetListRegex.exec(sql);
     while (match !== null) {
         const startIdx = match.index;
@@ -538,7 +547,7 @@ export function parseTableCalculationFunctions(
                 type: TableCalculationFunctionType.OFFSET_LIST,
                 column: match[1].trim(),
                 rowOffset: parseInt(match[2], 10),
-                numValues: parseInt(match[3], 10),
+                numValues: Number(match[3]),
                 rawSql: match[0],
             });
         }
@@ -759,7 +768,47 @@ export function extractTotalReferences(
  * Compiler for table calculation functions to SQL
  */
 export class TableCalculationFunctionCompiler {
+    private totalOffsetListValues = 0;
+
+    private totalOffsetListSqlChars = 0;
+
     constructor(private warehouseSqlBuilder: WarehouseSqlBuilder) {}
+
+    private reserveOffsetListBudget(
+        functionName:
+            | TableCalculationFunctionType.OFFSET_LIST
+            | TableCalculationFunctionType.PIVOT_OFFSET_LIST,
+        numValues: number,
+        estimatedElementChars: number,
+    ): void {
+        if (
+            !Number.isSafeInteger(numValues) ||
+            numValues < 0 ||
+            numValues > MAX_OFFSET_LIST_COUNT
+        ) {
+            throw new CompileError(
+                `The ${functionName}() count must be a whole number between 0 and ${MAX_OFFSET_LIST_COUNT}.`,
+            );
+        }
+
+        const nextTotalValues = this.totalOffsetListValues + numValues;
+        if (nextTotalValues > MAX_TOTAL_OFFSET_LIST_VALUES) {
+            throw new CompileError(
+                `Table calculations cannot exceed ${MAX_TOTAL_OFFSET_LIST_VALUES} combined offset_list() and pivot_offset_list() values. Reduce the counts or use fewer calls.`,
+            );
+        }
+
+        const nextTotalChars =
+            this.totalOffsetListSqlChars + numValues * estimatedElementChars;
+        if (nextTotalChars > MAX_OFFSET_LIST_SQL_CHARS) {
+            throw new CompileError(
+                `${functionName}() expands to more than ${MAX_OFFSET_LIST_SQL_CHARS} characters of SQL in one query. Shorten the expression or reduce the count.`,
+            );
+        }
+
+        this.totalOffsetListValues = nextTotalValues;
+        this.totalOffsetListSqlChars = nextTotalChars;
+    }
 
     /**
      * Compiles all functions in a SQL expression.
@@ -776,119 +825,111 @@ export class TableCalculationFunctionCompiler {
         let processedSql = sql;
 
         for (const func of functions) {
+            let compiled: string | undefined;
             switch (func.type) {
                 case TableCalculationFunctionType.PIVOT_OFFSET: {
                     const pivotOffsetFunc = func as PivotOffsetFunctionCall;
-                    const compiled = this.compilePivotOffset(
+                    compiled = this.compilePivotOffset(
                         pivotOffsetFunc.expression,
                         pivotOffsetFunc.columnOffset,
                     );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.PIVOT_COLUMN: {
-                    const compiled = this.compilePivotColumn();
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = this.compilePivotColumn();
                     break;
                 }
                 case TableCalculationFunctionType.PIVOT_INDEX: {
                     const pivotIndexFunc = func as PivotIndexFunctionCall;
-                    const compiled = this.compilePivotIndex(
+                    compiled = this.compilePivotIndex(
                         pivotIndexFunc.expression,
                         pivotIndexFunc.pivotIndex,
                     );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.PIVOT_WHERE: {
                     const pivotWhereFunc = func as PivotWhereFunctionCall;
-                    const compiled = this.compilePivotWhere(
+                    compiled = this.compilePivotWhere(
                         pivotWhereFunc.selectExpression,
                         pivotWhereFunc.valueExpression,
                     );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.PIVOT_OFFSET_LIST: {
                     const pivotOffsetListFunc =
                         func as PivotOffsetListFunctionCall;
-                    const compiled = this.compilePivotOffsetList(
+                    compiled = this.compilePivotOffsetList(
                         pivotOffsetListFunc.expression,
                         pivotOffsetListFunc.columnOffset,
                         pivotOffsetListFunc.numValues,
                     );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.PIVOT_ROW: {
                     const pivotRowFunc = func as PivotRowFunctionCall;
-                    const compiled = this.compilePivotRow(
-                        pivotRowFunc.expression,
-                    );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = this.compilePivotRow(pivotRowFunc.expression);
                     break;
                 }
                 case TableCalculationFunctionType.ROW: {
-                    const compiled =
+                    compiled =
                         TableCalculationFunctionCompiler.compileRow(
                             orderByClause,
                         );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.OFFSET: {
                     const offsetFunc = func as OffsetFunctionCall;
-                    const compiled =
-                        TableCalculationFunctionCompiler.compileOffset(
-                            offsetFunc.column,
-                            offsetFunc.rowOffset,
-                            orderByClause,
-                        );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = TableCalculationFunctionCompiler.compileOffset(
+                        offsetFunc.column,
+                        offsetFunc.rowOffset,
+                        orderByClause,
+                    );
                     break;
                 }
                 case TableCalculationFunctionType.INDEX: {
                     const indexFunc = func as IndexFunctionCall;
-                    const compiled =
-                        TableCalculationFunctionCompiler.compileIndex(
-                            indexFunc.expression,
-                            indexFunc.rowIndex,
-                            orderByClause,
-                        );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = TableCalculationFunctionCompiler.compileIndex(
+                        indexFunc.expression,
+                        indexFunc.rowIndex,
+                        orderByClause,
+                    );
                     break;
                 }
                 case TableCalculationFunctionType.OFFSET_LIST: {
                     const offsetListFunc = func as OffsetListFunctionCall;
-                    const compiled = this.compileOffsetList(
+                    compiled = this.compileOffsetList(
                         offsetListFunc.column,
                         offsetListFunc.rowOffset,
                         offsetListFunc.numValues,
                         orderByClause,
                     );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
                     break;
                 }
                 case TableCalculationFunctionType.LIST: {
                     const listFunc = func as ListFunctionCall;
-                    const compiled = this.compileList(listFunc.values);
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = this.compileList(listFunc.values);
                     break;
                 }
                 case TableCalculationFunctionType.LOOKUP: {
                     const lookupFunc = func as LookupFunctionCall;
-                    const compiled =
-                        TableCalculationFunctionCompiler.compileLookup(
-                            lookupFunc.value,
-                            lookupFunc.lookupColumn,
-                            lookupFunc.resultColumn,
-                        );
-                    processedSql = processedSql.replace(func.rawSql, compiled);
+                    compiled = TableCalculationFunctionCompiler.compileLookup(
+                        lookupFunc.value,
+                        lookupFunc.lookupColumn,
+                        lookupFunc.resultColumn,
+                    );
                     break;
                 }
                 default:
                     // Not implemented yet
                     break;
+            }
+            if (compiled !== undefined) {
+                const replacement = compiled;
+                // Replacer callback avoids JS String.replace interpreting $&, $`, $', $$, $n tokens
+                processedSql = processedSql.replace(
+                    func.rawSql,
+                    () => replacement,
+                );
             }
         }
 
@@ -989,6 +1030,12 @@ export class TableCalculationFunctionCompiler {
         columnOffset: number,
         numValues: number,
     ): string {
+        this.reserveOffsetListBudget(
+            TableCalculationFunctionType.PIVOT_OFFSET_LIST,
+            numValues,
+            expression.length + PIVOT_OFFSET_LIST_ELEMENT_SQL_OVERHEAD,
+        );
+
         const q = this.warehouseSqlBuilder.getFieldQuoteChar();
 
         // Build array of values from consecutive pivot columns
@@ -1095,6 +1142,14 @@ export class TableCalculationFunctionCompiler {
         numValues: number,
         orderByClause?: string,
     ): string {
+        this.reserveOffsetListBudget(
+            TableCalculationFunctionType.OFFSET_LIST,
+            numValues,
+            column.length +
+                (orderByClause?.length ?? 0) +
+                OFFSET_LIST_ELEMENT_SQL_OVERHEAD,
+        );
+
         const arrayElements: string[] = [];
 
         for (let i = 0; i < numValues; i += 1) {

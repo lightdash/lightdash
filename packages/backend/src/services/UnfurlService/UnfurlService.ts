@@ -28,6 +28,7 @@ import {
     ParameterError,
     parseAppPdfExportResult,
     parseDeliveryCaptureManifest,
+    PersistentDownloadFileAccessMode,
     QueryHistoryStatus,
     RequestMethod,
     resolveEffectiveOrganizationSettings,
@@ -61,7 +62,6 @@ import {
 } from '@slack/bolt';
 import { StringIndexed } from '@slack/bolt/dist/types/helpers';
 import { WebClient } from '@slack/web-api';
-import * as fsPromise from 'fs/promises';
 import { nanoid as useNanoid } from 'nanoid';
 import fetch from 'node-fetch';
 import playwright, { type ElementHandle, type Page } from 'playwright';
@@ -76,11 +76,21 @@ import {
 } from '../../clients/Slack/SlackMessageBlocks';
 import { LightdashConfig } from '../../config/parseConfig';
 import { slackErrorHandler } from '../../errors';
+import {
+    buildCapturePurpose,
+    ScreenshotContext,
+    type CapturePurpose,
+} from '../../logging/captureAudit';
 import Logger from '../../logging/logger';
+import {
+    logSlackLinkPreviewRequested,
+    logSlackPreviewLinkCreated,
+    withStorageAudit,
+    type StorageAuditContext,
+} from '../../logging/storageAudit';
 import { AppModel } from '../../models/AppModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { DocumentModel } from '../../models/DocumentModel';
-import { DownloadFileModel } from '../../models/DownloadFileModel';
 import { HeadlessBrowserLoginGrantModel } from '../../models/HeadlessBrowserLoginGrantModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
@@ -97,6 +107,10 @@ import { type AgentDeliveryGuard } from '../AgentPermissionService/agentWorkAuth
 import { BaseService } from '../BaseService';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import { getOrganizationSettingsInstanceDefaults } from '../OrganizationSettingsService/getInstanceDefaults';
+import type {
+    PersistentDownloadFileService,
+    PersistentDownloadFileSource,
+} from '../PersistentDownloadFileService/PersistentDownloadFileService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { countPdfPages } from './countPdfPages';
 import {
@@ -270,14 +284,7 @@ const aiArtifactViewport = {
     deviceScaleFactor: 2,
 } as const;
 
-export enum ScreenshotContext {
-    SCHEDULED_DELIVERY = 'scheduled_delivery',
-    SLACK = 'slack',
-    EXPORT_DASHBOARD = 'export_dashboard',
-    EXPORT_CHART = 'export_chart',
-    EXPORT_AI_ARTIFACT = 'export_ai_artifact',
-    EXPORT_DOCUMENT = 'export_document',
-}
+export { ScreenshotContext } from '../../logging/captureAudit';
 
 // Default values
 // Can be overridden via:
@@ -371,6 +378,9 @@ const isBrowserRejectedConnectionError = (error: unknown): boolean =>
 
 const BROWSER_REJECTED_CONNECTION_MESSAGE =
     'The headless browser refused the connection. Check that HEADLESS_BROWSER_TOKEN matches the token set on the browser.';
+
+/** A PDF in the bucket, by storage key. Hand out a file link, not a raw link. */
+export type StoredPdf = { fileName: string };
 
 type EmbedDashboardExportArgs = {
     projectUuid: UUID;
@@ -476,7 +486,6 @@ type UnfurlServiceArguments = {
     fileStorageClient: FileStorageClient;
     slackClient: SlackClient;
     projectModel: ProjectModel;
-    downloadFileModel: DownloadFileModel;
     slackUnfurlImageModel: SlackUnfurlImageModel;
     analytics: LightdashAnalytics;
     slackAuthenticationModel: SlackAuthenticationModel;
@@ -487,7 +496,39 @@ type UnfurlServiceArguments = {
     documentService: DocumentService;
     userModel: UserModel;
     organizationSettingsModel: Pick<OrganizationSettingsModel, 'get'>;
+    persistentDownloadFileService: Pick<
+        PersistentDownloadFileService,
+        'createPersistentUrl'
+    >;
 };
+
+type UnfurlImageArgs = {
+    url: string;
+    lightdashPage?: LightdashPage;
+    imageId: string;
+    authUserUuid: string;
+    gridWidth?: number | undefined;
+    withPdf?: boolean;
+    outputFormat?: 'image' | 'pdf';
+    selector?: string;
+    context: ScreenshotContext;
+    contextId?: unknown;
+    captureId?: string;
+    deliverySchedulerUuid?: string | null;
+    selectedTabs: string[] | null;
+    sendNowSchedulerDashboardFilters?: DashboardFilters | undefined;
+    sendNowSchedulerFilters?: DashboardFilterRule[] | undefined;
+    sendNowSchedulerChartFilters?: Filters | undefined;
+    sendNowSchedulerParameters?: ParametersValuesMap | undefined;
+    sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
+    tileParameters?: ExportContentPayload['tileParameters'];
+};
+
+export class SlackPreviewExpiredError extends NotFoundError {
+    constructor() {
+        super('Slack unfurl image object missing');
+    }
+}
 
 export class UnfurlService extends BaseService {
     lightdashConfig: LightdashConfig;
@@ -508,8 +549,6 @@ export class UnfurlService extends BaseService {
 
     projectModel: ProjectModel;
 
-    downloadFileModel: DownloadFileModel;
-
     slackUnfurlImageModel: SlackUnfurlImageModel;
 
     analytics: LightdashAnalytics;
@@ -530,6 +569,8 @@ export class UnfurlService extends BaseService {
 
     organizationSettingsModel: Pick<OrganizationSettingsModel, 'get'>;
 
+    persistentDownloadFileService: UnfurlServiceArguments['persistentDownloadFileService'];
+
     private readonly screenshotTimeoutMs: number;
 
     constructor({
@@ -541,7 +582,6 @@ export class UnfurlService extends BaseService {
         shareModel,
         fileStorageClient,
         projectModel,
-        downloadFileModel,
         slackUnfurlImageModel,
         slackClient,
         analytics,
@@ -553,6 +593,7 @@ export class UnfurlService extends BaseService {
         documentService,
         userModel,
         organizationSettingsModel,
+        persistentDownloadFileService,
     }: UnfurlServiceArguments) {
         super();
         this.lightdashConfig = lightdashConfig;
@@ -564,7 +605,6 @@ export class UnfurlService extends BaseService {
         this.fileStorageClient = fileStorageClient;
         this.slackClient = slackClient;
         this.projectModel = projectModel;
-        this.downloadFileModel = downloadFileModel;
         this.slackUnfurlImageModel = slackUnfurlImageModel;
         this.analytics = analytics;
         this.slackAuthenticationModel = slackAuthenticationModel;
@@ -575,6 +615,7 @@ export class UnfurlService extends BaseService {
         this.documentService = documentService;
         this.userModel = userModel;
         this.organizationSettingsModel = organizationSettingsModel;
+        this.persistentDownloadFileService = persistentDownloadFileService;
         this.screenshotTimeoutMs =
             lightdashConfig.headlessBrowser.screenshotTimeoutMs;
     }
@@ -594,53 +635,23 @@ export class UnfurlService extends BaseService {
         return settings.dataAppCapturesEnabled !== false;
     }
 
-    async getPreviewSignedUrl(previewId: string): Promise<string> {
-        const record = await this.slackUnfurlImageModel.get(previewId);
-
-        const exists = await this.fileStorageClient.objectExists(record.s3_key);
-        if (!exists) {
-            this.logger.info(
-                `Slack unfurl preview object missing from storage: ${previewId}`,
-            );
-            await this.slackUnfurlImageModel
-                .delete(previewId)
-                .catch((deleteError) => {
-                    this.logger.warn(
-                        `Failed to delete orphan slack_unfurl_images row ${previewId}: ${getErrorMessage(
-                            deleteError,
-                        )}`,
-                    );
-                });
-            throw new NotFoundError('Slack unfurl image object missing');
-        }
-
-        return this.fileStorageClient.getFileUrl(record.s3_key, 300);
-    }
-
-    // AI agent card images need a stable Lightdash URL; classic Slack unfurls
-    // keep using signed-url redirects.
     async getPreviewImageStream(previewId: string): Promise<Readable> {
         const record = await this.slackUnfurlImageModel.get(previewId);
 
-        const exists = await this.fileStorageClient.objectExists(record.s3_key);
-        if (!exists) {
-            this.logger.info(
-                `Slack unfurl preview object missing from storage: ${previewId}`,
-            );
-            await this.slackUnfurlImageModel
-                .delete(previewId)
-                .catch((deleteError) => {
+        try {
+            return (await this.fileStorageClient.getFileStream(record.s3_key))
+                .stream;
+        } catch (error) {
+            if (error instanceof NotFoundError) {
+                await this.slackUnfurlImageModel.delete(previewId).catch(() => {
                     this.logger.warn(
-                        `Failed to delete orphan slack_unfurl_images row ${previewId}: ${getErrorMessage(
-                            deleteError,
-                        )}`,
+                        'Failed to delete orphan Slack preview record',
                     );
                 });
-            throw new NotFoundError('Slack unfurl image object missing');
+                throw new SlackPreviewExpiredError();
+            }
+            throw error;
         }
-
-        return (await this.fileStorageClient.getFileStream(record.s3_key))
-            .stream;
     }
 
     async getTitleAndDescription(
@@ -829,30 +840,80 @@ export class UnfurlService extends BaseService {
         };
     }
 
+    // Returns only the storage key: each caller picks who may open the PDF.
     private async uploadPdf(
         id: string,
         pdfBuffer: Buffer,
-        title?: string,
-    ): Promise<{ source: string; fileName: string }> {
-        let source: string;
-        let fileName: string;
-        if (this.fileStorageClient.isEnabled()) {
-            const uploadPdfReturn = await this.fileStorageClient.uploadPdf(
-                pdfBuffer,
-                id,
-            );
-            source = uploadPdfReturn.url;
-            fileName = uploadPdfReturn.fileName ?? `${title ?? 'report'}.pdf`;
-        } else {
-            fileName = `${id}.pdf`;
-            source = `/tmp/${fileName}`;
-            await fsPromise.writeFile(source, pdfBuffer);
-        }
-
-        return { source, fileName };
+        attribution: StorageAuditContext,
+    ): Promise<StoredPdf> {
+        const { fileName } = await withStorageAudit(attribution, () =>
+            this.fileStorageClient.uploadPdf(pdfBuffer, id),
+        );
+        return { fileName };
     }
 
-    async unfurlImage({
+    async unfurlImage(args: UnfurlImageArgs): Promise<{
+        imageUrl?: string;
+        pdfFile?: StoredPdf;
+    }> {
+        const capture = await this.capturePage(args);
+        if (capture === undefined) {
+            return {};
+        }
+
+        const { imageBuffer, pdfBuffer, attribution } = capture;
+        const { imageId } = args;
+
+        let imageUrl;
+        if (imageBuffer) {
+            imageUrl = await this.hostImage(imageBuffer, imageId, attribution);
+        }
+
+        let pdfFile;
+        if (pdfBuffer) {
+            pdfFile = await this.uploadPdf(imageId, pdfBuffer, attribution);
+        }
+
+        return {
+            imageUrl,
+            pdfFile,
+        };
+    }
+
+    /**
+     * Uploads an interactive export's screenshot and returns a file link that
+     * only `user` can open, never a preview or raw link.
+     */
+    private async exportImageForCreator(
+        user: SessionUser,
+        file: {
+            organizationUuid: string;
+            projectUuid: string;
+            source: Extract<
+                PersistentDownloadFileSource,
+                'chart' | 'dashboard'
+            >;
+        },
+        args: UnfurlImageArgs,
+    ): Promise<string | undefined> {
+        const capture = await this.capturePage(args);
+        const imageBuffer = capture?.imageBuffer;
+        if (capture === undefined || imageBuffer === undefined) {
+            return undefined;
+        }
+        await withStorageAudit(capture.attribution, () =>
+            this.fileStorageClient.uploadImage(imageBuffer, args.imageId),
+        );
+        return this.persistentDownloadFileService.createPersistentUrl({
+            ...file,
+            s3Key: `${args.imageId}.png`,
+            fileType: DownloadFileType.IMAGE,
+            createdByUserUuid: user.userUuid,
+            accessMode: PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+        });
+    }
+
+    private async capturePage({
         url,
         lightdashPage,
         imageId,
@@ -863,6 +924,8 @@ export class UnfurlService extends BaseService {
         selector = undefined,
         context,
         contextId,
+        captureId = useNanoid(),
+        deliverySchedulerUuid,
         selectedTabs,
         sendNowSchedulerDashboardFilters,
         sendNowSchedulerFilters,
@@ -870,29 +933,26 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerParameters,
         sendNowSchedulerParameterControlValues,
         tileParameters,
-    }: {
-        url: string;
-        lightdashPage?: LightdashPage;
-        imageId: string;
-        authUserUuid: string;
-        gridWidth?: number | undefined;
-        withPdf?: boolean;
-        outputFormat?: 'image' | 'pdf';
-        selector?: string;
-        context: ScreenshotContext;
-        contextId?: unknown;
-        selectedTabs: string[] | null;
-        sendNowSchedulerDashboardFilters?: DashboardFilters | undefined;
-        sendNowSchedulerFilters?: DashboardFilterRule[] | undefined;
-        sendNowSchedulerChartFilters?: Filters | undefined;
-        sendNowSchedulerParameters?: ParametersValuesMap | undefined;
-        sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
-        tileParameters?: ExportContentPayload['tileParameters'];
-    }): Promise<{
-        imageUrl?: string;
-        pdfFile?: { source: string; fileName: string };
-    }> {
+    }: UnfurlImageArgs): Promise<
+        | {
+              imageBuffer?: Buffer;
+              pdfBuffer?: Buffer;
+              attribution: StorageAuditContext;
+          }
+        | undefined
+    > {
         const details = await this.unfurlDetails(url, selectedTabs);
+        const attribution: StorageAuditContext = {
+            ...buildCapturePurpose(
+                context,
+                captureId,
+                contextId,
+                deliverySchedulerUuid,
+            ),
+            organizationUuid: details?.organizationUuid ?? null,
+            projectUuid: details?.projectUuid ?? null,
+            userUuid: authUserUuid,
+        };
 
         const screenshotParams = {
             authUserUuid,
@@ -911,6 +971,8 @@ export class UnfurlService extends BaseService {
             loomTileUuids: details?.loomTileUuids,
             context,
             contextId,
+            captureId,
+            deliverySchedulerUuid,
             selectedTabs,
             sendNowSchedulerDashboardFilters,
             sendNowSchedulerFilters,
@@ -927,74 +989,44 @@ export class UnfurlService extends BaseService {
         });
 
         if (result === undefined) {
-            return {};
+            return undefined;
         }
 
         const { imageBuffer, pdfBuffer } = result;
-
-        let imageUrl;
-        if (imageBuffer) {
-            imageUrl = await this.hostImage(
-                imageBuffer,
-                imageId,
-                details?.organizationUuid,
-            );
-        }
-
-        let pdfFile;
-        if (pdfBuffer) {
-            pdfFile = await this.uploadPdf(imageId, pdfBuffer, details?.title);
-        }
-
-        return {
-            imageUrl,
-            pdfFile,
-        };
+        return { imageBuffer, pdfBuffer, attribution };
     }
 
-    /**
-     * Hosts a screenshot buffer and returns a fetchable URL. With storage +
-     * an org, the stable Lightdash preview URL; with storage only, the raw
-     * storage URL; otherwise a local /tmp-backed download URL.
-     */
+    /** Uploads a screenshot and returns its preview link, never a raw link. */
     private async hostImage(
         imageBuffer: Buffer,
         imageId: string,
-        organizationUuid: string | undefined,
+        attribution: StorageAuditContext,
         deliveryGuard: AgentDeliveryGuard | null = null,
     ): Promise<string> {
         if (deliveryGuard !== null) await deliveryGuard.assert();
-        if (this.fileStorageClient.isEnabled()) {
-            let imageUrl = await this.fileStorageClient.uploadImage(
-                imageBuffer,
-                imageId,
+        const { organizationUuid } = attribution;
+        if (!organizationUuid) {
+            throw new UnexpectedServerError(
+                'Cannot host an image without an organization',
             );
-
-            if (organizationUuid) {
-                const previewId = useNanoid();
-                await this.slackUnfurlImageModel.create({
-                    nanoid: previewId,
-                    s3Key: `${imageId}.png`,
-                    organizationUuid,
-                });
-                imageUrl = new URL(
-                    `/api/v1/slack/preview/${previewId}`,
-                    this.lightdashConfig.siteUrl,
-                ).href;
-            }
-            return imageUrl;
         }
-
-        const filePath = `/tmp/${imageId}.png`;
-        const downloadFileId = useNanoid();
-        await this.downloadFileModel.createDownloadFile(
-            downloadFileId,
-            filePath,
-            DownloadFileType.IMAGE,
+        await withStorageAudit(attribution, () =>
+            this.fileStorageClient.uploadImage(imageBuffer, imageId),
         );
 
+        const previewId = useNanoid();
+        await this.slackUnfurlImageModel.create({
+            nanoid: previewId,
+            s3Key: `${imageId}.png`,
+            organizationUuid,
+        });
+        const location = this.fileStorageClient.getObjectLocation?.(
+            `${imageId}.png`,
+        );
+        if (location)
+            logSlackPreviewLinkCreated(attribution, previewId, location);
         return new URL(
-            `/api/v1/slack/image/${downloadFileId}`,
+            `/api/v1/slack/preview/${previewId}`,
             this.lightdashConfig.siteUrl,
         ).href;
     }
@@ -1014,6 +1046,7 @@ export class UnfurlService extends BaseService {
         gridWidth,
         context,
         contextId,
+        deliverySchedulerUuid,
         selectedTabs,
         sendNowSchedulerDashboardFilters,
         sendNowSchedulerFilters,
@@ -1028,6 +1061,7 @@ export class UnfurlService extends BaseService {
         gridWidth: number | undefined;
         context: ScreenshotContext;
         contextId?: unknown;
+        deliverySchedulerUuid?: string | null;
         selectedTabs: string[] | null;
         sendNowSchedulerDashboardFilters?: DashboardFilters;
         sendNowSchedulerFilters?: DashboardFilterRule[];
@@ -1035,7 +1069,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
         tileParameters?: ExportContentPayload['tileParameters'];
     }): Promise<{
-        pdfFile: { source: string; fileName: string };
+        pdfFile: StoredPdf;
         pdfPageCount: number;
     }> {
         return traceSpan(
@@ -1090,6 +1124,18 @@ export class UnfurlService extends BaseService {
                           isTileInPagedExport(tile, resolvedTabUuids),
                       );
 
+                const captureId = useNanoid();
+                const attribution = {
+                    ...buildCapturePurpose(
+                        context,
+                        captureId,
+                        contextId,
+                        deliverySchedulerUuid,
+                    ),
+                    organizationUuid: dashboard.organizationUuid,
+                    projectUuid: dashboard.projectUuid,
+                    userUuid: authUserUuid,
+                };
                 const result = await this.saveScreenshot({
                     authUserUuid,
                     imageId,
@@ -1111,6 +1157,8 @@ export class UnfurlService extends BaseService {
                         .map((t) => t.uuid),
                     context,
                     contextId,
+                    captureId,
+                    deliverySchedulerUuid,
                     selectedTabs,
                     sendNowSchedulerDashboardFilters,
                     sendNowSchedulerFilters,
@@ -1143,7 +1191,7 @@ export class UnfurlService extends BaseService {
                 const pdfFile = await this.uploadPdf(
                     imageId,
                     result.pdfBuffer,
-                    dashboard.name,
+                    attribution,
                 );
 
                 const executionTime = Date.now() - startTime;
@@ -1244,20 +1292,24 @@ export class UnfurlService extends BaseService {
             }`,
         );
 
-        const unfurlImage = await this.unfurlImage({
-            url: minimalUrl,
-            lightdashPage: pageType,
-            imageId: `slack-image_${snakeCaseName(name)}_${useNanoid()}`,
-            authUserUuid: user.userUuid,
-            gridWidth,
-            context: ScreenshotContext.EXPORT_DASHBOARD,
-            selectedTabs,
-        });
-        if (unfurlImage.imageUrl === undefined) {
+        const imageUrl = await this.exportImageForCreator(
+            user,
+            { organizationUuid, projectUuid, source: 'dashboard' },
+            {
+                url: minimalUrl,
+                lightdashPage: pageType,
+                imageId: `slack-image_${snakeCaseName(name)}_${useNanoid()}`,
+                authUserUuid: user.userUuid,
+                gridWidth,
+                context: ScreenshotContext.EXPORT_DASHBOARD,
+                selectedTabs,
+            },
+        );
+        if (imageUrl === undefined) {
             throw new Error('Unable to unfurl image');
         }
         this.logger.info(`Dashboard "${name}" exported successfully`);
-        return unfurlImage.imageUrl;
+        return imageUrl;
     }
 
     /**
@@ -1267,7 +1319,7 @@ export class UnfurlService extends BaseService {
      */
     async exportEmbedDashboardPdf(
         args: EmbedDashboardExportArgs,
-    ): Promise<{ source: string; fileName: string }> {
+    ): Promise<StoredPdf> {
         const { dashboard, imageId, result } = await this.renderEmbedDashboard(
             args,
             'pdf',
@@ -1277,12 +1329,18 @@ export class UnfurlService extends BaseService {
                 `Unable to render PDF for embedded dashboard "${dashboard.name}"`,
             );
         }
-        return this.uploadPdf(imageId, result.pdfBuffer, dashboard.name);
+        return this.uploadPdf(imageId, result.pdfBuffer, {
+            purpose: ScreenshotContext.EXPORT_DASHBOARD,
+            jobId: String(args.contextId),
+            organizationUuid: dashboard.organizationUuid,
+            projectUuid: dashboard.projectUuid,
+            userUuid: null,
+        });
     }
 
     /**
      * Renders an embedded dashboard to a PNG with the viewer's embed token and
-     * returns an expiring storage URL, like the PDF export.
+     * returns its storage key; the caller hands out a file link.
      * Callers must have verified the token can export this dashboard.
      */
     async exportEmbedDashboardImage(
@@ -1297,7 +1355,18 @@ export class UnfurlService extends BaseService {
                 `Unable to render image for embedded dashboard "${dashboard.name}"`,
             );
         }
-        return this.fileStorageClient.uploadImage(result.imageBuffer, imageId);
+        const { imageBuffer } = result;
+        await withStorageAudit(
+            {
+                purpose: ScreenshotContext.EXPORT_DASHBOARD,
+                jobId: String(args.contextId),
+                organizationUuid: dashboard.organizationUuid,
+                projectUuid: dashboard.projectUuid,
+                userUuid: null,
+            },
+            () => this.fileStorageClient.uploadImage(imageBuffer, imageId),
+        );
+        return `${imageId}.png`;
     }
 
     private async renderEmbedDashboard(
@@ -1444,19 +1513,27 @@ export class UnfurlService extends BaseService {
             `Exporting chart "${chart.name}" with minimalUrl ${minimalUrl}`,
         );
 
-        const unfurlImage = await this.unfurlImage({
-            url: minimalUrl,
-            lightdashPage: LightdashPage.CHART,
-            imageId: `chart-image_${snakeCaseName(chart.name)}_${useNanoid()}`,
-            authUserUuid: user.userUuid,
-            context: ScreenshotContext.EXPORT_CHART,
-            selectedTabs: null,
-        });
-        if (unfurlImage.imageUrl === undefined) {
+        const imageUrl = await this.exportImageForCreator(
+            user,
+            {
+                organizationUuid: chart.organizationUuid,
+                projectUuid: chart.projectUuid,
+                source: 'chart',
+            },
+            {
+                url: minimalUrl,
+                lightdashPage: LightdashPage.CHART,
+                imageId: `chart-image_${snakeCaseName(chart.name)}_${useNanoid()}`,
+                authUserUuid: user.userUuid,
+                context: ScreenshotContext.EXPORT_CHART,
+                selectedTabs: null,
+            },
+        );
+        if (imageUrl === undefined) {
             throw new Error('Unable to export chart image');
         }
         this.logger.info(`Chart "${chart.name}" exported successfully`);
-        return unfurlImage.imageUrl;
+        return imageUrl;
     }
 
     /**
@@ -1566,6 +1643,7 @@ export class UnfurlService extends BaseService {
         const imageId = `ai-artifact-image_${snakeCaseName(
             artifact.title ?? 'chart',
         )}_${useNanoid()}`;
+        const captureId = useNanoid();
 
         const result = await this.saveScreenshot({
             authUserUuid: user.userUuid,
@@ -1577,6 +1655,7 @@ export class UnfurlService extends BaseService {
             resourceUuid: versionUuid,
             resourceName: artifact.title ?? undefined,
             context: ScreenshotContext.EXPORT_AI_ARTIFACT,
+            captureId,
             selectedTabs: null,
             signal,
             requireSuccessfulRender: cachedQueryUuid !== undefined,
@@ -1593,7 +1672,13 @@ export class UnfurlService extends BaseService {
         const imageUrl = await this.hostImage(
             result.imageBuffer,
             imageId,
-            user.organizationUuid,
+            {
+                organizationUuid: user.organizationUuid ?? null,
+                projectUuid,
+                userUuid: user.userUuid,
+                purpose: ScreenshotContext.EXPORT_AI_ARTIFACT,
+                captureId,
+            },
             deliveryGuard,
         );
         this.logger.info(`AI artifact exported successfully`, {
@@ -1633,6 +1718,7 @@ export class UnfurlService extends BaseService {
         version?: number;
     }): Promise<{ imageBuffer: Buffer; imageUrl: string }> {
         const imageId = `app-image_${snakeCaseName(appName)}_${useNanoid()}`;
+        const captureId = useNanoid();
         const imageBuffer = await this.renderDataApp({
             projectUuid,
             appUuid,
@@ -1641,16 +1727,18 @@ export class UnfurlService extends BaseService {
             organizationUuid,
             context,
             contextId,
+            captureId,
             version: version ?? null,
             imageId,
             failureMessage: 'Unable to export data app image',
         });
 
-        const imageUrl = await this.hostImage(
-            imageBuffer,
-            imageId,
+        const imageUrl = await this.hostImage(imageBuffer, imageId, {
+            ...buildCapturePurpose(context, captureId, contextId),
             organizationUuid,
-        );
+            projectUuid,
+            userUuid: authUserUuid,
+        });
         this.logger.info(`Data app exported successfully`, {
             userUuid: authUserUuid,
             appUuid,
@@ -1667,6 +1755,7 @@ export class UnfurlService extends BaseService {
         organizationUuid,
         context,
         contextId,
+        captureId,
         version,
         imageId,
         failureMessage,
@@ -1678,6 +1767,7 @@ export class UnfurlService extends BaseService {
         organizationUuid: UUID;
         context: ScreenshotContext;
         contextId: unknown;
+        captureId?: string;
         // Null renders the latest ready version.
         version: number | null;
         imageId: string;
@@ -1713,6 +1803,7 @@ export class UnfurlService extends BaseService {
             resourceName: appName,
             context,
             contextId,
+            captureId,
             selectedTabs: null,
         });
         if (!result?.imageBuffer) {
@@ -1744,7 +1835,7 @@ export class UnfurlService extends BaseService {
         context: ScreenshotContext;
         contextId?: unknown;
     }): Promise<{
-        pdfFile: { source: string; fileName: string };
+        pdfFile: StoredPdf;
         numFailures: number;
     }> {
         const minimalPage = new URL(
@@ -1762,6 +1853,7 @@ export class UnfurlService extends BaseService {
         });
 
         const imageId = `document-pdf_${snakeCaseName(documentName)}_${useNanoid()}`;
+        const captureId = useNanoid();
         const result = await this.saveScreenshot({
             authUserUuid,
             imageId,
@@ -1773,6 +1865,7 @@ export class UnfurlService extends BaseService {
             resourceName: documentName,
             context,
             contextId,
+            captureId,
             selectedTabs: null,
             outputFormat: 'pdf',
             pdfPagination: 'a4',
@@ -1781,11 +1874,12 @@ export class UnfurlService extends BaseService {
             throw new UnexpectedServerError('Unable to export document PDF');
         }
 
-        const pdfFile = await this.uploadPdf(
-            imageId,
-            result.pdfBuffer,
-            documentName,
-        );
+        const pdfFile = await this.uploadPdf(imageId, result.pdfBuffer, {
+            ...buildCapturePurpose(context, captureId, contextId),
+            organizationUuid,
+            projectUuid,
+            userUuid: authUserUuid,
+        });
         this.logger.info(`Document exported to PDF successfully`, {
             userUuid: authUserUuid,
             documentUuid,
@@ -2093,6 +2187,8 @@ export class UnfurlService extends BaseService {
             DEFAULT_SCREENSHOT_RETRIES,
         context,
         contextId,
+        captureId = useNanoid(),
+        deliverySchedulerUuid,
         selectedTabs,
         sendNowSchedulerDashboardFilters,
         sendNowSchedulerFilters,
@@ -2124,6 +2220,8 @@ export class UnfurlService extends BaseService {
         retries?: number;
         context: ScreenshotContext;
         contextId?: unknown;
+        captureId?: string;
+        deliverySchedulerUuid?: string | null;
         selectedTabs: string[] | null;
         sendNowSchedulerDashboardFilters?: DashboardFilters | undefined;
         sendNowSchedulerFilters?: DashboardFilterRule[] | undefined;
@@ -2384,7 +2482,16 @@ export class UnfurlService extends BaseService {
 
                     if (auth.type === 'session') {
                         // Minted per attempt, after any browser queue wait
-                        session = await this.openCaptureSession(auth.userUuid);
+                        const purpose = buildCapturePurpose(
+                            context,
+                            captureId,
+                            contextId,
+                            deliverySchedulerUuid,
+                        );
+                        session = await this.openCaptureSession(
+                            auth.userUuid,
+                            purpose,
+                        );
                         await page
                             .context()
                             .addCookies([
@@ -3003,8 +3110,6 @@ export class UnfurlService extends BaseService {
                         );
                     }
 
-                    const path = `/tmp/${imageId}.png`;
-
                     let finalSelector = selector;
 
                     if (lightdashPage === LightdashPage.EXPLORE) {
@@ -3200,7 +3305,6 @@ export class UnfurlService extends BaseService {
                         imageBuffer = await page
                             .locator(finalSelector)
                             .screenshot({
-                                path,
                                 animations: 'disabled',
                                 timeout: this.screenshotTimeoutMs,
                             });
@@ -3232,7 +3336,6 @@ export class UnfurlService extends BaseService {
                                 ),
                             );
                             imageBuffer = await page.screenshot({
-                                path,
                                 animations: 'disabled',
                                 timeout: this.screenshotTimeoutMs,
                                 clip: {
@@ -3247,7 +3350,6 @@ export class UnfurlService extends BaseService {
                                 .locator('iframe')
                                 .first()
                                 .screenshot({
-                                    path,
                                     animations: 'disabled',
                                     timeout: this.screenshotTimeoutMs,
                                 });
@@ -3255,7 +3357,6 @@ export class UnfurlService extends BaseService {
                     } else if (lightdashPage === LightdashPage.AI_ARTIFACT) {
                         // Fixed-frame capture at the declared viewport.
                         imageBuffer = await page.screenshot({
-                            path,
                             animations: 'disabled',
                             timeout: this.screenshotTimeoutMs,
                         });
@@ -3265,7 +3366,6 @@ export class UnfurlService extends BaseService {
                             .locator(finalSelector)
                             .boundingBox({ timeout: this.screenshotTimeoutMs });
                         imageBuffer = await page.screenshot({
-                            path,
                             animations: 'disabled',
                             timeout: this.screenshotTimeoutMs,
                             clip: {
@@ -3284,7 +3384,6 @@ export class UnfurlService extends BaseService {
                     } else {
                         // Full page screenshot for charts
                         imageBuffer = await page.screenshot({
-                            path,
                             fullPage: true,
                             animations: 'disabled',
                         });
@@ -3358,6 +3457,8 @@ export class UnfurlService extends BaseService {
                             retries,
                             context,
                             contextId,
+                            captureId,
+                            deliverySchedulerUuid,
                             selectedTabs,
                             sendNowSchedulerDashboardFilters,
                             sendNowSchedulerFilters,
@@ -3463,10 +3564,12 @@ export class UnfurlService extends BaseService {
         url,
         authUserUuid,
         contextId,
+        deliverySchedulerUuid,
     }: {
         url: string;
         authUserUuid: string;
         contextId?: string;
+        deliverySchedulerUuid?: string | null;
     }): Promise<DeliveryCaptureManifest> {
         assertHeadlessBrowserEnabled(this.lightdashConfig);
         if (this.lightdashConfig.headlessBrowser?.host === undefined) {
@@ -3512,7 +3615,11 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            session = await this.openCaptureSession(authUserUuid);
+            session = await this.openCaptureSession(authUserUuid, {
+                purpose: ScreenshotContext.SCHEDULED_DELIVERY,
+                schedulerUuid: deliverySchedulerUuid ?? null,
+                jobId: contextId === undefined ? null : String(contextId),
+            });
             await page
                 .context()
                 .addCookies([buildCaptureSessionCookie(url, session)]);
@@ -3577,13 +3684,19 @@ export class UnfurlService extends BaseService {
         authUserUuid,
         imageId,
         contextId,
+        deliverySchedulerUuid,
+        organizationUuid,
+        projectUuid,
     }: {
         minimalUrl: string;
         appName: string;
         authUserUuid: string;
         imageId: string;
         contextId?: string;
-    }): Promise<{ pdfFile: { source: string; fileName: string } }> {
+        deliverySchedulerUuid?: string | null;
+        organizationUuid?: string;
+        projectUuid?: string;
+    }): Promise<{ pdfFile: StoredPdf }> {
         assertHeadlessBrowserEnabled(this.lightdashConfig);
         if (this.lightdashConfig.headlessBrowser?.host === undefined) {
             throw new UnexpectedServerError(
@@ -3592,6 +3705,12 @@ export class UnfurlService extends BaseService {
         }
         const exportUrl = new URL(minimalUrl);
         exportUrl.searchParams.set('exportMode', 'pdf');
+        const purpose = buildCapturePurpose(
+            ScreenshotContext.SCHEDULED_DELIVERY,
+            useNanoid(),
+            contextId,
+            deliverySchedulerUuid,
+        );
 
         let browser: playwright.Browser | undefined;
         let page: playwright.Page | undefined;
@@ -3631,7 +3750,7 @@ export class UnfurlService extends BaseService {
                 contextId,
             });
 
-            session = await this.openCaptureSession(authUserUuid);
+            session = await this.openCaptureSession(authUserUuid, purpose);
             await page
                 .context()
                 .addCookies([
@@ -3680,7 +3799,12 @@ export class UnfurlService extends BaseService {
             this.logger.info(
                 `App PDF export produced ${pdfBuffer.length} bytes - contextId: ${contextId}`,
             );
-            const pdfFile = await this.uploadPdf(imageId, pdfBuffer, appName);
+            const pdfFile = await this.uploadPdf(imageId, pdfBuffer, {
+                ...purpose,
+                organizationUuid: organizationUuid ?? null,
+                projectUuid: projectUuid ?? null,
+                userUuid: authUserUuid,
+            });
             return { pdfFile };
         } finally {
             if (page) await page.close().catch(() => {});
@@ -3699,8 +3823,6 @@ export class UnfurlService extends BaseService {
             `${shareUrl.path}${shareUrl.params}`,
             this.lightdashConfig.siteUrl,
         ).href;
-        this.logger.debug(`Shared url ${shareId}: ${fullUrl}`);
-
         return fullUrl;
     }
 
@@ -3916,12 +4038,17 @@ export class UnfurlService extends BaseService {
         }
         const sqlChartMatch = resolvedUrl.match(sqlChartUrl);
         if (sqlChartMatch !== null) {
-            const [, projectUuid, slug] = sqlChartMatch;
+            const [, projectUuid, identifier] = sqlChartMatch;
             try {
-                const sqlChart = await this.savedSqlModel.getBySlug(
-                    projectUuid,
-                    slug,
-                );
+                // Minimal URLs carry the UUID; shared links carry the slug.
+                const sqlChart = uuidExactRegex.test(identifier)
+                    ? await this.savedSqlModel.getByUuid(identifier, {
+                          projectUuid,
+                      })
+                    : await this.savedSqlModel.getBySlug(
+                          projectUuid,
+                          identifier,
+                      );
                 return {
                     isValid: true,
                     lightdashPage: LightdashPage.SQL_CHART,
@@ -3936,7 +4063,7 @@ export class UnfurlService extends BaseService {
                 };
             } catch (e) {
                 this.logger.debug(
-                    `SQL chart slug ${slug} did not resolve in project ${projectUuid}: ${getErrorMessage(
+                    `SQL chart ${identifier} did not resolve in project ${projectUuid}: ${getErrorMessage(
                         e,
                     )}`,
                 );
@@ -3944,7 +4071,7 @@ export class UnfurlService extends BaseService {
             }
         }
 
-        this.logger.debug(`URL to unfurl ${url} is not valid`);
+        this.logger.debug('URL to unfurl is not valid');
         return {
             isValid: false,
             url,
@@ -3952,12 +4079,16 @@ export class UnfurlService extends BaseService {
         };
     }
 
-    private async getUserCookie(userUuid: string): Promise<string> {
+    private async getUserCookie(
+        userUuid: string,
+        purpose: CapturePurpose,
+    ): Promise<string> {
         assertHeadlessBrowserEnabled(this.lightdashConfig);
         this.logger.debug(`Getting cookie for user ${userUuid}`);
         const token =
             await this.headlessBrowserLoginGrantModel.createLoginGrant(
                 userUuid,
+                purpose,
             );
         // Use internal URL for the request (could be the same as the site URL)
         const internalUrl = new URL(
@@ -3997,8 +4128,11 @@ export class UnfurlService extends BaseService {
 
     private async openCaptureSession(
         userUuid: string,
+        purpose: CapturePurpose,
     ): Promise<CaptureSession> {
-        return parseCaptureSessionCookie(await this.getUserCookie(userUuid));
+        return parseCaptureSessionCookie(
+            await this.getUserCookie(userUuid, purpose),
+        );
     }
 
     // Server-side destroy; the session also expires on its own if this fails
@@ -4124,6 +4258,21 @@ export class UnfurlService extends BaseService {
                 }
 
                 if (details) {
+                    const auditRequest = (
+                        captureId: string | null,
+                        userUuid: string | null,
+                    ) =>
+                        logSlackLinkPreviewRequested({
+                            organizationUuid: details.organizationUuid,
+                            projectUuid: details.projectUuid ?? null,
+                            resourceUuid: details.resourceUuid ?? null,
+                            resourceType: details.pageType,
+                            teamId,
+                            channelId: event.channel,
+                            slackUserId: event.user,
+                            userUuid,
+                            captureId,
+                        });
                     this.analytics.track({
                         event: 'share_slack.unfurl',
                         userId: eventUserId,
@@ -4132,9 +4281,7 @@ export class UnfurlService extends BaseService {
                         },
                     });
 
-                    Logger.debug(
-                        `Unfurling ${details.pageType} with URL ${details.minimalUrl}`,
-                    );
+                    Logger.debug(`Unfurling ${details.pageType}`);
 
                     await this.sendUnfurl(event, l.url, details, client);
 
@@ -4144,6 +4291,7 @@ export class UnfurlService extends BaseService {
                             ?.linkShareImagePreviewEnabled ||
                         !isHeadlessBrowserEnabled(this.lightdashConfig)
                     ) {
+                        auditRequest(null, null);
                         return;
                     }
 
@@ -4156,12 +4304,14 @@ export class UnfurlService extends BaseService {
                         ))
                     ) {
                         Logger.info(
-                            `Slack unfurl of ${details.minimalUrl}: image skipped, data app captures are off for the organization`,
+                            'Slack unfurl image skipped because data app captures are off',
                         );
+                        auditRequest(null, null);
                         return;
                     }
 
-                    const imageId = `slack-image-${useNanoid()}`;
+                    const captureId = useNanoid();
+                    const imageId = `slack-image-${captureId}`;
                     const authUserUuid =
                         await this.slackAuthenticationModel.getUserUuid(teamId);
 
@@ -4175,6 +4325,7 @@ export class UnfurlService extends BaseService {
                     }
 
                     appProfilePhotoUrl = installation.appProfilePhotoUrl;
+                    auditRequest(captureId, authUserUuid);
 
                     const { imageUrl } = await this.unfurlImage({
                         url: details.minimalUrl,
@@ -4182,6 +4333,7 @@ export class UnfurlService extends BaseService {
                         imageId,
                         authUserUuid,
                         context: ScreenshotContext.SLACK,
+                        captureId,
                         selectedTabs: null,
                     });
 

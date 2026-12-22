@@ -1,6 +1,8 @@
 import {
     ChartKind,
+    CustomFormatType,
     isVizTableConfig,
+    type CustomFormat,
     type VizTableConfig,
     type VizTableDisplay,
     type VizTableOptions,
@@ -8,6 +10,7 @@ import {
 import type { PayloadAction } from '@reduxjs/toolkit';
 import { createSlice } from '@reduxjs/toolkit';
 import { isEqual } from 'es-toolkit/compat';
+import { type ValueOf } from 'type-fest';
 import {
     resetChartState,
     setChartConfig,
@@ -57,6 +60,30 @@ export const tableVisSlice = createSlice({
                 columns[reference].visible = visible;
             }
         },
+        updateColumnFormatOption: (
+            { columns },
+            action: PayloadAction<{
+                reference: string;
+                path: keyof CustomFormat;
+                value: ValueOf<CustomFormat>;
+            }>,
+        ) => {
+            const { reference, path, value } = action.payload;
+            if (!columns || !columns[reference]) return;
+
+            const formatOptions: CustomFormat = {
+                ...(columns[reference].formatOptions ?? {
+                    type: CustomFormatType.DEFAULT,
+                }),
+                [path]: value,
+            };
+
+            if (formatOptions.type === CustomFormatType.DEFAULT) {
+                delete columns[reference].formatOptions;
+            } else {
+                columns[reference].formatOptions = formatOptions;
+            }
+        },
     },
     extraReducers: (builder) => {
         builder.addCase(setChartOptionsAndConfig, (state, action) => {
@@ -86,5 +113,8 @@ export const tableVisSlice = createSlice({
     },
 });
 
-export const { updateFieldLabel, updateColumnVisibility } =
-    tableVisSlice.actions;
+export const {
+    updateFieldLabel,
+    updateColumnVisibility,
+    updateColumnFormatOption,
+} = tableVisSlice.actions;

@@ -1,7 +1,9 @@
 import {
     getItemId,
+    getUnmetFilterRequirements,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type DashboardFilters,
     type UnmetFilterRequirement,
 } from '@lightdash/common';
 
@@ -52,3 +54,43 @@ export const excludeLockedFilterRequirements = (
             ? !isLocked(requirement.filter)
             : !requirement.filters.every(isLocked),
     );
+
+/**
+ * Unmet requirements counting the saved rules an embed token hides: the server
+ * applies them, so a valued one satisfies its requirement, but viewers can't set them
+ */
+export const getUnmetFilterRequirementsWithHiddenRules = (
+    filters: DashboardFilters,
+    hiddenFilters: DashboardFilters,
+    isLocked: (filterRule: DashboardFilterRule) => boolean,
+): UnmetFilterRequirement[] => {
+    const storeIds = new Set(
+        [...filters.dimensions, ...filters.metrics].map(({ id }) => id),
+    );
+    const notInStore = (rules: DashboardFilterRule[]) =>
+        rules.filter(({ id }) => !storeIds.has(id));
+    const hiddenDimensions = notInStore(hiddenFilters.dimensions);
+    const hiddenMetrics = notInStore(hiddenFilters.metrics);
+    const hiddenIds = new Set(
+        [...hiddenDimensions, ...hiddenMetrics].map(({ id }) => id),
+    );
+    const isHidden = (filterRule: DashboardFilterRule) =>
+        hiddenIds.has(filterRule.id);
+    return excludeLockedFilterRequirements(
+        getUnmetFilterRequirements({
+            dimensions: [...filters.dimensions, ...hiddenDimensions],
+            metrics: [...filters.metrics, ...hiddenMetrics],
+            tableCalculations: filters.tableCalculations,
+        }),
+        (filterRule) => isHidden(filterRule) || isLocked(filterRule),
+    ).map((requirement) =>
+        requirement.type === 'group'
+            ? {
+                  ...requirement,
+                  filters: requirement.filters.filter(
+                      (filterRule) => !isHidden(filterRule),
+                  ),
+              }
+            : requirement,
+    );
+};

@@ -1,6 +1,7 @@
 import {
     type AdditionalMetric,
     type ApiError,
+    type CustomDimension,
     type Filters,
     type ItemsMap,
     type MergeJoinType,
@@ -156,6 +157,10 @@ export type MergeContextValue = {
     addSourceAdditionalMetric: (
         sourceId: string,
         metric: AdditionalMetric,
+    ) => void;
+    addSourceCustomDimension: (
+        sourceId: string,
+        customDimension: CustomDimension,
     ) => void;
     addTableCalculation: (calculation: MergeTableCalculation) => void;
     updateTableCalculation: (

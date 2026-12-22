@@ -1,10 +1,7 @@
 #!/bin/sh
 
-# Enforce conventional commit messages locally, mirroring the "Validate PR
-# Title" CI check (.github/workflows/validate-pr-title.yml). Catching this at
-# commit time avoids PRs that are green except for the semantic title check:
-# GitHub pre-fills the PR title from the commit message, and single-commit PRs
-# have their commit message validated directly (validateSingleCommit: true).
+# Match .github/workflows/validate-pr-title.yml, which checks the PR title
+# and the commit subject when the PR has exactly one non-merge commit.
 
 MSG_FILE="$1"
 HEADER="$(head -n 1 "$MSG_FILE")"

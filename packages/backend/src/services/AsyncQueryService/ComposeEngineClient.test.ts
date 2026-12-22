@@ -187,6 +187,7 @@ describe('ComposeEngineClient', () => {
             processConcurrencyLimit:
                 withPreAggregateBucket.externalSources
                     .maxConcurrentDuckdbQueries,
+            queryTimeoutMs: 120_000,
         });
     });
 
@@ -216,15 +217,52 @@ describe('ComposeEngineClient', () => {
         expect(createDuckdbWarehouseClient).toHaveBeenCalledWith({
             s3Config: { ...resultsSession, scope: legFiles },
             resourceLimits: { memoryLimit: '512MB', threads: 2 },
-            organizationConcurrencyLimit: undefined,
-            organizationConcurrencyAcquireTimeoutMs: undefined,
-            processConcurrencyLimit: undefined,
+            organizationConcurrencyLimit:
+                withPreAggregateBucket.externalSources
+                    .maxConcurrentDuckdbQueriesPerOrganization,
+            organizationConcurrencyAcquireTimeoutMs:
+                withPreAggregateBucket.externalSources
+                    .duckdbQuerySlotWaitTimeoutMs,
+            processConcurrencyLimit:
+                withPreAggregateBucket.externalSources
+                    .maxConcurrentDuckdbQueries,
+            queryTimeoutMs: 120_000,
         });
         expect(createDuckdbWarehouseClient).not.toHaveBeenCalledWith(
             expect.objectContaining({
                 s3Config: expect.objectContaining({
                     scope: expect.arrayContaining([foreignResultFile]),
                 }),
+            }),
+        );
+    });
+
+    test('applies the same execution bounds to locally staged compose results', () => {
+        const createForLocalFiles = vi
+            .spyOn(DuckdbWarehouseClient, 'createForLocalFiles')
+            .mockReturnValue(warehouseClientMock as DuckdbWarehouseClient);
+        const client = new ComposeEngineClient({
+            resolveCaCertFile,
+            lightdashConfig: withPreAggregateBucket,
+        });
+        const files = ['/tmp/leg-a.jsonl', '/tmp/leg-b.jsonl'];
+
+        client.createLocalFilesWarehouseClient(files);
+
+        expect(createForLocalFiles).toHaveBeenCalledWith(
+            files,
+            expect.objectContaining({
+                resourceLimits: { memoryLimit: '512MB', threads: 2 },
+                organizationConcurrencyLimit:
+                    withPreAggregateBucket.externalSources
+                        .maxConcurrentDuckdbQueriesPerOrganization,
+                organizationConcurrencyAcquireTimeoutMs:
+                    withPreAggregateBucket.externalSources
+                        .duckdbQuerySlotWaitTimeoutMs,
+                processConcurrencyLimit:
+                    withPreAggregateBucket.externalSources
+                        .maxConcurrentDuckdbQueries,
+                queryTimeoutMs: 120_000,
             }),
         );
     });

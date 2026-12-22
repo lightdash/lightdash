@@ -2,6 +2,7 @@ import {
     interpolateUiString,
     isComposerQueryToolName,
     isDbtWriteToolName,
+    type EmbedAiAgentActivity,
     type AiAgentToolCall,
     type AiAgentToolName,
     type AiAgentToolResult,
@@ -28,7 +29,7 @@ import MantineIcon from '../../../../../../components/common/MantineIcon';
 import { type ComposerQueryNodeStatus } from '../../../../../../features/composerCharts/lineage/composerNodeStatus';
 import { useUiStrings } from '../../../../../providers/Embed/useUiStrings';
 import { type StepProgressMessage } from '../../../store/aiAgentThreadStreamSlice';
-import { WorkingLabel } from '../TypingDots';
+import { TypingDots, WorkingLabel } from '../TypingDots';
 import { AgentStepGroups } from './AgentStepGroups';
 import { ToolCallDescription } from './descriptions/ToolCallDescription';
 import { DiscoverFieldsTrace, type TraceEntry } from './DiscoverFieldsTrace';
@@ -275,6 +276,7 @@ const LatestRow: FC<{
     showCount: boolean;
     /** The open card already lists the step's targets. */
     hideTarget: boolean;
+    fallbackLabel: string | null;
 }> = ({
     group,
     isLive,
@@ -282,6 +284,7 @@ const LatestRow: FC<{
     mcpServers,
     showCount,
     hideTarget,
+    fallbackLabel,
 }) => {
     const builtInToolName = isToolName(group.toolName) ? group.toolName : null;
     const linkedMcpServer =
@@ -297,14 +300,15 @@ const LatestRow: FC<{
     const mcpToolDisplayName = builtInToolName
         ? null
         : getMcpToolDisplayName(group.toolName);
-    const label = builtInToolName
-        ? getToolCallDisplayMessage({
-              toolName: builtInToolName,
-              calls: group.calls,
-              display: group.display,
-              status: isLive ? 'running' : 'done',
-          })
-        : null;
+    const label =
+        (builtInToolName
+            ? getToolCallDisplayMessage({
+                  toolName: builtInToolName,
+                  calls: group.calls,
+                  display: group.display,
+                  status: isLive ? 'running' : 'done',
+              })
+            : null) ?? fallbackLabel;
     const isGrouped = group.calls.length > 1;
     const lastCall = group.calls[group.calls.length - 1];
     const lastBuiltInToolName = isToolName(lastCall.toolName)
@@ -683,7 +687,8 @@ const getComposerProgress = (
     return { done, total };
 };
 
-export const LiveActivityCard: FC<Props> = ({
+const ActivityCard: FC<Props & { labelsOnly?: boolean }> = ({
+    labelsOnly = false,
     toolGroups,
     isLive,
     toolResults,
@@ -717,12 +722,13 @@ export const LiveActivityCard: FC<Props> = ({
         isComposerQueryToolName(latestGroup.toolName);
     // A narrow panel lists the steps while they run and folds them to one line once done.
     const defaultExpanded =
-        hasPendingApproval ||
-        (quiet
-            ? isActive
-            : !approvalDecided &&
-              (latestGroup?.toolName === 'runSql' ||
-                  (isActive && isComposerQueryGroup)));
+        !labelsOnly &&
+        (hasPendingApproval ||
+            (quiet
+                ? isActive
+                : !approvalDecided &&
+                  (latestGroup?.toolName === 'runSql' ||
+                      (isActive && isComposerQueryGroup))));
     const expandKey = `${latestGroup?.keyId ?? ''}:${latestGroup?.toolName ?? ''}:${
         isComposerQueryGroup ? isActive : ''
     }:${approvalDecided}`;
@@ -797,16 +803,20 @@ export const LiveActivityCard: FC<Props> = ({
         latestAwaitingApproval || (userExpanded ?? defaultExpanded);
 
     const latestNeedsExpandedBody =
-        latest?.toolName === 'runSql' ||
-        (latest !== null && isComposerQueryToolName(latest.toolName)) ||
-        latestAwaitingApproval;
+        !labelsOnly &&
+        (latest?.toolName === 'runSql' ||
+            (latest !== null && isComposerQueryToolName(latest.toolName)) ||
+            latestAwaitingApproval);
     const showBody = expanded && (hasExpandableBody || latestNeedsExpandedBody);
     // While a step runs, earlier steps show only once the user opens the card.
     const earlierOpen =
         latest === null || userExpanded === true || (quiet && isActive);
     const stepLabels = getActivityStepLabels({ totalCalls }, getUiString);
     const composerProgress =
-        latest && isActive && isComposerQueryToolName(latest.toolName)
+        !labelsOnly &&
+        latest &&
+        isActive &&
+        isComposerQueryToolName(latest.toolName)
             ? getComposerProgress(
                   latest.calls,
                   stepProgressMessages,
@@ -834,6 +844,8 @@ export const LiveActivityCard: FC<Props> = ({
         return stepLabels.finished;
     };
     const headerMeta = getHeaderMeta();
+    const stepLabel = (count: number) =>
+        interpolateUiString(getUiString('aiAgent.activity.step'), { count });
 
     const renderCallDescriptions = (group: LiveActivityToolGroup) => {
         if (!isToolName(group.toolName)) return null;
@@ -939,10 +951,12 @@ export const LiveActivityCard: FC<Props> = ({
                                         >
                                             {summary.title}
                                         </Text>
-                                        <McpSummaryIconStack
-                                            toolGroups={toolGroups}
-                                            mcpServers={mcpServers}
-                                        />
+                                        {!labelsOnly && (
+                                            <McpSummaryIconStack
+                                                toolGroups={toolGroups}
+                                                mcpServers={mcpServers}
+                                            />
+                                        )}
                                     </Group>
                                 );
                             })()
@@ -953,7 +967,12 @@ export const LiveActivityCard: FC<Props> = ({
                                 awaitingApproval={latestAwaitingApproval}
                                 mcpServers={mcpServers}
                                 showCount={composerProgress === null}
-                                hideTarget={showBody}
+                                hideTarget={showBody || labelsOnly}
+                                fallbackLabel={
+                                    labelsOnly
+                                        ? stepLabel(toolGroups.length)
+                                        : null
+                                }
                             />
                         ) : null}
                     </Box>
@@ -974,7 +993,7 @@ export const LiveActivityCard: FC<Props> = ({
                     )}
                 </Group>
             </UnstyledButton>
-            {renderInlineLiveTrace({ latest, isLive })}
+            {!labelsOnly && renderInlineLiveTrace({ latest, isLive })}
             {isLive &&
                 latest &&
                 isDbtWriteToolName(latest.toolName) &&
@@ -1017,7 +1036,19 @@ export const LiveActivityCard: FC<Props> = ({
                     )}
                     {olderGroups.length > 0 && earlierOpen && (
                         <Stack gap={2}>
-                            {olderGroups.map((group) => {
+                            {olderGroups.map((group, index) => {
+                                if (labelsOnly) {
+                                    return (
+                                        <ToolCallRow
+                                            key={group.keyId}
+                                            toolName={group.toolName}
+                                            toolCalls={group.calls}
+                                            toolResults={toolResults}
+                                            display={group.display}
+                                            summaryLabel={stepLabel(index + 1)}
+                                        />
+                                    );
+                                }
                                 const groupTrace =
                                     group.toolName === 'discoverFields'
                                         ? group.calls
@@ -1090,14 +1121,51 @@ export const LiveActivityCard: FC<Props> = ({
                             })}
                         </Stack>
                     )}
-                    {leadGroups.map((group) => (
-                        <Fragment key={group.keyId}>
-                            {renderCallDescriptions(group)}
-                        </Fragment>
-                    ))}
+                    {!labelsOnly &&
+                        leadGroups.map((group) => (
+                            <Fragment key={group.keyId}>
+                                {renderCallDescriptions(group)}
+                            </Fragment>
+                        ))}
                     {extra}
                 </Stack>
             </Collapse>
         </Box>
+    );
+};
+
+export const LiveActivityCard: FC<
+    Props & { agentActivity?: EmbedAiAgentActivity }
+> = ({ agentActivity = 'full', ...props }) => {
+    if (agentActivity === 'full') return <ActivityCard {...props} />;
+
+    const { toolGroups, approval, isLive, toolResults } = props;
+    // A required decision must stay actionable without exposing unrelated steps.
+    if (approval?.pendingToolCallIds.length) {
+        const pendingGroups = toolGroups
+            .map((group) => ({
+                ...group,
+                calls: group.calls.filter((call) =>
+                    approval.pendingToolCallIds.includes(call.toolCallId),
+                ),
+            }))
+            .filter((group) => group.calls.length > 0);
+        return (
+            <ActivityCard
+                toolGroups={pendingGroups}
+                approval={approval}
+                isLive={isLive}
+            />
+        );
+    }
+    if (agentActivity === 'hidden') return isLive ? <TypingDots /> : null;
+    if (!toolGroups.length) return null;
+    return (
+        <ActivityCard
+            labelsOnly
+            toolGroups={toolGroups}
+            isLive={isLive}
+            toolResults={toolResults}
+        />
     );
 };

@@ -4,7 +4,6 @@ import {
     HeadObjectCommand,
     NoSuchKey,
     NotFound,
-    PutObjectCommandInput,
     S3,
     S3ServiceException,
 } from '@aws-sdk/client-s3';
@@ -22,6 +21,11 @@ import { ReadStream } from 'fs';
 import { PassThrough, Readable } from 'stream';
 import { type LightdashConfig, type S3Config } from '../../config/parseConfig';
 import Logger from '../../logging/logger';
+import {
+    getStorageAuditContext,
+    recordStoredObject,
+    recordStoredObjectLink,
+} from '../../logging/storageAudit';
 import { createContentDispositionHeader } from '../../utils/FileDownloadUtils/FileDownloadUtils';
 import { writeWithBackpressure } from '../../utils/streamUtils';
 import {
@@ -29,6 +33,7 @@ import {
     type FileStreamResult,
 } from '../FileStorage/FileStorageClient';
 import getContentTypeFromFileType from './getContentTypeFromFileType';
+import { DEFAULT_EXPIRES_IN_SECONDS } from './ObjectUrlSigner';
 import { S3BaseClient } from './S3BaseClient';
 
 type S3ClientArguments = {
@@ -57,9 +62,36 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
         this.s3Config = s3Config;
     }
 
+    get signedLinkLifetimeSeconds(): number {
+        return this.s3Config?.expirationTime ?? DEFAULT_EXPIRES_IN_SECONDS;
+    }
+
+    getObjectLocation(objectKey: string) {
+        return this.s3Config?.bucket
+            ? { bucket: this.s3Config.bucket, objectKey }
+            : undefined;
+    }
+
+    async getStoredObjectMetadata(objectKey: string) {
+        const location = this.getObjectLocation(objectKey);
+        if (!location || !this.s3) return undefined;
+
+        const metadata = await this.s3.send(
+            new HeadObjectCommand({
+                Bucket: location.bucket,
+                Key: objectKey,
+            }),
+        );
+        return {
+            ...location,
+            contentType: metadata.ContentType ?? null,
+            sizeBytes: metadata.ContentLength ?? null,
+        };
+    }
+
     private async uploadFile(
         fileId: string,
-        file: PutObjectCommandInput['Body'],
+        file: Buffer | string | ReadStream,
         fileOpts: { contentType: string; attachmentDownloadName?: string },
         urlOptions?: { expiresIn: number },
     ): Promise<string> {
@@ -86,12 +118,22 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
         });
         try {
             await upload.done();
-            const url = await this.urlSigner.getSignedDownloadUrl(
-                this.s3Config.bucket,
-                fileId,
-                urlOptions?.expiresIn ?? this.s3Config.expirationTime,
-            );
-            return url;
+            const location = {
+                bucket: this.s3Config.bucket,
+                objectKey: fileId,
+            };
+            if (getStorageAuditContext()) {
+                const sizeBytes =
+                    file instanceof ReadStream
+                        ? file.bytesRead
+                        : Buffer.byteLength(file);
+                recordStoredObject({
+                    ...location,
+                    contentType: fileOpts.contentType,
+                    sizeBytes,
+                });
+            }
+            return await this.getFileUrl(fileId, urlOptions?.expiresIn);
         } catch (error) {
             if (error instanceof S3ServiceException) {
                 Logger.error(
@@ -275,6 +317,7 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
             return {
                 stream: response.Body as Readable,
                 contentDisposition: response.ContentDisposition ?? null,
+                sizeBytes: response.ContentLength ?? null,
             };
         } catch (error) {
             if (isMissingObjectError(error)) {
@@ -319,8 +362,20 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
             throw new MissingConfigError('S3 configuration is not set');
         }
 
+        const audit = getStorageAuditContext();
+        let sizeBytes = 0;
         const passThrough = new PassThrough({
             highWaterMark: 16 * 1024 * 1024,
+            ...(audit && {
+                transform(
+                    chunk: Buffer,
+                    _encoding: BufferEncoding,
+                    callback: (error: null, chunk: Buffer) => void,
+                ) {
+                    sizeBytes += chunk.byteLength;
+                    callback(null, chunk);
+                },
+            }),
         });
 
         const contentDisposition = createContentDispositionHeader(
@@ -359,6 +414,14 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
             try {
                 passThrough.end(); // signal EOF
                 await uploadPromise; // wait for upload to finish
+                if (audit && this.s3Config.bucket) {
+                    recordStoredObject({
+                        bucket: this.s3Config.bucket,
+                        objectKey: fileName,
+                        contentType: opts.contentType,
+                        sizeBytes,
+                    });
+                }
                 Logger.debug(
                     `Successfully closed upload stream to ${this.s3Config.bucket}/${fileName}`,
                 );
@@ -414,6 +477,10 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
             expiresIn ?? this.s3Config.expirationTime,
         );
 
+        recordStoredObjectLink(
+            { bucket: this.s3Config.bucket, objectKey: fileName },
+            expiresIn ?? this.signedLinkLifetimeSeconds,
+        );
         return url;
     }
 
@@ -435,26 +502,6 @@ export class S3Client extends S3BaseClient implements FileStorageClient {
         } catch (error) {
             // A missing object is a completed delete; a missing bucket is not.
             if (isMissingObjectError(error)) return;
-            throw error;
-        }
-    }
-
-    async objectExists(fileName: string): Promise<boolean> {
-        if (!this.s3Config?.bucket || this.s3 === undefined) {
-            throw new MissingConfigError('S3 configuration is not set');
-        }
-        try {
-            await this.s3.send(
-                new HeadObjectCommand({
-                    Bucket: this.s3Config.bucket,
-                    Key: fileName,
-                }),
-            );
-            return true;
-        } catch (error) {
-            if (error instanceof NoSuchKey || error instanceof NotFound) {
-                return false;
-            }
             throw error;
         }
     }

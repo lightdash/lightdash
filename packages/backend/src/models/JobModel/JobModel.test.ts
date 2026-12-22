@@ -102,6 +102,44 @@ describe('JobModel.findActiveCreateProjectJob', () => {
         );
     });
 
+    test('looks up the job creator organization through the user membership', async () => {
+        tracker.on
+            .select(JobsTableName)
+            .responseOnce([{ organization_uuid: 'organization-uuid' }]);
+
+        await expect(
+            model.getJobCreatorOrganizationUuid('active-job-uuid'),
+        ).resolves.toBe('organization-uuid');
+
+        const query = tracker.history.select[0];
+        expect(query.sql).toContain(
+            `join "${OrganizationMembershipsTableName}"`,
+        );
+        expect(query.sql).toContain('distinct');
+        expect(query.bindings).toEqual(['active-job-uuid', 2]);
+    });
+
+    test('returns null when the job creator belongs to more than one organization', async () => {
+        tracker.on
+            .select(JobsTableName)
+            .responseOnce([
+                { organization_uuid: 'organization-uuid' },
+                { organization_uuid: 'other-organization-uuid' },
+            ]);
+
+        await expect(
+            model.getJobCreatorOrganizationUuid('active-job-uuid'),
+        ).resolves.toBeNull();
+    });
+
+    test('returns null when the job creator has no organization', async () => {
+        tracker.on.select(JobsTableName).responseOnce([]);
+
+        await expect(
+            model.getJobCreatorOrganizationUuid('active-job-uuid'),
+        ).resolves.toBeNull();
+    });
+
     test("returns null when the organization's active job belongs to another user", async () => {
         tracker.on.select(JobsTableName).responseOnce(undefined);
 

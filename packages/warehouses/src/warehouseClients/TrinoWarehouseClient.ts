@@ -1,8 +1,10 @@
 import {
     AI_AGENT_APPLICATION_NAME,
     AnyType,
+    createNullPrototypeRecord,
     CreateTrinoCredentials,
     DimensionType,
+    ensureCatalogTable,
     getWarehouseTableType,
     Metric,
     MetricType,
@@ -281,7 +283,7 @@ const convertDataTypeToDimensionType = (
 };
 
 const catalogToSchema = (results: string[][][]): WarehouseCatalog => {
-    const warehouseCatalog: WarehouseCatalog = {};
+    const warehouseCatalog: WarehouseCatalog = createNullPrototypeRecord();
     Object.values(results).forEach((catalog) => {
         Object.values(catalog).forEach(
             ([
@@ -291,16 +293,14 @@ const catalogToSchema = (results: string[][][]): WarehouseCatalog => {
                 column_name,
                 data_type,
             ]) => {
-                warehouseCatalog[table_catalog] =
-                    warehouseCatalog[table_catalog] || {};
-                warehouseCatalog[table_catalog][table_schema] =
-                    warehouseCatalog[table_catalog][table_schema] || {};
-                warehouseCatalog[table_catalog][table_schema][table_name] =
-                    warehouseCatalog[table_catalog][table_schema][table_name] ||
-                    {};
-                warehouseCatalog[table_catalog][table_schema][table_name][
-                    column_name
-                ] = convertDataTypeToDimensionType(data_type);
+                const columns = ensureCatalogTable(
+                    warehouseCatalog,
+                    table_catalog,
+                    table_schema,
+                    table_name,
+                );
+                columns[column_name] =
+                    convertDataTypeToDimensionType(data_type);
                 setCatalogTimestampDomain(
                     warehouseCatalog,
                     table_catalog,

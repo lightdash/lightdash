@@ -8,11 +8,8 @@ import {
     ProjectMemberRole,
     ProjectType,
 } from '@lightdash/common';
-import {
-    ALL_ACTIONS,
-    classifyOperationAccess,
-    oauthScopeAllows,
-} from './classification';
+import { limitAllows } from './accessLimit';
+import { ALL_ACTIONS, classifyOperationAccess } from './classification';
 
 describe('operation access classification', () => {
     it.each([
@@ -47,9 +44,16 @@ describe('operation access classification', () => {
         [['read'], 'manage', 'CustomSql', false],
         [['read'], 'manage', 'GoogleSheets', false],
     ] as const)('%j %s:%s = %s', (scopes, action, subjectType, allowed) => {
-        expect(oauthScopeAllows([...scopes], action, subjectType)).toBe(
-            allowed,
-        );
+        expect(
+            limitAllows(
+                {
+                    credential: 'oauth',
+                    clientId: 'client',
+                    scopes: [...scopes],
+                },
+                classifyOperationAccess(action, subjectType),
+            ),
+        ).toBe(allowed);
     });
 
     it('classifies every rule emitted by system and custom role builders', () => {

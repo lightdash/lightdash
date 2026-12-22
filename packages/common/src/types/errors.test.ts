@@ -7,6 +7,7 @@ import {
     FeatureNotEnabledError,
     isBigqueryTokenErrorMessage,
     isPreviewWarehouseSignInExpiredMessage,
+    PasswordLoginBlockedError,
     PreviewWarehouseSignInExpiredError,
 } from './errors';
 
@@ -82,5 +83,44 @@ describe('AiAccessRefusedError settings URLs', () => {
                 .refusal.settingsUrl,
         ).toBe('/generalSettings/projectManagement/project-uuid/agentIdentity');
         expect(new AiAccessRefusedError(reason).refusal.settingsUrl).toBeNull();
+    });
+});
+
+describe('PasswordLoginBlockedError', () => {
+    const now = new Date('2026-12-16T12:00:00Z');
+
+    beforeEach(() => {
+        vi.useFakeTimers({ now });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it.each([
+        { blockedUntil: '2026-12-16T12:30:00Z', wait: '30 minutes' },
+        { blockedUntil: '2026-12-16T12:01:01Z', wait: '2 minutes' },
+        { blockedUntil: '2026-12-16T12:00:10Z', wait: '1 minute' },
+        // The lock can end between the check and the error
+        { blockedUntil: '2026-12-16T11:59:59Z', wait: '1 minute' },
+    ])(
+        'says how to get back in and to wait $wait',
+        ({ blockedUntil, wait }) => {
+            expect(
+                new PasswordLoginBlockedError(new Date(blockedUntil), {
+                    canResetPassword: true,
+                }).message,
+            ).toBe(
+                `Too many failed login attempts. Reset your password to log in now, or try again in ${wait}.`,
+            );
+        },
+    );
+
+    it('does not offer a reset that cannot be delivered', () => {
+        expect(
+            new PasswordLoginBlockedError(new Date('2026-12-16T12:30:00Z'), {
+                canResetPassword: false,
+            }).message,
+        ).toBe('Too many failed login attempts. Try again in 30 minutes.');
     });
 });

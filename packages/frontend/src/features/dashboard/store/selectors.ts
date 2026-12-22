@@ -2,6 +2,7 @@ import {
     DashboardTileTypes,
     getMissingRequiredDashboardParameters,
     getDashboardTileParameterOverrides,
+    isFilterLockedOnTab,
     isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
@@ -18,6 +19,7 @@ import { applyParameterLabelOverrides } from '../../../providers/Dashboard/param
 import { getEffectiveControlOrder } from '../../dashboardControls/controlOrder';
 import { getSavedDateZoomSettings } from './dashboardEditReducer';
 import {
+    selectActiveTabUuid,
     selectControlOrder,
     selectControlSections,
     selectDateZoomConfig,
@@ -39,8 +41,45 @@ export type TemporaryFilterLocks = {
 };
 
 // Filters
-export const selectDashboardFilters = (state: DashboardStoreState) =>
-    state.filters.dashboardFilters;
+// Show the value the server applies on locked tabs without losing the
+// viewer's override when they switch back to an unlocked tab.
+export const selectDashboardFilters = createSelector(
+    [
+        (state: DashboardStoreState) => state.filters.dashboardFilters,
+        selectEmbedDashboard,
+        selectActiveTabUuid,
+        (state: DashboardStoreState) => state.parameters.isEditMode,
+    ],
+    (filters, dashboard, tabUuid, isEditMode) => {
+        if (
+            !dashboard ||
+            !tabUuid ||
+            isEditMode ||
+            filters === dashboard.filters
+        )
+            return filters;
+        let result = filters;
+        for (const category of [
+            'dimensions',
+            'metrics',
+            'tableCalculations',
+        ] as const) {
+            const rules = filters[category];
+            if (!rules.some((rule) => isFilterLockedOnTab(rule, tabUuid, true)))
+                continue;
+            const saved = dashboard.filters[category];
+            const onTab = rules.map((rule) =>
+                isFilterLockedOnTab(rule, tabUuid, true)
+                    ? (saved.find(({ id }) => id === rule.id) ?? rule)
+                    : rule,
+            );
+            if (onTab.some((rule, i) => rule !== rules[i])) {
+                result = { ...result, [category]: onTab };
+            }
+        }
+        return result;
+    },
+);
 export const selectRawTemporaryFilters = (state: DashboardStoreState) =>
     state.filters.temporaryFilters;
 export const selectHaveFiltersChanged = (state: DashboardStoreState) =>

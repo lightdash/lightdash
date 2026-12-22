@@ -321,6 +321,8 @@ export interface ExplorerReduceState {
             isEditing?: boolean;
             table?: string;
             item?: Dimension | CustomDimension;
+            /** Merge source that owns this custom dimension. */
+            mergeSourceId?: string;
         };
         writeBack: {
             isOpen: boolean;

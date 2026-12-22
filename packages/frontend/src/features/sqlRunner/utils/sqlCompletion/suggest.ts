@@ -1,7 +1,9 @@
 import {
     getLiveIntegrationCatalogEntry,
+    quoteFieldReference,
     type LiveSqlTable,
     type ParameterValue,
+    type WarehouseTypes,
 } from '@lightdash/common';
 import type { WarehouseTableFieldWithContext } from '../../hooks/useTableFields';
 import { findLiveTable, getLiveColumnNames, LIVE_SCHEMA } from '../liveTables';
@@ -51,6 +53,7 @@ export type SqlParameters = Record<
 
 export type SqlSuggestionData = {
     quoteChar: string;
+    warehouseType: WarehouseTypes | undefined;
     catalog: SqlCatalog | undefined;
     fields: WarehouseTableFieldWithContext[];
     parameters: SqlParameters;
@@ -285,13 +288,18 @@ export const getSqlSuggestions = ({
                 },
             };
         }
-        const insertText = segments
-            .map((s) => formatIdentifier(s, quoteChar, settings))
-            .join('.');
         if (prefix.openQuoteStart !== null) {
             return {
                 ...base,
-                insertText,
+                insertText: segments
+                    .map((name) =>
+                        quoteFieldReference(
+                            name,
+                            quoteChar,
+                            data.warehouseType,
+                        ),
+                    )
+                    .join('.'),
                 filterText: `${quoteChar}${label}`,
                 range: {
                     startColumn: prefix.openQuoteStart + 1,
@@ -299,7 +307,14 @@ export const getSqlSuggestions = ({
                 },
             };
         }
-        return { ...base, insertText, filterText: null, range: wordRange };
+        return {
+            ...base,
+            insertText: segments
+                .map((s) => formatIdentifier(s, quoteChar, settings))
+                .join('.'),
+            filterText: null,
+            range: wordRange,
+        };
     };
 
     const columnSegments = (name: string) =>
@@ -315,7 +330,10 @@ export const getSqlSuggestions = ({
             const key = `${column.owner}.${column.name}`.toLowerCase();
             if (seen.has(key)) return [];
             seen.add(key);
-            const label = applyCasePreference(column.name, settings);
+            const label =
+                prefix.openQuoteStart !== null
+                    ? column.name
+                    : applyCasePreference(column.name, settings);
             return [
                 identifier({
                     label,

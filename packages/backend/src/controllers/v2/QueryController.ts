@@ -1039,6 +1039,7 @@ export class QueryController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/schedule-download instead.',
         }),

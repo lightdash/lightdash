@@ -53,6 +53,7 @@ import { createActorFromUser } from '../logging/caslAuditWrapper';
 import Logger from '../logging/logger';
 import { logAuditEvent } from '../logging/winston';
 import { UserModel } from '../models/UserModel';
+import { getRequestPathAndQuery } from '../utils/requestPathAndQuery';
 import { aiAgentMcpOAuthCallbackRouter } from './aiAgentMcpServerRouter';
 import { dashboardRouter } from './dashboardRouter';
 import { headlessBrowserRouter } from './headlessBrowser';
@@ -741,7 +742,7 @@ apiV1Router.get(
             return next();
         }
         // Preserve query params (team, channel, message, thread_ts) in redirect
-        const redirectPath = req.originalUrl;
+        const redirectPath = getRequestPathAndQuery(req);
         return res.redirect(
             `/login?redirect=${encodeURIComponent(redirectPath)}`,
         );

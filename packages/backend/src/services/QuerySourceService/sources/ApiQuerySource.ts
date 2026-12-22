@@ -3,6 +3,7 @@ import {
     FeatureFlags,
     ParameterError,
     QuerySourceType,
+    type Account,
     type ApiSourceQuery,
     type QueryExecutionContext,
     type QuerySourceDefinition,
@@ -20,16 +21,16 @@ import type {
     SourceQuerySubmissionResult,
     SubmitSourceQueryArgs,
 } from '../types';
+import { withoutDocumentAuthority } from './withoutDocumentAuthority';
 
-/** Looks up the connection's live source, refusing callers who may not use the connection. */
-/** The live source for one query; the context decides how long its calls may wait for rate limits. */
+/** Looks up an authorized live source; context bounds its rate-limit waits. */
 export type LiveSourceResolver = (
     account: RegisteredAccount,
     projectUuid: string,
     connectionUuid: string,
     context: QueryExecutionContext,
-    // The attributes the query's explore was filtered with
     userAttributes?: UserAttributeValueMap,
+    accessAccount?: Account,
 ) => Promise<MeteredLiveSource>;
 
 /** Schema tables of the connections the caller may query, from their last scans. */
@@ -107,7 +108,10 @@ export class ApiQuerySource implements QuerySourceClient {
         querySurface,
         query,
         parameters,
+        userAttributeOverrides,
         invalidateCache,
+        authority,
+        accessAccount,
     }: SubmitSourceQueryArgs): Promise<SourceQuerySubmissionResult> {
         const sourceQuery = ApiQuerySource.assertSourceQuery(query);
         assertRegisteredAccount(account);
@@ -116,6 +120,8 @@ export class ApiQuerySource implements QuerySourceClient {
             projectUuid,
             sourceQuery.connectionUuid,
             context,
+            userAttributeOverrides,
+            accessAccount ?? account,
         );
         const { queryUuid } = await this.asyncQueryService.executeAsyncApiQuery(
             {
@@ -129,6 +135,7 @@ export class ApiQuerySource implements QuerySourceClient {
                 invalidateCache,
                 context,
                 querySurface,
+                authority: withoutDocumentAuthority(authority),
             },
         );
         return { queryUuid, cacheHit: false };

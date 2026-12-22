@@ -4,6 +4,30 @@ const REDACTED = '[REDACTED]';
 // key such as `demo` would rewrite that word wherever the response holds it.
 const MIN_CREDENTIAL_LENGTH = 8;
 
+const AUTH_SCHEME = /^([a-z]+)\s+(\S+)$/i;
+
+/**
+ * A stored `Authorization` value and what it carries: the blob without its
+ * scheme, and for Basic the decoded pair and its secret half. The name half
+ * is no secret, and can be a word the response holds as data; it is the
+ * credential only when nothing long enough follows it (`key:`).
+ */
+const toCredentialParts = (credential: string): string[] => {
+    const [, scheme, blob] = AUTH_SCHEME.exec(credential.trim()) ?? [];
+    if (blob === undefined) return [credential];
+    if (scheme.toLowerCase() !== 'basic') return [credential, blob];
+    const pair = Buffer.from(blob, 'base64').toString('utf8');
+    const colon = pair.indexOf(':');
+    if (colon === -1) return [credential, blob, pair];
+    const secret = pair.slice(colon + 1);
+    return [
+        credential,
+        blob,
+        pair,
+        secret.length >= MIN_CREDENTIAL_LENGTH ? secret : pair.slice(0, colon),
+    ];
+};
+
 /** How a credential can read once an upstream writes it into a body or a header. */
 const toEchoedForms = (credential: string): string[] => [
     credential,
@@ -27,9 +51,10 @@ export const redactCredentials = (
         [...credentials]
             .filter(
                 (credential): credential is string =>
-                    typeof credential === 'string' &&
-                    credential.length >= MIN_CREDENTIAL_LENGTH,
+                    typeof credential === 'string',
             )
+            .flatMap(toCredentialParts)
+            .filter(({ length }) => length >= MIN_CREDENTIAL_LENGTH)
             .flatMap(toEchoedForms),
     );
     // Longest first, so a form that contains another is replaced whole

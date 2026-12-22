@@ -3,6 +3,7 @@ import { Anchor, Button, PinInput, Stack, Text } from '@mantine/core';
 import { isNotEmpty, useForm } from '@mantine/form';
 import { useCallback, useEffect, useRef, type FC } from 'react';
 import useToaster from '../../../hooks/toaster/useToaster';
+import useApp from '../../../providers/App/useApp';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
 import {
@@ -15,8 +16,9 @@ const LoginWithEmailOtp: FC<{
     disabled?: boolean;
     onSuccess: (user: LightdashUser) => void;
 }> = ({ email, disabled, onSuccess }) => {
-    const { showToastApiError, showToastSuccess } = useToaster();
+    const { showToastApiError, showToastInfo } = useToaster();
     const { track } = useTracking();
+    const { health } = useApp();
 
     const form = useForm<{ passcode: string }>({
         initialValues: { passcode: '' },
@@ -24,7 +26,7 @@ const LoginWithEmailOtp: FC<{
     });
 
     const { mutate: requestCode, isLoading: isRequesting } =
-        useEmailOtpRequestMutation();
+        useEmailOtpRequestMutation(health.data?.auth.recaptchaSiteKey);
 
     const requestCodeForEmail = useCallback(
         (onRequestSuccess?: () => void) => {
@@ -85,12 +87,13 @@ const LoginWithEmailOtp: FC<{
 
     return (
         <Stack gap="md">
+            {/* Not "we've sent": a request over the limit sends nothing */}
             <Text fz="sm">
-                We've emailed a 6-digit code to{' '}
+                Enter the 6-digit code from the email to{' '}
                 <Text span fw={500} fz="sm">
                     {email}
                 </Text>
-                . Enter it below to sign in.
+                . You can request one code a minute, up to 5 an hour.
             </Text>
             <Stack gap="xs" align="center">
                 <PinInput
@@ -132,8 +135,9 @@ const LoginWithEmailOtp: FC<{
                     });
                     form.reset();
                     requestCodeForEmail(() => {
-                        showToastSuccess({
-                            title: `We've sent a new code to ${email}`,
+                        showToastInfo({
+                            title: 'New code requested',
+                            subtitle: `If no email reaches ${email} wait a minute before trying again. You can request up to 5 codes an hour`,
                         });
                     });
                 }}

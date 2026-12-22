@@ -16,9 +16,10 @@ export function getColumnsFromItemsMap(
     itemsMap: ItemsMap,
     usedParameters?: ParametersValuesMap | null,
 ): ResultColumns {
-    return Object.entries(itemsMap).reduce<ResultColumns>(
-        (acc, [fieldId, item]) => {
-            acc[fieldId] = {
+    return Object.fromEntries(
+        Object.entries(itemsMap).map(([fieldId, item]) => [
+            fieldId,
+            {
                 reference: fieldId,
                 type: convertItemTypeToDimensionType(item),
                 ...getResultColumnMetadataFromItem(
@@ -26,10 +27,8 @@ export function getColumnsFromItemsMap(
                     fieldId,
                     usedParameters,
                 ),
-            };
-            return acc;
-        },
-        {},
+            },
+        ]),
     );
 }
 
@@ -40,28 +39,33 @@ export function getUnpivotedColumns(
     usedParameters?: ParametersValuesMap | null,
 ): ResultColumns {
     if (!Object.keys(unpivotedColumns).length && fields) {
-        return Object.entries(fields).reduce<ResultColumns>(
-            (acc, [key, value]) => {
+        return Object.fromEntries(
+            Object.entries(fields).map(([key, value]) => {
                 // For metric queries the warehouse column name is the field id,
                 // so the item lookup enriches the column with display metadata.
                 // Raw SQL columns never match an item (SqlQueryComposer keys
                 // its virtual-view items `${table}_${column}`) and get only a
                 // label derived from the column reference.
-                acc[key] = {
-                    reference: key,
-                    type: value.type,
-                    ...(value.numericKind
-                        ? { numericKind: value.numericKind }
-                        : {}),
-                    ...getResultColumnMetadataFromItem(
-                        itemsMap?.[key],
-                        key,
-                        usedParameters,
-                    ),
-                };
-                return acc;
-            },
-            {},
+                const item =
+                    itemsMap && Object.hasOwn(itemsMap, key)
+                        ? itemsMap[key]
+                        : undefined;
+                return [
+                    key,
+                    {
+                        reference: key,
+                        type: value.type,
+                        ...(value.numericKind
+                            ? { numericKind: value.numericKind }
+                            : {}),
+                        ...getResultColumnMetadataFromItem(
+                            item,
+                            key,
+                            usedParameters,
+                        ),
+                    },
+                ];
+            }),
         );
     }
 

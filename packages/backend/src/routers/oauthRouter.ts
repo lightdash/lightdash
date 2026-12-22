@@ -20,6 +20,7 @@ import {
     oauthApiResource,
     oauthMcpResource,
 } from '../auth/oauthScopes/oauthResources';
+import { refuseCapture } from '../auth/operationAccess/accessLimit';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
     acceptAnyOAuthAudience,
@@ -46,6 +47,7 @@ import {
     OAuthService,
 } from '../services/OAuthService/OAuthService';
 import { getRequestClientAddress } from '../utils/requestClientAddress';
+import { getRequestPathAndQuery } from '../utils/requestPathAndQuery';
 import {
     handleAgentApprovalAuthorize,
     hasAgentApprovalParameter,
@@ -221,6 +223,15 @@ const refuseDisabledMobileOrg = async (
 oauthRouter.use('/authorize', unauthorisedWhileImpersonating);
 // Demo mode shares one logged-in user, so it must not mint OAuth grants.
 oauthRouter.use('/authorize', unauthorisedInDemo);
+// Nor may a capture session, whatever its enforcement.
+const refuseCaptureGrant: express.RequestHandler = (req, _res, next) => {
+    try {
+        if (req.user) refuseCapture(req.user.ability, 'create', 'OAuthGrant');
+        next();
+    } catch (error) {
+        next(error);
+    }
+};
 // The consent page must not be framed, whatever the instance's CSP mode.
 oauthRouter.use('/authorize', (_req, res, next) => {
     res.set('X-Frame-Options', 'DENY');
@@ -241,7 +252,7 @@ const isSiteOrigin = (req: express.Request): boolean => {
 };
 
 // Get authorization - use OAuth2Server
-oauthRouter.get('/authorize', async (req, res, next) => {
+oauthRouter.get('/authorize', refuseCaptureGrant, async (req, res, next) => {
     try {
         if (
             hasAgentApprovalParameter(req) &&
@@ -249,11 +260,13 @@ oauthRouter.get('/authorize', async (req, res, next) => {
         )
             return;
         const loginUrl = `/login?redirect=${encodeURIComponent(
-            req.originalUrl || req.url,
+            getRequestPathAndQuery(req),
         )}`;
         if (!req.user) {
             return res.redirect(loginUrl);
         }
+        // Refuses a deactivated user and ends its session
+        if (!req.user.isActive) return isAuthenticated(req, res, next);
         const {
             client_id,
             redirect_uri,
@@ -368,7 +381,7 @@ oauthRouter.get('/authorize', async (req, res, next) => {
             .getAiAccessService()
             .getAgentConnectPrompt(req.user);
         const authorizeUrl = new URL(
-            req.originalUrl || req.url,
+            getRequestPathAndQuery(req),
             getOAuthService(req).getSiteUrl(),
         );
         authorizeUrl.searchParams.delete('error');
@@ -453,7 +466,7 @@ oauthRouter.get('/authorize', async (req, res, next) => {
     }
 });
 
-oauthRouter.post('/authorize', async (req, res, next) => {
+oauthRouter.post('/authorize', refuseCaptureGrant, async (req, res, next) => {
     try {
         if (
             hasAgentApprovalParameter(req) &&
@@ -463,6 +476,7 @@ oauthRouter.post('/authorize', async (req, res, next) => {
         if (!req.user) {
             return res.status(401).send('Unauthorized');
         }
+        if (!req.user.isActive) return isAuthenticated(req, res, next);
         if (!isSiteOrigin(req)) {
             Logger.warn(
                 'OAuth consent refused: the request did not come from this site',

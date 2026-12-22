@@ -4,12 +4,14 @@ import {
     DatabricksTokenError,
     ForbiddenError,
     NotFoundError,
+    ParameterError,
     UnexpectedServerError,
     UserWarehouseCredentialPurpose,
     WarehouseTypes,
     type CreateDatabricksCredentials,
 } from '@lightdash/common';
 import * as warehouses from '@lightdash/warehouses';
+import fetch, { Response } from 'node-fetch';
 import * as deadline from '../../../auth/databricksOAuthRefresh';
 import { OAuthRequestTimeoutError } from '../../../auth/oauthRequestDeadline';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
@@ -33,6 +35,11 @@ import {
     type PreparedCredentials,
 } from '../CredentialResolver';
 import { DatabricksOAuthCredentialResolver } from './DatabricksOAuthCredentialResolver';
+
+vi.mock('node-fetch', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('node-fetch')>();
+    return { ...actual, default: vi.fn() };
+});
 
 const modes = [
     DatabricksAuthenticationType.OAUTH_U2M,
@@ -744,6 +751,42 @@ describe('Databricks client selection and save', () => {
             ).not.toHaveBeenCalled();
         },
     );
+
+    describe.each(modes)('%s connection test', (mode) => {
+        test.each([
+            'attacker.example',
+            'attacker.example/.cloud.databricks.com',
+            'attacker.example/?x=.cloud.databricks.com',
+            'attacker.example#.cloud.databricks.com',
+        ])(
+            'does not disclose the instance client secret to %s',
+            async (serverHostName) => {
+                const refresh = warehouses.refreshDatabricksOAuthToken;
+                const f = setup(true, mode);
+                f.exchange.mockImplementation(refresh);
+                f.input.owner = null;
+                f.input.connection = {
+                    ...f.input.connection,
+                    serverHostName,
+                    oauthClientId: undefined,
+                    refreshToken: 'attacker-refresh',
+                };
+                const fetchMock = vi.mocked(fetch);
+                fetchMock.mockReset();
+                fetchMock.mockResolvedValue(
+                    new Response('invalid_grant', { status: 400 }),
+                );
+
+                await expect(
+                    f.resolver.validateOnSave({
+                        ...f.input,
+                        intent: { kind: 'preserve' },
+                    }),
+                ).rejects.toThrow(ParameterError);
+                expect(fetchMock.mock.calls).toEqual([]);
+            },
+        );
+    });
 
     test('save reports a missing host-matching U2M credential', async () => {
         const f = setup();

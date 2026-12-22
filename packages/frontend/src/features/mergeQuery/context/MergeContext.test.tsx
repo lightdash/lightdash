@@ -1,5 +1,6 @@
 import {
     ChartType,
+    CustomDimensionType,
     DimensionType,
     FieldType,
     MergeJoinType,
@@ -8,6 +9,7 @@ import {
     QueryHistoryStatus,
     type ApiError,
     type ApiExecuteAsyncMergeQueryResults,
+    type CustomSqlDimension,
     type ItemsMap,
     type MergeQuery,
     type SavedChartDAO,
@@ -329,6 +331,35 @@ describe('MergeProvider', () => {
             additionalMetrics: [metric],
             metrics: ['payments_amount_sum'],
         });
+    });
+
+    it('adds a custom dimension to its source query and selects it', () => {
+        const { result } = renderHook(() => useMerge(), { wrapper });
+        const customDimension: CustomSqlDimension = {
+            id: 'amount_size',
+            name: 'Amount size',
+            table: 'payments',
+            type: CustomDimensionType.SQL,
+            sql: '${payments.amount}',
+            dimensionType: DimensionType.STRING,
+        };
+
+        act(() => result.current.addSource('b'));
+        act(() => result.current.addSource('c'));
+        act(() => result.current.setSourceExplore('b', 'payments', {}));
+        act(() =>
+            result.current.addSourceCustomDimension('b', customDimension),
+        );
+        act(() =>
+            result.current.addSourceCustomDimension('b', customDimension),
+        );
+
+        expect(result.current.additionalSources[0]).toMatchObject({
+            id: 'b',
+            customDimensions: [customDimension],
+            dimensions: ['amount_size'],
+        });
+        expect(result.current.additionalSources[1].dimensions).toEqual([]);
     });
 
     it('removes a middle source without changing the remaining keys, names or repeat flags', () => {

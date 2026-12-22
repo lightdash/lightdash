@@ -76,6 +76,7 @@ import {
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
 import { requireOperationAccess } from '../../auth/operationAccess/guardedOperations';
+import { pipeS3BodyToResponse } from '../../clients/Aws/s3Streams';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -83,7 +84,24 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
+import { type AppImage } from '../services/AppGenerateService/s3Utils';
 import { validateDateFilter, validateUuidFilter } from './filterValidation';
+
+// Access is checked on every open, so nothing may cache it; the bytes are
+// partly user-supplied, so they must never render as a page.
+const sendAppImage = async (req: express.Request, image: AppImage) => {
+    const res = req.res!;
+    res.status(200);
+    res.setHeader('Content-Type', image.contentType);
+    if (image.sizeBytes !== null) {
+        res.setHeader('Content-Length', String(image.sizeBytes));
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', 'inline');
+    await pipeS3BodyToResponse(image.body, res);
+};
 
 @Route('/api/v1/ee/projects/{projectUuid}/apps')
 @Hidden()
@@ -738,27 +756,6 @@ export class AppGenerateController extends BaseController {
     }
 
     /**
-     * Upload an image for a data app generation request.
-     * @summary Upload app image
-     * @deprecated Use the upload-file endpoint — this alias remains for older
-     * clients and accepts the same payloads.
-     */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
-    @SuccessResponse('200', 'Success')
-    @Post('/{appUuid}/upload-image')
-    @OperationId('uploadAppImage')
-    async uploadImage(
-        @Request() req: express.Request,
-        @Path() projectUuid: string,
-        @Path() appUuid: string,
-        @Query() filename?: string,
-        @Query() kind?: 'screenshot',
-    ): Promise<ApiAppFileUploadResponse> {
-        this.setStatus(200);
-        return this.handleUploadFile(req, projectUuid, appUuid, filename, kind);
-    }
-
-    /**
      * Get project context for authoring a new data app locally.
      * @summary Get data app authoring context
      */
@@ -1400,6 +1397,30 @@ export class AppGenerateController extends BaseController {
     }
 
     /**
+     * Get an image attached to a data app
+     * @summary Get app image
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/{appUuid}/images/{imageId}/content')
+    @OperationId('getAppImage')
+    async getAppImage(
+        @Request() req: express.Request,
+        @Path() projectUuid: UUID,
+        @Path() appUuid: UUID,
+        @Path() imageId: UUID,
+    ): Promise<void> {
+        assertRegisteredAccount(req.account);
+        const image = await this.getAppGenerateService().getImage(
+            toSessionUser(req.account),
+            projectUuid,
+            appUuid,
+            imageId,
+        );
+        await sendAppImage(req, image);
+    }
+
+    /**
      * Save a PNG as the thumbnail of one version of a data app
      * @summary Upload app thumbnail
      * @param version the version to save it for; defaults to the latest ready version
@@ -1495,7 +1516,30 @@ export class AppGenerateController extends BaseController {
     }
 
     /**
-     * Get a short-lived URL for the thumbnail of one version of a data app
+     * Get the thumbnail image of a data app: its latest ready version's
+     * @summary Get app thumbnail image
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/{appUuid}/thumbnail/content')
+    @OperationId('getAppThumbnail')
+    async getAppThumbnail(
+        @Request() req: express.Request,
+        @Path() projectUuid: UUID,
+        @Path() appUuid: UUID,
+    ): Promise<void> {
+        assertRegisteredAccount(req.account);
+        const image = await this.getAppGenerateService().getThumbnail(
+            toSessionUser(req.account),
+            projectUuid,
+            appUuid,
+            null,
+        );
+        await sendAppImage(req, image);
+    }
+
+    /**
+     * Get a URL for the thumbnail of one version of a data app
      * @summary Get app version thumbnail
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
@@ -1520,6 +1564,30 @@ export class AppGenerateController extends BaseController {
             status: 'ok',
             results: result,
         };
+    }
+
+    /**
+     * Get the thumbnail image of one version of a data app
+     * @summary Get app version thumbnail image
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/{appUuid}/versions/{version}/thumbnail/content')
+    @OperationId('getAppVersionThumbnail')
+    async getAppVersionThumbnail(
+        @Request() req: express.Request,
+        @Path() projectUuid: UUID,
+        @Path() appUuid: UUID,
+        @Path() version: number,
+    ): Promise<void> {
+        assertRegisteredAccount(req.account);
+        const image = await this.getAppGenerateService().getThumbnail(
+            toSessionUser(req.account),
+            projectUuid,
+            appUuid,
+            version,
+        );
+        await sendAppImage(req, image);
     }
 
     /**

@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { DbtLocalCredentialsProjectAdapter } from './dbtLocalCredentialsProjectAdapter';
 import { GIT_REPOSITORY_ENVIRONMENT, GitRepository } from './gitRepository';
+import { removeEscapingSymlinks } from './projectFiles';
 
 export type DbtGitProjectAdapterArgs = {
     warehouseClient: WarehouseClient;
@@ -110,6 +111,8 @@ export class DbtGitProjectAdapter
         this.repository = repository;
         this.git = simpleGit({
             allowEnvironment: GIT_REPOSITORY_ENVIRONMENT,
+            // GitRepository names the git config file for every command
+            unsafe: { allowUnsafeConfigPaths: true },
             progress({ method, stage, progress }: SimpleGitProgressEvent) {
                 Logger.debug(
                     `git.${method} ${stage} stage ${progress}% complete`,
@@ -211,6 +214,8 @@ export class DbtGitProjectAdapter
         this.gitPreparation ??= (async () => {
             const gitRefreshMs = await this.prepareRepository(options?.signal);
             const preparation = await super.prepareDbtSource(options);
+            // dbt deps can install packages that carry symlinks of their own.
+            await removeEscapingSymlinks(this.localRepositoryDir);
             return {
                 ...preparation,
                 timings: { ...preparation.timings, gitRefreshMs },

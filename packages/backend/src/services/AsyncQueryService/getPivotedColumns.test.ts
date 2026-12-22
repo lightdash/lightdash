@@ -181,4 +181,33 @@ describe('getPivotedColumns', () => {
             label: 'Orders revenue - Completed',
         });
     });
+
+    test.each([
+        { key: '__proto__', label: 'Proto' },
+        { key: 'constructor', label: 'Constructor' },
+        { key: 'toString', label: 'To string' },
+    ])(
+        'treats $key as an ordinary pivot source reference',
+        ({ key, label }) => {
+            const columns = getPivotedColumns(
+                unpivotedColumns,
+                pivotConfiguration,
+                [
+                    {
+                        referenceField: key,
+                        pivotColumnName: 'result',
+                        aggregation: VizAggregationOptions.ANY,
+                        pivotValues: [],
+                    },
+                ],
+                {},
+            );
+
+            expect(columns.result).toEqual({
+                reference: 'result',
+                type: DimensionType.NUMBER,
+                label,
+            });
+        },
+    );
 });

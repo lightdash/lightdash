@@ -215,10 +215,13 @@ describe('LightdashAnalytics', () => {
             expect(track).toHaveBeenCalledOnce();
             expect(metricEvent).toHaveBeenCalledOnce();
             for (const mock of [track, metricEvent]) {
-                expect(mock.mock.calls[0][0].properties).not.toHaveProperty(
-                    'embeddedUsage',
-                );
+                const { properties } = mock.mock.calls[0][0];
+                expect(properties).not.toHaveProperty('embeddedUsage');
+                expect(properties).not.toHaveProperty('externalId');
             }
+            expect(JSON.stringify(track.mock.calls)).not.toContain(
+                account.user.id,
+            );
         } finally {
             track.mockRestore();
         }
@@ -321,6 +324,35 @@ describe('LightdashAnalytics', () => {
             channel: 'embed',
             totalTokens: 15,
         });
+        expect(JSON.stringify(sent)).not.toContain('viewer@customer.example');
+        rudderstackTrack.mockRestore();
+    });
+
+    it('strips the embed account id from query events before Rudderstack', () => {
+        const analytics = buildAnalytics('write-key');
+        const rudderstackTrack = vi
+            .spyOn(Analytics.prototype, 'track')
+            .mockImplementation(() => analytics);
+
+        const queryError = {
+            event: 'query.error',
+            anonymousId: 'embed',
+            properties: {
+                inheritedFromProjectUuid: null,
+                queryId: 'query-1',
+                organizationId: 'org-1',
+                projectId: 'project-1',
+                warehouseType: undefined,
+                executionSource: 'warehouse',
+                externalId: 'external::viewer@customer.example',
+            },
+        } as const;
+        analytics.track(queryError);
+
+        expect(rudderstackTrack).toHaveBeenCalledTimes(1);
+        const [sent] = rudderstackTrack.mock.calls[0];
+        expect(sent.properties).toMatchObject({ queryId: 'query-1' });
+        expect(sent.properties).not.toHaveProperty('externalId');
         expect(JSON.stringify(sent)).not.toContain('viewer@customer.example');
         rudderstackTrack.mockRestore();
     });

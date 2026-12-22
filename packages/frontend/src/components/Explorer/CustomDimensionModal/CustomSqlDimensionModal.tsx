@@ -35,11 +35,7 @@ import {
 import { useAmbientAiEnabled } from '../../../ee/features/ambientAi/hooks/useAmbientAiEnabled';
 import {
     explorerActions,
-    selectCustomDimensions,
-    selectTableCalculations,
-    selectTableName,
     useExplorerDispatch,
-    useExplorerSelector,
 } from '../../../features/explorer/store';
 import { SqlEditor } from '../../../features/tableCalculation/components/SqlForm';
 import useToaster from '../../../hooks/toaster/useToaster';
@@ -56,6 +52,7 @@ import MantineIcon from '../../common/MantineIcon';
 import MantineModal from '../../common/MantineModal';
 import classes from './CustomSqlDimensionModal.module.css';
 import { isModelDimensionId } from './isModelDimensionId';
+import { type CustomDimensionTarget } from './useCustomDimensionTarget';
 
 type FormValues = {
     customDimensionLabel: string;
@@ -85,21 +82,22 @@ export const CustomSqlDimensionModal: FC<{
     isEditing: boolean;
     table: string;
     item?: CustomSqlDimension;
-}> = ({ isEditing, table, item }) => {
+    target: CustomDimensionTarget;
+}> = ({ isEditing, table, item, target }) => {
     const { ace: aceTheme } = useEditorTheme();
 
     const { showToastSuccess, showToastError } = useToaster();
-    const { setAceEditor } = useCustomDimensionsAceEditorCompleter();
+    const { setAceEditor } = useCustomDimensionsAceEditorCompleter(
+        target.exploreName,
+    );
     const projectUuid = useProjectUuid();
     const isAmbientAiEnabled = useAmbientAiEnabled(projectUuid);
 
     const dispatch = useExplorerDispatch();
-    const customDimensions = useExplorerSelector(selectCustomDimensions);
-    const tableCalculations = useExplorerSelector(selectTableCalculations);
-    const tableName = useExplorerSelector(selectTableName);
-    const { data: explore } = useExplore(tableName);
+    const { customDimensions, tableCalculations } = target.metricQuery;
+    const { data: explore } = useExplore(target.exploreName);
     const { warehouseType } = useExploreWarehouseConnection(
-        tableName,
+        target.exploreName ?? null,
         projectUuid,
     );
     const sqlCaption = getWarehouseSqlCaption(
@@ -214,7 +212,7 @@ export const CustomSqlDimensionModal: FC<{
                     title: 'Custom dimension edited successfully',
                 });
             } else {
-                dispatch(explorerActions.addCustomDimension(customDim));
+                target.addCustomDimension(customDim);
                 showToastSuccess({
                     title: 'Custom dimension added successfully',
                 });
@@ -352,6 +350,8 @@ export const CustomSqlDimensionModal: FC<{
                             title="Generate and improve your custom dimension with AI"
                         >
                             <AiCustomDimensionInputBody
+                                explore={explore}
+                                metricQuery={target.metricQuery}
                                 currentSql={form.values.sql || undefined}
                                 onApply={(result) => {
                                     form.setFieldValue('sql', result.sql);

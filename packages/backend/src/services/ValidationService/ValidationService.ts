@@ -1746,25 +1746,44 @@ export class ValidationService extends BaseService {
         };
     }
 
+    private async authorizeValidationResultsRead(
+        user: SessionUser,
+        projectUuid: string,
+        metadata: Record<string, unknown>,
+    ): Promise<string> {
+        const { organizationUuid } = await this.projectModel
+            .getSummary(projectUuid)
+            .catch((error: unknown) => {
+                if (error instanceof NotFoundError) throw new ForbiddenError();
+                throw error;
+            });
+
+        if (
+            this.createAuditedAbility(user).cannot(
+                'manage',
+                subject('Validation', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata,
+                }),
+            ) ||
+            organizationUuid !== user.organizationUuid
+        ) {
+            throw new ForbiddenError();
+        }
+
+        return organizationUuid;
+    }
+
     async getValidationSummary(
         user: SessionUser,
         projectUuid: string,
     ): Promise<ValidationGroupedSummary> {
-        const { organizationUuid } = user;
-        const auditedAbility = this.createAuditedAbility(user);
-
-        if (
-            auditedAbility.cannot(
-                'manage',
-                subject('Validation', {
-                    organizationUuid: organizationUuid!,
-                    projectUuid,
-                    metadata: { summary: true },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
+        const organizationUuid = await this.authorizeValidationResultsRead(
+            user,
+            projectUuid,
+            { summary: true },
+        );
 
         const allValidations = await this.validationModel.get(projectUuid);
         const validations =
@@ -1772,7 +1791,7 @@ export class ValidationService extends BaseService {
         const allowedContent = await this.resolveAllowedContent(
             user,
             projectUuid,
-            organizationUuid!,
+            organizationUuid,
         );
 
         return ValidationService.groupValidationsByRootCause(
@@ -1789,22 +1808,12 @@ export class ValidationService extends BaseService {
         fromSettings = false,
         jobId?: string,
     ): Promise<ValidationResponse[]> {
-        const { organizationUuid } = user;
+        const organizationUuid = await this.authorizeValidationResultsRead(
+            user,
+            projectUuid,
+            { jobId, fromSettings },
+        );
 
-        const auditedAbility = this.createAuditedAbility(user);
-
-        if (
-            auditedAbility.cannot(
-                'manage',
-                subject('Validation', {
-                    organizationUuid: organizationUuid!,
-                    projectUuid,
-                    metadata: { jobId, fromSettings },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
         const allValidations = await this.validationModel.get(
             projectUuid,
             jobId,

@@ -162,6 +162,7 @@ export const assertAgentWorkAllowed = async (
                               organizationUuid: work.organizationUuid,
                               organizationRole: 'unknown',
                           },
+                          authenticationType: null,
                           organizationUuid: work.organizationUuid,
                           writerUuid: work.userUuid,
                           operationId: randomUUID(),

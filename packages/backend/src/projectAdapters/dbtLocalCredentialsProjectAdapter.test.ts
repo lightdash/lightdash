@@ -13,6 +13,8 @@ vi.mock('execa', () => ({
     default: vi.fn(async () => ({ all: '', stdout: '' })),
 }));
 
+const execaMock = execa as unknown as import('vitest').Mock;
+
 const buildAdapter = (
     explicitCredentials: boolean,
     dbtTarget = toDbtTarget(bigqueryWif, { explicitCredentials }),
@@ -64,11 +66,11 @@ it.each([false, true])(
             const client = adapter.dbtClient;
             if (!(client instanceof DbtCliClient))
                 throw new Error('Expected a dbt CLI client');
-            await client.installDeps();
+            await client.test();
             expect(execa).toHaveBeenCalledWith(
                 client.getDbtExec(),
                 expect.arrayContaining([
-                    'deps',
+                    'parse',
                     '--profiles-dir',
                     adapter.profilesDir,
                 ]),
@@ -79,6 +81,14 @@ it.each([false, true])(
                     }),
                 }),
             );
+            const depsCall = execaMock.mock.calls.find(([, args]) =>
+                args?.includes('deps'),
+            );
+            expect(
+                Object.values(
+                    (depsCall?.[2] as { env: Record<string, string> }).env,
+                ),
+            ).not.toContain(credentialPath);
             expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(
                 '/host-storage.json',
             );

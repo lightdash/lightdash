@@ -26,6 +26,7 @@ import {
 } from '../../../vitest.setup.integration';
 import { AiThreadTableName } from '../../database/entities/ai';
 import { AiAgentTableName } from '../../database/entities/aiAgent';
+import { createMcpOAuthSessionNonce } from '../ai/mcpOAuthSession';
 
 type RuntimeClientSpies = {
     startOAuthConnection: (...args: unknown[]) => Promise<string>;
@@ -918,6 +919,8 @@ describe('AiAgentService MCP support', () => {
                 viewerUser,
                 SEED_PROJECT.project_uuid,
                 mcpServer.uuid,
+                undefined,
+                { oauthSessionNonceHash: 'test-session-nonce-hash' },
             ),
         ).resolves.toBe('https://example.com/oauth');
 
@@ -989,6 +992,7 @@ describe('AiAgentService MCP support', () => {
                 {
                     credentialScope: 'shared',
                 },
+                { oauthSessionNonceHash: 'test-session-nonce-hash' },
             ),
         ).rejects.toThrow();
 
@@ -1000,6 +1004,7 @@ describe('AiAgentService MCP support', () => {
                 {
                     credentialScope: 'shared',
                 },
+                { oauthSessionNonceHash: 'test-session-nonce-hash' },
             ),
         ).resolves.toBe('https://example.com/oauth');
 
@@ -1027,6 +1032,8 @@ describe('AiAgentService MCP support', () => {
             services.aiAgentService.completeMcpOAuthConnection({
                 code: 'oauth-code',
                 state: 'unscoped-state',
+                callbackUser: context.testUser,
+                sessionNonce: 'unused-nonce',
             }),
         ).rejects.toThrow('Invalid OAuth state');
 
@@ -1042,6 +1049,8 @@ describe('AiAgentService MCP support', () => {
             },
         );
         const oauthState = `${mcpServer.uuid}.user-oauth-state`;
+        const { nonce: sessionNonce, nonceHash: oauthSessionNonceHash } =
+            createMcpOAuthSessionNonce();
 
         await models.aiAgentModel.upsertCredential({
             serverUuid: mcpServer.uuid,
@@ -1052,6 +1061,8 @@ describe('AiAgentService MCP support', () => {
                 credentialScope: 'user',
                 connectionStatus: 'connecting',
                 state: oauthState,
+                oauthInitiatorUserUuid: context.testUser.userUuid,
+                oauthSessionNonceHash,
             },
             actorUserUuid: context.testUser.userUuid,
         });
@@ -1061,6 +1072,8 @@ describe('AiAgentService MCP support', () => {
                 projectUuid: SEED_PROJECT.project_uuid,
                 mcpServerUuid: mcpServer.uuid,
                 state: oauthState,
+                callbackUser: context.testUser,
+                sessionNonce,
             }),
         ).rejects.toThrow('OAuth callback is missing code or state');
 
@@ -1081,6 +1094,21 @@ describe('AiAgentService MCP support', () => {
             }),
         });
 
+        await models.aiAgentModel.upsertCredential({
+            serverUuid: mcpServer.uuid,
+            scope: 'user',
+            userUuid: context.testUser.userUuid,
+            credentials: {
+                type: 'oauth',
+                credentialScope: 'user',
+                connectionStatus: 'connecting',
+                state: oauthState,
+                oauthInitiatorUserUuid: context.testUser.userUuid,
+                oauthSessionNonceHash,
+            },
+            actorUserUuid: context.testUser.userUuid,
+        });
+
         const runtimeClient = Reflect.get(
             services.aiAgentService,
             'aiAgentMcpRuntimeClient',
@@ -1098,6 +1126,8 @@ describe('AiAgentService MCP support', () => {
         await services.aiAgentService.completeMcpOAuthConnection({
             code: 'oauth-code',
             state: oauthState,
+            callbackUser: context.testUser,
+            sessionNonce,
         });
 
         expect(completeOAuthConnectionSpy).toHaveBeenCalledWith(

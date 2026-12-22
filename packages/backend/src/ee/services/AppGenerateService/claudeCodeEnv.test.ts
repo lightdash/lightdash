@@ -1,4 +1,5 @@
 import {
+    buildBedrockModelPinEnv,
     buildClaudeCodeEnv,
     CLAUDE_CODE_SECRET_ENV_KEYS,
     claudeCodeAllowedHosts,
@@ -418,5 +419,71 @@ describe('claudeCodeAllowedHosts', () => {
                 providers: {},
             }),
         ).toThrow('BEDROCK_API_KEY');
+    });
+});
+
+describe('buildBedrockModelPinEnv', () => {
+    test('pins each alias to an allowed model in the credential geography', () => {
+        expect(
+            buildBedrockModelPinEnv({
+                region: 'us-east-1',
+                inferenceProfilePrefix: 'us',
+                availableModels: [
+                    'claude-sonnet-5-5',
+                    'claude-opus-5-5',
+                    'claude-haiku-5-5',
+                ],
+            }),
+        ).toEqual({
+            ANTHROPIC_DEFAULT_OPUS_MODEL: 'us.anthropic.claude-opus-5-5',
+            ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-5',
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: 'us.anthropic.claude-haiku-5-5',
+        });
+    });
+
+    test('an alias with no allowed model of its family uses the first allowed model', () => {
+        expect(
+            buildBedrockModelPinEnv({
+                region: 'eu-west-1',
+                availableModels: ['claude-opus-5-5'],
+            }),
+        ).toEqual({
+            ANTHROPIC_DEFAULT_OPUS_MODEL: 'eu.anthropic.claude-opus-5-5',
+            ANTHROPIC_DEFAULT_SONNET_MODEL: 'eu.anthropic.claude-opus-5-5',
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: 'eu.anthropic.claude-opus-5-5',
+        });
+    });
+
+    test('accepts allowed models listed by Bedrock model id', () => {
+        expect(
+            buildBedrockModelPinEnv({
+                region: 'us-east-1',
+                availableModels: ['anthropic.claude-haiku-5-5'],
+            }).ANTHROPIC_DEFAULT_HAIKU_MODEL,
+        ).toBe('us.anthropic.claude-haiku-5-5');
+    });
+
+    test('never pins a Claude alias to an OpenAI model', () => {
+        expect(
+            buildBedrockModelPinEnv({
+                region: 'us-east-1',
+                availableModels: ['gpt-6.1-terra', 'claude-opus-5-5'],
+            }).ANTHROPIC_DEFAULT_HAIKU_MODEL,
+        ).toBe('us.anthropic.claude-opus-5-5');
+        expect(() =>
+            buildBedrockModelPinEnv({
+                region: 'us-east-1',
+                availableModels: ['gpt-6.1-terra'],
+            }),
+        ).toThrow(/allows no model/);
+    });
+
+    test('refuses a credential that allows no supported model', () => {
+        expect(() =>
+            buildBedrockModelPinEnv({
+                region: 'us-east-1',
+                availableModels: ['not-a-model'],
+            }),
+        ).toThrow(/allows no model/);
     });
 });

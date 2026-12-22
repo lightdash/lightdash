@@ -6,6 +6,7 @@ import {
     OpenIdIdentityIssuerType,
     ParameterError,
 } from '@lightdash/common';
+import { assertValidDatabricksHost } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { Strategy as OAuth2Strategy, VerifyCallback } from 'passport-oauth2';
 import { URL } from 'url';
@@ -19,22 +20,6 @@ type DatabricksStrategyConfig = {
     clientId: string;
     clientSecret?: string;
 };
-
-const VALID_DATABRICKS_DOMAIN_SUFFIXES = [
-    '.cloud.databricks.com',
-    '.dev.databricks.com',
-    '.gcp.databricks.com',
-    '.azuredatabricks.net',
-    '.databricks.azure.cn',
-    '.databricks.azure.us',
-    '.cloud.databricks.us',
-    '.cloud.databricks.mil',
-];
-
-const isValidDatabricksHost = (host: string): boolean =>
-    VALID_DATABRICKS_DOMAIN_SUFFIXES.some((domainSuffix) =>
-        host.toLowerCase().endsWith(domainSuffix),
-    );
 
 export const normalizeDatabricksHost = (serverHostName: string): string => {
     const trimmed = serverHostName.trim();
@@ -73,11 +58,7 @@ export const normalizeDatabricksHostLenient = (
 
 export const getDatabricksOidcEndpointsFromHost = (serverHostName: string) => {
     const host = normalizeDatabricksHost(serverHostName);
-    if (!isValidDatabricksHost(host)) {
-        throw new ParameterError(
-            'Databricks serverHostName must use a valid Databricks domain',
-        );
-    }
+    assertValidDatabricksHost(host);
     const issuer = `https://${host}`;
     return {
         host,

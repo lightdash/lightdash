@@ -51,6 +51,7 @@ import { type LightdashApi } from '../../../../api';
 import {
     getAiAccessRefusal,
     isAiAgentAuthorizationError,
+    isAttachmentNotOwnedError,
 } from '../../../../features/aiAccess/errors';
 import { invalidateAppQueries } from '../../../../features/apps/hooks/useRestoreAppVersion';
 import useHealth from '../../../../hooks/health/useHealth';
@@ -2364,6 +2365,11 @@ export const useAiAgentArtifactVizQuery = (
             });
         },
         onError: (error: ApiError) => {
+            // The chart shows this one in its place
+            if (isAttachmentNotOwnedError(error.error)) {
+                useQueryOptions?.onError?.(error);
+                return;
+            }
             if (isAiAgentAuthorizationError(error.error)) {
                 void navigate(
                     `${getAiAgentPageBase(activeProjectUuid ?? projectUuid, isEmbed)}/not-authorized`,
@@ -2469,6 +2475,11 @@ export const useAiAgentDashboardChartVizQuery = (
             });
         },
         onError: (error: ApiError) => {
+            // The chart shows this one in its place
+            if (isAttachmentNotOwnedError(error.error)) {
+                useQueryOptions?.onError?.(error);
+                return;
+            }
             if (isAiAgentAuthorizationError(error.error)) {
                 void navigate(
                     `${getAiAgentPageBase(activeProjectUuid ?? projectUuid, isEmbed)}/not-authorized`,

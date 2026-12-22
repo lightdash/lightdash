@@ -6,6 +6,7 @@ import {
 import { type AgentConnectionGrant } from './agentConnectionGrants';
 import { ForbiddenError } from './errors';
 import { type Organization } from './organization';
+import { type PersonalAccessTokenContext } from './personalAccessToken';
 import {
     type AccountUser,
     type ExternalUser,
@@ -29,11 +30,9 @@ export enum AuthTokenPrefix {
 
 export type AuthType = 'session' | 'pat' | 'service-account' | 'jwt' | 'oauth';
 
-export type PersonalAccessTokenAuth = {
+export type PersonalAccessTokenAuth = PersonalAccessTokenContext & {
     type: 'pat';
     source: string; // The api key
-    /** The token was created through the old CLI browser-login exception */
-    cliOAuthPatCompat: boolean;
 };
 
 export type SessionAuth = {

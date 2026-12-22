@@ -53,7 +53,7 @@ export class RunViewChartQueryController extends BaseController {
     /**
      * Deprecated — use the v2 Execute underlying data endpoint instead.
      *
-     * This endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute underlying data, then Get results.
+     * This endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute underlying data, then Get results.
      * @summary Run underlying data query
      * @deprecated Use POST /api/v2/projects/{projectUuid}/query/underlying-data instead
      * @param projectUuid The uuid of the project
@@ -63,7 +63,7 @@ export class RunViewChartQueryController extends BaseController {
      */
     @Extension('x-mint', {
         content: `<Warning>
-**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**
+**This endpoint is deprecated and will sunset on 15 January 2027.**
 
 Migrate to the v2 async query flow: [Execute underlying data](https://docs.lightdash.com/api-reference/v2/execute-underlying-data) (\`POST /api/v2/projects/{projectUuid}/query/underlying-data\`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).
 </Warning>`,
@@ -136,7 +136,7 @@ Migrate to the v2 async query flow: [Execute underlying data](https://docs.light
     /**
      * Deprecated — use the v2 Execute metric query endpoint instead.
      *
-     * This endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute metric query, then Get results.
+     * This endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute metric query, then Get results.
      * @summary Run metric query
      * @deprecated Use POST /api/v2/projects/{projectUuid}/query/metric-query instead
      * @param projectUuid The uuid of the project
@@ -146,7 +146,7 @@ Migrate to the v2 async query flow: [Execute underlying data](https://docs.light
      */
     @Extension('x-mint', {
         content: `<Warning>
-**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**
+**This endpoint is deprecated and will sunset on 15 January 2027.**
 
 Migrate to the v2 async query flow: [Execute metric query](https://docs.lightdash.com/api-reference/v2/execute-metric-query) (\`POST /api/v2/projects/{projectUuid}/query/metric-query\`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).
 </Warning>`,

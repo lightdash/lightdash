@@ -92,7 +92,7 @@ describe('SpacePermissionModel', () => {
             expect(userQuery?.sql).toContain('"organization_memberships"');
             expect(userQuery?.sql).toContain('"projects"."organization_id"');
             expect(groupQuery?.sql).toContain(
-                '"groups"."organization_id" = "projects"."organization_id"',
+                'inner join "groups" on "groups"."group_uuid" = "space_group_access"."group_uuid" and "groups"."organization_id" = "projects"."organization_id"',
             );
         });
         it('returns a group grant without requiring any group members', async () => {
@@ -126,6 +126,48 @@ describe('SpacePermissionModel', () => {
             );
             expect(groupQuery?.sql).not.toContain('"group_memberships"');
         });
+    });
+
+    describe('space group access', () => {
+        const database = knex({ client: MockClient, dialect: 'pg' });
+        const model = new SpacePermissionModel(database);
+        let tracker: Tracker;
+
+        beforeAll(() => {
+            tracker = getTracker();
+        });
+
+        afterEach(() => {
+            tracker.reset();
+        });
+
+        it.each([
+            ['sharing list', () => model.getGroupAccess('space-uuid')],
+            [
+                'effective space access',
+                () => model.getDirectSpaceAccess(['space-uuid']),
+            ],
+            [
+                'discovery of granted spaces',
+                () => model.findGrantedSpaceUuids('user-uuid', 'org-uuid'),
+            ],
+        ] as const)(
+            'scopes group links in the %s to the space project organization',
+            async (_, readAccess) => {
+                tracker.on.select(/.*/).response([]);
+
+                await readAccess();
+
+                expect(tracker.history.select).toHaveLength(1);
+                const { sql } = tracker.history.select[0];
+                expect(sql).toContain(
+                    'inner join "projects" on "projects"."project_id" = "spaces"."project_id"',
+                );
+                expect(sql).toContain(
+                    'inner join "groups" on "groups"."group_uuid" = "space_group_access"."group_uuid" and "groups"."organization_id" = "projects"."organization_id"',
+                );
+            },
+        );
     });
 
     describe('getInheritanceChains', () => {

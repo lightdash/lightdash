@@ -6,3 +6,10 @@ ignoreWorkspaceRootCheck: true
 # pnpm 11 errors on unreviewed build scripts, so record the decision here.
 allowBuilds:
   esbuild: false
+# Same versions as the overrides in the root pnpm-workspace.yaml.
+overrides:
+  tar: 8.0.5
+  cross-spawn: 7.1.1
+  'brace-expansion@>=5.0.0 <5.0.12': 5.0.12
+  'glob@>=11.0.0 <14.0.6': 14.0.6
+  'minimatch@>=10.0.0 <11.0.10': 11.0.10

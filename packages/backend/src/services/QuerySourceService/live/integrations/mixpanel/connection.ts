@@ -46,7 +46,7 @@ export const mixpanelConnection: LiveConnection<ApiConnectorType.MIXPANEL> = {
     ],
     access: () => ({
         rules: Object.values(MIXPANEL_PATHS).map((path) =>
-            readRule('GET', path),
+            readRule('GET', path, { exact: true }),
         ),
     }),
     checkAuth: ({ type }) => {

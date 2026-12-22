@@ -36,9 +36,7 @@ import { useEffect, useMemo, useState, type FC } from 'react';
 import { z } from 'zod';
 import {
     explorerActions,
-    selectCustomDimensions,
     useExplorerDispatch,
-    useExplorerSelector,
 } from '../../../features/explorer/store';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { DashboardIcon } from '../../common/ContentIcons';
@@ -46,6 +44,7 @@ import MantineIcon from '../../common/MantineIcon';
 import MantineModal from '../../common/MantineModal';
 import { NumberInput } from '../../common/NumberInput';
 import classes from './CustomBinDimensionModal.module.css';
+import { type CustomDimensionTarget } from './useCustomDimensionTarget';
 
 // TODO: preview custom dimension results
 
@@ -330,10 +329,11 @@ const CustomGroupCard: FC<{
 export const CustomBinDimensionModal: FC<{
     isEditing: boolean;
     item: Dimension | CustomBinDimension;
-}> = ({ isEditing, item }) => {
+    target: CustomDimensionTarget;
+}> = ({ isEditing, item, target }) => {
     const { showToastSuccess } = useToaster();
     const dispatch = useExplorerDispatch();
-    const customDimensions = useExplorerSelector(selectCustomDimensions);
+    const { customDimensions } = target.metricQuery;
 
     const isStringDimension = useMemo(() => {
         if (isDimension(item)) {
@@ -569,17 +569,15 @@ export const CustomBinDimensionModal: FC<{
                     title: 'Custom dimension edited successfully',
                 });
             } else {
-                dispatch(
-                    explorerActions.addCustomDimension(
-                        buildCustomBinDimension(
-                            {
-                                id: sanitizedId,
-                                name: values.customDimensionLabel,
-                                table: item.table,
-                                dimensionId: getItemId(item),
-                            },
-                            values,
-                        ),
+                target.addCustomDimension(
+                    buildCustomBinDimension(
+                        {
+                            id: sanitizedId,
+                            name: values.customDimensionLabel,
+                            table: item.table,
+                            dimensionId: getItemId(item),
+                        },
+                        values,
                     ),
                 );
 

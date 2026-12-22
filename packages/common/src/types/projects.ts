@@ -927,6 +927,8 @@ const BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEYS = new Set([
     'BASH_ENV',
     'BROWSER',
     'CLASSPATH',
+    'DBT_DOWNLOADS_DIR',
+    'DBT_LOG_PATH',
     'DBT_PACKAGES_INSTALL_PATH',
     'DBT_PROFILES_DIR',
     'DBT_PROJECT_DIR',
@@ -962,6 +964,7 @@ const BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEYS = new Set([
 
 const BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEY_PREFIXES = [
     'BASH_FUNC_',
+    'DBT_ENGINE_', // dbt 1.11+ reads this alias of every DBT_ setting before the old name
     'DYLD_',
     'GIT_',
     'NODE_',
@@ -970,6 +973,33 @@ const BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEY_PREFIXES = [
     'SSH_',
     'XDG_', // git reads $XDG_CONFIG_HOME/git/config, which can name a pager, editor or ssh command
 ];
+
+// Proxy and CA settings decide where dbt deps fetches from and which
+// certificates it trusts, so only the server sets them.
+export const DBT_PROXY_ENVIRONMENT_VARIABLE_KEYS = [
+    'ALL_PROXY',
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'NO_PROXY',
+];
+
+export const DBT_CERTIFICATE_AUTHORITY_ENVIRONMENT_VARIABLE_KEYS = [
+    'CURL_CA_BUNDLE',
+    'REQUESTS_CA_BUNDLE',
+    'SSL_CERT_DIR',
+    'SSL_CERT_FILE',
+];
+
+const BLOCKED_DBT_NETWORK_ENVIRONMENT_VARIABLE_KEYS = new Set([
+    ...DBT_PROXY_ENVIRONMENT_VARIABLE_KEYS,
+    ...DBT_CERTIFICATE_AUTHORITY_ENVIRONMENT_VARIABLE_KEYS,
+    'GNUTLS_SYSTEM_PRIORITY_FILE', // replaces the TLS settings git runs with
+    'SSLKEYLOGFILE', // writes TLS session keys to a file
+]);
+
+// Matched in any case, as Python reads proxy names.
+const isDbtNetworkEnvironmentVariableKey = (key: string): boolean =>
+    BLOCKED_DBT_NETWORK_ENVIRONMENT_VARIABLE_KEYS.has(key.toUpperCase());
 
 export const getDbtEnvironmentVariableKeyError = (
     key: string,
@@ -994,6 +1024,7 @@ export const getDbtEnvironmentVariableKeyError = (
 
     if (
         BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEYS.has(key) ||
+        isDbtNetworkEnvironmentVariableKey(key) ||
         BLOCKED_DBT_ENVIRONMENT_VARIABLE_KEY_PREFIXES.some((prefix) =>
             key.startsWith(prefix),
         )

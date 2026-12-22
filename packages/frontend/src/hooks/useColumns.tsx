@@ -17,6 +17,7 @@ import {
     QueryHistoryStatus,
     renderRichTextTemplate,
     renderTemplatedUrl,
+    resolveParametersInLabel,
     type AdditionalMetric,
     type CustomDimension,
     type Dimension,
@@ -202,7 +203,10 @@ const formatBarDisplayCell = (
         }
     } else {
         value = Number(cellValue);
-        formatted = formatRowValueFromWarehouse(cellValue);
+        formatted = formatRowValueFromWarehouse(
+            cellValue,
+            info.table?.options.meta?.columnsConfig?.[columnId]?.formatOptions,
+        );
     }
 
     // Get min/max from minMaxMap (same as conditional formatting)
@@ -481,7 +485,11 @@ export const getValueCell = (
     }
 
     // Default text rendering
-    const formatted = formatRowValueFromWarehouse(value);
+    const formatted = formatRowValueFromWarehouse(
+        value,
+        info.table?.options.meta?.columnsConfig?.[info.column.id]
+            ?.formatOptions,
+    );
     return <span>{formatted}</span>;
 };
 
@@ -546,6 +554,8 @@ export const useColumns = (): TableColumn[] => {
     const resultsMetricQuery =
         mergeResults?.metricQuery ?? query.data?.metricQuery;
     const resultsFields = mergeResults?.fields ?? query.data?.fields;
+    const usedParameters =
+        mergeResults?.usedParametersValues ?? query.data?.usedParametersValues;
 
     const parameters = useExplorerSelector(selectParameters);
     // Format temporal cells in the flag-gated resolved timezone (null when
@@ -647,14 +657,23 @@ export const useColumns = (): TableColumn[] => {
         for (const fieldId of activeFields) {
             const item = itemsMap[fieldId];
             if (item) {
-                result.activeItemsMap[fieldId] = item;
+                result.activeItemsMap[fieldId] =
+                    isField(item) && item.label.includes('${')
+                        ? {
+                              ...item,
+                              label: resolveParametersInLabel(
+                                  item.label,
+                                  usedParameters,
+                              ),
+                          }
+                        : item;
             } else {
                 result.invalidActiveItems.push(fieldId);
             }
         }
 
         return result;
-    }, [itemsMap, activeFields]);
+    }, [itemsMap, activeFields, usedParameters]);
 
     // A merged result's totals come from the merged rows, so the merge run
     // is the source; the unpivoted run when the chart run is pivoted

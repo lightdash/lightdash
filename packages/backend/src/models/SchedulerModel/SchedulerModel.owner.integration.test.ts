@@ -1,6 +1,7 @@
 import {
     SCHEDULER_TASKS,
     SchedulerFormat,
+    SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_ORG_1_EDITOR,
     SEED_PROJECT,
@@ -132,6 +133,7 @@ describe('SchedulerModel owner change', () => {
             'updateOwnerByUser',
             () =>
                 model.updateOwnerByUser(
+                    SEED_ORG_1.organization_uuid,
                     SEED_ORG_1_ADMIN.user_uuid,
                     SEED_ORG_1_EDITOR.user_uuid,
                     [SEED_PROJECT.project_uuid],

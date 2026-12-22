@@ -62,6 +62,113 @@ const cartesian: ChartConfig = {
 };
 
 describe('renderChart', () => {
+    test.each([false, true])(
+        'reuses the saved label templates across selections with flipAxes=%s',
+        (flipAxes) => {
+            const chart: ChartConfig = {
+                type: ChartType.CARTESIAN,
+                config: {
+                    layout: {
+                        xField: 'orders_status',
+                        yField: ['orders_revenue'],
+                        flipAxes,
+                    },
+                    eChartsConfig: {
+                        xAxis: [{ name: '${ld.parameters.orders.date} date' }],
+                        yAxis: [
+                            { name: 'Total ${lightdash.parameters.measure}' },
+                        ],
+                        series: [
+                            {
+                                type: CartesianSeriesType.BAR,
+                                name: '${ld.parameters.measure} by ${ld.parameters.orders.date} date',
+                                encode: {
+                                    xRef: { field: 'orders_status' },
+                                    yRef: { field: 'orders_revenue' },
+                                },
+                            },
+                        ],
+                    },
+                },
+            };
+            for (const [date, measure] of [
+                ['Application', 'Revenue'],
+                ['A & B', 'Sales <target>'],
+                ['Offer', 'Units sold'],
+                ['Application', 'Revenue'],
+            ]) {
+                const option = echartsOf(
+                    render(chart, {
+                        parameters: { 'orders.date': date, measure },
+                    }),
+                );
+                expect(option[flipAxes ? 'yAxis' : 'xAxis']).toMatchObject([
+                    { name: `${date} date` },
+                    { show: false },
+                ]);
+                expect(option[flipAxes ? 'xAxis' : 'yAxis']).toMatchObject([
+                    { name: `Total ${measure}` },
+                    { show: false },
+                ]);
+                expect(option.series).toMatchObject([
+                    {
+                        name: `${measure} by ${date} date`,
+                        encode: { seriesName: 'orders_revenue' },
+                    },
+                ]);
+            }
+        },
+    );
+
+    test('keeps static overrides and resolves the secondary axis independently', () => {
+        const option = echartsOf(
+            render(
+                {
+                    type: ChartType.CARTESIAN,
+                    config: {
+                        layout: {
+                            xField: 'orders_status',
+                            yField: ['orders_revenue', 'orders_count'],
+                            showRightYAxis: true,
+                        },
+                        eChartsConfig: {
+                            xAxis: [{ name: 'Group' }],
+                            yAxis: [
+                                { name: 'Sales' },
+                                {
+                                    name: '${ld.parameters.measure} per ${ld.parameters.group}',
+                                },
+                            ],
+                            series: ['orders_revenue', 'orders_count'].map(
+                                (field, index) => ({
+                                    name:
+                                        index === 0
+                                            ? 'Sales'
+                                            : '${ld.parameters.measure}',
+                                    type: CartesianSeriesType.BAR,
+                                    yAxisIndex: index,
+                                    encode: {
+                                        xRef: { field: 'orders_status' },
+                                        yRef: { field },
+                                    },
+                                }),
+                            ),
+                        },
+                    },
+                },
+                { parameters: { measure: 'Orders', group: 'City' } },
+            ),
+        );
+        expect(option.yAxis).toMatchObject([
+            { name: 'Sales' },
+            { name: 'Orders per City' },
+        ]);
+        expect(option.series).toMatchObject([
+            { name: 'Sales' },
+            { name: 'Orders' },
+        ]);
+    });
+
     test('cartesian: one bar series over the status axis', () => {
         const option = echartsOf(render(cartesian));
         expect(option.series).toHaveLength(1);

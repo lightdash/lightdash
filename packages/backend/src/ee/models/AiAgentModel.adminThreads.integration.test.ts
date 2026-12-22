@@ -71,6 +71,7 @@ describe('AiAgentModel admin thread list', () => {
             organizationUuid,
             paginateArgs: { page: 1, pageSize: 50 },
             filters: { agentUuids: [agentUuid], ...filters },
+            excludedProjectUuids: [],
         });
         return data.threads;
     };

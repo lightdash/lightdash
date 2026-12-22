@@ -3,7 +3,7 @@ import type {
     DbtTargetPolicy,
     DbtTargetResult,
 } from '../../services/WarehouseClientFactory/CredentialResolver';
-import { envVar, envVarReference } from './helpers';
+import { envVar, envVarReference, SECRET_PLACEHOLDER } from './helpers';
 
 export const trinoTarget = (
     credentials: Extract<
@@ -18,7 +18,7 @@ export const trinoTarget = (
         host: credentials.host,
         method: 'ldap',
         user: envVarReference('user'),
-        password: envVarReference('password'),
+        password: SECRET_PLACEHOLDER,
         port: credentials.port,
         database: credentials.dbname,
         schema: credentials.schema,
@@ -26,6 +26,5 @@ export const trinoTarget = (
     },
     environment: {
         [envVar('user')]: credentials.user,
-        [envVar('password')]: credentials.password,
     },
 });

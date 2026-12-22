@@ -3,6 +3,7 @@ import { getTracker, MockClient, Tracker } from 'knex-mock-client';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { OrganizationColorPaletteTableName } from '../database/entities/organizationColorPalettes';
 import { OrganizationTableName } from '../database/entities/organizations';
+import { OrganizationAllowedEmailDomainsTableName } from '../database/entities/organizationsAllowedEmailDomains';
 import { AiOrganizationSettingsTableName } from '../ee/database/entities/ai';
 import { OrganizationModel } from './OrganizationModel';
 
@@ -44,5 +45,20 @@ describe('OrganizationModel', () => {
                 q.sql.includes(AiOrganizationSettingsTableName),
             ),
         ).toBe(false);
+    });
+
+    it('matches allowed email domains case-insensitively', async () => {
+        const model = new OrganizationModel(database, lightdashConfigMock);
+        tracker.on
+            .select(OrganizationAllowedEmailDomainsTableName)
+            .response([]);
+
+        await expect(
+            model.getAllowedOrgsForDomain('Acme.COM'),
+        ).resolves.toEqual([]);
+
+        const [query] = tracker.history.select;
+        expect(query.sql).toContain('lower(d) = ?');
+        expect(query.bindings).toEqual(['acme.com']);
     });
 });

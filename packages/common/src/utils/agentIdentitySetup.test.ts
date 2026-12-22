@@ -123,6 +123,8 @@ describe('parseSnowflakeAccountUrl', () => {
             'abc.eu-west-1',
         ],
         ['  https://org-account.snowflakecomputing.com  ', 'org-account'],
+        ['https://abc.cn-north-1.snowflakecomputing.cn', 'abc.cn-north-1'],
+        ['https://abc.privatelink.snowflakecomputing.mil', 'abc'],
     ])('normalizes %s', (input, accountIdentifier) => {
         const result = parseSnowflakeAccountUrl(input);
         expect(result.accountIdentifier).toBe(accountIdentifier);
@@ -147,6 +149,11 @@ describe('parseSnowflakeAccountUrl', () => {
         'ftp://abc.snowflakecomputing.com',
         'https://snowflakecomputing.com',
         'https://notsnowflakecomputing.com',
+        'https://snowflakecomputing.cn',
+        'https://notsnowflakecomputing.cn',
+        'https://abc.snowflakecomputing.mil.evil.test',
+        'http://abc.snowflakecomputing.mil',
+        'https://abc.snowflakecomputing.org',
         'https://abc.snowflakecomputing.com.evil.test',
         'https://.snowflakecomputing.com',
         'https://abc.snowflakecomputing.com:444',

@@ -73,6 +73,18 @@ export const FEATURE_NOT_ENABLED_CODE = 'feature_not_enabled';
 /** On a 403: the data app version in use is no longer the latest ready one. */
 export const DATA_APP_NEWER_VERSION_CODE = 'data_app_newer_version';
 
+/** On a 403: the query reads a file that only its uploader can query. */
+export const ATTACHMENT_NOT_OWNED_CODE = 'attachment_not_owned';
+
+export class AttachmentNotOwnedError extends ForbiddenError {
+    constructor() {
+        super(
+            'This result uses a file uploaded by another user, so only they can view it',
+            { code: ATTACHMENT_NOT_OWNED_CODE },
+        );
+    }
+}
+
 export class FeatureNotEnabledError extends ForbiddenError {
     constructor(featureFlagId: string) {
         super('This feature is not enabled for your organisation.', {
@@ -832,9 +844,20 @@ export class TooManyRequestsError extends LightdashError {
 }
 
 export class PasswordLoginBlockedError extends LightdashError {
-    constructor(blockedUntil: Date) {
+    constructor(
+        blockedUntil: Date,
+        { canResetPassword }: { canResetPassword: boolean },
+    ) {
+        const minutes = Math.max(
+            1,
+            Math.ceil((blockedUntil.getTime() - Date.now()) / 60_000),
+        );
         super({
-            message: 'Too many failed login attempts. Please try again later.',
+            message: `Too many failed login attempts. ${
+                canResetPassword
+                    ? 'Reset your password to log in now, or try again'
+                    : 'Try again'
+            } in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
             name: 'PasswordLoginBlockedError',
             statusCode: 429,
             data: { blockedUntil: blockedUntil.toISOString() },

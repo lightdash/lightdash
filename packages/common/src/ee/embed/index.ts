@@ -250,6 +250,9 @@ export const getEmbedThreadOwnerIdentifier = (
     token.user?.externalId ||
     null;
 
+export type EmbedAiAgentActivity = 'full' | 'summary' | 'hidden';
+export const EmbedAiAgentActivitySchema = z.enum(['full', 'summary', 'hidden']);
+
 export const EmbedJwtSchema = z
     .object({
         userAttributes: z.record(z.string(), z.unknown()).optional(),
@@ -300,6 +303,7 @@ export const EmbedJwtSchema = z
                 agentUuid: z.string(),
                 canExplore: z.boolean().optional(),
                 canViewDebugInfo: z.boolean().optional(),
+                agentActivity: EmbedAiAgentActivitySchema.optional(),
                 threadOwnershipIdentifier: z.string().optional(),
             }),
             z.object({
@@ -412,6 +416,8 @@ export type EmbedJwtContentAiAgent = {
     canExplore?: boolean;
     /** Shows agent debug information. Ignored in roles mode, where view:EmbedAiAgentDebug decides. */
     canViewDebugInfo?: boolean;
+    /** Defaults to full. Hidden turns save the final reply. Tool and reasoning data still reach the browser. */
+    agentActivity?: EmbedAiAgentActivity;
     /** Owns the threads started with this token instead of user.externalId. Tokens that share it share those threads. */
     threadOwnershipIdentifier?: string;
 };

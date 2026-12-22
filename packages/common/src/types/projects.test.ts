@@ -208,6 +208,107 @@ describe('dbt environment variable validation', () => {
         });
     });
 
+    test('blocks proxy, certificate authority and TLS settings in any letter case', () => {
+        [
+            'HTTP_PROXY',
+            'HTTPS_PROXY',
+            'ALL_PROXY',
+            'NO_PROXY',
+            'http_proxy',
+            'https_proxy',
+            'all_proxy',
+            'no_proxy',
+            'HtTpS_pRoXy',
+            'REQUESTS_CA_BUNDLE',
+            'CURL_CA_BUNDLE',
+            'SSL_CERT_FILE',
+            'SSL_CERT_DIR',
+            'ssl_cert_file',
+            'SSLKEYLOGFILE',
+            'GNUTLS_SYSTEM_PRIORITY_FILE',
+        ].forEach((key) => {
+            expect(getDbtEnvironmentVariableKeyError(key)).toContain(
+                'cannot be used',
+            );
+        });
+    });
+
+    test('allows look-alikes of proxy, certificate authority and TLS names', () => {
+        [
+            'PROXY',
+            'MY_HTTPS_PROXY',
+            'HTTPS_PROXY_HOST',
+            'USE_PROXY',
+            'CA_BUNDLE',
+            'SSL_CERT',
+            'SSLKEYLOG',
+            'MY_SSLKEYLOGFILE',
+            'GNUTLS_SYSTEM_PRIORITY',
+        ].forEach((key) => {
+            expect(isSafeDbtEnvironmentVariableKey(key)).toBe(true);
+        });
+    });
+
+    test('drops stored proxy, certificate authority and TLS settings', () => {
+        expect(
+            buildSafeDbtEnvironmentVariables([
+                { key: 'ENV', value: 'production' },
+                { key: 'https_proxy', value: 'http://proxy.example:8080' },
+                { key: 'REQUESTS_CA_BUNDLE', value: 'ca.pem' },
+                { key: 'SSLKEYLOGFILE', value: 'keys.log' },
+                { key: 'GNUTLS_SYSTEM_PRIORITY_FILE', value: 'gnutls.conf' },
+            ]),
+        ).toEqual({
+            environment: { ENV: 'production' },
+            blockedKeys: [
+                'https_proxy',
+                'REQUESTS_CA_BUNDLE',
+                'SSLKEYLOGFILE',
+                'GNUTLS_SYSTEM_PRIORITY_FILE',
+            ],
+        });
+    });
+
+    test('blocks the dbt downloads and log folders and every DBT_ENGINE_ setting', () => {
+        [
+            'DBT_DOWNLOADS_DIR',
+            'DBT_LOG_PATH',
+            'DBT_ENGINE_TARGET_PATH',
+            'DBT_ENGINE_LOG_PATH',
+            'DBT_ENGINE_PACKAGES_INSTALL_PATH',
+        ].forEach((key) => {
+            expect(getDbtEnvironmentVariableKeyError(key)).toContain(
+                'cannot be used',
+            );
+        });
+    });
+
+    test('allows look-alikes of the dbt downloads folder and DBT_ENGINE_ names', () => {
+        [
+            'DBT_ENGINE',
+            'DBT_ENGINEERING_TEAM',
+            'MY_DBT_ENGINE_FLAG',
+            'MY_DBT_DOWNLOADS_DIR',
+            'dbt_downloads_dir',
+            'dbt_engine_target_path',
+        ].forEach((key) => {
+            expect(isSafeDbtEnvironmentVariableKey(key)).toBe(true);
+        });
+    });
+
+    test('drops a stored dbt downloads folder or DBT_ENGINE_ setting', () => {
+        expect(
+            buildSafeDbtEnvironmentVariables([
+                { key: 'ENV', value: 'production' },
+                { key: 'DBT_DOWNLOADS_DIR', value: '/tmp/elsewhere' },
+                { key: 'DBT_ENGINE_LOG_PATH', value: '/tmp/elsewhere' },
+            ]),
+        ).toEqual({
+            environment: { ENV: 'production' },
+            blockedKeys: ['DBT_DOWNLOADS_DIR', 'DBT_ENGINE_LOG_PATH'],
+        });
+    });
+
     test('reserves Lightdash profile variables for internal use', () => {
         const key = `${LIGHTDASH_DBT_PROFILE_ENV_VAR_PREFIX}PASSWORD`;
 

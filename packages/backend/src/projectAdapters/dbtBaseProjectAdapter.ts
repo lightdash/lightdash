@@ -47,8 +47,6 @@ import {
 import { ManifestValidator } from '@lightdash/common/dbt/validation';
 import { WarehouseClient } from '@lightdash/warehouses';
 import * as Sentry from '@sentry/node';
-import fs from 'fs/promises';
-import path from 'path';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
 import { preAggregatePostProcessor } from '../ee/preAggregates/postProcessor';
 import Logger from '../logging/logger';
@@ -63,6 +61,7 @@ import {
     ProjectAdapter,
     type TrackingParams,
 } from '../types';
+import { assertYamlParses, readProjectFile } from './projectFiles';
 
 const postProcessors = [preAggregatePostProcessor];
 
@@ -219,50 +218,42 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
             };
         }
 
-        const configPath = path.join(
+        const fileContents = await readProjectFile(
             this.dbtProjectDir,
             'lightdash.config.yml',
         );
-
-        try {
-            const fileContents = await fs.readFile(configPath, 'utf8');
-            const config = await loadLightdashProjectConfig(
-                fileContents,
-                async (lightdashConfig) => {
-                    if (trackingParams) {
-                        void this.analytics?.track({
-                            event: 'lightdashconfig.loaded',
-                            userId: trackingParams.userUuid,
-                            properties: {
-                                projectId: trackingParams.projectUuid,
-                                userId: trackingParams.userUuid,
-                                organizationId: trackingParams.organizationUuid,
-                                categories_count: Number(
-                                    Object.keys(
-                                        lightdashConfig.spotlight.categories ??
-                                            {},
-                                    ).length,
-                                ),
-                                default_visibility:
-                                    lightdashConfig.spotlight
-                                        .default_visibility,
-                            },
-                        });
-                    }
-                },
+        if (fileContents === null) {
+            Logger.debug(
+                `No lightdash.config.yml found in ${this.dbtProjectDir}`,
             );
-            return config;
-        } catch (e) {
-            Logger.debug(`No lightdash.config.yml found in ${configPath}`);
-
-            if (e instanceof Error && 'code' in e && e.code === 'ENOENT') {
-                // Return default config if file doesn't exist
-                return {
-                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
-                };
-            }
-            throw e;
+            return {
+                spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+            };
         }
+        assertYamlParses('lightdash.config.yml', fileContents);
+        return loadLightdashProjectConfig(
+            fileContents,
+            async (lightdashConfig) => {
+                if (trackingParams) {
+                    void this.analytics?.track({
+                        event: 'lightdashconfig.loaded',
+                        userId: trackingParams.userUuid,
+                        properties: {
+                            projectId: trackingParams.projectUuid,
+                            userId: trackingParams.userUuid,
+                            organizationId: trackingParams.organizationUuid,
+                            categories_count: Number(
+                                Object.keys(
+                                    lightdashConfig.spotlight.categories ?? {},
+                                ).length,
+                            ),
+                            default_visibility:
+                                lightdashConfig.spotlight.default_visibility,
+                        },
+                    });
+                }
+            },
+        );
     }
 
     public async getProjectContext(): Promise<ProjectContextEntry[]> {
@@ -270,24 +261,18 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
             return [];
         }
 
-        const configPath = path.join(
+        const fileContents = await readProjectFile(
             this.dbtProjectDir,
             'lightdash.project_context.yml',
         );
-
-        try {
-            const fileContents = await fs.readFile(configPath, 'utf8');
-            return loadProjectContextFile(fileContents);
-        } catch (e) {
+        if (fileContents === null) {
             Logger.debug(
-                `No lightdash.project_context.yml found in ${configPath}`,
+                `No lightdash.project_context.yml found in ${this.dbtProjectDir}`,
             );
-
-            if (e instanceof Error && 'code' in e && e.code === 'ENOENT') {
-                return [];
-            }
-            throw e;
+            return [];
         }
+        assertYamlParses('lightdash.project_context.yml', fileContents);
+        return loadProjectContextFile(fileContents);
     }
 
     public async compileAllExplores(

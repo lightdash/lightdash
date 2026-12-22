@@ -1,0 +1,131 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles offset_list() SQL on bigquery 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS \`table1_dim1\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+GROUP BY 1
+)
+SELECT
+  *,
+  [LAG(\`table1_metric1\`, 1) OVER (ORDER BY \`table1_dim1\`), \`table1_metric1\`, LEAD(\`table1_metric1\`, 1) OVER (ORDER BY \`table1_dim1\`)] AS \`ol_tc\`
+FROM metrics
+ORDER BY \`table1_dim1\`
+LIMIT 5"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles offset_list() SQL on clickhouse 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  [LAG("table1_metric1", 1) OVER (ORDER BY "table1_dim1"), "table1_metric1", LEAD("table1_metric1", 1) OVER (ORDER BY "table1_dim1")] AS "ol_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles offset_list() SQL on databricks 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS \`table1_dim1\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+GROUP BY 1
+)
+SELECT
+  *,
+  ARRAY(LAG(\`table1_metric1\`, 1) OVER (ORDER BY \`table1_dim1\`), \`table1_metric1\`, LEAD(\`table1_metric1\`, 1) OVER (ORDER BY \`table1_dim1\`)) AS \`ol_tc\`
+FROM metrics
+ORDER BY \`table1_dim1\`
+LIMIT 5"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles offset_list() SQL on postgres 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  ARRAY[LAG("table1_metric1", 1) OVER (ORDER BY "table1_dim1"), "table1_metric1", LEAD("table1_metric1", 1) OVER (ORDER BY "table1_dim1")] AS "ol_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles offset_list() SQL on snowflake 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  ARRAY_CONSTRUCT(LAG("table1_metric1", 1) OVER (ORDER BY "table1_dim1"), "table1_metric1", LEAD("table1_metric1", 1) OVER (ORDER BY "table1_dim1")) AS "ol_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles pivot_offset_list() SQL on bigquery 1`] = `
+"WITH original_query AS (WITH metrics AS ( SELECT "table1".dim1 AS \`table1_dim1\`, "table2".dim2 AS \`table2_dim2\`, MAX("table1".number_column) AS \`table1_metric1\` FROM "db"."schema"."table1" AS \`table1\` LEFT OUTER JOIN "db"."schema"."table2" AS \`table2\` ON ("table1".shared) = ("table2".shared) GROUP BY 1,2 ) SELECT *, null AS \`pol_tc\` FROM metrics ORDER BY \`table1_dim1\`),
+group_by_query AS (SELECT \`table2_dim2\`, \`table1_dim1\`, sum(\`table1_metric1\`) AS \`table1_metric1_sum\`, ANY_VALUE(\`pol_tc\`) AS \`pol_tc_any\` FROM original_query group by \`table2_dim2\`, \`table1_dim1\`),
+pivot_query AS (SELECT g.\`table1_dim1\` AS \`table1_dim1\`, g.\`table2_dim2\` AS \`table2_dim2\`, g.\`table1_metric1_sum\` AS \`table1_metric1_sum\`, DENSE_RANK() OVER (ORDER BY g.\`table1_dim1\` ASC) AS \`row_index\`, DENSE_RANK() OVER (ORDER BY g.\`table2_dim2\` ASC) AS \`column_index\` FROM group_by_query g),
+pivot_table_calculations AS (SELECT *, [CASE WHEN LAG(\`column_index\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) = \`column_index\` + (-1) THEN LAG(\`table1_metric1_sum\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) ELSE NULL END, \`table1_metric1_sum\`, CASE WHEN LEAD(\`column_index\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) = \`column_index\` + (1) THEN LEAD(\`table1_metric1_sum\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) ELSE NULL END] AS \`pol_tc_any\` FROM pivot_query),
+filtered_rows AS (SELECT * FROM pivot_table_calculations WHERE \`row_index\` <= 5)
+SELECT \`table1_dim1\`, \`table2_dim2\`, \`table1_metric1_sum\`, \`row_index\`, \`column_index\`, \`pol_tc_any\`, \`total_columns\` FROM (SELECT p.*, MAX(p.\`__grp_rank\`) OVER () * 2 AS \`total_columns\` FROM (SELECT f.*, DENSE_RANK() OVER (ORDER BY \`table2_dim2\`) AS \`__grp_rank\` FROM filtered_rows f) p) pivoted WHERE \`column_index\` <= 100 order by \`row_index\`, \`column_index\`"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles pivot_offset_list() SQL on clickhouse 1`] = `
+"WITH original_query AS (WITH metrics AS ( SELECT "table1".dim1 AS "table1_dim1", "table2".dim2 AS "table2_dim2", MAX("table1".number_column) AS "table1_metric1" FROM "db"."schema"."table1" AS "table1" LEFT OUTER JOIN "db"."schema"."table2" AS "table2" ON ("table1".shared) = ("table2".shared) GROUP BY 1,2 ) SELECT *, null AS "pol_tc" FROM metrics ORDER BY "table1_dim1"),
+group_by_query AS (SELECT "table2_dim2", "table1_dim1", sum("table1_metric1") AS "table1_metric1_sum", any("pol_tc") AS "pol_tc_any" FROM original_query group by "table2_dim2", "table1_dim1"),
+pivot_query AS (SELECT g."table1_dim1" AS "table1_dim1", g."table2_dim2" AS "table2_dim2", g."table1_metric1_sum" AS "table1_metric1_sum", DENSE_RANK() OVER (ORDER BY g."table1_dim1" ASC) AS "row_index", DENSE_RANK() OVER (ORDER BY g."table2_dim2" ASC) AS "column_index" FROM group_by_query g),
+pivot_table_calculations AS (SELECT *, [CASE WHEN LAG("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (-1) THEN LAG("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END, "table1_metric1_sum", CASE WHEN LEAD("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (1) THEN LEAD("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END] AS "pol_tc_any" FROM pivot_query),
+filtered_rows AS (SELECT * FROM pivot_table_calculations WHERE "row_index" <= 5)
+SELECT "table1_dim1", "table2_dim2", "table1_metric1_sum", "row_index", "column_index", "pol_tc_any", "total_columns" FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () * 2 AS "total_columns" FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table2_dim2" ORDER BY "table2_dim2") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles pivot_offset_list() SQL on databricks 1`] = `
+"WITH original_query AS (WITH metrics AS ( SELECT "table1".dim1 AS \`table1_dim1\`, "table2".dim2 AS \`table2_dim2\`, MAX("table1".number_column) AS \`table1_metric1\` FROM "db"."schema"."table1" AS \`table1\` LEFT OUTER JOIN "db"."schema"."table2" AS \`table2\` ON ("table1".shared) = ("table2".shared) GROUP BY 1,2 ) SELECT *, null AS \`pol_tc\` FROM metrics ORDER BY \`table1_dim1\`),
+group_by_query AS (SELECT \`table2_dim2\`, \`table1_dim1\`, sum(\`table1_metric1\`) AS \`table1_metric1_sum\`, ANY_VALUE(\`pol_tc\`) AS \`pol_tc_any\` FROM original_query group by \`table2_dim2\`, \`table1_dim1\`),
+pivot_query AS (SELECT g.\`table1_dim1\` AS \`table1_dim1\`, g.\`table2_dim2\` AS \`table2_dim2\`, g.\`table1_metric1_sum\` AS \`table1_metric1_sum\`, DENSE_RANK() OVER (ORDER BY g.\`table1_dim1\` ASC) AS \`row_index\`, DENSE_RANK() OVER (ORDER BY g.\`table2_dim2\` ASC) AS \`column_index\` FROM group_by_query g),
+pivot_table_calculations AS (SELECT *, ARRAY(CASE WHEN LAG(\`column_index\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) = \`column_index\` + (-1) THEN LAG(\`table1_metric1_sum\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) ELSE NULL END, \`table1_metric1_sum\`, CASE WHEN LEAD(\`column_index\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) = \`column_index\` + (1) THEN LEAD(\`table1_metric1_sum\`, 1) OVER (PARTITION BY \`row_index\` ORDER BY \`column_index\`) ELSE NULL END) AS \`pol_tc_any\` FROM pivot_query),
+filtered_rows AS (SELECT * FROM pivot_table_calculations WHERE \`row_index\` <= 5)
+SELECT \`table1_dim1\`, \`table2_dim2\`, \`table1_metric1_sum\`, \`row_index\`, \`column_index\`, \`pol_tc_any\`, \`total_columns\` FROM (SELECT p.*, SUM(CASE WHEN p.\`__grp_rn\` = 1 THEN 1 ELSE 0 END) OVER () * 2 AS \`total_columns\` FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY \`table2_dim2\` ORDER BY \`table2_dim2\`) AS \`__grp_rn\` FROM filtered_rows f) p) pivoted WHERE \`column_index\` <= 100 order by \`row_index\`, \`column_index\`"
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles pivot_offset_list() SQL on postgres 1`] = `
+"WITH original_query AS (WITH metrics AS ( SELECT "table1".dim1 AS "table1_dim1", "table2".dim2 AS "table2_dim2", MAX("table1".number_column) AS "table1_metric1" FROM "db"."schema"."table1" AS "table1" LEFT OUTER JOIN "db"."schema"."table2" AS "table2" ON ("table1".shared) = ("table2".shared) GROUP BY 1,2 ) SELECT *, null AS "pol_tc" FROM metrics ORDER BY "table1_dim1"),
+group_by_query AS (SELECT "table2_dim2", "table1_dim1", sum("table1_metric1") AS "table1_metric1_sum", (ARRAY_AGG("pol_tc"))[1] AS "pol_tc_any" FROM original_query group by "table2_dim2", "table1_dim1"),
+pivot_query AS (SELECT g."table1_dim1" AS "table1_dim1", g."table2_dim2" AS "table2_dim2", g."table1_metric1_sum" AS "table1_metric1_sum", DENSE_RANK() OVER (ORDER BY g."table1_dim1" ASC) AS "row_index", DENSE_RANK() OVER (ORDER BY g."table2_dim2" ASC) AS "column_index" FROM group_by_query g),
+pivot_table_calculations AS (SELECT *, ARRAY[CASE WHEN LAG("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (-1) THEN LAG("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END, "table1_metric1_sum", CASE WHEN LEAD("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (1) THEN LEAD("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END] AS "pol_tc_any" FROM pivot_query),
+filtered_rows AS (SELECT * FROM pivot_table_calculations WHERE "row_index" <= 5)
+SELECT "table1_dim1", "table2_dim2", "table1_metric1_sum", "row_index", "column_index", "pol_tc_any", "total_columns" FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () * 2 AS "total_columns" FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table2_dim2" ORDER BY "table2_dim2") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
+`;
+
+exports[`offset_list and pivot_offset_list query snapshots and limits > compiles pivot_offset_list() SQL on snowflake 1`] = `
+"WITH original_query AS (WITH metrics AS ( SELECT "table1".dim1 AS "table1_dim1", "table2".dim2 AS "table2_dim2", MAX("table1".number_column) AS "table1_metric1" FROM "db"."schema"."table1" AS "table1" LEFT OUTER JOIN "db"."schema"."table2" AS "table2" ON ("table1".shared) = ("table2".shared) GROUP BY 1,2 ) SELECT *, null AS "pol_tc" FROM metrics ORDER BY "table1_dim1"),
+group_by_query AS (SELECT "table2_dim2", "table1_dim1", sum("table1_metric1") AS "table1_metric1_sum", ANY_VALUE("pol_tc") AS "pol_tc_any" FROM original_query group by "table2_dim2", "table1_dim1"),
+pivot_query AS (SELECT g."table1_dim1" AS "table1_dim1", g."table2_dim2" AS "table2_dim2", g."table1_metric1_sum" AS "table1_metric1_sum", DENSE_RANK() OVER (ORDER BY g."table1_dim1" ASC) AS "row_index", DENSE_RANK() OVER (ORDER BY g."table2_dim2" ASC) AS "column_index" FROM group_by_query g),
+pivot_table_calculations AS (SELECT *, ARRAY_CONSTRUCT(CASE WHEN LAG("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (-1) THEN LAG("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END, "table1_metric1_sum", CASE WHEN LEAD("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (1) THEN LEAD("table1_metric1_sum", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END) AS "pol_tc_any" FROM pivot_query),
+filtered_rows AS (SELECT * FROM pivot_table_calculations WHERE "row_index" <= 5)
+SELECT "table1_dim1", "table2_dim2", "table1_metric1_sum", "row_index", "column_index", "pol_tc_any", "total_columns" FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () * 2 AS "total_columns" FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table2_dim2" ORDER BY "table2_dim2") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
+`;

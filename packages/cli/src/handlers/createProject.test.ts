@@ -1,10 +1,15 @@
 import {
+    DuckdbConnectionType,
     HealthState,
     SnowflakeAuthenticationType,
     WarehouseTypes,
     type CreateSnowflakeCredentials,
+    type CreateWarehouseCredentials,
 } from '@lightdash/common';
-import { applySnowflakeSsoHandling } from './createProject';
+import {
+    applySnowflakeSsoHandling,
+    withoutDbtCloudDuckdbPlaceholder,
+} from './createProject';
 import { lightdashApi } from './dbt/apiClient';
 import { createProgramaticallySnowflakePat } from './dbt/getWarehouseClient';
 
@@ -65,5 +70,37 @@ describe('applySnowflakeSsoHandling', () => {
         mockSnowflakeSsoEnabled(false);
         expect(await applySnowflakeSsoHandling(oauthCredentials)).toBeNull();
         expect(createProgramaticallySnowflakePat).not.toHaveBeenCalled();
+    });
+});
+
+describe('withoutDbtCloudDuckdbPlaceholder', () => {
+    const duckdbCredentials: CreateWarehouseCredentials = {
+        type: WarehouseTypes.DUCKDB,
+        connectionType: DuckdbConnectionType.MOTHERDUCK,
+        database: 'analytics',
+        schema: 'main',
+        token: 'token',
+    };
+
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    test('should skip storing DuckDB credentials that come from the dbt Cloud CLI mock', () => {
+        expect(
+            withoutDbtCloudDuckdbPlaceholder(duckdbCredentials, true),
+        ).toBeNull();
+    });
+
+    test('should keep DuckDB credentials read from profiles.yml', () => {
+        expect(withoutDbtCloudDuckdbPlaceholder(duckdbCredentials, false)).toBe(
+            duckdbCredentials,
+        );
+    });
+
+    test('should keep other warehouse credentials with the dbt Cloud CLI', () => {
+        expect(withoutDbtCloudDuckdbPlaceholder(oauthCredentials, true)).toBe(
+            oauthCredentials,
+        );
     });
 });

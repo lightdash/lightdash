@@ -3,7 +3,12 @@ import type {
     DbtTargetPolicy,
     DbtTargetResult,
 } from '../../services/WarehouseClientFactory/CredentialResolver';
-import { DEFAULT_THREADS, envVar, envVarReference } from './helpers';
+import {
+    DEFAULT_THREADS,
+    envVar,
+    envVarReference,
+    SECRET_PLACEHOLDER,
+} from './helpers';
 
 export const postgresTarget = (
     credentials: Extract<
@@ -17,7 +22,7 @@ export const postgresTarget = (
         type: credentials.type,
         host: credentials.host,
         user: envVarReference('user'),
-        password: envVarReference('password'),
+        password: SECRET_PLACEHOLDER,
         port: credentials.port,
         dbname: credentials.dbname,
         schema: credentials.schema,
@@ -35,6 +40,5 @@ export const postgresTarget = (
     },
     environment: {
         [envVar('user')]: credentials.user,
-        [envVar('password')]: credentials.password,
     },
 });

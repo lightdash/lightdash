@@ -38,14 +38,12 @@ const EmbedExploreView: FC<{
     exploreId: string;
     onExploreSelect?: (exploreName: string) => void;
     onBackToTables?: () => void;
-    fitContainerHeight?: boolean;
     isEditMode: boolean;
     chartView?: boolean;
 }> = ({
     exploreId,
     onExploreSelect,
     onBackToTables,
-    fitContainerHeight,
     isEditMode,
     chartView,
 }) => {
@@ -58,7 +56,7 @@ const EmbedExploreView: FC<{
         <MergeProvider readOnly={!isEditMode}>
             <ExplorerEffects />
             <Page
-                withContainerHeight={fitContainerHeight}
+                withContainerHeight
                 title={data ? data?.label : 'Tables'}
                 sidebar={
                     <ExploreSideBar
@@ -73,7 +71,7 @@ const EmbedExploreView: FC<{
                 isSidebarOpen={isEditMode}
                 {...rightSidebarProps}
                 withFullHeight
-                withPaddedContent
+                noContentPadding
             >
                 <Explorer chartView={chartView} />
             </Page>
@@ -86,7 +84,6 @@ const EmbedExploreContent: FC<{
     savedChart?: SavedChart | CreateSavedChartVersion;
     onExploreSelect?: (exploreName: string) => void;
     onBackToTables?: () => void;
-    fitContainerHeight?: boolean;
     allowChartUpdate?: boolean;
     isEditMode: boolean;
     chartView?: boolean;
@@ -97,7 +94,6 @@ const EmbedExploreContent: FC<{
     savedChart,
     onExploreSelect,
     onBackToTables,
-    fitContainerHeight,
     allowChartUpdate,
     isEditMode,
     chartView,
@@ -194,9 +190,16 @@ const EmbedExploreContent: FC<{
     // Hand the current query to the host so it can be restored on back
     const embedContext = useEmbed();
     const { onExplore } = embedContext;
+    // The loaded chart's uuid, never the host's id, which may be a slug.
+    // Drilled charts have no uuid and keep the chart they came from.
+    const customSqlProvenanceChartUuid =
+        savedChart && 'uuid' in savedChart
+            ? savedChart.uuid
+            : embedContext.customSqlProvenanceChartUuid;
     const exploreContext = useMemo(
         () => ({
             ...embedContext,
+            customSqlProvenanceChartUuid,
             onExplore: onExplore
                 ? (options: EmbedExploreOptions) =>
                       onExplore({
@@ -206,7 +209,7 @@ const EmbedExploreContent: FC<{
                       })
                 : undefined,
         }),
-        [embedContext, onExplore, store],
+        [embedContext, customSqlProvenanceChartUuid, onExplore, store],
     );
 
     return (
@@ -217,7 +220,6 @@ const EmbedExploreContent: FC<{
                     exploreId={exploreId}
                     onExploreSelect={onExploreSelect}
                     onBackToTables={onBackToTables}
-                    fitContainerHeight={fitContainerHeight}
                     isEditMode={isEditMode}
                     chartView={chartView}
                 />
@@ -233,8 +235,6 @@ type Props = {
     savedChart?: SavedChart | CreateSavedChartVersion;
     onExploreSelect?: (exploreName: string) => void;
     onBackToTables?: () => void;
-    // Size the explore to its container instead of the viewport (modal hosts)
-    fitContainerHeight?: boolean;
     // Treat a full SavedChart as editable: saving creates a new version of it
     // instead of a new chart
     allowChartUpdate?: boolean;
@@ -254,7 +254,6 @@ const EmbedExplore: FC<Props> = ({
     savedChart,
     onExploreSelect,
     onBackToTables,
-    fitContainerHeight,
     allowChartUpdate,
     isEditMode = true,
     chartView,
@@ -305,7 +304,6 @@ const EmbedExplore: FC<Props> = ({
                 savedChart={savedChart}
                 onExploreSelect={onExploreSelect}
                 onBackToTables={onBackToTables}
-                fitContainerHeight={fitContainerHeight}
                 allowChartUpdate={allowChartUpdate}
                 isEditMode={isEditMode}
                 chartView={chartView}

@@ -2,6 +2,7 @@ import { JWT_HEADER_NAME } from '@lightdash/common';
 import { type Request, type RequestHandler } from 'express';
 import express from 'express';
 import { fromApiKey, fromSession } from '../../auth/account/account';
+import { getAccessLimit } from '../../auth/operationAccess/accessLimit';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import {
     AgentConnectionApprovalError,
@@ -42,7 +43,8 @@ export const hasApprovalBrowserSession = (req: Request): boolean =>
         req.sessionID &&
         req.session?.passport?.user &&
         req.isAuthenticated() &&
-        req.account?.authentication.type === 'session',
+        req.account?.authentication.type === 'session' &&
+        getAccessLimit(req.account.user.ability) === null,
     );
 
 export const parseAgentConnectionApprovalBody: RequestHandler = (

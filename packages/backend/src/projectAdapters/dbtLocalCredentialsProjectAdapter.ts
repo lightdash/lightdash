@@ -82,17 +82,14 @@ export class DbtLocalCredentialsProjectAdapter extends DbtLocalProjectAdapter {
                 )}`,
             );
         }
-        const updatedEnvironment = {
-            ...safeEnvironment,
-            ...injectedEnvironment,
-        };
         super({
             warehouseClient,
             target: targetName || LIGHTDASH_TARGET_NAME,
             profileName: LIGHTDASH_PROFILE_NAME,
             profilesDir,
             projectDir,
-            environment: updatedEnvironment,
+            environment: safeEnvironment,
+            profileEnvironment: injectedEnvironment,
             environmentVariableAllowlist,
             explicitCredentials,
             cachedWarehouse,

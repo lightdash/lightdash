@@ -90,6 +90,7 @@ describe.skipIf(!executables)('empty selectors with real dbt', () => {
                     dbtProjectDirectory: directory,
                     dbtProfilesDirectory: directory,
                     environment,
+                    profileEnvironment: {},
                     environmentVariableAllowlist: [],
                     explicitCredentials: false,
                     dbtVersion,

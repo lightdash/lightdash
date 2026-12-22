@@ -41,6 +41,8 @@ type LightdashApiProps = {
 type LightdashRawApiProps = LightdashApiProps & {
     lifecycle?: import('../../agentConnections/lifecycle').LifecycleOperation;
     headers?: Record<string, string>;
+    /** Return redirects instead of following them with credentials. */
+    redirect?: 'manual';
 };
 
 const MIN_GZIP_SIZE = 1024;
@@ -70,7 +72,7 @@ const fetchWithTimeout = async (
         headers: Record<string, string>;
         body?: BodyInit;
         signal?: AbortSignal;
-        redirect?: 'error';
+        redirect?: 'error' | 'manual';
     },
 ): Promise<Response> => {
     const timeoutMs = getRequestTimeoutMs();
@@ -109,6 +111,7 @@ export const lightdashRawApi = async ({
     signal,
     safeToRetry = false,
     lifecycle,
+    redirect,
 }: LightdashRawApiProps): Promise<Response> => {
     const config = await (getAgentConnectionSelection() === null
         ? getConfig()
@@ -296,6 +299,7 @@ export const lightdashRawApi = async ({
             },
             body,
             signal,
+            redirect,
         });
     GlobalState.debug(`> Making HTTP ${method} request to: ${fullUrl}`);
 
@@ -317,7 +321,8 @@ export const lightdashRawApi = async ({
     }
     GlobalState.debug(`> HTTP request returned status: ${response.status}`);
 
-    if (!response.ok) {
+    const isRedirect = response.status >= 300 && response.status < 400;
+    if (!response.ok && !(redirect === 'manual' && isRedirect)) {
         const contentType = response.headers.get('content-type');
         if (contentType?.includes('application/json')) {
             const data = await response.json();

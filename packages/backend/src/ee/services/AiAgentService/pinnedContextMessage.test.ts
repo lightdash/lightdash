@@ -959,3 +959,18 @@ describe('AiAgentService.createPinnedContextMessage images', () => {
         );
     });
 });
+
+describe('AiAgentService.createPinnedContextMessage conversation', () => {
+    it('does not put the conversation name in the prompt', () => {
+        const content = buildMessage([
+            {
+                type: 'thread',
+                threadUuid: 'thread-1',
+                promptUuid: null,
+                displayName: 'What was revenue for the regulated region?',
+            },
+        ]);
+        expect(content).toContain('thread-1');
+        expect(content).not.toContain('regulated region');
+    });
+});

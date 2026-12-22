@@ -31,22 +31,29 @@ import {
     SessionUser,
     UserAccessControls,
 } from '@lightdash/common';
+import { createHash } from 'node:crypto';
 import {
     AccessLimitPolicy,
     limitAbility,
 } from '../operationAccess/accessLimit';
 
 /**
- * Creates an ID for the external user. We prefix the ID to prevent hijacking a real user ID.
- * For the default ID, we limit the length to under 255 characters as that's the varchar limit for Postgres.
+ * Prefixed so it can't collide with a real user ID; capped below Postgres' varchar(255).
+ * Without an explicit externalId, a token hash keeps the ID stable without exposing JWT claims.
  */
 const getExternalId = (
     decodedToken: CreateEmbedJwt,
     embedToken: string,
     organization: Pick<Organization, 'organizationUuid' | 'name'>,
 ): string => {
-    const defaultBase = `${organization.organizationUuid}_${embedToken}`;
-    const baseId = decodedToken.user?.externalId || defaultBase;
+    const baseId =
+        decodedToken.user?.externalId ||
+        `${organization.organizationUuid}_${createHash('sha256')
+            .update('embed-account-id:v1\0')
+            .update(organization.organizationUuid)
+            .update('\0')
+            .update(embedToken)
+            .digest('hex')}`;
     return `external::${baseId}`.slice(0, 254);
 };
 
@@ -221,14 +228,16 @@ export const fromApiKey = (
     sessionUser: SessionUser,
     source: string,
 ): ApiKeyAccount => {
-    const [organization, user] = extractOrganizationFromUser(sessionUser);
+    const { personalAccessToken, ...session } = sessionUser;
+    const [organization, user] = extractOrganizationFromUser(session);
 
     return createAccount({
         authentication: {
             type: 'pat',
             source,
-            cliOAuthPatCompat:
-                sessionUser.personalAccessToken?.cliOAuthPatCompat === true,
+            reference: personalAccessToken?.reference,
+            description: personalAccessToken?.description,
+            cliOAuthPatCompat: personalAccessToken?.cliOAuthPatCompat === true,
         },
         organization,
         user: {

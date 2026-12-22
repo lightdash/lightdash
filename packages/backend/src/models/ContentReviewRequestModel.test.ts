@@ -1,4 +1,3 @@
-import { ContentReviewContentType } from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { ContentReviewRequestModel } from './ContentReviewRequestModel';
@@ -55,18 +54,5 @@ describe('ContentReviewRequestModel similarity queries', () => {
         });
 
         expectEveryQueryCancelsOnTimeout(1);
-    });
-
-    it('bounds the name lookup for every source with a cancelling timeout', async () => {
-        tracker.on.select(/ilike/i).response([]);
-
-        await model.findSimilarByName({
-            ...scope,
-            contentType: ContentReviewContentType.CHART,
-            name: 'Revenue',
-            limit: 5,
-        });
-
-        expectEveryQueryCancelsOnTimeout(2);
     });
 });

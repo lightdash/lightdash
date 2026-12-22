@@ -1,3 +1,4 @@
+import { GetObjectCommand, NoSuchKey } from '@aws-sdk/client-s3';
 import { Ability } from '@casl/ability';
 import {
     FeatureFlags,
@@ -12,6 +13,7 @@ import { type AppThumbnailClientArgs } from '../../clients/AppThumbnailClient';
 import {
     buildAppThumbnailClientMock,
     createInMemoryAppThumbnailStorage,
+    download,
     organizationSettingsModelWith,
 } from '../../clients/AppThumbnailClient.mock';
 import { AppGenerateService } from './AppGenerateService';
@@ -64,11 +66,14 @@ const buildService = ({
     storedCapturesChoice = null,
     capturesEnabledOnInstance = true,
     designModeFlags = ['builder'],
+    ownProviderKeys = false,
 }: {
     storedCapturesChoice?: boolean | null;
     capturesEnabledOnInstance?: boolean;
     /** Which Design Mode flags are on: the builder's, the dashboard's. */
     designModeFlags?: Array<'builder' | 'dashboard'>;
+    /** The project runs on its own AI provider keys, with no OpenAI key. */
+    ownProviderKeys?: boolean;
 } = {}) => {
     const captures = { stored: storedCapturesChoice };
     const appRow = {
@@ -89,6 +94,32 @@ const buildService = ({
         thumbnail_is_manual: null,
     } as VersionRow;
     const appImageExists = vi.fn(async () => true);
+    // The app-runtime bucket, holding what was attached under each key.
+    const attached = new Map([
+        [
+            `apps/${APP_UUID}/uploads/${IMAGE_ID}`,
+            { body: png, type: 'image/png' },
+        ],
+    ]);
+    const appRuntimeS3 = {
+        bucket: 'app-runtime',
+        client: {
+            send: async (command: GetObjectCommand) => {
+                const object = attached.get(command.input.Key ?? '');
+                if (!object) {
+                    throw new NoSuchKey({
+                        message: 'missing',
+                        $metadata: { httpStatusCode: 404 },
+                    });
+                }
+                return {
+                    Body: Readable.from(object.body),
+                    ContentType: object.type,
+                    ContentLength: object.body.length,
+                };
+            },
+        },
+    };
     const appModel: AppModelFake & {
         findApp: () => Promise<AppRow>;
         appImageExists: typeof appImageExists;
@@ -110,7 +141,7 @@ const buildService = ({
             version.thumbnail_is_manual = null;
         },
     };
-    const { storage, download } = createInMemoryAppThumbnailStorage();
+    const { storage } = createInMemoryAppThumbnailStorage();
     const appThumbnailClient = buildAppThumbnailClientMock({
         appModel,
         storage,
@@ -178,9 +209,18 @@ const buildService = ({
         promoteService: {} as never,
         externalConnectionModel: {} as never,
         sandboxRegistryModel: {} as never,
-        orgAiCopilotConfigResolver: {} as never,
+        orgAiCopilotConfigResolver: {
+            // The instance has an OpenAI key only where a test says so.
+            getCopilotConfig: async () => ({
+                providers: ownProviderKeys
+                    ? { openai: { apiKey: 'instance-key' } }
+                    : {},
+                byoProviders: [],
+            }),
+            isOrgOnOwnProviderKeys: async () => ownProviderKeys,
+        } as never,
         sandboxManager: null,
-        appRuntimeS3: null,
+        appRuntimeS3: appRuntimeS3 as never,
         appThumbnailClient,
         chartRegistryClient: {} as never,
         contentDraftModel: {} as never,
@@ -217,12 +257,14 @@ const buildService = ({
     /** The served app thumbnail, or null when the API says there is none. */
     const appThumbnail = async () => {
         try {
-            const { thumbnailUrl } = await service.getThumbnailUrl(
-                builder,
-                PROJECT_UUID,
-                APP_UUID,
+            return await download(
+                await service.getThumbnail(
+                    builder,
+                    PROJECT_UUID,
+                    APP_UUID,
+                    null,
+                ),
             );
-            return download(thumbnailUrl);
         } catch (error) {
             if (error instanceof NotFoundError) return null;
             throw error;
@@ -230,26 +272,25 @@ const buildService = ({
     };
     const versionThumbnail = async () => {
         try {
-            const { thumbnailUrl } = await service.getVersionThumbnailUrl(
-                builder,
-                PROJECT_UUID,
-                APP_UUID,
-                1,
+            return await download(
+                await service.getThumbnail(builder, PROJECT_UUID, APP_UUID, 1),
             );
-            return download(thumbnailUrl);
         } catch (error) {
             if (error instanceof NotFoundError) return null;
             throw error;
         }
     };
 
-    const attachedImage = () =>
-        service.getImageUrl(builder, PROJECT_UUID, APP_UUID, IMAGE_ID);
+    const attachedImage = async () =>
+        download(
+            await service.getImage(builder, PROJECT_UUID, APP_UUID, IMAGE_ID),
+        );
 
     return {
         service,
         captures,
         appImageExists,
+        attached,
         uploadScreenshot,
         uploadThumbnail,
         appThumbnail,
@@ -364,13 +405,42 @@ describe('AppGenerateService data app captures switch', () => {
         expect(s.appImageExists).not.toHaveBeenCalled();
     });
 
-    it('looks attached images up as usual while on', async () => {
+    it('serves attached images while on', async () => {
         const s = buildService();
 
-        // No object storage in this harness, so the lookup is as far as it
-        // gets; the point is that the captures guard let it through.
-        await s.attachedImage().catch(() => undefined);
+        expect(await s.attachedImage()).toBe(png.toString());
         expect(s.appImageExists).toHaveBeenCalledWith(APP_UUID, IMAGE_ID);
+    });
+
+    it('stops serving an image from an issued URL once turned off, and serves it again once back on', async () => {
+        const s = buildService();
+        const { imageUrl } = await s.service.getImageUrl(
+            builder,
+            PROJECT_UUID,
+            APP_UUID,
+            IMAGE_ID,
+        );
+        expect(imageUrl).toMatch(
+            new RegExp(
+                `/api/v1/ee/projects/${PROJECT_UUID}/apps/${APP_UUID}/images/${IMAGE_ID}/content$`,
+            ),
+        );
+
+        s.captures.stored = false;
+        await expect(s.attachedImage()).rejects.toThrow(NotFoundError);
+
+        s.captures.stored = true;
+        expect(await s.attachedImage()).toBe(png.toString());
+    });
+
+    it('does not serve a stored file that is not a raster image', async () => {
+        const s = buildService();
+        s.attached.set(`apps/${APP_UUID}/uploads/${IMAGE_ID}`, {
+            body: Buffer.from('<svg onload="alert(1)"/>'),
+            type: 'image/svg+xml',
+        });
+
+        await expect(s.attachedImage()).rejects.toThrow(NotFoundError);
     });
 });
 
@@ -417,6 +487,17 @@ describe('AppGenerateService Design Mode transcription', () => {
             );
         },
     );
+
+    it('refuses before reading the audio in a project on its own keys, even with an instance OpenAI key', async () => {
+        const { service } = buildService({ ownProviderKeys: true });
+        const { result, bodyWasRead } = transcribe(service);
+
+        await expect(result).rejects.toThrow(
+            'this project runs on its own AI provider keys',
+        );
+        expect(bodyWasRead()).toBe(false);
+    });
+
     // Can talk to an agent in the project, cannot build data apps.
     const viewerAbility = new Ability([
         {

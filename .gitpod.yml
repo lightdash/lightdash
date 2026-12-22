@@ -8,8 +8,8 @@ tasks:
   - name: Run migration
     command: |
       gp ports await 5432
-      /workspace/lightdash/scripts/seed-jaffle.sh
-      /workspace/lightdash/scripts/reset-db.sh
+      ./scripts/seed-jaffle.sh
+      ./scripts/reset-db.sh
       gp sync-done migration
 
   - name: Run FE & BE

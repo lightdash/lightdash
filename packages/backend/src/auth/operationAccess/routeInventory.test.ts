@@ -3,15 +3,17 @@ import { AGENT_CONNECTION_OWNER_OPERATIONS } from '../agentConnectionGrants/oper
 import { CASL_CHECKED_ROUTES } from './caslCheckedRoutes';
 import { classifyOperationAccess } from './classification';
 import { GUARDED_OPERATIONS } from './guardedOperations';
+import { PUBLIC_ROUTES } from './publicRoutes';
 import {
     collectOAuthRoutes,
-    collectOAuthRoutesFromSources,
+    collectRouteInventory,
+    collectRoutes,
     parseSource,
     sourceFiles,
 } from './testing/routeInventory';
 
 const root = path.resolve(__dirname, '../..');
-const routes = collectOAuthRoutesFromSources([
+const { oauthRoutes: routes, allRoutes } = collectRouteInventory([
     ...['controllers', 'ee/controllers', 'routers', 'ee/routers'].flatMap(
         (directory) =>
             sourceFiles(path.join(root, directory)).map((file) =>
@@ -22,6 +24,45 @@ const routes = collectOAuthRoutesFromSources([
     parseSource(path.join(root, 'index.ts')),
     parseSource(path.join(root, 'ee/index.ts')),
 ]);
+
+const withoutLogin = allRoutes.filter((route) => !route.login);
+
+it('requires login middleware or a public route entry for every route', () => {
+    expect(allRoutes.length).toBeGreaterThan(1000);
+    expect(
+        withoutLogin
+            .filter((route) => !(route.id in PUBLIC_ROUTES))
+            .map((route) => `${route.id} (${path.relative(root, route.file)})`),
+        'These routes answer without a login. Add login middleware such as [allowApiKeyAuthentication, isAuthenticated], or list the route in auth/operationAccess/publicRoutes.ts with a kind and a reason. A new login middleware goes in loginNames in auth/operationAccess/testing/routeInventory.ts.',
+    ).toEqual([]);
+});
+it('rejects stale public route entries', () => {
+    const ids = new Set(withoutLogin.map((route) => route.id));
+    expect(
+        Object.keys(PUBLIC_ROUTES).filter((id) => !ids.has(id)),
+        'These public route entries match no route without a login: the route was removed, renamed or now requires login. Delete them from auth/operationAccess/publicRoutes.ts.',
+    ).toEqual([]);
+});
+it('classifies login by middleware, not by handler code', () => {
+    const source = parseSource(
+        'fixture.ts',
+        `
+        const requireLogin = [allowApiKeyAuthentication, isAuthenticated];
+        router.get('/private', requireLogin, handler);
+        router.get('/optional', allowApiKeyAuthenticationIfPresent, handler);
+        router.get('/checks-itself', (req, res) => req.isAuthenticated());
+        router.get(config.computedPath, handler);
+    `,
+    );
+    expect(
+        collectRoutes(source).map(({ id, login }) => ({ id, login })),
+    ).toEqual([
+        { id: 'router GET /private', login: true },
+        { id: 'router GET /optional', login: false },
+        { id: 'router GET /checks-itself', login: false },
+        { id: 'router GET config.computedPath', login: false },
+    ]);
+});
 
 it('requires a reviewed authorization boundary for every OAuth route', () => {
     expect(routes.length).toBeGreaterThan(100);
@@ -146,6 +187,12 @@ it.each([
 it('keeps route identities and authorization inventories unambiguous', () => {
     expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
     expect(
+        allRoutes
+            .map((route) => route.id)
+            .filter((id, index, ids) => ids.indexOf(id) !== index),
+        'Two routes share an id; rename one router variable so public route entries stay unambiguous.',
+    ).toEqual([]);
+    expect(
         routes
             .filter(
                 (route) =>
@@ -176,7 +223,6 @@ it.each([
     ['ExploreController.CompileQuery', 'view', 'Explore'],
     ['SavedChartController.postChartResults', 'view', 'SavedChart'],
     ['SavedChartController.postDashboardTile', 'view', 'Dashboard'],
-    ['SavedChartController.getChartVersionResults', 'view', 'SavedChart'],
     ['SavedChartController.calculateTotalFromSavedChart', 'view', 'SavedChart'],
     ['SavedChartController.exportSavedChartImage', 'view', 'SavedChart'],
     ['DocumentController.executeChartQuery', 'view', 'Document'],

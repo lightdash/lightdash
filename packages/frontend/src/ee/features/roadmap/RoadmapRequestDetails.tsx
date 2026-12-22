@@ -11,6 +11,7 @@ import rehypeExternalLinks from 'rehype-external-links';
 import rehypeSanitize from 'rehype-sanitize';
 import { CopyActionIcon } from '../../../components/common/CopyActionIcon';
 import MantineIcon from '../../../components/common/MantineIcon';
+import { markdownUrlTransform } from '../../../utils/markdownUtils';
 import {
     getPriorityColor,
     getStatusColor,
@@ -34,6 +35,7 @@ export const RoadmapRequestDetails: FC<{
             item?.description ? (
                 <Box className={styles.markdown}>
                     <MarkdownPreview
+                        urlTransform={markdownUrlTransform}
                         source={item.description}
                         rehypePlugins={[
                             rehypeSanitize,

@@ -350,6 +350,7 @@ const makeMcpService = ({
     };
 
     const projectModel = {
+        getSummary: vi.fn().mockResolvedValue({ organizationUuid }),
         findExploresFromCache: vi.fn(
             async (
                 _projectUuid: string,

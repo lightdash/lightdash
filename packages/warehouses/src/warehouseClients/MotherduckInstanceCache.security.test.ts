@@ -24,7 +24,13 @@ const getMockStreamResult = (marker: string) => ({
 
 // Every validated statement is parsed first; this is a well-formed parse tree
 const parsedSqlResult = {
-    getRowObjects: async () => [{ ast: '{"error":false,"statements":[{}]}' }],
+    getRowObjects: async () => [
+        {
+            ast: '{"error":false,"statements":[{}]}',
+            plan: '{"error":false,"plans":[{}]}',
+            explain_value: 'PROJECTION',
+        },
+    ],
 };
 
 const createMockInstance = (streamMock: Mock) => ({

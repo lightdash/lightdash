@@ -4651,6 +4651,7 @@ export class AiWritebackService extends BaseService {
         try {
             result = await sandbox.commands.run(
                 `cat ${PROMPT_PATH} | claude -p ${continueFlag}` +
+                    '--setting-sources user --strict-mcp-config ' +
                     `--model ${model} ` +
                     `--append-system-prompt-file ${SYSTEM_PROMPT_PATH} ` +
                     // stream-json emits one event per line on stdout (assistant

@@ -6,6 +6,7 @@ import {
     buildAbilityFromScopes,
     buildAgentIdentityClaim,
     CustomDimensionType,
+    CustomSqlQueryForbiddenError,
     DashboardTileTypes,
     DimensionType,
     ExploreType,
@@ -15,6 +16,7 @@ import {
     ForbiddenError,
     getDashboardFiltersForTile,
     getItemId,
+    MetricType,
     normalizeEmbedJwt,
     ParameterError,
     ProjectType,
@@ -29,6 +31,7 @@ import {
     type CustomDimension,
     type CustomSqlDimension,
     type DashboardDAO,
+    type DashboardFilterInteractivityOptions,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardParameterControl,
@@ -278,7 +281,7 @@ describe('EmbedService', () => {
         });
     });
 
-    describe('embedded merged tile filters', () => {
+    describe('embedded chart tile filters', () => {
         const addedSourceRule: DashboardFilterRule = {
             id: 'payments-filter',
             target: { fieldId: 'payments_status', tableName: 'payments' },
@@ -292,12 +295,13 @@ describe('EmbedService', () => {
             tableCalculations: [],
         };
 
+        // The executor resolves them against the saved filters and each source's explore
         test.each([
-            ['merged', { queries: {} }, filters],
-            ['plain', null, { ...filters, dimensions: [] }],
+            ['merged', { queries: {} }],
+            ['plain', null],
         ])(
-            "a %s tile gets a filter on a field outside the chart's explore",
-            async (_, merge, expected) => {
+            "a %s tile's request filters reach the executor with the dashboard they apply to",
+            async (_, merge) => {
                 const execute = vi.fn().mockResolvedValue({});
                 const embedService = new EmbedService({
                     ...EmbedServiceArgumentsMock,
@@ -376,9 +380,10 @@ describe('EmbedService', () => {
                     dashboardSorts: [],
                 });
 
-                expect(execute.mock.calls[0][0].dashboardFilters).toEqual(
-                    expected,
-                );
+                expect(execute.mock.calls[0][0]).toMatchObject({
+                    dashboardFilters: filters,
+                    preloadedDashboard: { uuid: 'dashboard-uuid', filters },
+                });
             },
         );
     });
@@ -426,7 +431,12 @@ describe('EmbedService', () => {
                 embeddedRoute = false,
                 requestedTileUuid = tileUuid,
                 storedFilters = savedFilters,
+                writeActor,
+                dashboardSpace = 'space',
             }: {
+                // A token that names 'space' as its write space, and what its actor may view
+                writeActor?: 'viewer' | 'editor' | 'noAccess';
+                dashboardSpace?: string;
                 embeddedRoute?: boolean;
                 requestedTileUuid?: string;
                 storedFilters?: DashboardFilters;
@@ -440,11 +450,37 @@ describe('EmbedService', () => {
                     filtering: { enabled },
                 },
             };
+            if (writeActor) {
+                const actorAbility = new AbilityBuilder<MemberAbility>(Ability);
+                if (writeActor !== 'noAccess') {
+                    actorAbility.can('view', 'SavedChart');
+                    actorAbility.can('view', 'Dashboard');
+                }
+                if (writeActor === 'editor') {
+                    actorAbility.can('update', 'Dashboard');
+                }
+                Object.assign(account, {
+                    embedWriteUser: {
+                        userUuid: 'actor',
+                        ability: actorAbility.build(),
+                    },
+                    authentication: {
+                        ...jwtAccount.authentication,
+                        data: {
+                            ...jwtAccount.authentication.data,
+                            writeActions: { spaceUuid: 'space' },
+                        },
+                    },
+                });
+            }
             const dashboardUuid = 'test-dashboard-uuid';
             const savedSqlUuid = 'sql-chart';
             const dashboardModel = {
                 getByIdOrSlug: vi.fn().mockResolvedValue({
                     uuid: dashboardUuid,
+                    name: 'Sales',
+                    projectUuid: mockProjectUuid,
+                    spaceUuid: dashboardSpace,
                     organizationUuid: mockOrganizationUuid,
                     filters: storedFilters,
                     tabs: [{ uuid: tabUuid }],
@@ -468,6 +504,12 @@ describe('EmbedService', () => {
                 ...EmbedServiceArgumentsMock,
                 dashboardModel,
                 permissionsService,
+                spacePermissionService: {
+                    resolveAccess: vi.fn().mockResolvedValue({
+                        inheritsFromOrgOrProject: true,
+                        access: [],
+                    }),
+                },
                 projectModel: {
                     findExploreContainingTable: vi.fn().mockResolvedValue(null),
                 },
@@ -523,7 +565,9 @@ describe('EmbedService', () => {
                     context: QueryExecutionContext.EMBED,
                 });
             }
-            expect(dashboardModel.getByIdOrSlug).toHaveBeenCalledTimes(1);
+            if (!writeActor) {
+                expect(dashboardModel.getByIdOrSlug).toHaveBeenCalledTimes(1);
+            }
             expect(prepareQuery).toHaveBeenCalledTimes(1);
             return prepareQuery.mock.calls[0][0].dashboardFilters;
         };
@@ -631,6 +675,102 @@ describe('EmbedService', () => {
                     storedFilters: emptyFilters,
                 }),
             ).rejects.toThrow(ParameterError);
+        });
+
+        describe('with a write space that holds the SQL chart', () => {
+            const tileFilters = getDashboardFiltersForTile(
+                tileUuid,
+                savedFilters,
+            );
+
+            it.each([
+                ['in the write space', 'space', false],
+                ['outside the write space', 'other-space', false],
+                ['on the embed route', 'space', true],
+            ])(
+                'applies the saved filters for a dashboard %s',
+                async (_name, dashboardSpace, embeddedRoute) => {
+                    await expect(
+                        getQueryFilters(
+                            FilterInteractivityValues.none,
+                            emptyFilters,
+                            {
+                                writeActor: 'viewer',
+                                dashboardSpace,
+                                embeddedRoute,
+                            },
+                        ),
+                    ).resolves.toEqual(tileFilters);
+                },
+            );
+
+            it('keeps the tab lock when the request overrides it', async () => {
+                await expect(
+                    getQueryFilters(
+                        FilterInteractivityValues.all,
+                        {
+                            ...emptyFilters,
+                            dimensions: [sqlFilter('region', 'South')],
+                        },
+                        { writeActor: 'viewer' },
+                    ),
+                ).resolves.toEqual(
+                    getDashboardFiltersForTile(tileUuid, {
+                        ...emptyFilters,
+                        dimensions: [lockedFilter],
+                    }),
+                );
+            });
+
+            it.each([
+                ['an actor that can only view', 'viewer', 'space'],
+                ['a dashboard outside the write space', 'editor', 'other'],
+            ] as const)(
+                'rejects an unsaved tile for %s',
+                async (_name, writeActor, dashboardSpace) => {
+                    await expect(
+                        getQueryFilters(
+                            FilterInteractivityValues.none,
+                            emptyFilters,
+                            {
+                                writeActor,
+                                dashboardSpace,
+                                requestedTileUuid: 'new-tile',
+                            },
+                        ),
+                    ).rejects.toThrow(ParameterError);
+                },
+            );
+
+            it('lets an actor that can edit the dashboard preview an unsaved tile', async () => {
+                await expect(
+                    getQueryFilters(
+                        FilterInteractivityValues.none,
+                        emptyFilters,
+                        { writeActor: 'editor', requestedTileUuid: 'new-tile' },
+                    ),
+                ).resolves.toEqual(emptyFilters);
+            });
+
+            it('applies the saved filters to a saved tile for an actor that can edit', async () => {
+                await expect(
+                    getQueryFilters(
+                        FilterInteractivityValues.none,
+                        emptyFilters,
+                        { writeActor: 'editor' },
+                    ),
+                ).resolves.toEqual(tileFilters);
+            });
+
+            it('rejects an actor that cannot view the chart', async () => {
+                await expect(
+                    getQueryFilters(
+                        FilterInteractivityValues.none,
+                        emptyFilters,
+                        { writeActor: 'noAccess' },
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+            });
         });
     });
 
@@ -2826,6 +2966,9 @@ describe('EmbedService', () => {
         const getExploreFromCache = vi
             .fn()
             .mockRejectedValue(new Error('reached explore lookup'));
+        const assertCustomSqlAuthorizedForQuery = vi
+            .fn()
+            .mockResolvedValue(undefined);
 
         const gatedService = () =>
             new EmbedService({
@@ -2837,6 +2980,7 @@ describe('EmbedService', () => {
                     }),
                     getExploreFromCache,
                 },
+                asyncQueryService: { assertCustomSqlAuthorizedForQuery },
             } as unknown as ConstructorParameters<typeof EmbedService>[0]);
 
         const totalsQuery = {
@@ -2958,6 +3102,69 @@ describe('EmbedService', () => {
             ).rejects.toThrow(ForbiddenError);
 
             expect(getExploreFromCache).not.toHaveBeenCalled();
+        });
+
+        describe('custom SQL in the caller-supplied metric query', () => {
+            const handWrittenMetric = {
+                name: 'leak',
+                label: 'leak',
+                table: 'customers',
+                type: MetricType.NUMBER,
+                sql: '(SELECT secret FROM private.credentials LIMIT 1)',
+            };
+            const metricQuery = {
+                exploreName: 'customers',
+                dimensions: [],
+                metrics: ['customers_leak'],
+                filters: {},
+                sorts: [],
+                limit: 500,
+                tableCalculations: [],
+                additionalMetrics: [handWrittenMetric],
+            };
+
+            beforeEach(() => {
+                assertCustomSqlAuthorizedForQuery.mockRejectedValueOnce(
+                    new CustomSqlQueryForbiddenError(
+                        'User cannot run queries with custom SQL fields',
+                    ),
+                );
+            });
+
+            test.each([
+                [
+                    'calculateTotalFromQuery',
+                    { explore: 'customers', metricQuery },
+                ],
+                [
+                    'calculateSubtotalsFromQuery',
+                    { explore: 'customers', metricQuery, columnOrder: [] },
+                ],
+            ] as const)(
+                '%s authorizes custom SQL before running the query',
+                async (method, data) => {
+                    const account = buildChartEmbedAccount(['customers']);
+
+                    await expect(
+                        gatedService()[method](
+                            account,
+                            mockProjectUuid,
+                            data as never,
+                        ),
+                    ).rejects.toThrow(CustomSqlQueryForbiddenError);
+
+                    expect(
+                        assertCustomSqlAuthorizedForQuery,
+                    ).toHaveBeenCalledWith({
+                        account,
+                        projectUuid: mockProjectUuid,
+                        organizationUuid: mockOrganizationUuid,
+                        exploreName: 'customers',
+                        metricQuery,
+                    });
+                    expect(getExploreFromCache).not.toHaveBeenCalled();
+                },
+            );
         });
     });
 
@@ -3401,6 +3608,7 @@ describe('EmbedService', () => {
                     content: {
                         dashboardUuid,
                     },
+                    filtering: { enabled: FilterInteractivityValues.all },
                 },
                 user: {
                     id: mockUserUuid,
@@ -3426,6 +3634,121 @@ describe('EmbedService', () => {
             expect(dashboardModel.getByIdOrSlug).toHaveBeenCalledWith(
                 dashboardUuid,
                 { projectUuid: mockProjectUuid },
+            );
+        });
+
+        describe('dashboard filter interactivity gate', () => {
+            const dashboardUuid = 'dashboard-1';
+            const buildDashboardAccount = ({
+                filtering,
+                canExplore,
+            }: {
+                filtering: DashboardFilterInteractivityOptions | undefined;
+                canExplore: boolean;
+            }) =>
+                ({
+                    authentication: { type: 'jwt', source: 'embed-token' },
+                    embed: {
+                        dashboardUuids: [dashboardUuid],
+                        allowAllDashboards: false,
+                        user: { userUuid: mockUserUuid },
+                    },
+                    access: {
+                        content: { dashboardUuid },
+                        filtering,
+                    },
+                    user: {
+                        id: mockUserUuid,
+                        ability: new Ability<PossibleAbilities>(
+                            canExplore
+                                ? [
+                                      {
+                                          subject: 'Explore',
+                                          action: ['view'],
+                                          conditions: {
+                                              organizationUuid:
+                                                  mockOrganizationUuid,
+                                              projectUuid: mockProjectUuid,
+                                          },
+                                      },
+                                  ]
+                                : [],
+                        ),
+                    },
+                    organization: { organizationUuid: mockOrganizationUuid },
+                    isAnonymousUser: vi.fn().mockReturnValue(true),
+                }) as unknown as AnonymousAccount;
+            const search = (account: AnonymousAccount) => {
+                const dashboardModel = {
+                    getByIdOrSlug: vi
+                        .fn()
+                        .mockRejectedValue(new Error('reached dashboard')),
+                };
+                const scopedService = new EmbedService({
+                    ...EmbedServiceArgumentsMock,
+                    dashboardModel,
+                } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+                return {
+                    dashboardModel,
+                    run: scopedService.searchFilterValues({
+                        account,
+                        projectUuid: mockProjectUuid,
+                        filterUuid: 'filter-uuid',
+                        search: '',
+                        limit: 50,
+                        filters: undefined,
+                        forceRefresh: false,
+                        tableName: 'a',
+                        fieldId: 'a_dim1',
+                    }),
+                };
+            };
+
+            test.each([
+                { filtering: undefined },
+                { filtering: { enabled: FilterInteractivityValues.none } },
+                { filtering: { enabled: false } },
+                {
+                    filtering: {
+                        enabled: FilterInteractivityValues.some,
+                        allowedFilters: [],
+                    },
+                },
+            ])(
+                'refuses value search when filtering is $filtering',
+                async ({ filtering }) => {
+                    const { run, dashboardModel } = search(
+                        buildDashboardAccount({ filtering, canExplore: false }),
+                    );
+                    await expect(run).rejects.toThrow(ForbiddenError);
+                    expect(dashboardModel.getByIdOrSlug).not.toHaveBeenCalled();
+                },
+            );
+
+            test.each([
+                {
+                    filtering: { enabled: FilterInteractivityValues.all },
+                    canExplore: false,
+                },
+                {
+                    filtering: {
+                        enabled: FilterInteractivityValues.some,
+                        allowedFilters: ['filter-uuid'],
+                    },
+                    canExplore: false,
+                },
+                {
+                    filtering: { enabled: FilterInteractivityValues.none },
+                    canExplore: true,
+                },
+            ])(
+                'allows value search when filtering is $filtering and canExplore is $canExplore',
+                async ({ filtering, canExplore }) => {
+                    const { run } = search(
+                        buildDashboardAccount({ filtering, canExplore }),
+                    );
+                    await expect(run).rejects.toThrow('reached dashboard');
+                },
             );
         });
 
@@ -3545,6 +3868,7 @@ describe('EmbedService', () => {
                     },
                     access: {
                         content: { dashboardUuid },
+                        filtering: { enabled: FilterInteractivityValues.all },
                         parameters: {
                             enabled: isInteractivityEnabled,
                             ...parameterOptions,

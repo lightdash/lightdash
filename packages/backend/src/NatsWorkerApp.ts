@@ -23,14 +23,16 @@ import {
 import { type NatsClient } from './clients/NatsClient';
 import { LightdashConfig } from './config/parseConfig';
 import { createDatabase } from './database/createDatabase';
+import {
+    createProjectOrganizationLookup,
+    registerAuditProjectOrganizationLookup,
+} from './logging/auditResourceOwner';
 import Logger from './logging/logger';
+import { rejectNonOriginFormRequestTarget } from './middlewares/requestTargetGuard/requestTargetGuard';
 import { ModelProviderMap, ModelRepository } from './models/ModelRepository';
 import { STREAM_CONFIGS, type NatsWorkerStream } from './nats/natsConfig';
 import { NatsWorker } from './nats/NatsWorker';
-import {
-    initOtelHttpMetrics,
-    shouldSelfRegisterHttpInstrumentation,
-} from './prometheus/otelHttpMetrics';
+import { initOtelHttpMetrics } from './prometheus/otelHttpMetrics';
 import PrometheusMetrics from './prometheus/PrometheusMetrics';
 import { errorsOnlyIntegrations } from './sentry';
 import { dropIgnoredErrors } from './sentry/ignoredErrors';
@@ -166,6 +168,9 @@ export default class NatsWorkerApp {
             utils,
         });
         registerAiUsageLedger(createAiUsageLedgerSink(models));
+        registerAuditProjectOrganizationLookup(
+            createProjectOrganizationLookup(this.database),
+        );
 
         const clients = new ClientRepository({
             clientProviders: args.clientProviders,
@@ -216,10 +221,7 @@ export default class NatsWorkerApp {
 
     private async initSentry() {
         initOtelHttpMetrics(this.lightdashConfig.prometheus, {
-            registerHttpInstrumentation: shouldSelfRegisterHttpInstrumentation({
-                hasSentryDsn: !!this.lightdashConfig.sentry.backend.dsn,
-                isOtelTracingEnabled: otelTracingEnabled(),
-            }),
+            recordServerRequests: !otelTracingEnabled(),
         });
         Sentry.init({
             release: VERSION,
@@ -270,6 +272,7 @@ export default class NatsWorkerApp {
 
     private async initServer(worker: NatsWorker, natsClient: NatsClient) {
         const app = express();
+        app.use(rejectNonOriginFormRequestTarget);
         if (this.lightdashConfig.prometheus.extendedMetricsEnabled) {
             app.use(
                 this.prometheusMetrics.httpServerRequestMetricsMiddleware(),

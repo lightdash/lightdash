@@ -13,7 +13,7 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
-import { IconChevronRight } from '@tabler/icons-react';
+import { IconChevronRight, IconPlug } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import MantineIcon from '../../../../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../../../providers/Embed/useUiStrings';
@@ -51,6 +51,8 @@ type Props = {
     extraBody?: React.ReactNode;
     toolResults?: AiAgentToolResult[];
     display?: ToolCallGroupDisplay;
+    /** In summary mode, show only the label, falling back to the step number. */
+    summaryLabel?: string;
 };
 
 export const ToolCallRow: FC<Props> = ({
@@ -61,7 +63,9 @@ export const ToolCallRow: FC<Props> = ({
     extraBody,
     toolResults,
     display,
+    summaryLabel,
 }) => {
+    const labelsOnly = summaryLabel !== undefined;
     const getUiString = useUiStrings();
     const builtInToolName = isToolName(toolName) ? toolName : null;
     const linkedMcpServer =
@@ -80,16 +84,17 @@ export const ToolCallRow: FC<Props> = ({
         status === 'done' &&
         toolCalls.length > 0 &&
         toolCalls.every((call) => isToolCallUnapproved(call, toolResults));
-    const label = isUnapproved
-        ? getUiString('aiAgent.toolCall.sqlNotApproved')
-        : builtInToolName
-          ? getToolCallDisplayMessage({
-                toolName: builtInToolName,
-                calls: toolCalls,
-                display,
-                status,
-            })
-          : null;
+    const label =
+        (isUnapproved
+            ? getUiString('aiAgent.toolCall.sqlNotApproved')
+            : builtInToolName
+              ? getToolCallDisplayMessage({
+                    toolName: builtInToolName,
+                    calls: toolCalls,
+                    display,
+                    status,
+                })
+              : null) ?? summaryLabel;
     const hasCallDescription = (toolCall: ToolCallSummary) =>
         isToolName(toolCall.toolName) &&
         !isToolWithoutDescription(toolCall.toolName);
@@ -98,11 +103,13 @@ export const ToolCallRow: FC<Props> = ({
     const isGrouped = toolCalls.length > 1;
     const [expanded, setExpanded] = useState(false);
 
-    const chipLabels: (string | null)[] = toolCalls.map((tc) =>
-        isToolName(tc.toolName)
-            ? getToolCallChipLabel(tc.toolName, tc.toolArgs)
-            : null,
-    );
+    const chipLabels: (string | null)[] = labelsOnly
+        ? []
+        : toolCalls.map((tc) =>
+              isToolName(tc.toolName)
+                  ? getToolCallChipLabel(tc.toolName, tc.toolArgs)
+                  : null,
+          );
     const visibleChips = chipLabels
         .map((c, idx) => ({ label: c, idx }))
         .filter((c): c is { label: string; idx: number } => Boolean(c.label));
@@ -110,7 +117,7 @@ export const ToolCallRow: FC<Props> = ({
     // The row is only clickable when expanding reveals something the user
     // can't already see in the inline head. Tools without descriptions just
     // show a count badge — no chevron, no click target.
-    const isClickable = hasDescription;
+    const isClickable = !labelsOnly && hasDescription;
 
     // Collapsed rows show only what each call touched; detail lives behind the row.
     const renderInlinePreview = (): React.ReactNode => {
@@ -136,15 +143,23 @@ export const ToolCallRow: FC<Props> = ({
 
     const head = (
         <Group gap={8} align="center" wrap="nowrap" className={styles.head}>
-            <ToolCallRowIcon
-                toolName={toolName}
-                toolCalls={toolCalls}
-                size={13}
-                stroke={1.6}
-                className={styles.icon}
-                mcpServer={mcpServer}
-                data-status={status}
-            />
+            {labelsOnly && !builtInToolName ? (
+                <MantineIcon
+                    icon={IconPlug}
+                    size={13}
+                    className={styles.icon}
+                />
+            ) : (
+                <ToolCallRowIcon
+                    toolName={toolName}
+                    toolCalls={labelsOnly ? [] : toolCalls}
+                    size={13}
+                    stroke={1.6}
+                    className={styles.icon}
+                    mcpServer={mcpServer}
+                    data-status={status}
+                />
+            )}
             {label ? (
                 <Text size="xs" className={styles.label}>
                     {label}
@@ -165,7 +180,7 @@ export const ToolCallRow: FC<Props> = ({
             {isGrouped && (
                 <Box className={styles.countBadge}>{toolCalls.length}</Box>
             )}
-            {!expanded && (
+            {!labelsOnly && !expanded && (
                 <Box className={styles.previewSlot}>
                     {renderInlinePreview()}
                 </Box>

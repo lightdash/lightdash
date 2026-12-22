@@ -28,6 +28,7 @@ import { SavedSqlModel } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { UserModel } from '../../models/UserModel';
 import { SchedulerClient } from '../../scheduler/SchedulerClient';
+import { REDACTED_WEBHOOK_URL } from '../../utils/redactWebhookUrl';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { UserService } from '../UserService';
 import { SchedulerService } from './SchedulerService';
@@ -1041,6 +1042,99 @@ describe('SchedulerService', () => {
                 service.getScheduler(user, 'schedulerUuid'),
             ).rejects.toThrowError(ForbiddenError);
         });
+
+        describe('webhook targets', () => {
+            const teamsUrl =
+                'https://example.webhook.office.com/webhook/secret';
+            const googleChatUrl =
+                'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=secret';
+            const webhookScheduler = {
+                ...dashboardScheduler,
+                createdBy: 'creatorUuid',
+                targets: [
+                    { schedulerMsTeamsTargetUuid: 't', webhook: teamsUrl },
+                    {
+                        schedulerGoogleChatTargetUuid: 'g',
+                        googleChatWebhook: googleChatUrl,
+                    },
+                    { schedulerEmailTargetUuid: 'e', recipient: 'a@b.com' },
+                ],
+            } as unknown as SchedulerAndTargets;
+            const dashboardViewer = {
+                subject: 'Dashboard',
+                action: 'view',
+            } as const;
+            const getAs = (user: SessionUser) => {
+                schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                    webhookScheduler,
+                );
+                return service.getScheduler(user, 'schedulerUuid');
+            };
+
+            test('redacts Teams and Google Chat URLs for a viewer', async () => {
+                const result = await getAs(buildUser([dashboardViewer]));
+
+                expect(result.targets).toEqual([
+                    {
+                        schedulerMsTeamsTargetUuid: 't',
+                        webhook: REDACTED_WEBHOOK_URL,
+                    },
+                    {
+                        schedulerGoogleChatTargetUuid: 'g',
+                        googleChatWebhook: REDACTED_WEBHOOK_URL,
+                    },
+                    { schedulerEmailTargetUuid: 'e', recipient: 'a@b.com' },
+                ]);
+                expect(JSON.stringify(result)).not.toContain('secret');
+            });
+
+            test('redacts for a user who manages only their own deliveries', async () => {
+                const editor = buildUser([
+                    dashboardViewer,
+                    {
+                        subject: 'ScheduledDeliveries',
+                        action: 'manage',
+                        conditions: { projectUuid, userUuid: 'userUuid' },
+                    },
+                ]);
+
+                const result = await getAs(editor);
+
+                expect(JSON.stringify(result)).not.toContain('secret');
+            });
+
+            test('returns full URLs to the delivery creator', async () => {
+                const creator = {
+                    ...buildUser([
+                        dashboardViewer,
+                        {
+                            subject: 'ScheduledDeliveries',
+                            action: 'manage',
+                            conditions: {
+                                projectUuid,
+                                userUuid: 'creatorUuid',
+                            },
+                        },
+                    ]),
+                    userUuid: 'creatorUuid',
+                } as SessionUser;
+
+                await expect(getAs(creator)).resolves.toEqual(webhookScheduler);
+            });
+
+            test('returns full URLs to an admin', async () => {
+                const admin = buildUser([
+                    dashboardViewer,
+                    {
+                        subject: 'ScheduledDeliveries',
+                        action: 'manage',
+                        conditions: { organizationUuid },
+                    },
+                ]);
+
+                await expect(getAs(admin)).resolves.toEqual(webhookScheduler);
+            });
+        });
     });
 
     describe('getAppSchedulers', () => {
@@ -1235,7 +1329,15 @@ describe('SchedulerService', () => {
             };
             const reassignSchedulerModel = {
                 getSchedulersByUuid: vi.fn(async () => [gsheetsScheduler]),
+                getSchedulersSummaryByOwner: vi.fn(async () => ({
+                    totalCount: 1,
+                    byProject: [
+                        { projectUuid, projectName: 'Project', count: 1 },
+                    ],
+                    hasGsheetsSchedulers: false,
+                })),
                 updateOwner: vi.fn(async () => {}),
+                updateOwnerByUser: vi.fn(async () => 1),
             };
             const userModel = {
                 findSessionUserAndOrgByUuid: vi.fn(async () => newOwner),
@@ -1349,6 +1451,7 @@ describe('SchedulerService', () => {
             expect(reassignSchedulerModel.updateOwner).toHaveBeenCalledWith(
                 [gsheetsScheduler.schedulerUuid],
                 newOwner.userUuid,
+                { actorUserUuid: orgAdmin.userUuid, organizationUuid },
             );
             expect(
                 reassignEmailClient.sendGenericNotificationEmail,
@@ -1377,6 +1480,7 @@ describe('SchedulerService', () => {
             expect(reassignSchedulerModel.updateOwner).toHaveBeenCalledWith(
                 [gsheetsScheduler.schedulerUuid],
                 projectAdmin.userUuid,
+                { actorUserUuid: projectAdmin.userUuid, organizationUuid },
             );
             expect(
                 reassignEmailClient.sendGenericNotificationEmail,
@@ -1422,6 +1526,40 @@ describe('SchedulerService', () => {
                 ).rejects.toThrowError(ForbiddenError);
             },
         );
+
+        test('uses the session organization for both offboarding delivery reads and the update', async () => {
+            const newOwner = otherUser(newOwnerWithGoogleSheets);
+            const { reassignService, reassignSchedulerModel } =
+                buildReassignService(newOwner);
+
+            await reassignService.getUserSchedulersSummary(
+                orgAdmin,
+                'currentOwnerUuid',
+            );
+            await expect(
+                reassignService.reassignUserSchedulers(
+                    orgAdmin,
+                    'currentOwnerUuid',
+                    newOwner.userUuid,
+                ),
+            ).resolves.toEqual({ reassignedCount: 1 });
+
+            expect(
+                reassignSchedulerModel.getSchedulersSummaryByOwner.mock.calls,
+            ).toEqual([
+                [organizationUuid, 'currentOwnerUuid'],
+                [organizationUuid, 'currentOwnerUuid'],
+            ]);
+            expect(
+                reassignSchedulerModel.updateOwnerByUser,
+            ).toHaveBeenCalledWith(
+                organizationUuid,
+                'currentOwnerUuid',
+                newOwner.userUuid,
+                [projectUuid],
+                orgAdmin.userUuid,
+            );
+        });
 
         test('should throw ForbiddenError when actor lacks manage:GoogleSheets for a GSHEETS scheduler', async () => {
             const { reassignService, reassignSchedulerModel } =
@@ -1488,6 +1626,10 @@ describe('SchedulerService', () => {
             expect(reassignSchedulerModel.updateOwner).toHaveBeenCalledWith(
                 [gsheetsScheduler.schedulerUuid],
                 newOwnerWithGoogleSheets.userUuid,
+                {
+                    actorUserUuid: actorWithGoogleSheets.userUuid,
+                    organizationUuid,
+                },
             );
         });
     });
@@ -1598,10 +1740,17 @@ describe('SchedulerService', () => {
                 { validateGoogleSheet: false },
             );
 
-            expect(updateSchedulerModel.updateScheduler).toHaveBeenCalledWith({
-                ...gsheetsUpdate,
-                schedulerUuid: chartSchedulerInPrivateSpace.schedulerUuid,
-            });
+            expect(updateSchedulerModel.updateScheduler).toHaveBeenCalledWith(
+                {
+                    ...gsheetsUpdate,
+                    schedulerUuid: chartSchedulerInPrivateSpace.schedulerUuid,
+                },
+                {
+                    actorUserUuid: actorWithGoogleSheets.userUuid,
+                    organizationUuid,
+                    projectUuid,
+                },
+            );
         });
 
         test.each([
@@ -2430,6 +2579,11 @@ describe('SchedulerService', () => {
                     schedulerUuid: 'schedulerUuid',
                     format: SchedulerFormat.CSV,
                 }),
+                expect.objectContaining({
+                    actorUserUuid: appUpdateActor().userUuid,
+                    organizationUuid,
+                    projectUuid,
+                }),
             );
         });
 
@@ -2449,6 +2603,11 @@ describe('SchedulerService', () => {
                 expect.objectContaining({
                     schedulerUuid: 'schedulerUuid',
                     format: SchedulerFormat.IMAGE,
+                }),
+                expect.objectContaining({
+                    actorUserUuid: appUpdateActor().userUuid,
+                    organizationUuid,
+                    projectUuid,
                 }),
             );
         });
@@ -2490,6 +2649,11 @@ describe('SchedulerService', () => {
                 expect.objectContaining({
                     schedulerUuid: 'schedulerUuid',
                     format: SchedulerFormat.GSHEETS,
+                }),
+                expect.objectContaining({
+                    actorUserUuid: appUpdateActor().userUuid,
+                    organizationUuid,
+                    projectUuid,
                 }),
             );
         });

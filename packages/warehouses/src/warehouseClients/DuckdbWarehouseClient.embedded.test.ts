@@ -214,9 +214,7 @@ describe(
 
             await expect(
                 client.runQuery("SELECT * FROM read_/**/csv('/tmp/data.csv')"),
-            ).rejects.toThrow(
-                "SQL validation error: function 'read_csv' is not allowed",
-            );
+            ).rejects.toThrow(/Table with name read_ does not exist/);
         });
     },
 );

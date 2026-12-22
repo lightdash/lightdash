@@ -1,7 +1,7 @@
 import { Ability, subject } from '@casl/ability';
 import { MemberAbility, PossibleAbilities } from '@lightdash/common';
 import Logger from '../../logging/logger';
-import { getAccessLimit, limitAbility } from './accessLimit';
+import { getAccessLimit, limitAbility, limitAllows } from './accessLimit';
 
 vi.mock('../../logging/logger', () => ({ default: { warn: vi.fn() } }));
 
@@ -24,6 +24,10 @@ const create = (
     });
 
 beforeEach(() => vi.clearAllMocks());
+
+it('denies unclassified operations for capture sessions', () => {
+    expect(limitAllows({ credential: 'capture' }, null)).toBe(false);
+});
 
 describe.each(['log', 'enforce'] as const)(
     'OAuth ability in %s mode',

@@ -30,7 +30,6 @@ import { Knex } from 'knex';
 import passport from 'passport';
 import refresh from 'passport-oauth2-refresh';
 import path from 'path';
-import qs from 'qs';
 import reDoc from 'redoc-express';
 import { URL } from 'url';
 import {
@@ -44,6 +43,8 @@ import { EventStreamSink } from './analytics/eventStream/EventStreamSink';
 import { eventStreamRegistry } from './analytics/eventStream/registry';
 import { LightdashAnalytics } from './analytics/LightdashAnalytics';
 import { KnexSessionStore } from './auth/KnexSessionStore';
+import { getObservedSessionVersion } from './auth/observedSessionVersion';
+import { createCaptureSessionMiddleware } from './auth/operationAccess/captureSession';
 import { getFrontendBuildHash } from './buildHash';
 import {
     ClientProviderMap,
@@ -82,7 +83,12 @@ import { errorHandler, scimErrorHandler } from './errors';
 import { buildExpressSessionOptions } from './expressSessionOptions';
 import { RegisterRoutes } from './generated/routes';
 import apiSpec from './generated/swagger.json';
+import {
+    createProjectOrganizationLookup,
+    registerAuditProjectOrganizationLookup,
+} from './logging/auditResourceOwner';
 import Logger from './logging/logger';
+import { redactFileAccessPath } from './logging/redactFileAccessPath';
 import {
     expressWinstonMiddleware,
     expressWinstonPreResponseMiddleware,
@@ -90,6 +96,9 @@ import {
 } from './logging/winston';
 import { sessionAccountMiddleware } from './middlewares/accountMiddleware';
 import { captureSessionExpiryMiddleware } from './middlewares/captureSessionExpiry';
+import { createCreditGreylistMiddleware } from './middlewares/creditGreylist/creditGreylist';
+import { createCrossSiteWriteGuard } from './middlewares/crossSiteWriteGuard/crossSiteWriteGuard';
+import { setDefaultCacheControl } from './middlewares/defaultCacheControl/defaultCacheControl';
 import { createDemoModeWriteGuard } from './middlewares/demoModeWriteGuard/demoModeWriteGuard';
 import { jwtAuthMiddleware } from './middlewares/jwtAuthMiddleware';
 import {
@@ -97,13 +106,18 @@ import {
     setDefaultPermissionsPolicy,
 } from './middlewares/permissionsPolicy/permissionsPolicy';
 import { keepRawThreadFileBodyPrivate } from './middlewares/rawThreadFileBody';
+import { createBaseExpressApp } from './middlewares/requestTargetGuard/createBaseExpressApp';
 import { createRestrictUnverifiedSessionMiddleware } from './middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
+import { DeprecatedRouteUsageFlusher } from './models/DeprecatedRouteUsageModel/DeprecatedRouteUsageFlusher';
 import { flush as flushFeatureFlagChecks } from './models/FeatureFlagModel/flagCheckAggregator';
 import { ModelProviderMap, ModelRepository } from './models/ModelRepository';
 import PrometheusMetrics from './prometheus/PrometheusMetrics';
 import { apiV1Router } from './routers/apiV1Router';
 import { createAppPreviewRouter } from './routers/appPreviewRouter';
-import { registerFrontendAssets } from './routers/frontendAssets';
+import {
+    blockFrontendSourceMaps,
+    registerFrontendAssets,
+} from './routers/frontendAssets';
 import { createMobileAppRedirectHandler } from './routers/mobileApp';
 import {
     createAndroidAssetLinksHandler,
@@ -199,7 +213,10 @@ const schedulerWorkerFactory = (context: {
         mobileAppLinkModel: context.models.getMobileAppLinkModel(),
         warehouseConnectCodeModel:
             context.models.getWarehouseConnectCodeModel(),
+        deprecatedRouteUsageModel:
+            context.models.getDeprecatedRouteUsageModel(),
         mobileSignInCodeModel: context.models.getMobileSignInCodeModel(),
+        authRateLimitModel: context.models.getAuthRateLimitModel(),
         agentConnectionApprovalRequestModel:
             context.models.getAgentConnectionApprovalRequestModel(),
         aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),
@@ -289,6 +306,8 @@ export default class App {
 
     private featureFlagCheckFlushInterval: NodeJS.Timeout | undefined;
 
+    private readonly deprecatedRouteUsageFlusher: DeprecatedRouteUsageFlusher;
+
     constructor(args: AppArguments) {
         this.lightdashConfig = args.lightdashConfig;
         this.port = args.port;
@@ -343,6 +362,13 @@ export default class App {
             utils: this.utils,
         });
         registerAiUsageLedger(createAiUsageLedgerSink(this.models));
+        registerAuditProjectOrganizationLookup(
+            createProjectOrganizationLookup(this.database),
+        );
+        this.deprecatedRouteUsageFlusher = new DeprecatedRouteUsageFlusher({
+            deprecatedRouteUsageModel:
+                this.models.getDeprecatedRouteUsageModel(),
+        });
         this.readinessService = new ReadinessService({
             migrationModel: this.models.getMigrationModel(),
             migrationRunLedger: new MigrationLeaseManager({
@@ -391,6 +417,7 @@ export default class App {
             }
         }, FEATURE_FLAG_CHECK_FLUSH_INTERVAL_MS);
         this.featureFlagCheckFlushInterval.unref();
+        this.deprecatedRouteUsageFlusher.start();
 
         this.prometheusMetrics.start();
         if (this.lightdashConfig.updateCheck.enabled) {
@@ -414,16 +441,7 @@ export default class App {
             return this.toString();
         };
 
-        const expressApp = express();
-
-        // Increase query string array limit from default (20) to 1000
-        // to support endpoints that accept large arrays (e.g. chart IDs for
-        // dashboards with many tiles). Without this, qs silently converts
-        // overflowing arrays into indexed-key objects, breaking TSOA
-        // validation for `string[]` query params.
-        expressApp.set('query parser', (str: string) =>
-            qs.parse(str, { arrayLimit: 1000 }),
-        );
+        const expressApp = createBaseExpressApp();
 
         expressApp.use('/api/v1', createProbeRouter(this.readinessService));
 
@@ -495,6 +513,9 @@ export default class App {
             if (traceId) res.setHeader('x-trace-id', traceId);
             next();
         });
+
+        // First, so it also covers routes mounted before the session.
+        expressApp.use(setDefaultCacheControl);
 
         // Short-circuit CORS preflights for data-app iframe asset fetches.
         //
@@ -644,10 +665,6 @@ export default class App {
             'wss://*.pusher.com', // used by pylon
             'https://*.headwayapp.co',
             'https://headway-widget.net',
-            'https://*.intercom.com',
-            'https://*.intercom.io',
-            'wss://*.intercom.io',
-            'https://*.intercomcdn.com',
             'https://*.rudderlabs.com',
             'https://www.googleapis.com',
             'https://apis.google.com',
@@ -658,12 +675,20 @@ export default class App {
                 .allowedDomains,
         ];
 
+        const recaptchaSources = this.lightdashConfig.auth.recaptcha?.enabled
+            ? [
+                  'https://www.google.com/recaptcha/',
+                  'https://www.gstatic.com/recaptcha/',
+              ]
+            : [];
+
         const helmetConfig = {
             contentSecurityPolicy: {
                 directives: {
                     'default-src': [
                         "'self'",
                         ...contentSecurityPolicyAllowedDomains,
+                        ...recaptchaSources,
                     ],
                     'img-src': ["'self'", 'data:', 'blob:', 'https://*'],
                     'frame-src': ["'self'", 'https://*'],
@@ -683,11 +708,13 @@ export default class App {
                         "'self'",
                         "'unsafe-eval'",
                         ...contentSecurityPolicyAllowedDomains,
+                        ...recaptchaSources,
                     ],
                     'script-src-elem': [
                         "'self'",
                         "'unsafe-inline'",
                         ...contentSecurityPolicyAllowedDomains,
+                        ...recaptchaSources,
                     ],
                     'form-action': [
                         "'self'",
@@ -851,9 +878,35 @@ export default class App {
         expressApp.use(flash());
         expressApp.use(passport.initialize());
         expressApp.use(passport.session());
+        // After the session is loaded: the guard only acts on signed-in requests.
+        expressApp.use(
+            createCrossSiteWriteGuard({
+                siteUrl: this.lightdashConfig.siteUrl,
+                internalLightdashHost:
+                    this.lightdashConfig.headlessBrowser.internalLightdashHost,
+            }),
+        );
 
         expressApp.use(expressWinstonPreResponseMiddleware); // log request before response is sent
         expressApp.use(expressWinstonMiddleware); // log request + response
+        const creditGreylistMode =
+            this.lightdashConfig.security.creditGreylist.mode;
+        if (creditGreylistMode !== 'off') {
+            expressApp.use(
+                createCreditGreylistMiddleware({
+                    mode: creditGreylistMode,
+                    database: this.database,
+                    trustProxy: this.lightdashConfig.trustProxy,
+                    trustProxyHops: this.lightdashConfig.trustProxyHops,
+                    appOrigins: {
+                        siteUrl: this.lightdashConfig.siteUrl,
+                        internalLightdashHost:
+                            this.lightdashConfig.headlessBrowser
+                                .internalLightdashHost,
+                    },
+                }),
+            );
+        }
 
         // After the session, so the page knows whose organisation it serves.
         const serveSpaIndex = createSpaIndexHandler({
@@ -924,6 +977,12 @@ export default class App {
             }
             next();
         });
+
+        expressApp.use(
+            createCaptureSessionMiddleware({
+                featureFlagModel: this.models.getFeatureFlagModel(),
+            }),
+        );
 
         // api router
         expressApp.use('/api/v1', apiV1Router);
@@ -1005,12 +1064,13 @@ export default class App {
 
         // frontend static files - no cache
         expressApp.use(
+            blockFrontendSourceMaps,
             express.static(path.join(__dirname, '../../frontend/build'), {
-                setHeaders: () => ({
+                setHeaders: (res) => {
                     // private - browsers can cache but not CDNs
                     // no-cache - caches must revalidate with the origin server before using a cached copy
-                    'Cache-Control': 'no-cache, private',
-                }),
+                    res.setHeader('Cache-Control', 'no-cache, private');
+                },
             }),
         );
 
@@ -1070,7 +1130,7 @@ export default class App {
                 }
                 if (!isExpectedError(errorResponse)) {
                     Logger.error(
-                        `Handled error of type ${errorResponse.name} on [${req.method}] ${req.path}`,
+                        `Handled error of type ${errorResponse.name} on [${req.method}] ${redactFileAccessPath(req.path)}`,
                         errorResponse,
                     );
 
@@ -1087,7 +1147,7 @@ export default class App {
                         properties: {
                             name: errorResponse.name,
                             statusCode: errorResponse.statusCode,
-                            route: req.path,
+                            route: redactFileAccessPath(req.path),
                             method: req.method,
                         },
                     });
@@ -1173,12 +1233,23 @@ export default class App {
 
         passport.serializeUser((user, done) => {
             // On login (user changes), user.userUuid is written to the session store in the `sess.passport.data` field
-            done(null, {
-                id: user.userUuid,
-                organization: user.organizationUuid,
-                // Start of the session, for the per-org maximum session length
-                loginAt: Date.now(),
-            });
+            // A password sign-in keeps the version its password was checked at
+            const observedVersion = getObservedSessionVersion(user);
+            (observedVersion === undefined
+                ? userService.getSessionVersion(user.userUuid)
+                : Promise.resolve(observedVersion)
+            )
+                .then((sessionVersion) =>
+                    done(null, {
+                        id: user.userUuid,
+                        organization: user.organizationUuid,
+                        // Start of the session, for the per-org maximum session length
+                        loginAt: Date.now(),
+                        // Lets every session of the user be ended at once
+                        sessionVersion,
+                    }),
+                )
+                .catch(done);
 
             // Fire-and-forget: run once-per-login setup tasks
             void userService.onLogin(user).catch((err) => {
@@ -1194,6 +1265,7 @@ export default class App {
                     id: string;
                     organization: string;
                     loginAt?: number;
+                    sessionVersion?: number;
                 },
                 done: (err: unknown, user?: Express.User | false) => void,
             ) => {
@@ -1251,6 +1323,7 @@ export default class App {
             this.featureFlagCheckFlushInterval = undefined;
         }
         stopDockerHubVersionPolling();
+        await this.deprecatedRouteUsageFlusher.stop();
         try {
             this.analytics.trackFeatureFlagChecks(
                 flushFeatureFlagChecks(),

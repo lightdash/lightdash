@@ -70,6 +70,10 @@ const buildService = ({
         },
         projectModel: {
             getSummary: vi.fn().mockResolvedValue({ name: 'Jaffle Shop' }),
+            getSummaries: vi.fn().mockResolvedValue([]),
+        },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
         },
         featureFlagService: {
             get: vi.fn().mockResolvedValue({ enabled: true }),

@@ -3,6 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "env": ["GENERATE_SENTRY_SOURCEMAPS"],
       "outputs": ["build/**"]
     }
   }

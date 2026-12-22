@@ -187,7 +187,6 @@ export class GitlabProvider implements GitProvider {
             auth.refreshToken,
             clientId,
             clientSecret,
-            auth.gitlabInstanceUrl,
         );
         if (refreshed.token !== auth.token) {
             await this.gitlabAppInstallationsModel.updateAuth(

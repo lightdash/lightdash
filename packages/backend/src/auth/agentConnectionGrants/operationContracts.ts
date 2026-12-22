@@ -256,6 +256,7 @@ export const getGrantOperationContract = (
 export const GRANT_MCP_TOOL_CONTRACTS: Readonly<Record<string, never>> = {};
 export const sourceRequiresRawSql = (sourceType: QuerySourceType): boolean =>
     sourceType === QuerySourceType.SQL ||
+    sourceType === QuerySourceType.API ||
     sourceType === QuerySourceType.DUCKDB ||
     sourceType === QuerySourceType.EXTERNAL ||
     sourceType === QuerySourceType.PYTHON;

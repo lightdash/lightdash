@@ -2,7 +2,9 @@ import {
     AnyType,
     LightdashPage,
     MissingConfigError,
+    PersistentDownloadFileAccessMode,
     SessionUser,
+    type UUID,
 } from '@lightdash/common';
 import { KnownBlock } from '@slack/web-api';
 import { IncomingHttpHeaders } from 'http';
@@ -18,10 +20,11 @@ import { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
 import { SavedChartModel } from '../../../models/SavedChartModel';
 import { SpaceModel } from '../../../models/SpaceModel';
 import { BaseService } from '../../../services/BaseService';
+import { type PersistentDownloadFileService } from '../../../services/PersistentDownloadFileService/PersistentDownloadFileService';
 import { ProjectService } from '../../../services/ProjectService/ProjectService';
 import { UnfurlService } from '../../../services/UnfurlService/UnfurlService';
 
-const SUPPORT_FILE_EXPIRATION_TIME = 604800; // 7 days in seconds
+const SUPPORT_FILE_EXPIRATION_SECONDS = 7 * 24 * 60 * 60;
 
 type SupportServiceArguments = {
     dashboardModel: DashboardModel;
@@ -29,6 +32,7 @@ type SupportServiceArguments = {
     spaceModel: SpaceModel;
     projectModel: ProjectModel;
     fileStorageClient: FileStorageClient;
+    persistentDownloadFileService: PersistentDownloadFileService;
     organizationModel: OrganizationModel;
     unfurlService: UnfurlService;
     projectService: ProjectService;
@@ -47,6 +51,8 @@ export class SupportService extends BaseService {
 
     fileStorageClient: FileStorageClient;
 
+    persistentDownloadFileService: PersistentDownloadFileService;
+
     organizationModel: OrganizationModel;
 
     savedChartModel: SavedChartModel;
@@ -62,6 +68,7 @@ export class SupportService extends BaseService {
         savedChartModel,
         spaceModel,
         fileStorageClient,
+        persistentDownloadFileService,
         organizationModel,
         unfurlService,
         projectService,
@@ -74,6 +81,7 @@ export class SupportService extends BaseService {
         this.savedChartModel = savedChartModel;
         this.spaceModel = spaceModel;
         this.fileStorageClient = fileStorageClient;
+        this.persistentDownloadFileService = persistentDownloadFileService;
         this.organizationModel = organizationModel;
         this.unfurlService = unfurlService;
         this.projectService = projectService;
@@ -82,41 +90,69 @@ export class SupportService extends BaseService {
         this.lightdashConfig = lightdashConfig;
     }
 
-    private async uploadTextToS3(
-        text: string[] | undefined,
+    private async createFileLink(
+        user: SessionUser,
+        projectUuid: UUID | null,
+        s3Key: string,
+        fileType: 'image' | 'txt',
+    ): Promise<string> {
+        return this.persistentDownloadFileService.createPersistentUrl({
+            s3Key,
+            fileType,
+            organizationUuid: user.organizationUuid!,
+            projectUuid,
+            createdByUserUuid: user.userUuid,
+            accessMode: PersistentDownloadFileAccessMode.SIGNED,
+            expirationSeconds: SUPPORT_FILE_EXPIRATION_SECONDS,
+        });
+    }
+
+    private async uploadText(
+        user: SessionUser,
+        projectUuid: UUID | null,
+        text: string,
         name: string,
     ): Promise<string> {
+        const id = `support-${name}-${nanoid()}`;
+        await this.fileStorageClient.uploadTxt(Buffer.from(text, 'utf-8'), id);
+        return this.createFileLink(user, projectUuid, `${id}.txt`, 'txt');
+    }
+
+    private async uploadLogs(
+        user: SessionUser,
+        projectUuid: UUID | null,
+        lines: AnyType[],
+        name: string,
+    ): Promise<string | undefined> {
+        if (lines.length === 0) return undefined;
         try {
-            if (text && text.length > 0) {
-                const networkBuffer = Buffer.from(text.join('\n'), 'utf-8');
-                return await this.fileStorageClient.uploadTxt(
-                    networkBuffer,
-                    `support-${name}-${nanoid()}`,
-                    SUPPORT_FILE_EXPIRATION_TIME,
-                );
-            }
+            return await this.uploadText(
+                user,
+                projectUuid,
+                lines.join('\n'),
+                name,
+            );
         } catch (error) {
-            console.error('Error uploading text to S3', error);
+            this.logger.error('Error uploading support logs', {
+                userUuid: user.userUuid,
+                organizationUuid: user.organizationUuid,
+                error,
+            });
+            return undefined;
         }
-        return `https://app.lightdash.cloud`; // We return a placeholder URL for slack to work
     }
 
     private async parseChart(
         user: SessionUser,
         projectUuid: string,
         chartUuid: string,
-    ): Promise<KnownBlock> {
+    ): Promise<KnownBlock[]> {
         const savedChart = await this.savedChartModel.get(chartUuid);
-
-        const chartkBuffer = Buffer.from(
+        const chartConfigUrl = await this.uploadText(
+            user,
+            projectUuid,
             JSON.stringify(savedChart.chartConfig, null, 2),
-            'utf-8',
-        );
-
-        const chartconfigS3Url = await this.fileStorageClient.uploadTxt(
-            chartkBuffer,
-            `support-chartconfig-${nanoid()}`,
-            SUPPORT_FILE_EXPIRATION_TIME,
+            'chartconfig',
         );
 
         const query = await this.projectService.compileQuery({
@@ -125,22 +161,21 @@ export class SupportService extends BaseService {
             projectUuid,
             exploreName: savedChart.tableName,
         });
-        const queryBuffer = Buffer.from(query.query, 'utf-8');
-        const sqlS3Url = await this.fileStorageClient.uploadTxt(
-            queryBuffer,
-            `support-sql-${nanoid()}`,
-            SUPPORT_FILE_EXPIRATION_TIME,
+        const sqlUrl = await this.uploadText(
+            user,
+            projectUuid,
+            query.query,
+            'sql',
         );
-        return {
-            type: 'section',
-            text: {
-                type: 'mrkdwn',
-                text: `*Chart uuid:* ${chartUuid}
-*Chart name:* ${savedChart.name}
-*Chart config:* <${chartconfigS3Url}|View chart config>
-*SQL:* <${sqlS3Url}|View SQL>`.substring(0, 3000),
+        return SupportService.convertPropertiesToBlocks([
+            { key: 'Chart uuid', value: chartUuid },
+            { key: 'Chart name', value: savedChart.name },
+            {
+                key: 'Chart config',
+                value: `<${chartConfigUrl}|View chart config>`,
             },
-        };
+            { key: 'SQL', value: `<${sqlUrl}|View SQL>` },
+        ]);
     }
 
     private static convertPropertiesToBlocks(
@@ -178,23 +213,6 @@ export class SupportService extends BaseService {
             );
         }
 
-        let imageUrl: string | undefined;
-        if (body.image) {
-            const base64Data = body.image.replace(
-                /^data:image\/\w+;base64,/,
-                '',
-            );
-            const buffer = Buffer.from(base64Data, 'base64');
-            imageUrl = await this.fileStorageClient.uploadImage(
-                buffer,
-                `support-screenshot-${nanoid()}`,
-                SUPPORT_FILE_EXPIRATION_TIME,
-            );
-        }
-
-        const logsS3Url = await this.uploadTextToS3(body.logs, 'logs');
-        const networkS3Url = await this.uploadTextToS3(body.network, 'network');
-
         const organization = await this.organizationModel.get(
             user.organizationUuid!,
         );
@@ -213,6 +231,39 @@ export class SupportService extends BaseService {
         const project = projectUuid
             ? await this.projectModel.get(projectUuid)
             : undefined;
+        const fileProjectUuid = project?.projectUuid ?? null;
+
+        let imageUrl: string | undefined;
+        if (body.image) {
+            const base64Data = body.image.replace(
+                /^data:image\/\w+;base64,/,
+                '',
+            );
+            const imageId = `support-screenshot-${nanoid()}`;
+            await this.fileStorageClient.uploadImage(
+                Buffer.from(base64Data, 'base64'),
+                imageId,
+            );
+            imageUrl = await this.createFileLink(
+                user,
+                fileProjectUuid,
+                `${imageId}.png`,
+                'image',
+            );
+        }
+
+        const logsUrl = await this.uploadLogs(
+            user,
+            fileProjectUuid,
+            body.logs,
+            'logs',
+        );
+        const networkUrl = await this.uploadLogs(
+            user,
+            fileProjectUuid,
+            body.network,
+            'network',
+        );
 
         const url = headers.referer;
         const parsedUrl = url
@@ -264,8 +315,11 @@ export class SupportService extends BaseService {
             { key: 'Project name', value: project?.name },
             { key: 'Host name', value: process.env.HOSTNAME }, // K8s pod name
             { key: 'Google logs', value: `<${googleLogsUrl}|View logs>` },
-            { key: 'JS logs', value: `<${logsS3Url}|View logs>` },
-            { key: 'Network logs', value: `<${networkS3Url}|View logs>` },
+            { key: 'JS logs', value: logsUrl && `<${logsUrl}|View logs>` },
+            {
+                key: 'Network logs',
+                value: networkUrl && `<${networkUrl}|View logs>`,
+            },
             { key: 'URL', value: `<${headers.referer}|${headers.origin}>` },
             {
                 key: 'Can impersonate',
@@ -303,12 +357,13 @@ export class SupportService extends BaseService {
                     break;
                 case LightdashPage.CHART:
                     if (parsedUrl.chartUuid && projectUuid) {
-                        const chartBlock = await this.parseChart(
-                            user,
-                            projectUuid,
-                            parsedUrl.chartUuid,
+                        blocks.blocks.push(
+                            ...(await this.parseChart(
+                                user,
+                                projectUuid,
+                                parsedUrl.chartUuid,
+                            )),
                         );
-                        blocks.blocks.push(chartBlock);
                     }
 
                     break;

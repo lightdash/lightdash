@@ -830,7 +830,7 @@ describe('compile credential resolution', () => {
                 (primary) =>
                     probe.compileMultiConnectionProject({
                         projectUuid: f.project.projectUuid,
-                        organizationUuid: actor.organizationUuid,
+                        organizationUuid: f.project.organizationUuid,
                         userUuid: user.userUuid,
                         primary,
                         manifestFetchAdapters: adapters,
@@ -857,8 +857,9 @@ describe('compile credential resolution', () => {
                 ],
             ]);
             expect(installationLookup).toHaveBeenCalledTimes(3);
+            // The installation belongs to the project's org, not the caller's.
             for (const [, organizationUuid] of installationLookup.mock.calls) {
-                expect(organizationUuid).toBe(actor.organizationUuid);
+                expect(organizationUuid).toBe(f.project.organizationUuid);
             }
             expect(compiled.warnings).toEqual([]);
             expect(compiled.carry).toEqual({
@@ -1059,7 +1060,8 @@ describe('factory dbt target handoff to the real local adapter', () => {
                         `${local.profilesDir}/profiles.yml`,
                         'utf8',
                     ),
-                    environment: (local.dbtClient as DbtCliClient).environment,
+                    environment: (local.dbtClient as DbtCliClient)
+                        .profileEnvironment,
                 };
             };
             if (compilePath === 'compile') {

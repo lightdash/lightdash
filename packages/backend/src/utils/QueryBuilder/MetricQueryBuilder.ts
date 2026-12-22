@@ -48,6 +48,7 @@ import {
     isNonAggregateMetric,
     isPeriodOverPeriodAdditionalMetric,
     isPostCalculationMetric,
+    isSqlTableCalculation,
     isTimezoneRoundTripNoOp,
     ItemsMap,
     LevelOfDetailType,
@@ -545,6 +546,8 @@ export class MetricQueryBuilder {
 
     private readonly unmarkedSqlBuilder: WarehouseSqlBuilder;
 
+    private tableCalcFunctionCompiler: TableCalculationFunctionCompiler;
+
     constructor(private args: BuildQueryProps) {
         this.unmarkedSqlBuilder = args.warehouseSqlBuilder;
 
@@ -596,6 +599,9 @@ export class MetricQueryBuilder {
                 this.args.warehouseSqlBuilder,
             ),
         };
+        this.tableCalcFunctionCompiler = new TableCalculationFunctionCompiler(
+            this.args.warehouseSqlBuilder,
+        );
 
         const { explore, compiledMetricQuery } = this.args;
         this.exploreDimensions = getDimensionMapFromTables(explore.tables);
@@ -2079,6 +2085,32 @@ export class MetricQueryBuilder {
         );
     }
 
+    private resolveTableCalculationSql(
+        tableCalculation: CompiledTableCalculation,
+        orderByClause: string | undefined,
+    ): string | null {
+        if (!isSqlTableCalculation(tableCalculation)) {
+            return tableCalculation.compiledSql;
+        }
+
+        const preprocessedSql = this.replaceTotalReferences(
+            tableCalculation.compiledSql,
+        );
+        const functions = parseTableCalculationFunctions(preprocessedSql);
+
+        if (hasPivotFunctions(functions)) {
+            return null;
+        }
+        if (hasRowFunctions(functions)) {
+            return this.tableCalcFunctionCompiler.compileFunctions(
+                preprocessedSql,
+                functions,
+                orderByClause,
+            );
+        }
+        return preprocessedSql;
+    }
+
     private createSimpleTableCalculationSelects(
         simpleTableCalcs: CompiledTableCalculation[],
     ): string[] {
@@ -2087,32 +2119,12 @@ export class MetricQueryBuilder {
         const orderByClause = this.buildWindowOrderByClause();
 
         return simpleTableCalcs.map((tableCalculation) => {
-            const alias = tableCalculation.name;
-
-            // Replace total()/row_total() refs with column aliases before function parsing
-            const preprocessedSql = this.replaceTotalReferences(
-                tableCalculation.compiledSql,
+            const tableCalcSql = this.resolveTableCalculationSql(
+                tableCalculation,
+                orderByClause,
             );
 
-            const functions = parseTableCalculationFunctions(preprocessedSql);
-
-            let tablCalcSql: string | null;
-            if (hasPivotFunctions(functions)) {
-                tablCalcSql = null;
-            } else if (hasRowFunctions(functions)) {
-                const compiler = new TableCalculationFunctionCompiler(
-                    warehouseSqlBuilder,
-                );
-                tablCalcSql = compiler.compileFunctions(
-                    preprocessedSql,
-                    functions,
-                    orderByClause,
-                );
-            } else {
-                tablCalcSql = preprocessedSql;
-            }
-
-            return `  ${tablCalcSql} AS ${fieldQuoteChar}${alias}${fieldQuoteChar}`;
+            return `  ${tableCalcSql} AS ${fieldQuoteChar}${tableCalculation.name}${fieldQuoteChar}`;
         });
     }
 
@@ -5393,24 +5405,10 @@ export class MetricQueryBuilder {
             const cteName = MetricQueryBuilder.getTableCalculationCteName(
                 tc.name,
             );
-
-            // Replace total()/row_total() refs with column aliases before function parsing
-            let compiledSql: string | null = this.replaceTotalReferences(
-                tc.compiledSql,
+            const compiledSql = this.resolveTableCalculationSql(
+                tc,
+                orderByClause,
             );
-            const functions = parseTableCalculationFunctions(compiledSql);
-            if (hasPivotFunctions(functions)) {
-                compiledSql = null;
-            } else if (hasRowFunctions(functions)) {
-                const compiler = new TableCalculationFunctionCompiler(
-                    warehouseSqlBuilder,
-                );
-                compiledSql = compiler.compileFunctions(
-                    compiledSql,
-                    functions,
-                    orderByClause,
-                );
-            }
 
             const parts = [
                 'SELECT',
@@ -5514,11 +5512,13 @@ export class MetricQueryBuilder {
         const hasPivot =
             !!this.args.pivotConfiguration ||
             (this.args.pivotDimensions && this.args.pivotDimensions.length > 0);
-        result = result.replace(
-            rowTotalRegex,
-            hasPivot ? `${q}$1__row_total${q}` : `${q}$1${q}`,
+        result = result.replace(rowTotalRegex, (_, fieldId: string) =>
+            hasPivot ? `${q}${fieldId}__row_total${q}` : `${q}${fieldId}${q}`,
         );
-        result = result.replace(totalRegex, `${q}$1__total${q}`);
+        result = result.replace(
+            totalRegex,
+            (_, fieldId: string) => `${q}${fieldId}__total${q}`,
+        );
         return result;
     }
 
@@ -6117,6 +6117,9 @@ export class MetricQueryBuilder {
         fields: ItemsMap;
         warnings: QueryWarning[];
     } {
+        this.tableCalcFunctionCompiler = new TableCalculationFunctionCompiler(
+            this.args.warehouseSqlBuilder,
+        );
         const { explore, compiledMetricQuery } = this.args;
         const fields = getFieldsFromMetricQuery(compiledMetricQuery, explore);
         const usedFieldCompilationErrors = this.getUsedFieldCompilationErrors();
@@ -6629,7 +6632,9 @@ export class MetricQueryBuilder {
             interdependentTableCalcs.length > 0 && !!metricsSQL.filtersSQL;
 
         const { totalFields, rowTotalFields } = extractTotalReferences(
-            this.args.compiledMetricQuery.compiledTableCalculations,
+            this.args.compiledMetricQuery.compiledTableCalculations.filter(
+                isSqlTableCalculation,
+            ),
         );
         const hasPivot =
             !!this.args.pivotConfiguration ||

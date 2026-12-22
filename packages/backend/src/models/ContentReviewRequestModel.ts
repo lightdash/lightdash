@@ -146,10 +146,7 @@ type SimilarSource = {
     versionKeyColumn: 'saved_query_id' | null;
 };
 
-const SIMILAR_SOURCES: Record<
-    'chart' | 'sqlChart' | 'dashboard',
-    SimilarSource
-> = {
+const SIMILAR_SOURCES: Record<'chart', SimilarSource> = {
     chart: {
         contentType: ContentReviewContentType.CHART,
         table: SavedChartsTableName,
@@ -157,22 +154,6 @@ const SIMILAR_SOURCES: Record<
         spaceColumn: 'space_id',
         ownerColumn: 'dashboard_uuid',
         versionKeyColumn: 'saved_query_id',
-    },
-    sqlChart: {
-        contentType: ContentReviewContentType.SQL_CHART,
-        table: SavedSqlTableName,
-        uuidColumn: 'saved_sql_uuid',
-        spaceColumn: 'space_uuid',
-        ownerColumn: 'dashboard_uuid',
-        versionKeyColumn: null,
-    },
-    dashboard: {
-        contentType: ContentReviewContentType.DASHBOARD,
-        table: DashboardsTableName,
-        uuidColumn: 'dashboard_uuid',
-        spaceColumn: 'space_id',
-        ownerColumn: null,
-        versionKeyColumn: null,
     },
 };
 
@@ -198,9 +179,6 @@ const cancelAfterTimeout = <TRecord extends {}, TResult>(
     query: Knex.QueryBuilder<TRecord, TResult>,
 ): Knex.QueryBuilder<TRecord, TResult> =>
     query.timeout(SIMILARITY_QUERY_TIMEOUT_MS, { cancel: true });
-
-const escapeLikeWildcards = (value: string): string =>
-    value.replace(/[%_\\]/g, '\\$&');
 
 export type ListContentReviewRequestsFilters = {
     projectUuid: string;
@@ -764,56 +742,5 @@ export class ContentReviewRequestModel {
             spaceName,
             contentType: ContentReviewContentType.CHART,
         }));
-    }
-
-    /** @deprecated Retained only for GET /similar until its sunset. */
-    async findSimilarByName({
-        contentType,
-        name,
-        limit,
-        ...scope
-    }: SimilarContentScope & {
-        contentType: ContentReviewContentType;
-        name: string;
-        limit: number;
-    }): Promise<ContentReviewSimilarCandidate[]> {
-        if (
-            name.trim().length === 0 ||
-            scope.accessibleSpaceUuids.length === 0 ||
-            contentType === ContentReviewContentType.DOCUMENT
-        )
-            return [];
-        const sources =
-            contentType === ContentReviewContentType.DASHBOARD
-                ? [SIMILAR_SOURCES.dashboard]
-                : [SIMILAR_SOURCES.chart, SIMILAR_SOURCES.sqlChart];
-        const results = await Promise.all(
-            sources.map(async (source) => {
-                const rows = await cancelAfterTimeout(
-                    this.getSimilarityContentQuery(source, scope)
-                        .whereILike(
-                            'content.name',
-                            escapeLikeWildcards(name.trim()),
-                        )
-                        .orderBy('content.name')
-                        .orderBy(`content.${source.uuidColumn}`)
-                        .limit(limit),
-                );
-                return rows.map((row) => ({
-                    ...row,
-                    contentType: source.contentType,
-                    score: 100,
-                    matchReason: 'same_name' as const,
-                }));
-            }),
-        );
-        return results
-            .flat()
-            .sort(
-                (a, b) =>
-                    a.name.localeCompare(b.name) ||
-                    a.uuid.localeCompare(b.uuid),
-            )
-            .slice(0, limit);
     }
 }

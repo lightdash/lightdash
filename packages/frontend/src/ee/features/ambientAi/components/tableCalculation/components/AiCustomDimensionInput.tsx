@@ -1,34 +1,33 @@
-import type { GeneratedCustomDimension } from '@lightdash/common';
+import type {
+    Explore,
+    GeneratedCustomDimension,
+    MetricQuery,
+} from '@lightdash/common';
 import { ActionIcon, Text } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { IconArrowUp } from '@tabler/icons-react';
 import { type Editor } from '@tiptap/react';
 import { useCallback, useRef, useState, type FC } from 'react';
 import MantineIcon from '../../../../../../components/common/MantineIcon';
-import {
-    selectMetricQuery,
-    selectTableName,
-    useExplorerSelector,
-} from '../../../../../../features/explorer/store';
-import { useExplore } from '../../../../../../hooks/useExplore';
 import { useGenerateCustomDimension } from '../../../../../../hooks/useGenerateCustomDimension';
 import { useProjectUuid } from '../../../../../../hooks/useProjectUuid';
 import { AiPromptEditor } from './AiPromptInput';
 import styles from './AiTableCalculationInput.module.css';
 
 type Props = {
+    explore: Explore | undefined;
+    metricQuery: MetricQuery;
     currentSql?: string;
     onApply: (result: GeneratedCustomDimension) => void;
 };
 
 export const AiCustomDimensionInputBody: FC<Props> = ({
+    explore,
+    metricQuery,
     currentSql,
     onApply,
 }) => {
     const projectUuid = useProjectUuid();
-    const tableName = useExplorerSelector(selectTableName);
-    const metricQuery = useExplorerSelector(selectMetricQuery);
-    const { data: explore } = useExplore(tableName);
     const [shouldClearEditor, setShouldClearEditor] = useState(false);
     const editorRef = useRef<Editor | null>(null);
 

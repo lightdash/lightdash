@@ -1,10 +1,26 @@
-import { metrics } from '@opentelemetry/api';
+import {
+    context,
+    INVALID_SPAN_CONTEXT,
+    metrics,
+    ProxyTracerProvider,
+    trace,
+    ValueType,
+    type Attributes,
+    type Meter,
+} from '@opentelemetry/api';
+import { RPCType, setRPCMetadata, type RPCMetadata } from '@opentelemetry/core';
 import {
     PrometheusExporter,
     PrometheusSerializer,
 } from '@opentelemetry/exporter-prometheus';
-import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
+import {
+    ExpressInstrumentation,
+    ExpressLayerType,
+} from '@opentelemetry/instrumentation-express';
 import { AggregationType, MeterProvider } from '@opentelemetry/sdk-metrics';
+import diagnosticsChannel from 'node:diagnostics_channel';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { TLSSocket } from 'node:tls';
 import type { LightdashConfig } from '../config/parseConfig';
 import Logger from '../logging/logger';
 
@@ -18,38 +34,102 @@ const HTTP_SERVER_DURATION_BUCKETS = [
 let initialized = false;
 let reader: PrometheusExporter | null = null;
 let provider: MeterProvider | null = null;
-let httpInstrumentation: HttpInstrumentation | null = null;
+let expressInstrumentation: ExpressInstrumentation | null = null;
 
-// True when nothing else registers @opentelemetry/instrumentation-http, so we must
-// register it ourselves for http.server.request.duration to be recorded. Sentry's
-// default httpIntegration registers it when a DSN is configured; the OTel tracing
-// path registers its own when enabled. Registering when either is true would
-// double-count. Pure so it can be unit-tested as the regression guard.
-export function shouldSelfRegisterHttpInstrumentation({
-    hasSentryDsn,
-    isOtelTracingEnabled,
-}: {
-    hasSentryDsn: boolean;
-    isOtelTracingEnabled: boolean;
-}): boolean {
-    return !hasSentryDsn && !isOtelTracingEnabled;
+const HTTP_SERVER_REQUEST_START = 'http.server.request.start';
+const KNOWN_METHODS = new Set([
+    'GET',
+    'HEAD',
+    'POST',
+    'PUT',
+    'DELETE',
+    'CONNECT',
+    'OPTIONS',
+    'TRACE',
+    'PATCH',
+    'QUERY',
+]);
+
+// Same attributes as @opentelemetry/instrumentation-http, which can't be used here:
+// next to Sentry 10's own request span it sends Sentry a second transaction per request.
+function recordServerRequestDuration(meter: Meter) {
+    const histogram = meter.createHistogram('http.server.request.duration', {
+        description: 'Duration of HTTP server requests.',
+        unit: 's',
+        valueType: ValueType.DOUBLE,
+    });
+    // Only sets rpcMetadata.route. Routers stay unignored so a router the request falls
+    // through drops its path; their no-op spans never become active.
+    expressInstrumentation = new ExpressInstrumentation({
+        ignoreLayersType: [
+            ExpressLayerType.MIDDLEWARE,
+            ExpressLayerType.REQUEST_HANDLER,
+        ],
+    });
+    expressInstrumentation.setTracerProvider(new ProxyTracerProvider());
+    const instrumented = new WeakSet<Server>();
+    const onRequestStart = (message: unknown) => {
+        const { server } = message as { server: Server };
+        if (instrumented.has(server)) return;
+        instrumented.add(server);
+        const { emit } = server;
+        server.emit = function emitWithDuration(
+            this: Server,
+            event: string | symbol,
+            ...args: unknown[]
+        ) {
+            if (event !== 'request')
+                return Reflect.apply(emit, this, [event, ...args]);
+            const [request, response] = args as [
+                IncomingMessage,
+                ServerResponse,
+            ];
+            const startTime = performance.now();
+            const method = (request.method ?? 'GET').toUpperCase();
+            const attributes: Attributes = {
+                'http.request.method': KNOWN_METHODS.has(method)
+                    ? method
+                    : '_OTHER',
+                'url.scheme':
+                    request.socket instanceof TLSSocket ? 'https' : 'http',
+            };
+            if (request.httpVersion) {
+                attributes['network.protocol.version'] = request.httpVersion;
+            }
+            const rpcMetadata: RPCMetadata = {
+                type: RPCType.HTTP,
+                span: trace.wrapSpanContext(INVALID_SPAN_CONTEXT),
+            };
+            response.once('close', () => {
+                const { statusCode } = response;
+                if (rpcMetadata.route !== undefined) {
+                    attributes['http.route'] = rpcMetadata.route;
+                }
+                attributes['http.response.status_code'] = statusCode;
+                if (statusCode >= 500 && statusCode < 600) {
+                    attributes['error.type'] = String(statusCode);
+                }
+                histogram.record(
+                    (performance.now() - startTime) / 1000,
+                    attributes,
+                );
+            });
+            let ctx = setRPCMetadata(context.active(), rpcMetadata);
+            // Express only tracks routers under an active span; without Sentry there is none.
+            if (!trace.getSpan(ctx)) ctx = trace.setSpan(ctx, rpcMetadata.span);
+            return context.with(ctx, () =>
+                Reflect.apply(emit, this, [event, ...args]),
+            );
+        } as Server['emit'];
+    };
+    diagnosticsChannel.subscribe(HTTP_SERVER_REQUEST_START, onRequestStart);
 }
 
-// Registers a global OTel MeterProvider before Sentry.init() so the http
-// instrumentation emits the stable semconv metric http.server.request.duration
-// into it. Idempotent; one provider per process. Kept in a lightweight module so
-// importing it before Sentry.init() does not drag express/http into scope and
-// break instrumentation patching.
-//
-// `registerHttpInstrumentation` must be true only when nothing else registers
-// @opentelemetry/instrumentation-http. Sentry's default httpIntegration registers
-// it when a DSN is configured, and the OTel tracing path registers its own when
-// enabled; in either case we must NOT register a second one (double-counting).
-// When neither does (self-hosted with no Sentry DSN), the metric was never
-// recorded — so we register the instrumentation ourselves.
+// Registers the MeterProvider for http.server.request.duration; must run before express
+// loads. With OTel tracing on, its http instrumentation records the metric instead.
 export function initOtelHttpMetrics(
     config: LightdashConfig['prometheus'],
-    { registerHttpInstrumentation }: { registerHttpInstrumentation: boolean },
+    { recordServerRequests }: { recordServerRequests: boolean },
 ) {
     if (initialized) {
         return;
@@ -85,13 +165,8 @@ export function initOtelHttpMetrics(
         });
         metrics.setGlobalMeterProvider(provider);
 
-        if (registerHttpInstrumentation) {
-            // Constructing after setGlobalMeterProvider binds the instrumentation
-            // to our provider and enables the require-in-the-middle http patch,
-            // and OTEL_SEMCONV_STABILITY_OPT_IN (set above) is read in the
-            // constructor so the stable metric name is used.
-            httpInstrumentation = new HttpInstrumentation();
-            httpInstrumentation.setMeterProvider(provider);
+        if (recordServerRequests) {
+            recordServerRequestDuration(provider.getMeter('lightdash-http'));
         }
     } catch (e) {
         Logger.error('Error initializing OTel HTTP metrics', e);
@@ -109,6 +184,6 @@ export async function serializeOtelHttpMetrics(): Promise<string> {
 }
 
 export async function shutdownOtelHttpMetrics() {
-    httpInstrumentation?.disable();
+    expressInstrumentation?.disable();
     await provider?.shutdown();
 }

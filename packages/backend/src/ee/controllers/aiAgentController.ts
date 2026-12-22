@@ -82,6 +82,7 @@ import {
     ApiUpdateUserAgentPreferencesResponse,
     assertEmbeddedAuth,
     assertRegisteredAccount,
+    AuthorizationError,
     ForbiddenError,
     KnexPaginateArgs,
     LightdashClientHeader,
@@ -119,6 +120,7 @@ import { BaseController } from '../../controllers/baseController';
 import { type ApiGetAsyncQueryResultsResponse } from '../../controllers/v2/QueryController';
 import { compressResultsPage } from '../../middlewares/responseCompression/responseCompression';
 import { parseLightdashClient } from '../../utils/clientHeader';
+import { startSessionBoundMcpOAuth } from '../services/ai/mcpOAuthSession';
 import { type AiAgentCoderService } from '../services/AiAgentCoderService/AiAgentCoderService';
 import { type AiAgentService } from '../services/AiAgentService/AiAgentService';
 import { getAppThreadCreatedFrom } from '../services/AiAgentService/threadOrigin';
@@ -536,11 +538,7 @@ export class AiAgentController extends BaseController {
         };
     }
 
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-    ])
+    @Middlewares([isAuthenticated, unauthorisedInDemo])
     @SuccessResponse('200', 'Success')
     @Post('/mcpServers/{mcpServerUuid}/oauth/start')
     @OperationId('startMcpOAuthConnection')
@@ -551,17 +549,30 @@ export class AiAgentController extends BaseController {
         @Body() body?: ApiAiMcpOAuthCredentialRequest,
     ): Promise<ApiStartAiMcpOAuthResponse> {
         assertRegisteredAccount(req.account);
+        if (req.account.authentication.type !== 'session') {
+            throw new AuthorizationError(
+                'Starting OAuth authentication requires a browser session',
+            );
+        }
+
+        const sessionUser = toSessionUser(req.account);
+        const authorizationUrl = await startSessionBoundMcpOAuth(
+            req.session,
+            (options) =>
+                this.getAiAgentService().startMcpOAuthConnection(
+                    sessionUser,
+                    projectUuid,
+                    mcpServerUuid,
+                    body,
+                    options,
+                ),
+        );
+
         this.setStatus(200);
         return {
             status: 'ok',
             results: {
-                authorizationUrl:
-                    await this.getAiAgentService().startMcpOAuthConnection(
-                        toSessionUser(req.account),
-                        projectUuid,
-                        mcpServerUuid,
-                        body,
-                    ),
+                authorizationUrl,
             },
         };
     }
@@ -2003,7 +2014,7 @@ export class AiAgentController extends BaseController {
             status: 'ok',
             results:
                 await this.getAiAgentService().getAgentExploreAccessSummary(
-                    toSessionUser(req.account),
+                    req.account,
                     projectUuid,
                     body.tags,
                 ),

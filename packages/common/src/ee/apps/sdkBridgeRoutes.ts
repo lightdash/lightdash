@@ -84,11 +84,43 @@ export const APP_SDK_ALLOWED_ROUTES: AppSdkAllowedRoute[] = [
     { method: 'GET', pattern: /^\/api\/v1\/user$/ },
 ];
 
-export const isAllowedAppSdkRoute = (method: string, path: string): boolean =>
-    APP_SDK_ALLOWED_ROUTES.some(
+const PATH_PARSE_BASE = 'https://app-sdk-bridge.invalid';
+
+/**
+ * The path to forward for an app-SDK request (pathname plus query string), or
+ * null if the request is not allowed. Refuses any path that URL parsing would
+ * change, such as backslashes or dot segments, so the route checked is the
+ * route fetched.
+ */
+export const getAllowedAppSdkPath = (
+    method: string,
+    path: string,
+): string | null => {
+    if (!path.startsWith('/')) return null;
+    let url: URL;
+    try {
+        url = new URL(path, PATH_PARSE_BASE);
+    } catch {
+        return null;
+    }
+    const [rawPathname] = path.split(/[?#]/, 1);
+    if (
+        url.origin !== PATH_PARSE_BASE ||
+        url.pathname !== rawPathname ||
+        url.hash !== ''
+    ) {
+        return null;
+    }
+    const allowed = APP_SDK_ALLOWED_ROUTES.some(
         (route) =>
-            route.method === method.toUpperCase() && route.pattern.test(path),
+            route.method === method.toUpperCase() &&
+            route.pattern.test(url.pathname),
     );
+    return allowed ? `${url.pathname}${url.search}` : null;
+};
+
+export const isAllowedAppSdkRoute = (method: string, path: string): boolean =>
+    getAllowedAppSdkPath(method, path) !== null;
 
 /**
  * Project uuid embedded in an app-SDK API path, or null for the routes that

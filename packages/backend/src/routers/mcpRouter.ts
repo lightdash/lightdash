@@ -25,7 +25,10 @@ import { z } from 'zod';
 import { assertOAuthMcpToolAllowed } from '../auth/oauthScopes/mcpTools';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import { allowApiKeyAuthentication } from '../controllers/authentication';
-import { unauthorisedInDemo } from '../controllers/authentication/middlewares';
+import {
+    isAuthenticated,
+    unauthorisedInDemo,
+} from '../controllers/authentication/middlewares';
 import {
     ExtraContext,
     isProjectScopedMcpTool,
@@ -342,6 +345,9 @@ mcpRouter.all(
     authenticateOnlyWithCredentials,
     requireOperationAccess('mcpRouter.handle'),
     returnHeaderIfUnauthenticated,
+    // After the 401 above, so discovery still gets its header; this refuses a
+    // deactivated user, whichever credential it presents.
+    isAuthenticated,
     async (req, res) => {
         try {
             const authType = req.account?.authentication?.type ?? 'none';

@@ -89,13 +89,46 @@ describe('getRedshiftAwsCredentials', () => {
         expect(mockFromTemporaryCredentials).not.toHaveBeenCalled();
     });
 
-    test('returns undefined (default chain) when no access keys are provided', () => {
-        const result = getRedshiftAwsCredentials({
-            ...provisionedCredentials,
-            accessKeyId: undefined,
-            secretAccessKey: undefined,
+    const ambientCredentials: CreateRedshiftCredentials = {
+        ...provisionedCredentials,
+        accessKeyId: undefined,
+        secretAccessKey: undefined,
+    };
+
+    test('refuses the default chain when no access keys are provided', () => {
+        expect(() => getRedshiftAwsCredentials(ambientCredentials)).toThrow(
+            'Redshift IAM authentication needs AWS access keys on this instance',
+        );
+    });
+
+    test('refuses to assume a role from the default chain', () => {
+        expect(() =>
+            getRedshiftAwsCredentials({
+                ...ambientCredentials,
+                assumeRoleArn: 'arn:aws:iam::123456789012:role/redshift',
+            }),
+        ).toThrow(WarehouseConnectionError);
+        expect(mockFromTemporaryCredentials).not.toHaveBeenCalled();
+    });
+
+    test('returns undefined (default chain) when the instance allows ambient credentials', () => {
+        const result = getRedshiftAwsCredentials(ambientCredentials, {
+            allowAmbientCredentials: true,
         });
         expect(result).toBeUndefined();
+    });
+
+    test('assumes a role from the default chain when the instance allows ambient credentials', () => {
+        getRedshiftAwsCredentials(
+            {
+                ...ambientCredentials,
+                assumeRoleArn: 'arn:aws:iam::123456789012:role/redshift',
+            },
+            { allowAmbientCredentials: true },
+        );
+        expect(mockFromTemporaryCredentials).toHaveBeenCalledWith(
+            expect.objectContaining({ masterCredentials: undefined }),
+        );
     });
 
     test('wraps with assume-role when assumeRoleArn is set', () => {
@@ -204,6 +237,35 @@ describe('mintRedshiftIamCredentials', () => {
         });
         expect(mockServerlessSend).toHaveBeenCalledTimes(1);
         expect(mockClusterSend).not.toHaveBeenCalled();
+    });
+
+    test('does not call AWS when no access keys are provided and ambient credentials are not allowed', async () => {
+        await expect(
+            mintRedshiftIamCredentials({
+                ...serverlessCredentials,
+                accessKeyId: undefined,
+                secretAccessKey: undefined,
+            }),
+        ).rejects.toThrow(WarehouseConnectionError);
+        expect(mockServerlessSend).not.toHaveBeenCalled();
+        expect(mockClusterSend).not.toHaveBeenCalled();
+    });
+
+    test('mints with the default chain when the instance allows ambient credentials', async () => {
+        mockServerlessSend.mockResolvedValueOnce({
+            dbUser: 'IAM:host-role',
+            dbPassword: 'pw',
+            expiration: undefined,
+        });
+        const result = await mintRedshiftIamCredentials(
+            {
+                ...serverlessCredentials,
+                accessKeyId: undefined,
+                secretAccessKey: undefined,
+            },
+            { allowAmbientCredentials: true },
+        );
+        expect(result.dbUser).toBe('IAM:host-role');
     });
 
     test('throws when the region is missing', async () => {

@@ -26,5 +26,5 @@ awk '
 ' e2b.Dockerfile > Dockerfile.local
 
 echo "Building $IMAGE from Dockerfile.local ..."
-docker build -t "$IMAGE" -f Dockerfile.local .
+docker build -t "$IMAGE" -f Dockerfile.local ../..
 echo "Built $IMAGE"

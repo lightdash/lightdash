@@ -71,7 +71,7 @@ export class TrackedApi {
 }
 
 const THIRD_PARTY_HOSTS =
-    /rudderlabs\.com|intercom\.io|headwayapp\.co|chat\.lightdash\.com|loom\.com|analytics\.lightdash\.com/;
+    /rudderlabs\.com|headwayapp\.co|chat\.lightdash\.com|loom\.com|analytics\.lightdash\.com/;
 
 type Fixtures = {
     api: TrackedApi;

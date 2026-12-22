@@ -64,6 +64,7 @@ describe('presentation result reuse', () => {
 describe('live source result reuse', () => {
     const apiResult = {
         status: QueryHistoryStatus.READY,
+        createdAt: new Date(now - 60_000),
         resultsFileName: 'rows.jsonl',
         resultsCreatedAt: new Date(now - 30_000),
         resultsExpiresAt: new Date(now + 60_000),
@@ -151,9 +152,18 @@ describe('live source result reuse', () => {
         expect(
             canReuseApiResult(
                 apiResult,
-                { ...policy, purgedAt: new Date(now - 40_000) },
+                { ...policy, purgedAt: new Date(now - 70_000) },
                 now,
             ),
         ).toBe(true);
+    });
+    it('never reuses a request started before a purge, even when its rows finish later', () => {
+        expect(
+            canReuseApiResult(
+                apiResult,
+                { ...policy, purgedAt: new Date(now - 40_000) },
+                now,
+            ),
+        ).toBe(false);
     });
 });

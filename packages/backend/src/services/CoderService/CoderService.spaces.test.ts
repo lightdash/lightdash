@@ -893,7 +893,7 @@ test.each(agentActionTestCases)(
     },
 );
 
-describe.each(['upsertCodeSpace', 'upsertSpaceAsCode'] as const)(
+describe.each(['upsertCodeSpace'] as const)(
     'managed spaces as code: %s',
     (operation) => {
         afterEach(() => vi.restoreAllMocks());

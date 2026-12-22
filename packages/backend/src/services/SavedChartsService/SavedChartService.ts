@@ -82,6 +82,7 @@ import {
     type SavedMergeDefinition,
     type SpaceAccess,
     type SpaceSummaryBase,
+    type UuidOrSlug,
 } from '@lightdash/common';
 import cronstrue from 'cronstrue';
 import { isEqual } from 'es-toolkit/compat';
@@ -120,9 +121,13 @@ import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel
 import { OrganizationModel } from '../../models/OrganizationModel';
 import { PinnedListModel } from '../../models/PinnedListModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
-import { SavedChartModel } from '../../models/SavedChartModel';
+import {
+    SavedChartModel,
+    type SavedChartDeleteOptions,
+} from '../../models/SavedChartModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { SpaceModel } from '../../models/SpaceModel';
+import { logDeliveryChange } from '../../scheduler/deliveryAudit';
 import { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { getContentWriteAgentIdentity } from '../AiAccessService/agentExecutionContext';
 import { BaseService } from '../BaseService';
@@ -1613,34 +1618,14 @@ export class SavedChartService
             );
         }
 
-        // A truthy spaceUuid detaches the chart from its dashboard and
-        // relocates it (SavedChartModel.update) — a boundary-crossing move that
-        // a dashboard grant must never authorize. Require real space access to
-        // the chart's current space; grant-only editors have none. See the
-        // boundary rule on resolveAccess.
+        // A truthy spaceUuid detaches the chart from its dashboard and moves
+        // it, so it needs the same space-only gate as moveToSpace on both ends.
         if (chartUpdate.spaceUuid) {
-            const currentSpaceCtx =
-                await this.spacePermissionService.resolveAccess(user.userUuid, {
-                    type: 'space',
-                    spaceUuid,
-                });
-            if (
-                auditedAbility.cannot(
-                    'update',
-                    subject('SavedChart', {
-                        organizationUuid,
-                        projectUuid,
-                        inheritsFromOrgOrProject:
-                            currentSpaceCtx.inheritsFromOrgOrProject,
-                        access: currentSpaceCtx.access,
-                        metadata: { savedChartUuid, savedChartName: name },
-                    }),
-                )
-            ) {
-                throw new ForbiddenError(
-                    "You don't have access to move this chart out of its space",
-                );
-            }
+            await this.hasAccess(
+                'update',
+                { user, projectUuid },
+                { savedChartUuid, spaceUuid: chartUpdate.spaceUuid },
+            );
         }
 
         await this.assertCanMutateVerifiedChart({
@@ -2009,9 +1994,9 @@ export class SavedChartService
 
     async delete(
         user: SessionUser,
-        savedChartUuid: string,
+        savedChartUuidOrSlug: UuidOrSlug,
         options?: ContentAsCodeDeleteOptions,
-    ): Promise<void> {
+    ): Promise<UUID> {
         const {
             uuid: resolvedUuid,
             organizationUuid,
@@ -2021,7 +2006,7 @@ export class SavedChartService
             slug,
             metricQuery: { metrics, dimensions },
             tableName,
-        } = await this.savedChartModel.get(savedChartUuid, undefined, {
+        } = await this.savedChartModel.get(savedChartUuidOrSlug, undefined, {
             projectUuid: options?.projectUuid,
         });
 
@@ -2079,11 +2064,13 @@ export class SavedChartService
             await this.softDelete(user, resolvedUuid, {
                 bypassPermissions: true, // perms checked above
                 contentAsCodePolicyChecked: true,
+                projectUuid,
             });
         } else {
             await this.permanentDelete(user, resolvedUuid, {
                 bypassPermissions: true, // perms checked above
                 contentAsCodePolicyChecked: true,
+                projectUuid,
             });
         }
 
@@ -2105,7 +2092,7 @@ export class SavedChartService
             });
         } catch (error) {
             this.logger.error(
-                `Error updating chart field usage for chart ${savedChartUuid}`,
+                `Error updating chart field usage for chart ${resolvedUuid}`,
                 error,
             );
         }
@@ -2114,29 +2101,36 @@ export class SavedChartService
             event: 'saved_chart.deleted',
             userId: user.userUuid,
             properties: {
-                savedQueryId: savedChartUuid,
+                savedQueryId: resolvedUuid,
                 projectId: projectUuid,
                 softDelete: this.lightdashConfig.softDelete.enabled,
                 ...deleteAuditContext,
             },
         });
+        return resolvedUuid;
     }
 
     async softDelete(
         user: SessionUser,
-        savedChartUuid: string,
+        savedChartUuidOrSlug: UuidOrSlug,
         options?: ContentAsCodeDeleteOptions,
     ): Promise<void> {
         const chart =
             !options?.contentAsCodePolicyChecked || !options?.bypassPermissions
-                ? await this.savedChartModel.get(savedChartUuid, undefined, {
-                      projectUuid: options?.projectUuid,
-                  })
+                ? await this.savedChartModel.get(
+                      savedChartUuidOrSlug,
+                      undefined,
+                      {
+                          projectUuid: options?.projectUuid,
+                      },
+                  )
                 : undefined;
+        const resolvedChartUuid = chart?.uuid ?? savedChartUuidOrSlug;
+        const resolvedProjectUuid = chart?.projectUuid ?? options?.projectUuid;
         if (options?.bypassPermissions) {
             this.logBypassEvent(user, 'delete', {
                 type: 'SavedChart',
-                metadata: { savedChartUuid },
+                metadata: { savedChartUuid: resolvedChartUuid },
                 organizationUuid: user.organizationUuid ?? 'unknown',
             });
         } else {
@@ -2144,7 +2138,7 @@ export class SavedChartService
             const { inheritsFromOrgOrProject, access } =
                 await this.spacePermissionService.resolveAccess(user.userUuid, {
                     type: 'chart',
-                    chartUuid: chart.uuid,
+                    chartUuid: resolvedChartUuid,
                     dashboardUuid: chart.dashboardUuid,
                     spaceUuid: chart.spaceUuid,
                 });
@@ -2158,7 +2152,7 @@ export class SavedChartService
                         inheritsFromOrgOrProject,
                         access,
                         metadata: {
-                            savedChartUuid,
+                            savedChartUuid: resolvedChartUuid,
                             savedChartName: chart.name,
                         },
                     }),
@@ -2169,7 +2163,7 @@ export class SavedChartService
 
             await this.assertCanMutateVerifiedChart({
                 user,
-                chartUuid: savedChartUuid,
+                chartUuid: resolvedChartUuid,
                 projectUuid: chart.projectUuid,
                 organizationUuid: chart.organizationUuid,
             });
@@ -2180,13 +2174,16 @@ export class SavedChartService
         }
 
         const deletedChart = await this.savedChartModel.softDelete(
-            savedChartUuid,
+            resolvedChartUuid,
             user.userUuid,
+            resolvedProjectUuid
+                ? { projectUuid: resolvedProjectUuid }
+                : undefined,
         );
 
         await this.schedulerService.softDeleteByChartUuid(
             user,
-            savedChartUuid,
+            deletedChart.uuid,
             {
                 projectUuid: deletedChart.projectUuid,
                 organizationUuid: deletedChart.organizationUuid,
@@ -3204,6 +3201,14 @@ export class SavedChartService
 
         const scheduler =
             await this.schedulerModel.createScheduler(chartScheduler);
+        logDeliveryChange({
+            action: 'created',
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuid,
+            before: null,
+            after: scheduler,
+        });
 
         const createSchedulerEventData: SchedulerUpsertEvent = {
             userId: user.userUuid,
@@ -3689,20 +3694,24 @@ export class SavedChartService
      */
     async restore(
         user: SessionUser,
-        chartUuid: string,
+        chartUuidOrSlug: UuidOrSlug,
         options?: SoftDeleteOptions,
     ): Promise<void> {
         const deletedChart = await this.savedChartModel.get(
-            chartUuid,
+            chartUuidOrSlug,
             undefined,
             { deleted: true, projectUuid: options?.projectUuid },
         );
-        const { organizationUuid, projectUuid } = deletedChart;
+        const {
+            uuid: resolvedChartUuid,
+            organizationUuid,
+            projectUuid,
+        } = deletedChart;
 
         if (options?.bypassPermissions) {
             this.logBypassEvent(user, 'manage', {
                 type: 'DeletedContent',
-                metadata: { savedChartUuid: chartUuid },
+                metadata: { savedChartUuid: resolvedChartUuid },
                 organizationUuid,
                 projectUuid,
             });
@@ -3726,7 +3735,7 @@ export class SavedChartService
                 subject('DeletedContent', {
                     organizationUuid,
                     projectUuid,
-                    metadata: { savedChartUuid: chartUuid },
+                    metadata: { savedChartUuid: resolvedChartUuid },
                 }),
             );
 
@@ -3740,11 +3749,11 @@ export class SavedChartService
             }
         }
 
-        await this.savedChartModel.restore(chartUuid);
+        await this.savedChartModel.restore(resolvedChartUuid, { projectUuid });
 
         await this.schedulerService.restoreByChartUuid(
             user,
-            chartUuid,
+            resolvedChartUuid,
             {
                 projectUuid,
                 organizationUuid,
@@ -3756,7 +3765,7 @@ export class SavedChartService
             event: 'saved_chart.restored',
             userId: user.userUuid,
             properties: {
-                savedQueryId: chartUuid,
+                savedQueryId: resolvedChartUuid,
                 projectId: projectUuid,
             },
         });
@@ -3768,20 +3777,23 @@ export class SavedChartService
      */
     async permanentDelete(
         user: SessionUser,
-        chartUuid: string,
+        chartUuidOrSlug: UuidOrSlug,
         options?: ContentAsCodeDeleteOptions,
     ): Promise<void> {
         const deletedChart =
             !options?.contentAsCodePolicyChecked || !options?.bypassPermissions
-                ? await this.savedChartModel.get(chartUuid, undefined, {
+                ? await this.savedChartModel.get(chartUuidOrSlug, undefined, {
                       deleted: true,
                       projectUuid: options?.projectUuid,
                   })
                 : undefined;
+        const resolvedChartUuid = deletedChart?.uuid ?? chartUuidOrSlug;
+        const resolvedProjectUuid =
+            deletedChart?.projectUuid ?? options?.projectUuid;
         if (options?.bypassPermissions) {
             this.logBypassEvent(user, 'manage', {
                 type: 'DeletedContent',
-                metadata: { savedChartUuid: chartUuid },
+                metadata: { savedChartUuid: resolvedChartUuid },
                 organizationUuid: user.organizationUuid ?? 'unknown',
             });
         } else {
@@ -3807,7 +3819,7 @@ export class SavedChartService
                 subject('DeletedContent', {
                     organizationUuid,
                     projectUuid,
-                    metadata: { savedChartUuid: chartUuid },
+                    metadata: { savedChartUuid: resolvedChartUuid },
                 }),
             );
 
@@ -3825,6 +3837,12 @@ export class SavedChartService
             await this.assertCanDeleteGitBackedChart(user, deletedChart);
         }
 
-        await this.savedChartModel.permanentDelete(chartUuid);
+        const deleteOptions: SavedChartDeleteOptions = deletedChart
+            ? { projectUuid: deletedChart.projectUuid, deleted: true }
+            : { projectUuid: resolvedProjectUuid, deleted: false };
+        await this.savedChartModel.permanentDelete(
+            resolvedChartUuid,
+            deleteOptions,
+        );
     }
 }

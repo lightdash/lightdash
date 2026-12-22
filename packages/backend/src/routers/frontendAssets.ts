@@ -1,5 +1,6 @@
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
 import expressStaticGzip from 'express-static-gzip';
+import path from 'node:path';
 import {
     createStaticAssetsFallbackHandler,
     type StaticAssetsReader,
@@ -12,6 +13,22 @@ import {
 type FrontendAssetsArgs = {
     assetsDir: string;
     staticAssetsClient: StaticAssetsReader;
+};
+
+// Both static handlers can resolve files under build/assets.
+export const blockFrontendSourceMaps: RequestHandler = (req, res, next) => {
+    let filePath: string;
+    try {
+        filePath = path.normalize(decodeURIComponent(req.path));
+    } catch {
+        res.status(400).send('Bad request');
+        return;
+    }
+    if (/\.map(?:\.(?:gzip|gz|br))?$/i.test(path.basename(filePath))) {
+        res.status(404).send('Not found');
+        return;
+    }
+    next();
 };
 
 /**
@@ -38,6 +55,7 @@ export const registerFrontendAssets = (
     // Immutable because vite appends a content hash to filenames
     expressApp.use(
         '/assets',
+        blockFrontendSourceMaps,
         expressStaticGzip(assetsDir, {
             index: false,
             customCompressions: [

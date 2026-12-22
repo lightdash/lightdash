@@ -2259,22 +2259,106 @@ export class PromoteService extends BaseService {
     }
 
     /**
-     * Resolve a single source space (by its path) into the upstream project,
-     * creating it — and any missing ancestors — when absent. Returns the
-     * upstream space uuid.
-     *
-     * Data-app promotion needs only to place one entity into a space, so this
-     * builds the minimal space change set (the space plus its ancestors) and
-     * reuses `upsertSpaces` for the actual create + parent-chain + permission
-     * copy, rather than assembling a full chart/dashboard PromotionChanges.
+     * Authorize every space creation or rename that `getOrCreateUpstreamSpace`
+     * would perform without mutating the database.
      */
+    async assertCanGetOrCreateUpstreamSpace(
+        user: SessionUser,
+        sourceSpaceUuid: string,
+        upstreamProjectUuid: string,
+    ): Promise<{
+        path: string;
+        projectUuid: string;
+        spaceChanges: PromotionChanges['spaces'];
+    }> {
+        const result = await this.getUpstreamSpaceChanges(
+            sourceSpaceUuid,
+            upstreamProjectUuid,
+        );
+        const { spaceChanges } = result;
+        const hasMutations = spaceChanges.some(
+            (change) => change.action !== PromotionAction.NO_CHANGES,
+        );
+        if (hasMutations) {
+            const { organizationUuid } =
+                await this.projectModel.getSummary(upstreamProjectUuid);
+            const auditedAbility = this.createAuditedAbility(user);
+            const existingUpstreamByPath = new Map(
+                spaceChanges
+                    .filter(
+                        (change) => change.action !== PromotionAction.CREATE,
+                    )
+                    .map((change) => [change.data.path, change.data]),
+            );
+            /* eslint-disable no-await-in-loop */
+            for (const change of spaceChanges) {
+                if (change.action === PromotionAction.UPDATE) {
+                    const spaceAccessContext =
+                        await this.spacePermissionService.resolveAccess(
+                            user.userUuid,
+                            { type: 'space', spaceUuid: change.data.uuid },
+                        );
+                    PromoteService.checkPromoteSpacePermissions(
+                        auditedAbility,
+                        organizationUuid,
+                        {
+                            space: change.data,
+                            projectUuid: upstreamProjectUuid,
+                            spaceAccessContext,
+                        },
+                    );
+                } else if (change.action === PromotionAction.CREATE) {
+                    PromoteService.checkPromoteSpacePermissions(
+                        auditedAbility,
+                        organizationUuid,
+                        {
+                            space: undefined,
+                            projectUuid: upstreamProjectUuid,
+                            spaceAccessContext: undefined,
+                        },
+                    );
+                    const pathParts = change.data.path.split('.');
+                    const parentPath =
+                        pathParts.length > 1
+                            ? pathParts.slice(0, -1).join('.')
+                            : null;
+                    const existingParent = parentPath
+                        ? existingUpstreamByPath.get(parentPath)
+                        : undefined;
+                    if (existingParent) {
+                        const parentAccessContext =
+                            await this.spacePermissionService.resolveAccess(
+                                user.userUuid,
+                                {
+                                    type: 'space',
+                                    spaceUuid: existingParent.uuid,
+                                },
+                            );
+                        PromoteService.checkPromoteSpacePermissions(
+                            auditedAbility,
+                            organizationUuid,
+                            {
+                                space: existingParent,
+                                projectUuid: upstreamProjectUuid,
+                                spaceAccessContext: parentAccessContext,
+                            },
+                        );
+                    }
+                }
+            }
+            /* eslint-enable no-await-in-loop */
+        }
+        return result;
+    }
+
     async getOrCreateUpstreamSpace(
         user: SessionUser,
         sourceSpaceUuid: string,
         upstreamProjectUuid: string,
     ): Promise<string> {
         const { path, projectUuid, spaceChanges } =
-            await this.getUpstreamSpaceChanges(
+            await this.assertCanGetOrCreateUpstreamSpace(
+                user,
                 sourceSpaceUuid,
                 upstreamProjectUuid,
             );

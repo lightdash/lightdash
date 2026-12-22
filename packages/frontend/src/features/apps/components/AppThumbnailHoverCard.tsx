@@ -54,9 +54,8 @@ const AppThumbnailHoverCard: FC<AppThumbnailHoverCardProps> = ({
     const thumbnailUrl = thumbnail.isError
         ? undefined
         : thumbnail.data?.thumbnailUrl;
-    // A signed URL can also die under us (object deleted, 15-min expiry) —
-    // if the image fails to load, drop the preview instead of showing a
-    // broken image. A later hover refetches a fresh URL.
+    // The image can still fail to load (thumbnail removed, access lost):
+    // drop the preview instead of showing a broken image.
     const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
     const hasThumbnailPreview = !!thumbnailUrl && thumbnailUrl !== brokenUrl;
     const showPreview = hasThumbnailPreview;

@@ -3,10 +3,12 @@ import { type DbAppVersion } from '../../database/entities/apps';
 import {
     appLevelThumbnailKey,
     type AppThumbnailClientArgs,
+    type StoredThumbnail,
 } from './AppThumbnailClient';
 import {
     buildAppThumbnailClientMock,
     createInMemoryAppThumbnailStorage,
+    download,
     organizationSettingsModelWith,
 } from './AppThumbnailClient.mock';
 
@@ -107,8 +109,7 @@ const buildScenario = ({
         },
     };
 
-    const { storage, objects, download } = createInMemoryAppThumbnailStorage();
-
+    const { storage, objects } = createInMemoryAppThumbnailStorage();
     const state = {
         // The organization's stored captures switch; null when never changed.
         capturesEnabled: null as boolean | null,
@@ -125,6 +126,8 @@ const buildScenario = ({
     if (legacyImage) {
         objects.set(appLevelThumbnailKey(APP_UUID), legacyImage);
     }
+    const read = async (thumbnail: StoredThumbnail | null) =>
+        download(thumbnail && (await thumbnails.openThumbnail(thumbnail)));
 
     return {
         thumbnails,
@@ -152,11 +155,9 @@ const buildScenario = ({
             );
         },
         appThumbnail: async (app = APP) =>
-            download(await thumbnails.getAppThumbnailUrl(app)),
+            read(await thumbnails.getAppThumbnail(app)),
         versionThumbnail: async (version: number, app = APP) =>
-            download(
-                await thumbnails.getVersionThumbnailUrl({ ...app, version }),
-            ),
+            read(await thumbnails.getVersionThumbnail({ ...app, version })),
     };
 };
 
@@ -305,6 +306,47 @@ describe('AppThumbnailClient', () => {
                 version: null,
             });
             expect(await s.appThumbnail()).toBeNull();
+        });
+    });
+
+    describe('revision', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it("changes when a version's thumbnail is replaced and when the latest ready version changes", async () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            const s = buildScenario({
+                versions: [{ version: 1, status: 'ready' }],
+            });
+            const revision = async () =>
+                (await s.thumbnails.getAppThumbnail(APP))?.revision;
+            await s.setManual(1, 'first state');
+            const first = await revision();
+
+            vi.advanceTimersByTime(1);
+            await s.setManual(1, 'second state');
+            const second = await revision();
+
+            s.addVersion({ version: 2, status: 'ready' });
+            await s.thumbnails.copyThumbnail({
+                from: { appUuid: APP_UUID, version: 1 },
+                to: { appUuid: APP_UUID, version: 2 },
+            });
+
+            expect(new Set([first, second, await revision()]).size).toBe(3);
+        });
+
+        it('changes when a custom chart type image is replaced', async () => {
+            const s = buildScenario({ apps: [{ isCustomChartType: true }] });
+            await s.setManual(null, 'first image');
+            const first = await s.thumbnails.getAppThumbnail(APP);
+
+            await s.setManual(null, 'second image');
+
+            expect(
+                (await s.thumbnails.getAppThumbnail(APP))?.revision,
+            ).not.toBe(first?.revision);
         });
     });
 

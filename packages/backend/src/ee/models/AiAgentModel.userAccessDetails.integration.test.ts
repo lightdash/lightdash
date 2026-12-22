@@ -167,5 +167,15 @@ describe('AiAgentModel user access details', () => {
             ]),
         );
         expect(agent.userAccessDetails).toEqual([editor]);
+
+        const [forCode] = await model.findAgentsForCode({
+            organizationUuid: SEED_ORG_1.organization_uuid,
+            projectUuid: SEED_PROJECT.project_uuid,
+            agentUuids: [created.uuid],
+        });
+        expect(forCode.userEmailsByUuid).toEqual({
+            [editor.userUuid]: editor.email,
+            [SEED_ORG_2_ADMIN.user_uuid]: null,
+        });
     });
 });

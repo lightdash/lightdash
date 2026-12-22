@@ -240,6 +240,7 @@ describe('trusted surface to persisted chart identity', () => {
             },
         } as unknown as ConstructorParameters<typeof CoderService>[0]);
         const tools = new AiAgentToolsService({
+            projectModel,
             lightdashConfig: config,
             coderService,
             spaceModel,
@@ -476,9 +477,10 @@ describe('trusted surface to persisted chart identity', () => {
             orgAiCopilotConfigResolver: {
                 isOrgBedrockRouted: vi.fn().mockResolvedValue(false),
                 getDecisionClient: vi.fn().mockResolvedValue(undefined),
-                getCopilotConfig: vi
-                    .fn()
-                    .mockResolvedValue({ defaultProvider: 'openai' }),
+                getCopilotConfigWithCredential: vi.fn().mockResolvedValue({
+                    config: { defaultProvider: 'openai' },
+                    credentialUuid: null,
+                }),
             },
             slackAuthenticationModel: {
                 getInstallationFromOrganizationUuid: vi.fn().mockResolvedValue({

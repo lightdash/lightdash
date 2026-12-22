@@ -4,7 +4,9 @@ import {
     SchedulerFormat,
 } from '@lightdash/common';
 import * as nodemailer from 'nodemailer';
+import type Mail from 'nodemailer/lib/mailer';
 import type SMTPConnection from 'nodemailer/lib/smtp-connection';
+import { PassThrough, Readable } from 'stream';
 import EmailClient from './EmailClient';
 import {
     expectedTransporterArgs,
@@ -52,6 +54,7 @@ describe('EmailClient', () => {
     describe('Create transporter', () => {
         test('should not create a transporter when there is no smtp configs', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithNoSMTP,
             });
             expect(nodemailer.createTransport).toHaveBeenCalledTimes(0);
@@ -59,6 +62,7 @@ describe('EmailClient', () => {
         });
         test('should create transporter when there is smtp configs', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             expect(nodemailer.createTransport).toHaveBeenCalledTimes(1);
@@ -68,6 +72,7 @@ describe('EmailClient', () => {
         });
         test('should create transported with secure connection when using port 465', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithSecurePortSMTP,
             });
             expect(nodemailer.createTransport).toHaveBeenCalledTimes(1);
@@ -77,6 +82,7 @@ describe('EmailClient', () => {
         });
         test('should create transported with Oauth2', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithOauth2SMTP,
             });
             expect(nodemailer.createTransport).toHaveBeenCalledTimes(1);
@@ -88,14 +94,73 @@ describe('EmailClient', () => {
     describe('Send emails', () => {
         test('should send email when there is smtp configs', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendPasswordRecoveryEmail(passwordResetLinkMock);
             expect(client.transporter?.sendMail).toHaveBeenCalledTimes(1);
         });
 
+        test('should say what changed, where and when in account security emails', async () => {
+            const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
+                lightdashConfig: lightdashConfigWithBasicSMTP,
+            });
+            await client.sendAccountSecurityEmail({
+                recipient: 'old@example.com',
+                change: 'email_changed',
+                changedAt: new Date('2026-12-16T12:45:30Z'),
+            });
+            const [mail] = vi.mocked(client.transporter!.sendMail).mock
+                .calls[0];
+            expect(mail).toMatchObject({
+                to: ['old@example.com'],
+                subject: 'Your Lightdash email address was changed',
+            });
+            expect(mail.text).toContain(
+                'on test.lightdash.cloud at 2026-12-16 12:45 UTC',
+            );
+            expect(mail.text).toContain("If this wasn't you");
+            expect(mail.text).not.toContain('reset your password');
+        });
+
+        test.each([
+            [
+                'password_added',
+                'A password was added to your Lightdash account',
+            ],
+            ['password_changed', 'Your Lightdash password was changed'],
+            ['password_reset', 'Your Lightdash password was reset'],
+        ] as const)(
+            'should say how to recover in the %s email',
+            async (change, subject) => {
+                const client = new EmailClient({
+                    fileStorageClient: { getFileStream: vi.fn() },
+                    lightdashConfig: lightdashConfigWithBasicSMTP,
+                });
+                await client.sendAccountSecurityEmail({
+                    recipient: 'user@example.com',
+                    change,
+                    changedAt: new Date('2026-12-16T12:45:30Z'),
+                });
+                const [mail] = vi.mocked(client.transporter!.sendMail).mock
+                    .calls[0];
+                expect(mail).toMatchObject({
+                    to: ['user@example.com'],
+                    subject,
+                });
+                expect(mail.text).toContain(
+                    'on test.lightdash.cloud at 2026-12-16 12:45 UTC',
+                );
+                expect(mail.text).toContain(
+                    'reset your password from the sign-in page',
+                );
+            },
+        );
+
         test('should sanitize scheduler name in delivery failure emails', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendScheduledDeliveryFailureEmail(
@@ -117,6 +182,7 @@ describe('EmailClient', () => {
 
         test('should say why a Google Sheets sync was disabled', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             const error =
@@ -144,6 +210,7 @@ describe('EmailClient', () => {
 
         test('should sanitize markdown message in notification emails', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendChartCsvNotificationEmail(
@@ -173,6 +240,7 @@ describe('EmailClient', () => {
 
         test('should render app delivery failures with a name the template can print', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -247,6 +315,7 @@ describe('EmailClient', () => {
 
         test('should show the query name rather than the download filename when present', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -298,6 +367,7 @@ describe('EmailClient', () => {
 
         test('should headline app deliveries with queries rather than dashboard charts', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             const attachments = [
@@ -361,6 +431,7 @@ describe('EmailClient', () => {
 
         test('should not flag notices when an app delivery had none', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -401,6 +472,7 @@ describe('EmailClient', () => {
 
         test('should use the setup invitation template for setup invites', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             const dateNowSpy = vi
@@ -468,6 +540,7 @@ describe('EmailClient', () => {
             });
 
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -492,6 +565,7 @@ describe('EmailClient', () => {
             });
 
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -522,6 +596,7 @@ describe('EmailClient', () => {
             });
 
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
 
@@ -659,6 +734,7 @@ describe('EmailClient', () => {
 
         test('should send a chart csv delivery with no html and no template', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendChartCsvNotificationEmail(
@@ -690,6 +766,7 @@ describe('EmailClient', () => {
 
         test('should link a csv it could not attach rather than delivering nothing', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendChartCsvNotificationEmail(
@@ -718,46 +795,9 @@ describe('EmailClient', () => {
             );
         });
 
-        test('should keep the pdf attachment on an image/pdf delivery', async () => {
-            const client = new EmailClient({
-                lightdashConfig: lightdashConfigWithBasicSMTP,
-            });
-            await client.sendImageNotificationEmail(
-                'recipient@example.com',
-                'subject',
-                'Partner Performance',
-                'description',
-                undefined,
-                'date',
-                'frequency',
-                undefined,
-                'https://example.com/dashboard',
-                'https://example.com/scheduler',
-                true,
-                '/tmp/report.pdf',
-                3,
-                undefined,
-                undefined,
-                null,
-                { cadence: 'monthly' },
-            );
-
-            const sent = sentMailOptions(client);
-            expect(sent.template).toBeUndefined();
-            expect(sent.text).toEqual(
-                'Hello, here is your monthly report for Partner Performance.\n',
-            );
-            expect(sent.attachments).toEqual([
-                {
-                    filename: 'Partner Performance.pdf',
-                    path: '/tmp/report.pdf',
-                    contentType: 'application/pdf',
-                },
-            ]);
-        });
-
         test('should still render the branded template when plain text is off', async () => {
             const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
                 lightdashConfig: lightdashConfigWithBasicSMTP,
             });
             await client.sendChartCsvNotificationEmail(
@@ -778,6 +818,157 @@ describe('EmailClient', () => {
             expect(sent.template).toEqual('chartCsvNotification');
             expect(sent.context).toBeDefined();
             expect(sent.text).toEqual('Partner Performance');
+        });
+    });
+
+    describe('Stored PDF attachments', () => {
+        const pdf = Buffer.from('%PDF-1.7 stored bytes');
+
+        const readAll = async (content: unknown) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of content as Readable) {
+                chunks.push(Buffer.from(chunk));
+            }
+            return Buffer.concat(chunks);
+        };
+
+        const clientWith = (
+            sendMail: (options: Mail.Options) => Promise<unknown>,
+            getFileStream: (
+                key: string,
+            ) => Promise<{ stream: Readable; contentDisposition: null }>,
+        ) => {
+            vi.mocked(nodemailer.createTransport).mockReturnValueOnce({
+                verify: vi.fn(),
+                sendMail: vi.fn(sendMail),
+                use: vi.fn(),
+            } as unknown as ReturnType<typeof nodemailer.createTransport>);
+            return new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn(getFileStream) },
+                lightdashConfig: lightdashConfigWithBasicSMTP,
+            });
+        };
+
+        const sendPdf = (
+            client: EmailClient,
+            plainText?: { cadence: 'monthly' },
+        ) =>
+            client.sendImageNotificationEmail(
+                'recipient@example.com',
+                'subject',
+                'Partner Performance',
+                'description',
+                undefined,
+                'date',
+                'frequency',
+                undefined,
+                'https://example.com/dashboard',
+                'https://example.com/scheduler',
+                true,
+                'report.pdf',
+                3,
+                undefined,
+                undefined,
+                null,
+                plainText,
+            );
+
+        test.each([
+            ['plain text', { cadence: 'monthly' as const }],
+            ['html', undefined],
+        ])(
+            'should open the stored pdf only when the message is read (%s)',
+            async (_mode, plainText) => {
+                const opened: string[] = [];
+                let attached: { meta: unknown; bytes: Buffer } | undefined;
+                const client = clientWith(
+                    async (options) => {
+                        const file = options.attachments!.find(
+                            (a) => a.contentType === 'application/pdf',
+                        )!;
+                        expect(opened).toEqual([]);
+                        attached = {
+                            meta: {
+                                filename: file.filename,
+                                contentType: file.contentType,
+                            },
+                            bytes: await readAll(file.content),
+                        };
+                        return { messageId: 'messageId' };
+                    },
+                    async (key) => {
+                        opened.push(key);
+                        return {
+                            stream: Readable.from([pdf]),
+                            contentDisposition: null,
+                        };
+                    },
+                );
+
+                await sendPdf(client, plainText);
+
+                expect(opened).toEqual(['report.pdf']);
+                expect(attached).toEqual({
+                    meta: {
+                        filename: 'Partner Performance.pdf',
+                        contentType: 'application/pdf',
+                    },
+                    bytes: pdf,
+                });
+            },
+        );
+
+        test.each([
+            ['a dropped connection', 'read ECONNRESET', 'ECONNRESET'],
+            [
+                'a requeued message',
+                'Content stream was already read or destroyed',
+                'ESTREAM',
+            ],
+        ])(
+            'should read the stored pdf again after %s',
+            async (_case, message, code) => {
+                const sent: Buffer[] = [];
+                const getFileStream = vi.fn(async () => ({
+                    stream: Readable.from([pdf]),
+                    contentDisposition: null,
+                }));
+                const client = clientWith(async (options) => {
+                    sent.push(await readAll(options.attachments![0].content));
+                    if (sent.length === 1) {
+                        throw new MockNodeMailerSmtpError(message, { code });
+                    }
+                    return { messageId: 'messageId' };
+                }, getFileStream);
+
+                await sendPdf(client);
+
+                expect(getFileStream).toHaveBeenCalledTimes(2);
+                expect(sent).toEqual([pdf, pdf]);
+            },
+        );
+
+        test('should release a storage read the send abandons', async () => {
+            const source = new PassThrough();
+            const body = new PassThrough();
+            source.pipe(body);
+            Object.assign(body, { source });
+            source.write(pdf.subarray(0, 8));
+            const client = clientWith(
+                async (options) => {
+                    const content = options.attachments![0].content as Readable;
+                    await new Promise((resolve) => {
+                        content.once('data', resolve);
+                    });
+                    content.destroy();
+                    throw new Error('550 rejected');
+                },
+                async () => ({ stream: body, contentDisposition: null }),
+            );
+
+            await expect(sendPdf(client)).rejects.toThrow('550 rejected');
+            expect(body.destroyed).toBe(true);
+            expect(source.destroyed).toBe(true);
         });
     });
 });

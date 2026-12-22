@@ -2,6 +2,7 @@ import {
     BEDROCK_REGIONS,
     getBedrockInferenceGeographiesForRegion,
     getDefaultBedrockInferenceGeography,
+    isBedrockModelServedIn,
     type AiModelOption,
     type AiProviderCredential,
     type BedrockInferenceGeography,
@@ -123,6 +124,28 @@ export const BedrockCredentialModal: FC<Props> = ({
         (form.values.region
             ? getDefaultBedrockInferenceGeography(form.values.region)
             : null);
+    const getServedModels = (geography: BedrockInferenceGeography | null) =>
+        geography === null
+            ? models
+            : models.filter((model) =>
+                  isBedrockModelServedIn(model.modelId, geography),
+              );
+    const servedModels = getServedModels(effectiveGeography);
+
+    const handleGeographyChange = (
+        geography: BedrockInferenceGeography | null,
+    ) => {
+        form.setFieldValue('inferenceGeography', geography);
+        const served = getServedModels(geography);
+        form.setFieldValue(
+            'allowedModels',
+            form.values.allowedModels.filter(
+                (name) =>
+                    served.some((model) => model.name === name) ||
+                    !models.some((model) => model.name === name),
+            ),
+        );
+    };
 
     return (
         <MantineModal
@@ -203,8 +226,7 @@ export const BedrockCredentialModal: FC<Props> = ({
                             form.setFieldValue('region', value);
                             // The old geography may not exist in the new
                             // region; reset to its narrowest.
-                            form.setFieldValue(
-                                'inferenceGeography',
+                            handleGeographyChange(
                                 value
                                     ? getDefaultBedrockInferenceGeography(value)
                                     : null,
@@ -227,8 +249,7 @@ export const BedrockCredentialModal: FC<Props> = ({
                         }))}
                         value={effectiveGeography}
                         onChange={(value) =>
-                            form.setFieldValue(
-                                'inferenceGeography',
+                            handleGeographyChange(
                                 value as BedrockInferenceGeography | null,
                             )
                         }
@@ -258,12 +279,17 @@ export const BedrockCredentialModal: FC<Props> = ({
                     <MultiSelect
                         label="Allowed models"
                         aria-label="Bedrock allowed models"
+                        description={
+                            servedModels.length < models.length
+                                ? 'OpenAI models need the United States or Global inference geography.'
+                                : undefined
+                        }
                         placeholder={
                             form.values.allowedModels.length > 0
                                 ? undefined
                                 : 'Select a model'
                         }
-                        data={models.map((model) => ({
+                        data={servedModels.map((model) => ({
                             value: model.name,
                             label: model.displayName,
                         }))}

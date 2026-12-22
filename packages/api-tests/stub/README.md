@@ -26,7 +26,8 @@ SITE_URL=http://localhost:<port> SNOWFLAKE_AI_STUB_URL=http://localhost:3900 pnp
 ```
 
 `SNOWFLAKE_AI_STUB_URL` is the URL the backend uses, including for the project's
-warehouse `accessUrl`. A containerised local backend needs a URL it can reach,
+warehouse `accessUrl`. The backend only connects to that `accessUrl` because it
+equals `SNOWFLAKE_AI_TEST_ACCOUNT_URL_ORIGIN`. A containerised local backend needs a URL it can reach,
 such as `http://host.docker.internal:3900`, in both `SNOWFLAKE_AI_TEST_ACCOUNT_URL_ORIGIN` and
 `SNOWFLAKE_AI_STUB_URL`.
 

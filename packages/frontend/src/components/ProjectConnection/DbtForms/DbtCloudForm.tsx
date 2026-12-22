@@ -113,10 +113,9 @@ const DbtCloudForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                 label="Webhook secret"
                 description={
                     <p>
-                        Recommended if you use the dbt webhook above. Paste the
-                        secret that dbt Cloud generated for the webhook so
-                        Lightdash can verify that incoming requests are genuine.
-                        Without it, webhook requests cannot be authenticated.
+                        Required to use the dbt webhook above. Paste the secret
+                        that dbt Cloud generated for the webhook. Requests
+                        without a valid signature are rejected.
                         <DocumentationHelpButton href="https://docs.getdbt.com/docs/deploy/webhooks#validate-a-webhook" />
                     </p>
                 }

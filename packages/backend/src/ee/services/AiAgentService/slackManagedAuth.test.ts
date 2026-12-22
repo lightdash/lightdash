@@ -96,6 +96,7 @@ const setup = ({
         aiMultiAgentChannelId: multiAgent ? 'channel' : undefined,
     };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
         lightdashConfig: { siteUrl, ai: {} },
         agentPermissionService: permissions,
         slackAuthenticationModel: {

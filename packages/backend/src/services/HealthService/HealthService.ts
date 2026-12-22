@@ -157,6 +157,11 @@ export class HealthService extends BaseService {
             )}ms`,
         );
 
+        const { recaptcha } = this.lightdashConfig.auth;
+        const recaptchaSiteKey = recaptcha?.enabled
+            ? recaptcha.siteKey
+            : undefined;
+
         return {
             healthy: true,
             requiresMigration,
@@ -187,7 +192,6 @@ export class HealthService extends BaseService {
                 profilesSampleRate:
                     this.lightdashConfig.sentry.profilesSampleRate,
             },
-            intercom: this.lightdashConfig.intercom,
             pylon: {
                 appId: this.lightdashConfig.pylon.appId,
                 verificationHash: this.getPylonVerificationHash(user?.email),
@@ -198,6 +202,7 @@ export class HealthService extends BaseService {
             siteUrl: this.lightdashConfig.siteUrl,
             staticIp: this.lightdashConfig.staticIp,
             signupUrl: this.lightdashConfig.signupUrl,
+            signupMode: this.lightdashConfig.signupMode,
             helpMenuUrl: this.lightdashConfig.helpMenuUrl,
             query: {
                 // Effective for this org (override ?? env default).
@@ -245,6 +250,8 @@ export class HealthService extends BaseService {
             auth: {
                 disablePasswordAuthentication:
                     this.lightdashConfig.auth.disablePasswordAuthentication,
+                recaptchaSiteKey,
+                passwordResetRecaptchaSiteKey: recaptchaSiteKey,
                 google: {
                     loginPath: this.lightdashConfig.auth.google.loginPath,
                     oauth2ClientId:
@@ -337,10 +344,13 @@ export class HealthService extends BaseService {
                     : undefined,
             },
             ai: {
-                analyticsProjectUuid:
-                    this.lightdashConfig.ai.analyticsProjectUuid,
-                analyticsDashboardUuid:
-                    this.lightdashConfig.ai.analyticsDashboardUuid,
+                // Internal identifiers: never sent to signed-out callers.
+                analyticsProjectUuid: isAuthenticated
+                    ? this.lightdashConfig.ai.analyticsProjectUuid
+                    : undefined,
+                analyticsDashboardUuid: isAuthenticated
+                    ? this.lightdashConfig.ai.analyticsDashboardUuid
+                    : undefined,
                 // Ambient AI endpoints only exist under a valid licence.
                 isAmbientAiEnabled:
                     this.licenseService.getLicenseStatus().valid &&

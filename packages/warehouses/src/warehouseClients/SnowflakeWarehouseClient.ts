@@ -1,7 +1,9 @@
 import {
     AnyType,
+    createNullPrototypeRecord,
     CreateSnowflakeCredentials,
     DimensionType,
+    ensureCatalogTable,
     ForbiddenError,
     getErrorMessage,
     getWarehouseTableType,
@@ -10,6 +12,7 @@ import {
     MetricType,
     ParseError,
     setCatalogTimestampDomain,
+    SNOWFLAKE_HOST_SUFFIXES,
     SnowflakeAuthenticationType,
     SupportedDbtAdapter,
     UnexpectedServerError,
@@ -56,6 +59,8 @@ const SNOWFLAKE_APPLICATION_ID = 'Lightdash_Lightdash';
 
 // Prevent snowflake sdk from flooding the output with info logs
 configure({
+    // snowflake-sdk 3.4 turned OCSP off by default; keep it on (fail-open) as before
+    disableOCSPChecks: false,
     logLevel: assertIsSnowflakeLoggingLevel(process.env.SNOWFLAKE_SDK_LOG_LEVEL)
         ? process.env.SNOWFLAKE_SDK_LOG_LEVEL
         : 'ERROR',
@@ -209,21 +214,69 @@ export const checkSnowflakeAgentSession = async (
     }
 };
 
+/** Returns the origin to connect to, or undefined when no custom URL is set. */
+export const resolveSnowflakeAccessUrl = (
+    accessUrl: string | undefined,
+    allowedOrigins: readonly string[] = [],
+): string | undefined => {
+    const value = accessUrl?.trim();
+    if (!value) return undefined;
+    let url: URL;
+    try {
+        url = new URL(value);
+    } catch {
+        throw new WarehouseConnectionError(
+            'Snowflake URL override is not a valid URL.',
+        );
+    }
+    const isSnowflakeHost =
+        url.protocol === 'https:' &&
+        url.port === '' &&
+        SNOWFLAKE_HOST_SUFFIXES.some(
+            (suffix) =>
+                url.hostname.endsWith(suffix) &&
+                url.hostname.length > suffix.length,
+        );
+    const isInstanceAllowedOrigin = allowedOrigins.some(
+        (allowedOrigin) => allowedOrigin.trim().toLowerCase() === url.origin,
+    );
+    if (
+        url.username ||
+        url.password ||
+        url.pathname !== '/' ||
+        url.search ||
+        url.hash ||
+        /[?#]/.test(value) ||
+        (!isSnowflakeHost && !isInstanceAllowedOrigin)
+    ) {
+        throw new WarehouseConnectionError(
+            'A Snowflake URL override must be an https address on a Snowflake domain, or an address this instance allows, with no path, port or credentials.',
+        );
+    }
+    return url.origin;
+};
+
 export const checkSnowflakeAgentSessionWithToken = async (
     account: string,
     token: string,
-    options: { throwOnError?: boolean; accessUrl?: string } = {},
+    options: {
+        throwOnError?: boolean;
+        accessUrl?: string;
+        allowedAccessUrlOrigins?: readonly string[];
+    } = {},
 ): Promise<SnowflakeAgentSessionCheck> => {
     let connection: Connection | null = null;
     try {
+        const accessUrl = resolveSnowflakeAccessUrl(
+            options.accessUrl,
+            options.allowedAccessUrlOrigins,
+        );
         connection = createConnection({
             application: SNOWFLAKE_APPLICATION_ID,
             account,
             authenticator: 'OAUTH',
             token,
-            ...(options.accessUrl?.length
-                ? { accessUrl: options.accessUrl }
-                : {}),
+            ...(accessUrl ? { accessUrl } : {}),
         });
         await Util.promisify(connection.connect.bind(connection))();
         const session = await checkSnowflakeAgentSession(connection, options);
@@ -778,6 +831,11 @@ export class SnowflakeSqlBuilder extends WarehouseBaseSqlBuilder {
     }
 }
 
+export type SnowflakeWarehouseClientOptions = {
+    /** Exact origins the instance operator allows as a custom Snowflake URL. */
+    allowedSnowflakeAccessUrlOrigins?: readonly string[];
+};
+
 export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflakeCredentials> {
     private static readonly MAX_QUERY_TAG_LENGTH = 2000;
 
@@ -833,7 +891,7 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
 
     constructor(
         credentials: CreateSnowflakeCredentials,
-        options?: {
+        options?: SnowflakeWarehouseClientOptions & {
             agentSession?: boolean;
             agentJobControls?: boolean;
             logger?: {
@@ -848,6 +906,10 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
             credentials,
             new SnowflakeSqlBuilder(credentials.startOfWeek),
             options,
+        );
+        const accessUrl = resolveSnowflakeAccessUrl(
+            credentials.accessUrl,
+            options?.allowedSnowflakeAccessUrlOrigins,
         );
         this.logger = options?.logger;
         this.agentJobControls = options?.agentJobControls ?? false;
@@ -933,9 +995,7 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
             database: credentials.database,
             schema: credentials.schema,
             warehouse: credentials.warehouse,
-            ...(credentials.accessUrl?.length
-                ? { accessUrl: credentials.accessUrl }
-                : {}),
+            ...(accessUrl ? { accessUrl } : {}),
             ...(credentials.clientSessionKeepAlive !== undefined
                 ? { clientSessionKeepAlive: credentials.clientSessionKeepAlive }
                 : {}),
@@ -1503,7 +1563,7 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
 
         const timezoneQuery = options?.timezone || 'UTC';
         console.debug(`Setting Snowflake session timezone to ${timezoneQuery}`);
-        sessionParams.push(`TIMEZONE = '${timezoneQuery}'`);
+        sessionParams.push(`TIMEZONE = '${this.escapeString(timezoneQuery)}'`);
 
         /**
          * Force QUOTED_IDENTIFIERS_IGNORE_CASE = FALSE to avoid casing inconsistencies
@@ -1980,16 +2040,14 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
                             unmatchedRows += 1;
                             return;
                         }
-                        acc[match.database] = acc[match.database] || {};
-                        acc[match.database][match.schema] =
-                            acc[match.database][match.schema] || {};
-                        acc[match.database][match.schema][match.table] =
-                            acc[match.database][match.schema][match.table] ||
-                            {};
+                        const tableSchema = ensureCatalogTable(
+                            acc,
+                            match.database,
+                            match.schema,
+                            match.table,
+                        );
                         const rawType = JSON.parse(row.data_type).type;
-                        acc[match.database][match.schema][match.table][
-                            row.column_name
-                        ] = mapFieldType(rawType);
+                        tableSchema[row.column_name] = mapFieldType(rawType);
                         setCatalogTimestampDomain(
                             acc,
                             match.database,
@@ -2002,7 +2060,7 @@ export class SnowflakeWarehouseClient extends WarehouseBaseClient<CreateSnowflak
                 }
                 return acc;
             },
-            {},
+            createNullPrototypeRecord(),
         );
 
         const finishedAt = Date.now();

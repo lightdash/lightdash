@@ -158,9 +158,35 @@ export const resolveOktaConfig = async (
     return undefined;
 };
 
+// openid-client accepts a callback when both states are absent, so an empty
+// state must be rejected here.
+const isCallbackForPendingLogin = (req: Request): boolean => {
+    const { state, codeVerifier } = req.session.oauth ?? {};
+    return !!state && !!codeVerifier && req.query.state === state;
+};
+
 export class OpenIDClientOktaStrategy extends Strategy {
     async authenticate(req: Request) {
         try {
+            if (!isCallbackForPendingLogin(req)) {
+                Logger.warn(
+                    `Okta callback rejected: ${
+                        req.session.oauth?.state
+                            ? 'it does not match the pending login'
+                            : 'no login is pending'
+                    }`,
+                );
+                // The session is kept so a stale or forged callback cannot
+                // cancel a login in progress or use its redirect.
+                req.flash(
+                    'error',
+                    'We couldn’t complete this sign-in. Please try again.',
+                );
+                return this.redirect(
+                    new URL('/login', lightdashConfig.siteUrl).href,
+                );
+            }
+
             if (req.query.error) {
                 if (req.query.error === 'access_denied') {
                     return this.fail(

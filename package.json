@@ -1,6 +1,6 @@
 {
     "name": "lightdash",
-    "version": "3.553.9",
+    "version": "3.554.0",
     "main": "index.js",
     "license": "MIT",
     "private": true,
@@ -10,7 +10,7 @@
     "devEngines": {
         "runtime": {
             "name": "node",
-            "version": "24.22.1",
+            "version": "24.24.0",
             "onFail": "download"
         }
     },
@@ -22,6 +22,7 @@
         "tslib": "2.8.1"
     },
     "devDependencies": {
+        "@semantic-release/commit-analyzer": "13.0.1",
         "@types/node": "24.13.2",
         "@types/pegjs": "0.10.3",
         "@vitest/eslint-plugin": "1.6.28",
@@ -128,7 +129,6 @@
         "dev": "pnpm -r --stream --parallel -F common -F visualization -F warehouses -F backend -F frontend run dev",
         "build": "turbo run build --filter=@lightdash/common --filter=@lightdash/visualization --filter=@lightdash/warehouses --filter=backend --filter=@lightdash/frontend",
         "build-published-packages": "pnpm -r --stream --workspace-concurrency=1 -F common -F visualization -F warehouses -F query-sdk -F cli -F formula build && pnpm frontend-build-sdk",
-        "release-packages": "pnpm -r publish -F @lightdash/common -F @lightdash/visualization -F @lightdash/warehouses -F @lightdash/query-sdk -F @lightdash/sdk -F @lightdash/cli --no-git-checks --access public",
         "start": "pnpm run backend-start",
         "prepare": "husky || true",
         "load:env": "dotenv -c -e .env.development.local",
@@ -213,5 +213,5 @@
             "pnpm -F formula run formatter"
         ]
     },
-    "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1"
+    "packageManager": "pnpm@12.28.0+sha512.1dbe73bc3b975a92803cb58b5e65e761ac22e60990e6bc5b5d89b73df616eec74aaee5f83290ddd628fec2988fe869fbfb88117f68a2c86c5d125bdab7321369"
 }

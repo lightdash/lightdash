@@ -20,20 +20,23 @@ const verifiedUser: SessionUser = {
 const buildRequest = ({
     method = 'POST',
     path = '/api/v1/user/me/personal-access-tokens',
+    originalUrl = path,
     user = unverifiedUser,
     account,
     accepts = 'json',
 }: {
     method?: string;
     path?: string;
+    originalUrl?: string;
     user?: SessionUser | null;
     account?: express.Request['account'];
     accepts?: 'json' | 'html';
 }) =>
     ({
         method,
+        baseUrl: '',
         path: path.split('?')[0],
-        originalUrl: path,
+        originalUrl,
         user: user ?? undefined,
         account,
         accepts: () => accepts,
@@ -155,6 +158,22 @@ describe('createRestrictUnverifiedSessionMiddleware', () => {
         );
 
         expect(next).not.toHaveBeenCalled();
+        expect(redirect).toHaveBeenCalledWith(
+            `/verify-email?redirect=${encodeURIComponent(path)}`,
+        );
+    });
+
+    it('builds the same redirect from an absolute-form request line', () => {
+        const path = '/api/v1/oauth/authorize?client_id=lightdash-cli';
+        const { redirect } = run(
+            buildRequest({
+                method: 'GET',
+                path,
+                originalUrl: `http://evil.example${path}`,
+                accepts: 'html',
+            }),
+        );
+
         expect(redirect).toHaveBeenCalledWith(
             `/verify-email?redirect=${encodeURIComponent(path)}`,
         );

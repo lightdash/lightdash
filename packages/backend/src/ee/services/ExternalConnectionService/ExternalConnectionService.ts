@@ -51,6 +51,7 @@ import {
 import { type AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import {
     assertCanManageConnection,
+    assertCanReuseStoredSecret,
     assertCanViewConnection,
     connectionKindProperties,
     loadProjectConnection,
@@ -158,6 +159,15 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             organizationUuid,
             kind,
+        );
+    }
+
+    private async assertCanReuseStoredSecret(
+        projectUuid: string,
+    ): Promise<void> {
+        await assertCanReuseStoredSecret(
+            this.externalConnectionModel,
+            projectUuid,
         );
     }
 
@@ -470,6 +480,15 @@ export class ExternalConnectionService extends BaseService {
             assertNotSignInType(data.type);
         }
         const resolved = resolveConnectionUpdate(existing, data);
+        const suppliesReplacementSecret =
+            typeof data.secret === 'string' && data.secret.length > 0;
+        if (
+            existing.hasSecret &&
+            resolved.hasSecret &&
+            !suppliesReplacementSecret
+        ) {
+            await this.assertCanReuseStoredSecret(existing.projectUuid);
+        }
         // Persist the resolved type-specific fields so foreign fields (and the
         // stale scopes/api-key config) are cleared when the type changes.
         const updated = await this.externalConnectionModel.update(
@@ -1156,6 +1175,16 @@ export class ExternalConnectionService extends BaseService {
         const connection = req.config
             ? resolveConnectionUpdate(storedConnection, req.config)
             : storedConnection;
+        const suppliesReplacementSecret =
+            typeof req.config?.secret === 'string' &&
+            req.config.secret.length > 0;
+        if (
+            storedConnection.hasSecret &&
+            connection.hasSecret &&
+            !suppliesReplacementSecret
+        ) {
+            await this.assertCanReuseStoredSecret(storedConnection.projectUuid);
+        }
 
         // Method allowlist — mirror the runtime proxy so a test rejects a
         // disallowed method instead of silently sending it.
@@ -1167,7 +1196,7 @@ export class ExternalConnectionService extends BaseService {
         }
 
         const secret =
-            connection.type === 'none'
+            connection.type === 'none' || !connection.hasSecret
                 ? null
                 : req.config?.secret ||
                   (await this.externalConnectionModel.getDecryptedSecret(
@@ -1310,7 +1339,6 @@ export class ExternalConnectionService extends BaseService {
             modelOptions = {
                 ...getModel(copilot, {
                     provider,
-                    modelName: 'claude-sonnet-4-5',
                     enableReasoning: false,
                 }),
                 telemetry: {

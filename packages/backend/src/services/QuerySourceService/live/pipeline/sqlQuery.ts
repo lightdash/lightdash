@@ -58,7 +58,7 @@ export const runLiveSqlLocalStep = async ({
                         ran.then(() => session.run(statement).then(() => {})),
                     Promise.resolve(),
                 );
-                const result = await session.run(local.sql);
+                const result = await session.run(local.sql, limit);
                 const columns: ResultColumns = Object.fromEntries(
                     Object.entries(result.types).map(([name, type]) => [
                         name,

@@ -36,6 +36,7 @@ import {
     normalizeCredentialHost,
 } from '../utils/credentialDestination';
 import { GIT_REPOSITORY_ENVIRONMENT, GitRepository } from './gitRepository';
+import { assertYamlParses } from './projectFiles';
 
 export class NativeGitProjectAdapter implements ProjectAdapter {
     readonly dbtProjectDir: string;
@@ -111,10 +112,7 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         this.warehouseClient = warehouseClient;
         this.checkout = new GitRepository(
             simpleGit({
-                allowEnvironment: [
-                    ...GIT_REPOSITORY_ENVIRONMENT,
-                    'GIT_CONFIG_GLOBAL',
-                ],
+                allowEnvironment: GIT_REPOSITORY_ENVIRONMENT,
                 unsafe: { allowUnsafeConfigPaths: true },
             }).env('GIT_CONFIG_GLOBAL', this.credentials.configPath),
             this.localRepositoryDir,
@@ -159,16 +157,18 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
 
     async getLightdashProjectConfig(): Promise<LightdashProjectConfig> {
         const contents = await this.readConfigFile('lightdash.config.yml');
-        return contents === null
-            ? { spotlight: DEFAULT_SPOTLIGHT_CONFIG }
-            : loadLightdashProjectConfig(contents);
+        if (contents === null) return { spotlight: DEFAULT_SPOTLIGHT_CONFIG };
+        assertYamlParses('lightdash.config.yml', contents);
+        return loadLightdashProjectConfig(contents);
     }
 
     async getProjectContext(): Promise<ProjectContextEntry[]> {
         const contents = await this.readConfigFile(
             'lightdash.project_context.yml',
         );
-        return contents === null ? [] : loadProjectContextFile(contents);
+        if (contents === null) return [];
+        assertYamlParses('lightdash.project_context.yml', contents);
+        return loadProjectContextFile(contents);
     }
 
     async compileAllExplores(

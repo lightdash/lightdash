@@ -502,6 +502,23 @@ describe('filterWarehouseCatalogToScope', () => {
             }),
         ).toEqual({});
     });
+
+    it.each(['__proto__', 'constructor', 'toString'])(
+        'keeps %s database and schema names as own keys',
+        (key) => {
+            const specialCatalog = Object.fromEntries([
+                [key, Object.fromEntries([[key, { orders: {} }]])],
+            ]);
+            const filtered = filterWarehouseCatalogToScope(specialCatalog, {
+                schemas: [key],
+                catalogs: [key],
+            });
+
+            expect(Object.hasOwn(filtered, key)).toBe(true);
+            expect(Object.hasOwn(filtered[key], key)).toBe(true);
+            expect(filtered[key][key]).toEqual({ orders: {} });
+        },
+    );
 });
 
 describe('denied schemas and catalogs', () => {

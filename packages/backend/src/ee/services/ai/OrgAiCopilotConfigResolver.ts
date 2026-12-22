@@ -1,5 +1,6 @@
 import {
     BYO_AI_PROVIDERS,
+    DATA_APP_CLAUDE_MODELS,
     FeatureFlags,
     getDefaultBedrockInferenceGeography,
     MissingConfigError,
@@ -31,7 +32,7 @@ import {
     ModelCatalogue,
     OrgModelOverrides,
 } from './models';
-import { keyGrantsModel } from './models/presets';
+import { keyGrantsModel, matchesPreset, MODEL_PRESETS } from './models/presets';
 
 export type CopilotConfig = AiCopilotConfigSchemaType;
 
@@ -305,7 +306,7 @@ export class OrgAiCopilotConfigResolver {
      * answer — the alternative is silently processing data somewhere it is not
      * allowed. This is why the model distinguishes `none` from `unreadable`.
      */
-    private async resolveOrgProviderKeys(
+    private async resolveOrgProviderSelection(
         organizationUuid: string,
         // Named rather than positional: `projectUuid` is a nullable string and
         // `onUnreadable` a string union, so a positional mix-up between them
@@ -335,7 +336,10 @@ export class OrgAiCopilotConfigResolver {
              */
             onUnreadable?: 'fail-closed' | 'tolerate-unreadable';
         },
-    ): Promise<AiOrgProviderApiKeys | null> {
+    ): Promise<{
+        keys: AiOrgProviderApiKeys | null;
+        credentialUuid: string | null;
+    }> {
         // `pin` records that the credential was deliberately selected (an
         // agent or project pin) rather than inherited from the organization
         // default — pins fail closed where the default may degrade.
@@ -386,7 +390,7 @@ export class OrgAiCopilotConfigResolver {
                     'The AI provider credential pinned to this agent no longer exists. Repoint the agent in its settings; AI features are unavailable until then.',
                 );
             }
-            return legacyKeys;
+            return { keys: legacyKeys, credentialUuid: null };
         }
 
         if (resolution.status === 'unreadable') {
@@ -395,7 +399,7 @@ export class OrgAiCopilotConfigResolver {
                     `The AI provider credential "${resolution.label}" cannot be read with the current encryption secret. Replace its API key in organization settings; AI features are unavailable until then.`,
                 );
             }
-            return legacyKeys;
+            return { keys: legacyKeys, credentialUuid: null };
         }
         const keys =
             resolution.status === 'none'
@@ -413,7 +417,7 @@ export class OrgAiCopilotConfigResolver {
         // reroute.
         if (pin && resolution.status === 'ok') {
             if (await this.isCustomProvidersEnabled(organizationUuid)) {
-                return keys;
+                return { keys, credentialUuid: resolution.credential.uuid };
             }
             if (onUnreadable === 'fail-closed') {
                 throw new MissingConfigError(
@@ -422,12 +426,38 @@ export class OrgAiCopilotConfigResolver {
                         : 'This project is pinned to an AI provider credential, but custom AI providers are not enabled for this organization. Enable them or clear the pin in the project settings; AI features are unavailable for this project until then.',
                 );
             }
-            return this.withCustomProvidersIfEnabled(
-                organizationUuid,
-                legacyKeys,
-            );
+            return {
+                keys: await this.withCustomProvidersIfEnabled(
+                    organizationUuid,
+                    legacyKeys,
+                ),
+                credentialUuid: null,
+            };
         }
-        return this.withCustomProvidersIfEnabled(organizationUuid, keys);
+        const enabledKeys = await this.withCustomProvidersIfEnabled(
+            organizationUuid,
+            keys,
+        );
+        return {
+            keys: enabledKeys,
+            credentialUuid:
+                enabledKeys && resolution.status === 'ok'
+                    ? resolution.credential.uuid
+                    : null,
+        };
+    }
+
+    private async resolveOrgProviderKeys(
+        organizationUuid: string,
+        scope: Parameters<
+            OrgAiCopilotConfigResolver['resolveOrgProviderSelection']
+        >[1],
+    ): Promise<AiOrgProviderApiKeys | null> {
+        const { keys } = await this.resolveOrgProviderSelection(
+            organizationUuid,
+            scope,
+        );
+        return keys;
     }
 
     private async isCustomProvidersEnabled(
@@ -452,20 +482,34 @@ export class OrgAiCopilotConfigResolver {
             : null;
     }
 
-    async getCopilotConfig({
+    async getCopilotConfig(
+        scope: AiConfigScope,
+    ): Promise<ResolvedCopilotConfig> {
+        return (await this.getCopilotConfigWithCredential(scope)).config;
+    }
+
+    /** The config a prompt runs on, with the uuid of the stored credential serving it, or null. */
+    async getCopilotConfigWithCredential({
         organizationUuid,
         projectUuid,
         credentialUuid,
-    }: AiConfigScope): Promise<ResolvedCopilotConfig> {
+    }: AiConfigScope): Promise<{
+        config: ResolvedCopilotConfig;
+        credentialUuid: string | null;
+    }> {
         const base = this.lightdashConfig.ai.copilot;
         const managed: ResolvedCopilotConfig = { ...base, byoProviders: [] };
-        if (!organizationUuid) return managed;
-        const orgKeys = await this.resolveOrgProviderKeys(organizationUuid, {
-            projectUuid,
-            credentialUuid,
-        });
-        if (!orgKeys) return managed;
-        return overlayOrgProviderApiKeys(base, orgKeys);
+        if (!organizationUuid) return { config: managed, credentialUuid: null };
+        const selection = await this.resolveOrgProviderSelection(
+            organizationUuid,
+            { projectUuid, credentialUuid },
+        );
+        return {
+            config: selection.keys
+                ? overlayOrgProviderApiKeys(base, selection.keys)
+                : managed,
+            credentialUuid: selection.credentialUuid,
+        };
     }
 
     /**
@@ -495,15 +539,13 @@ export class OrgAiCopilotConfigResolver {
     }
 
     /**
-     * Copilot config for the data-apps sandbox (the `claude` CLI). Claude Code
-     * supports only Anthropic and Bedrock, and Bedrock is instance infra (never
-     * BYO) — so a BYO org must run the sandbox on its own Anthropic key. This
-     * forces Anthropic and drops any instance Anthropic key the org didn't
-     * bring, so the sandbox can never silently fall back to the instance key (a
-     * billing + data-governance leak). With no usable org Anthropic key the
-     * config carries none and key resolution fails only where a Claude turn
-     * needs it — not for key-less sandbox work (dependency builds, restores).
-     * Non-BYO orgs get the instance config unchanged.
+     * Copilot config for the data-apps sandbox (the `claude` CLI), which speaks
+     * only Anthropic and Bedrock. A BYO org runs the sandbox on its own Bedrock
+     * credential, or otherwise its own Anthropic key, and never on an instance
+     * key (a billing + data-governance leak). With neither, the config carries
+     * no key and key resolution fails only where a Claude turn needs it — not
+     * for key-less sandbox work (dependency builds, restores). Non-BYO orgs get
+     * the instance config unchanged.
      */
     async getClaudeCodeConfig(
         organizationUuid: string | null | undefined,
@@ -516,6 +558,7 @@ export class OrgAiCopilotConfigResolver {
         });
         if (!orgKeys) return managed;
         const overlaid = overlayOrgProviderApiKeys(base, orgKeys);
+        if (orgKeys.bedrock) return overlaid;
         return {
             ...overlaid,
             defaultProvider: 'anthropic',
@@ -678,13 +721,10 @@ export class OrgAiCopilotConfigResolver {
     }
 
     /**
-     * Org-admin visibility settings for Data App Claude models (opus/sonnet/
-     * haiku). Gated the same way as getOrgModelOverrides: null unless the org
-     * brings its own Anthropic key, so removing the key
-     * leaves stored settings inert rather than restricting models on the
-     * instance's own key. Anthropic specifically — getClaudeCodeConfig only
-     * swaps in an org key for Anthropic, since the Claude CLI speaks no other
-     * BYO provider.
+     * Which Data App Claude models (opus/sonnet/haiku) users can pick. Null
+     * unless the org brings its own key, so removing the key leaves stored
+     * settings inert. On a Bedrock credential it follows the credential's
+     * allowed models; on an Anthropic key, the org admin's stored settings.
      */
     async getDataAppModelVisibility(
         organizationUuid: string | null | undefined,
@@ -694,6 +734,20 @@ export class OrgAiCopilotConfigResolver {
             projectUuid: null,
             onUnreadable: 'tolerate-unreadable',
         });
+        if (orgKeys?.bedrock) {
+            const { allowedModels } = orgKeys.bedrock;
+            const allowed = MODEL_PRESETS.bedrock.filter((preset) =>
+                allowedModels.some((name) => matchesPreset(preset, name)),
+            );
+            return Object.fromEntries(
+                DATA_APP_CLAUDE_MODELS.map((model) => [
+                    model,
+                    allowed.some((preset) =>
+                        preset.name.startsWith(`claude-${model}-`),
+                    ),
+                ]),
+            );
+        }
         if (!orgKeys?.anthropic) return null;
         const settings =
             await this.aiOrganizationSettingsModel.findByOrganizationUuid(
@@ -811,6 +865,12 @@ export class OrgAiCopilotConfigResolver {
             projectUuid,
         });
         return Boolean(orgKeys?.bedrock);
+    }
+
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
+        return this.aiOrganizationProviderCredentialModel.anyProjectHasOwnCredential(
+            projectUuids,
+        );
     }
 
     /**

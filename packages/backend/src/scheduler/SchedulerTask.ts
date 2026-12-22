@@ -99,7 +99,6 @@ import {
     PersistentDownloadFileAccessMode,
     pivotResultsAsCsv,
     QueryExecutionContext,
-    ReadFileError,
     RenameResourcesPayload,
     ReplaceableCustomFields,
     ReplaceCustomFields,
@@ -120,7 +119,6 @@ import {
     sleep,
     sortTilesByDashboardOrder,
     SqlRunnerPayload,
-    SqlRunnerPivotQueryPayload,
     SyncSlackChannelsPayload,
     ThresholdOperator,
     ThresholdOptions,
@@ -157,6 +155,7 @@ import {
     type PivotConfiguration,
     type ReadyQueryResultsPage,
     type RegisteredAccount,
+    type SchedulerGsheetsOptions,
     type SchedulerIndexCatalogJobPayload,
     type SlackBatchNotificationPayload,
     type TraceTaskBase,
@@ -198,9 +197,12 @@ import type { PreAggregateModel } from '../ee/models/PreAggregateModel';
 import { isPreAggregatesEnabled } from '../ee/preAggregates/isPreAggregatesEnabled';
 import type { PreAggregateMaterializationService } from '../ee/services/PreAggregateMaterializationService/PreAggregateMaterializationService';
 import Logger from '../logging/logger';
+import { withStorageAudit } from '../logging/storageAudit';
 import type { ExecutionContextInfo } from '../logging/winston';
 import { AgentConnectionApprovalRequestModel } from '../models/AgentConnectionApprovalRequestModel';
 import { AiUsageLedgerModel } from '../models/AiUsageLedgerModel';
+import { AuthRateLimitModel } from '../models/AuthRateLimitModel';
+import { type DeprecatedRouteUsageModel } from '../models/DeprecatedRouteUsageModel/DeprecatedRouteUsageModel';
 import type { FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
 import { MobileAppLinkModel } from '../models/MobileAppLinkModel';
 import { MobileSignInCodeModel } from '../models/MobileSignInCodeModel';
@@ -250,6 +252,7 @@ import { SchedulerService } from '../services/SchedulerService/SchedulerService'
 import {
     ScreenshotContext,
     UnfurlService,
+    type StoredPdf,
 } from '../services/UnfurlService/UnfurlService';
 import { UserService } from '../services/UserService';
 import { ValidationService } from '../services/ValidationService/ValidationService';
@@ -261,6 +264,11 @@ import {
 import { EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
 import { sanitizeGenericFileName } from '../utils/FileDownloadUtils/FileDownloadUtils';
 import { buildGoogleSheetsFilterSummaryRows } from '../utils/googleSheetsFilterSummary';
+import {
+    deliveryAuditUuid,
+    deliveryTargets,
+    logDeliveryTargetOutcome,
+} from './deliveryAudit';
 import {
     SchedulerClient,
     type SchedulerAiSummaryDelivery,
@@ -332,7 +340,9 @@ export type SchedulerTaskArguments = {
     emailWhitelabelService: EmailWhitelabelService;
     mobileAppLinkModel: MobileAppLinkModel;
     warehouseConnectCodeModel: WarehouseConnectCodeModel;
+    deprecatedRouteUsageModel: DeprecatedRouteUsageModel;
     mobileSignInCodeModel: MobileSignInCodeModel;
+    authRateLimitModel: AuthRateLimitModel;
     agentConnectionApprovalRequestModel: AgentConnectionApprovalRequestModel;
     aiUsageLedgerModel: AiUsageLedgerModel;
     learnSandboxService: LearnSandboxService;
@@ -666,7 +676,11 @@ export default class SchedulerTask {
 
     protected readonly warehouseConnectCodeModel: WarehouseConnectCodeModel;
 
+    protected readonly deprecatedRouteUsageModel: DeprecatedRouteUsageModel;
+
     protected readonly mobileSignInCodeModel: MobileSignInCodeModel;
+
+    protected readonly authRateLimitModel: AuthRateLimitModel;
 
     protected readonly agentConnectionApprovalRequestModel: AgentConnectionApprovalRequestModel;
 
@@ -715,7 +729,9 @@ export default class SchedulerTask {
         this.emailWhitelabelService = args.emailWhitelabelService;
         this.mobileAppLinkModel = args.mobileAppLinkModel;
         this.warehouseConnectCodeModel = args.warehouseConnectCodeModel;
+        this.deprecatedRouteUsageModel = args.deprecatedRouteUsageModel;
         this.mobileSignInCodeModel = args.mobileSignInCodeModel;
+        this.authRateLimitModel = args.authRateLimitModel;
         this.agentConnectionApprovalRequestModel =
             args.agentConnectionApprovalRequestModel;
         this.aiUsageLedgerModel = args.aiUsageLedgerModel;
@@ -941,7 +957,33 @@ export default class SchedulerTask {
             url: captureUrl.href,
             authUserUuid: scheduler.createdBy,
             contextId: jobId,
+            deliverySchedulerUuid: deliveryAuditUuid(scheduler),
         });
+    }
+
+    private getNotificationPageWithAudit(
+        context: Pick<TraceTaskBase, 'organizationUuid' | 'projectUuid'>,
+        ...args: Parameters<SchedulerTask['getNotificationPageData']>
+    ) {
+        const [scheduler, jobId, , , exportOptions, , overrideAccount] = args;
+        const purpose = exportOptions
+            ? { purpose: ScreenshotContext.EXPORT_DASHBOARD as const }
+            : {
+                  purpose: ScreenshotContext.SCHEDULED_DELIVERY as const,
+                  schedulerUuid: deliveryAuditUuid(scheduler),
+              };
+        return withStorageAudit(
+            {
+                ...purpose,
+                organizationUuid: context.organizationUuid,
+                projectUuid: context.projectUuid,
+                userUuid: overrideAccount?.isJwtUser()
+                    ? null
+                    : scheduler.createdBy,
+                jobId: String(jobId),
+            },
+            () => this.getNotificationPageData(...args),
+        );
     }
 
     protected async getNotificationPageData(
@@ -978,13 +1020,16 @@ export default class SchedulerTask {
             format,
             options,
         } = scheduler;
+        const captureContext = exportOptions
+            ? ScreenshotContext.EXPORT_DASHBOARD
+            : ScreenshotContext.SCHEDULED_DELIVERY;
         const useCachedResults = scheduler.useCachedResults === true;
 
         let imageUrl;
         let imageS3Key;
         let csvUrl;
         let csvUrls;
-        let pdfFile;
+        let storedPdf: StoredPdf | undefined;
         let pdfPageCount: number | undefined;
         let failures: PartialFailure[] | undefined;
         let notices: DeliveryNotice[] | undefined;
@@ -1118,8 +1163,9 @@ export default class SchedulerTask {
                             scheduler.customViewportWidth
                                 ? scheduler.customViewportWidth
                                 : undefined,
-                        context: ScreenshotContext.SCHEDULED_DELIVERY,
+                        context: captureContext,
                         contextId: jobId,
+                        deliverySchedulerUuid: deliveryAuditUuid(scheduler),
                         selectedTabs,
                         sendNowSchedulerDashboardFilters:
                             exportOptions?.dashboardFilters,
@@ -1132,7 +1178,7 @@ export default class SchedulerTask {
                     if (unfurlImage.imageUrl === undefined) {
                         throw new Error('Unable to unfurl image');
                     }
-                    pdfFile = unfurlImage.pdfFile;
+                    storedPdf = unfurlImage.pdfFile;
                     imageUrl = unfurlImage.imageUrl;
                     imageS3Key = `${imageId}.png`;
 
@@ -1148,8 +1194,10 @@ export default class SchedulerTask {
                                     scheduler.customViewportWidth
                                         ? scheduler.customViewportWidth
                                         : undefined,
-                                context: ScreenshotContext.SCHEDULED_DELIVERY,
+                                context: captureContext,
                                 contextId: jobId,
+                                deliverySchedulerUuid:
+                                    deliveryAuditUuid(scheduler),
                                 selectedTabs,
                                 sendNowSchedulerDashboardFilters:
                                     exportOptions?.dashboardFilters,
@@ -1158,7 +1206,7 @@ export default class SchedulerTask {
                                 sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
-                        pdfFile = perTabResult.pdfFile;
+                        storedPdf = perTabResult.pdfFile;
                         pdfPageCount = perTabResult.pdfPageCount;
                     }
 
@@ -1213,8 +1261,11 @@ export default class SchedulerTask {
                             authUserUuid: userUuid,
                             imageId: pdfId,
                             contextId: jobId,
+                            organizationUuid,
+                            projectUuid,
+                            deliverySchedulerUuid: deliveryAuditUuid(scheduler),
                         });
-                        pdfFile = appPdf.pdfFile;
+                        storedPdf = appPdf.pdfFile;
                     } else if (pagePerTab && dashboardUuid) {
                         const perTabResult =
                             await this.unfurlService.unfurlPdfCssPaged({
@@ -1227,8 +1278,10 @@ export default class SchedulerTask {
                                     scheduler.customViewportWidth
                                         ? scheduler.customViewportWidth
                                         : undefined,
-                                context: ScreenshotContext.SCHEDULED_DELIVERY,
+                                context: captureContext,
                                 contextId: jobId,
+                                deliverySchedulerUuid:
+                                    deliveryAuditUuid(scheduler),
                                 selectedTabs,
                                 sendNowSchedulerDashboardFilters:
                                     exportOptions?.dashboardFilters,
@@ -1237,7 +1290,7 @@ export default class SchedulerTask {
                                 sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
-                        pdfFile = perTabResult.pdfFile;
+                        storedPdf = perTabResult.pdfFile;
                         pdfPageCount = perTabResult.pdfPageCount;
                     } else {
                         const unfurlPdf = await this.unfurlService.unfurlImage({
@@ -1251,8 +1304,9 @@ export default class SchedulerTask {
                                 scheduler.customViewportWidth
                                     ? scheduler.customViewportWidth
                                     : undefined,
-                            context: ScreenshotContext.SCHEDULED_DELIVERY,
+                            context: captureContext,
                             contextId: jobId,
+                            deliverySchedulerUuid: deliveryAuditUuid(scheduler),
                             selectedTabs,
                             sendNowSchedulerDashboardFilters:
                                 exportOptions?.dashboardFilters,
@@ -1267,7 +1321,7 @@ export default class SchedulerTask {
                                 'Unable to generate PDF',
                             );
                         }
-                        pdfFile = unfurlPdf.pdfFile;
+                        storedPdf = unfurlPdf.pdfFile;
                     }
                 } catch (error) {
                     if (this.slackClient.isEnabled && isFinalAttempt) {
@@ -2420,6 +2474,22 @@ export default class SchedulerTask {
                 );
         }
 
+        const pdfFile = storedPdf && {
+            fileName: storedPdf.fileName,
+            source: await this.persistentDownloadFileService.createPersistentUrl(
+                {
+                    s3Key: storedPdf.fileName,
+                    fileType: 'pdf',
+                    organizationUuid,
+                    projectUuid,
+                    createdByUserUuid: userUuid,
+                    accessMode: downloadAccessMode,
+                    expirationSeconds: expirationSecondsOverride,
+                    source: 'scheduler',
+                },
+            ),
+        };
+
         return {
             url,
             pageType,
@@ -2437,10 +2507,18 @@ export default class SchedulerTask {
         };
     }
 
-    // Reads the delivery screenshot straight from storage so consumers don't
-    // need an HTTP round-trip through the instance's public URL (which may not
-    // be reachable from inside the network). Returns undefined on any failure
-    // so callers can fall back to the image URL.
+    // Reads a stored file by key, so attachments never need an HTTP round-trip
+    // through a link the worker may not be able to reach.
+    private async readStoredFile(key: string): Promise<Buffer> {
+        const { stream } = await this.fileStorageClient.getFileStream(key);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks);
+    }
+
+    // Returns undefined on any failure so callers can fall back to the image URL.
     private async getImageBufferFromStorage(
         imageS3Key: string | undefined,
     ): Promise<Buffer | undefined> {
@@ -2448,15 +2526,7 @@ export default class SchedulerTask {
             return undefined;
         }
         try {
-            const { stream } =
-                await this.fileStorageClient.getFileStream(imageS3Key);
-            const chunks: Buffer[] = [];
-            for await (const chunk of stream) {
-                chunks.push(
-                    Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk),
-                );
-            }
-            return Buffer.concat(chunks);
+            return await this.readStoredFile(imageS3Key);
         } catch (e) {
             Logger.warn(
                 `Failed to read image from storage (key: ${imageS3Key}), falling back to external image URL: ${e}`,
@@ -2544,6 +2614,8 @@ export default class SchedulerTask {
             },
         });
 
+        let { page } = notification;
+        let status: 'sent' | 'failed' = 'failed';
         try {
             if (!this.slackClient.isEnabled) {
                 throw new Error('Slack app is not configured');
@@ -2582,14 +2654,13 @@ export default class SchedulerTask {
                 notification.organizationUuid,
                 'slack',
             );
-            const notificationPageData =
-                notification.page ??
-                (await this.getNotificationPageData(
-                    scheduler,
-                    jobId,
-                    true, // maxAttempts 1 — always the final attempt
-                    slackExpiration,
-                ));
+            page ??= await this.getNotificationPageWithAudit(
+                notification,
+                scheduler,
+                jobId,
+                true, // maxAttempts 1 — always the final attempt
+                slackExpiration,
+            );
 
             const {
                 url,
@@ -2604,7 +2675,7 @@ export default class SchedulerTask {
                 pdfPageCount,
                 failures,
                 notices,
-            } = notificationPageData;
+            } = page;
 
             const defaultSchedulerTimezone =
                 await this.schedulerService.getSchedulerDefaultTimezone(
@@ -2709,40 +2780,19 @@ export default class SchedulerTask {
                 });
 
                 if (pdfFile && message.ts) {
-                    try {
-                        // Add the pdf to the thread
-                        const pdfBuffer = this.fileStorageClient.isEnabled()
-                            ? (
-                                  await this.fileStorageClient.getFileStream(
-                                      pdfFile.fileName,
-                                  )
-                              ).stream
-                            : await fs.readFile(pdfFile.source);
-
-                        await this.slackClient.postFileToThread({
-                            organizationUuid,
-                            file: pdfBuffer,
-                            title: name,
-                            channelId: channel,
-                            threadTs: message.ts,
-                            filename: `${name}.pdf`,
-                            fileType: 'pdf',
-                        });
-                    } catch (err) {
-                        if (
-                            err instanceof Error &&
-                            'code' in err &&
-                            err.code === 'ENOENT'
-                        ) {
-                            throw new ReadFileError(
-                                `PDF file not found for ${name}`,
-                                {
-                                    filePath: pdfFile,
-                                },
-                            );
-                        }
-                        throw err;
-                    }
+                    const { stream: pdfStream } =
+                        await this.fileStorageClient.getFileStream(
+                            pdfFile.fileName,
+                        );
+                    await this.slackClient.postFileToThread({
+                        organizationUuid,
+                        file: pdfStream,
+                        title: name,
+                        channelId: channel,
+                        threadTs: message.ts,
+                        filename: `${name}.pdf`,
+                        fileType: 'pdf',
+                    });
                 }
             } else if (format === SchedulerFormat.PDF) {
                 if (!pdfFile) {
@@ -2764,17 +2814,13 @@ export default class SchedulerTask {
                 });
 
                 // Post PDF file as a separate message
-                const pdfBuffer = this.fileStorageClient.isEnabled()
-                    ? (
-                          await this.fileStorageClient.getFileStream(
-                              pdfFile.fileName,
-                          )
-                      ).stream
-                    : await fs.readFile(pdfFile.source);
-
+                const { stream: pdfStream } =
+                    await this.fileStorageClient.getFileStream(
+                        pdfFile.fileName,
+                    );
                 await this.slackClient.postFileToThread({
                     organizationUuid,
-                    file: pdfBuffer,
+                    file: pdfStream,
                     title: name,
                     channelId: channel,
                     filename: `${name}.pdf`,
@@ -2832,6 +2878,7 @@ export default class SchedulerTask {
                     });
                 }
             }
+            status = 'sent';
             this.analytics.track({
                 event: 'scheduler_notification_job.completed',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -2924,6 +2971,23 @@ export default class SchedulerTask {
             }
 
             throw e; // Cascade error to it can be retried by graphile
+        } finally {
+            const possibleObjectKeys = [
+                page?.imageS3Key,
+                page?.pdfFile?.fileName,
+            ].filter((key) => key !== undefined);
+            logDeliveryTargetOutcome({
+                schedulerUuid: schedulerUuid ?? deliveryAuditUuid(scheduler),
+                jobId,
+                target: { channel },
+                status,
+                parentJobId: notification.jobGroup,
+                objectKeys:
+                    possibleObjectKeys.length &&
+                    this.fileStorageClient?.isEnabled?.()
+                        ? possibleObjectKeys
+                        : undefined,
+            });
         }
     }
 
@@ -2965,6 +3029,7 @@ export default class SchedulerTask {
             },
         });
 
+        let status: 'sent' | 'failed' = 'failed';
         try {
             if (!this.lightdashConfig.microsoftTeams.enabled) {
                 throw new MissingConfigError(
@@ -3007,7 +3072,8 @@ export default class SchedulerTask {
             );
             const notificationPageData =
                 notification.page ??
-                (await this.getNotificationPageData(
+                (await this.getNotificationPageWithAudit(
+                    notification,
                     scheduler,
                     jobId,
                     true, // maxAttempts 1 — always the final attempt
@@ -3107,6 +3173,7 @@ export default class SchedulerTask {
                     throw new UnexpectedServerError('Not implemented');
                 }
             }
+            status = 'sent';
             this.analytics.track({
                 event: 'scheduler_notification_job.completed',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -3179,6 +3246,13 @@ export default class SchedulerTask {
             });
 
             throw e; // Cascade error to it can be retried by graphile
+        } finally {
+            logDeliveryTargetOutcome({
+                schedulerUuid: schedulerUuid ?? deliveryAuditUuid(scheduler),
+                jobId,
+                target: { webhook },
+                status,
+            });
         }
     }
 
@@ -3937,26 +4011,6 @@ export default class SchedulerTask {
         );
     }
 
-    protected async sqlRunnerPivotQuery(
-        jobId: string,
-        scheduledTime: Date,
-        payload: SqlRunnerPivotQueryPayload,
-    ) {
-        await this.logWrapper(
-            {
-                task: SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY,
-                jobId,
-                scheduledTime,
-                details: {
-                    createdByUserUuid: payload.userUuid,
-                    projectUuid: payload.projectUuid,
-                    organizationUuid: payload.organizationUuid,
-                },
-            },
-            async () => this.projectService.pivotQueryWorkerTask(payload),
-        );
-    }
-
     protected async uploadGsheetFromQuery(
         jobId: string,
         scheduledTime: Date,
@@ -4352,6 +4406,7 @@ export default class SchedulerTask {
             },
         });
 
+        let status: 'sent' | 'failed' = 'failed';
         try {
             const {
                 format,
@@ -4396,7 +4451,8 @@ export default class SchedulerTask {
             );
             const notificationPageData =
                 notification.page ??
-                (await this.getNotificationPageData(
+                (await this.getNotificationPageWithAudit(
+                    notification,
                     scheduler,
                     jobId,
                     true, // maxAttempts 1 — always the final attempt
@@ -4479,7 +4535,7 @@ export default class SchedulerTask {
                     url,
                     schedulerUrl,
                     includeLinks,
-                    pdfFile?.source,
+                    pdfFile?.fileName,
                     undefined, // expiration days
                     'This is a data alert sent by Lightdash',
                     imageBuffer,
@@ -4514,7 +4570,7 @@ export default class SchedulerTask {
                     url,
                     schedulerUrl,
                     includeLinks,
-                    pdfFile?.source,
+                    pdfFile?.fileName,
                     Math.ceil(emailExpiration / 86400),
                     undefined, // deliveryType
                     format === SchedulerFormat.IMAGE ? imageBuffer : undefined,
@@ -4582,6 +4638,7 @@ export default class SchedulerTask {
                 throw new Error('Not implemented');
             }
 
+            status = 'sent';
             this.analytics.track({
                 event: 'scheduler_notification_job.completed',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -4653,6 +4710,13 @@ export default class SchedulerTask {
             });
 
             throw e; // Cascade error to it can be retried by graphile
+        } finally {
+            logDeliveryTargetOutcome({
+                schedulerUuid: schedulerUuid ?? deliveryAuditUuid(scheduler),
+                jobId,
+                target: { recipient },
+                status,
+            });
         }
     }
 
@@ -4815,6 +4879,9 @@ export default class SchedulerTask {
         let sessionUser: SessionUser | undefined;
         let account: AccountType | undefined;
         let scheduler: SendNowScheduler | undefined;
+        let sheetsOptions: SchedulerGsheetsOptions | undefined;
+        let status: 'sent' | 'failed' | 'skipped' = 'failed';
+        let rowCount: number | undefined;
 
         let deliveryUrl = appendUuidQueryParam(
             `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${notification.projectUuid}/scheduledDeliveries?tab=scheduled-deliveries`,
@@ -4828,6 +4895,9 @@ export default class SchedulerTask {
                     : await this.schedulerService.schedulerModel.getSchedulerAndTargets(
                           notification.schedulerUuid,
                       );
+            sheetsOptions = isSchedulerGsheetsOptions(scheduler.options)
+                ? scheduler.options
+                : undefined;
             if (!this.googleDriveClient.isEnabled) {
                 throw new MissingConfigError(
                     'Unable to upload Google Sheet from scheduler, Google Drive is not enabled',
@@ -4852,19 +4922,13 @@ export default class SchedulerTask {
                 thresholds,
             } = scheduler;
 
-            const gdriveId = isSchedulerGsheetsOptions(scheduler.options)
-                ? scheduler.options.gdriveId
-                : undefined;
+            const gdriveId = sheetsOptions?.gdriveId;
             if (gdriveId === undefined) {
                 throw new Error('Missing gdriveId');
             }
 
-            const tabName = isSchedulerGsheetsOptions(scheduler.options)
-                ? scheduler.options.tabName
-                : undefined;
-            const showFilters =
-                isSchedulerGsheetsOptions(scheduler.options) &&
-                scheduler.options.showFilters === true;
+            const tabName = sheetsOptions?.tabName;
+            const showFilters = sheetsOptions?.showFilters === true;
 
             await this.schedulerService.logSchedulerJob({
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
@@ -4967,6 +5031,7 @@ export default class SchedulerTask {
                           itemMap,
                       )
                     : [];
+                rowCount = rows.length;
                 if (
                     pivotConfig &&
                     pivotDetails &&
@@ -5259,6 +5324,7 @@ export default class SchedulerTask {
                     );
 
                 // Preserve numeric and boolean cell types for Sheets' RAW writes.
+                rowCount = rows.length;
                 const columnNames = rows.length > 0 ? Object.keys(rows[0]) : [];
                 const headerRow = columnNames;
                 const dataRows = rows.map((row) =>
@@ -5517,6 +5583,7 @@ export default class SchedulerTask {
                 throw new UnexpectedServerError('Not implemented');
             }
 
+            status = 'sent';
             this.analytics.track({
                 event: 'scheduler_notification_job.completed',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -5552,6 +5619,7 @@ export default class SchedulerTask {
             });
         } catch (e) {
             if (e instanceof GoogleSheetsSupersededError) {
+                status = 'skipped';
                 // A newer run of this sync writes the tab. This run did not
                 // complete, but it is not a failure: no retry, no email, and
                 // the sync stays on.
@@ -5624,6 +5692,17 @@ export default class SchedulerTask {
                     deliveryUrl,
                 },
             });
+        } finally {
+            if (scheduler && sheetsOptions?.gdriveId !== undefined) {
+                logDeliveryTargetOutcome({
+                    schedulerUuid:
+                        schedulerUuid ?? deliveryAuditUuid(scheduler),
+                    jobId,
+                    target: sheetsOptions,
+                    status,
+                    ...(status === 'sent' && { rowCount }),
+                });
+            }
         }
     }
 
@@ -5809,7 +5888,19 @@ export default class SchedulerTask {
             : persistedOrInlineScheduler;
         const useCachedResults = scheduler.useCachedResults === true;
 
+        const logSkippedTargets = () => {
+            for (const target of deliveryTargets(scheduler)) {
+                logDeliveryTargetOutcome({
+                    schedulerUuid: deliveryAuditUuid(scheduler),
+                    jobId,
+                    target,
+                    status: 'skipped',
+                });
+            }
+        };
+
         if (!scheduler.enabled) {
+            logSkippedTargets();
             await this.schedulerService.logSchedulerJob({
                 task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
                 schedulerUuid,
@@ -5860,6 +5951,13 @@ export default class SchedulerTask {
                             schedulerPayload.cronScheduledAt
                                 ? new Date(schedulerPayload.cronScheduledAt)
                                 : jobCreatedAt,
+                            undefined,
+                            {
+                                actorUserUuid: null,
+                                organizationUuid:
+                                    schedulerPayload.organizationUuid,
+                                projectUuid: schedulerPayload.projectUuid,
+                            },
                         );
                 }
             }
@@ -5889,6 +5987,26 @@ export default class SchedulerTask {
 
         const sessionUser =
             await this.userService.getSessionByUserUuid(userUuid);
+        // The daily generation already leaves these out; this covers a job
+        // queued before the user was deactivated or the account expired.
+        if (!(await this.userService.canRunJobsAs(sessionUser))) {
+            logSkippedTargets();
+            await this.schedulerService.logSchedulerJob({
+                task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+                schedulerUuid,
+                jobId,
+                jobGroup: jobId,
+                scheduledTime,
+                status: SchedulerJobStatus.ERROR,
+                details: {
+                    error: `The delivery's user is deactivated or its service account has expired, skipping scheduled delivery.`,
+                    projectUuid: schedulerPayload.projectUuid,
+                    organizationUuid: schedulerPayload.organizationUuid,
+                    createdByUserUuid: schedulerPayload.userUuid,
+                },
+            });
+            return;
+        }
         const account = await this.userService.getAccountByUserUuid(userUuid);
 
         this.analytics.track({
@@ -6013,6 +6131,7 @@ export default class SchedulerTask {
                         console.debug(
                             'Negative threshold alert, skipping notification',
                         );
+                        logSkippedTargets();
                         await this.schedulerService.logSchedulerJob({
                             task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
                             schedulerUuid,
@@ -6156,7 +6275,8 @@ export default class SchedulerTask {
                         const {
                             deliveryQueries: pageDeliveryQueries,
                             ...channelPage
-                        } = await this.getNotificationPageData(
+                        } = await this.getNotificationPageWithAudit(
+                            schedulerPayload,
                             scheduler,
                             jobId,
                             isFinalAttempt,
@@ -6276,6 +6396,12 @@ export default class SchedulerTask {
                     !isInlineScheduler
                         ? schedulerPayload.cronScheduledAt
                         : undefined,
+                    {
+                        sendNow:
+                            isInlineScheduler ||
+                            executionUserUuid !== undefined,
+                        createdBy: schedulerOwnerUuid,
+                    },
                 );
 
             // The notification jobs are now queued: nothing below may
@@ -6723,6 +6849,22 @@ export default class SchedulerTask {
         );
     }
 
+    private createAuditedZipDownloadUrl(
+        jobId: string,
+        options: Parameters<SchedulerTask['createZipDownloadUrl']>[0],
+    ) {
+        return withStorageAudit(
+            {
+                purpose: ScreenshotContext.EXPORT_DASHBOARD,
+                jobId: String(jobId),
+                organizationUuid: options.organizationUuid,
+                projectUuid: options.projectUuid,
+                userUuid: options.createdByUserUuid,
+            },
+            () => this.createZipDownloadUrl(options),
+        );
+    }
+
     private async createZipDownloadUrl({
         files,
         fileType,
@@ -7060,16 +7202,33 @@ export default class SchedulerTask {
                         gridWidth: payload.customViewportWidth ?? null,
                         contextId: jobId,
                     };
-                    const url =
+                    const s3Key =
                         payload.format === SchedulerFormat.PDF
                             ? (
                                   await this.unfurlService.exportEmbedDashboardPdf(
                                       embedExportArgs,
                                   )
-                              ).source
+                              ).fileName
                             : await this.unfurlService.exportEmbedDashboardImage(
                                   embedExportArgs,
                               );
+                    // Embed viewers have no account: anyone with the link.
+                    const url =
+                        await this.persistentDownloadFileService.createPersistentUrl(
+                            {
+                                s3Key,
+                                fileType:
+                                    payload.format === SchedulerFormat.PDF
+                                        ? 'pdf'
+                                        : DownloadFileType.IMAGE,
+                                organizationUuid: payload.organizationUuid,
+                                projectUuid: payload.projectUuid,
+                                createdByUserUuid: null,
+                                accessMode:
+                                    PersistentDownloadFileAccessMode.SIGNED,
+                                source: 'dashboard',
+                            },
+                        );
                     return {
                         url,
                         fileType: payload.format,
@@ -7104,7 +7263,8 @@ export default class SchedulerTask {
                     filters?: DashboardFilterRule[];
                 };
 
-                const page = await this.getNotificationPageData(
+                const page = await this.getNotificationPageWithAudit(
+                    payload,
                     scheduler,
                     jobId,
                     false,
@@ -7180,7 +7340,7 @@ export default class SchedulerTask {
                         };
                     }
 
-                    const url = await this.createZipDownloadUrl({
+                    const url = await this.createAuditedZipDownloadUrl(jobId, {
                         files: page.csvUrls.map((file) => ({
                             entryNameBase: file.filename,
                             localPath: file.localPath,
@@ -7246,8 +7406,21 @@ export default class SchedulerTask {
                         context: ScreenshotContext.EXPORT_DOCUMENT,
                         contextId: jobId,
                     });
+                const url =
+                    await this.persistentDownloadFileService.createPersistentUrl(
+                        {
+                            s3Key: pdfFile.fileName,
+                            fileType: 'pdf',
+                            organizationUuid: payload.organizationUuid,
+                            projectUuid: payload.projectUuid,
+                            createdByUserUuid: payload.userUuid,
+                            accessMode:
+                                PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+                            source: 'other',
+                        },
+                    );
                 return {
-                    url: pdfFile.source,
+                    url,
                     fileType: SchedulerFormat.PDF,
                     numFailures,
                 };
@@ -7428,7 +7601,7 @@ export default class SchedulerTask {
                     );
                 }
 
-                const url = await this.createZipDownloadUrl({
+                const url = await this.createAuditedZipDownloadUrl(jobId, {
                     files: successfulResults.map((r) => ({
                         entryNameBase: r.value.chartName,
                         localPath: r.value.s3FileUrl ?? r.value.fileUrl,
@@ -7856,10 +8029,17 @@ export default class SchedulerTask {
                 },
             },
             async () => {
-                const account = await this.userService.getAccountByUserUuid(
-                    payload.userUuid,
-                );
-                const { fileAccessMode, ...downloadArgs } = payload;
+                const { fileAccessMode, personalAccessToken, ...downloadArgs } =
+                    payload;
+                const account = personalAccessToken
+                    ? await this.userService.getAccountForScheduledPatDownload(
+                          payload.userUuid,
+                          payload.organizationUuid,
+                          personalAccessToken,
+                      )
+                    : await this.userService.getAccountByUserUuid(
+                          payload.userUuid,
+                      );
                 return this.asyncQueryService.download({
                     account,
                     accessMode:
@@ -8652,6 +8832,7 @@ export default class SchedulerTask {
             },
         });
 
+        let status: 'sent' | 'failed' = 'failed';
         try {
             const {
                 format,
@@ -8689,7 +8870,8 @@ export default class SchedulerTask {
                 );
             const notificationPageData =
                 notification.page ??
-                (await this.getNotificationPageData(
+                (await this.getNotificationPageWithAudit(
+                    notification,
                     scheduler,
                     jobId,
                     true, // maxAttempts 1 — always the final attempt
@@ -8789,6 +8971,7 @@ export default class SchedulerTask {
                     throw new UnexpectedServerError('Not implemented');
                 }
             }
+            status = 'sent';
             this.analytics.track({
                 event: 'scheduler_notification_job.completed',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -8861,6 +9044,13 @@ export default class SchedulerTask {
             });
 
             throw e; // Cascade error to it can be retried by graphile
+        } finally {
+            logDeliveryTargetOutcome({
+                schedulerUuid: schedulerUuid ?? deliveryAuditUuid(scheduler),
+                jobId,
+                target: { googleChatWebhook },
+                status,
+            });
         }
     }
 

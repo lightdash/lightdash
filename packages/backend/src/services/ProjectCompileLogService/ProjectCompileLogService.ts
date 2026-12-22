@@ -4,30 +4,76 @@ import {
     ForbiddenError,
     KnexPaginateArgs,
     KnexPaginatedData,
+    NotFoundError,
     type Account,
     type ProjectCompileLog,
+    type ProjectSummary,
+    type UUID,
 } from '@lightdash/common';
 import {
-    DbProjectCompileLogSortColumns,
-    ProjectCompileLogModel,
+    type DbProjectCompileLogSortColumns,
+    type ProjectCompileLogModel,
 } from '../../models/ProjectCompileLogModel';
+import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { BaseService } from '../BaseService';
 
 type ProjectCompileLogServiceArguments = {
     projectCompileLogModel: ProjectCompileLogModel;
+    projectModel: Pick<ProjectModel, 'getSummary'>;
 };
 
 export class ProjectCompileLogService extends BaseService {
     private readonly projectCompileLogModel: ProjectCompileLogModel;
 
-    constructor({ projectCompileLogModel }: ProjectCompileLogServiceArguments) {
+    private readonly projectModel: ProjectCompileLogServiceArguments['projectModel'];
+
+    constructor({
+        projectCompileLogModel,
+        projectModel,
+    }: ProjectCompileLogServiceArguments) {
         super();
         this.projectCompileLogModel = projectCompileLogModel;
+        this.projectModel = projectModel;
+    }
+
+    private async authorizeProjectLogRead(
+        account: Account,
+        projectUuid: UUID,
+    ): Promise<ProjectSummary> {
+        const accountOrganizationUuid = account.organization.organizationUuid;
+        if (!accountOrganizationUuid) {
+            throw new ForbiddenError(
+                'User does not have access to an organization',
+            );
+        }
+
+        const project = await this.projectModel
+            .getSummary(projectUuid)
+            .catch((error: unknown) => {
+                if (error instanceof NotFoundError) return undefined;
+                throw error;
+            });
+        if (
+            !project ||
+            this.createAuditedAbility(account).cannot(
+                'update',
+                subject('Project', {
+                    organizationUuid: project.organizationUuid,
+                    projectUuid,
+                    metadata: { projectUuid },
+                }),
+            ) ||
+            project.organizationUuid !== accountOrganizationUuid
+        ) {
+            throw new ForbiddenError();
+        }
+
+        return project;
     }
 
     async getProjectCompileLogs(
         account: Account,
-        projectUuid: string,
+        requestedProjectUuid: UUID,
         paginateArgs?: KnexPaginateArgs,
         sort?: {
             column: DbProjectCompileLogSortColumns;
@@ -38,26 +84,8 @@ export class ProjectCompileLogService extends BaseService {
             source?: CompilationSource;
         },
     ): Promise<KnexPaginatedData<ProjectCompileLog[]>> {
-        const { organizationUuid } = account.organization;
-        if (!organizationUuid) {
-            throw new ForbiddenError(
-                'User does not have access to an organization',
-            );
-        }
-
-        const auditedAbility = this.createAuditedAbility(account);
-        if (
-            auditedAbility.cannot(
-                'update',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    metadata: { projectUuid },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
+        const { organizationUuid, projectUuid } =
+            await this.authorizeProjectLogRead(account, requestedProjectUuid);
 
         return this.projectCompileLogModel.getLogs({
             organizationUuid,
@@ -70,27 +98,14 @@ export class ProjectCompileLogService extends BaseService {
 
     async getProjectCompileLogByJob(
         account: Account,
-        projectUuid: string,
-        jobUuid: string,
+        requestedProjectUuid: UUID,
+        jobUuid: UUID,
     ): Promise<ProjectCompileLog | undefined> {
-        const { organizationUuid } = account.organization;
-        if (!organizationUuid) {
-            throw new ForbiddenError(
-                'User does not have access to an organization',
-            );
-        }
+        const { organizationUuid, projectUuid } =
+            await this.authorizeProjectLogRead(account, requestedProjectUuid);
 
-        const auditedAbility = this.createAuditedAbility(account);
         if (
-            auditedAbility.cannot(
-                'update',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    metadata: { projectUuid },
-                }),
-            ) ||
-            auditedAbility.cannot(
+            this.createAuditedAbility(account).cannot(
                 'view',
                 subject('JobStatus', {
                     organizationUuid,
@@ -103,6 +118,10 @@ export class ProjectCompileLogService extends BaseService {
             throw new ForbiddenError();
         }
 
-        return this.projectCompileLogModel.getByJob(projectUuid, jobUuid);
+        return this.projectCompileLogModel.getByJob({
+            organizationUuid,
+            projectUuid,
+            jobUuid,
+        });
     }
 }

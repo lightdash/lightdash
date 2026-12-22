@@ -279,7 +279,7 @@ export class ServiceAccountService extends BaseService {
                     }
                 } catch (grantError) {
                     await this.serviceAccountModel
-                        .delete(token.uuid)
+                        .delete(token.uuid, user.userUuid)
                         .catch((cleanupError) => {
                             // Cleanup failed AFTER an SA was created. The SA
                             // now exists with no project grants, violating the
@@ -356,7 +356,7 @@ export class ServiceAccountService extends BaseService {
                     "Token doesn't belong to organization",
                 );
             }
-            await this.serviceAccountModel.delete(tokenUuid);
+            await this.serviceAccountModel.delete(tokenUuid, user.userUuid);
             this.analytics.track<ScimAccessTokenEvent>({
                 event: 'scim_access_token.deleted',
                 userId: user.userUuid,

@@ -429,7 +429,7 @@ it.each([null, 'sourceUuid', 'targetDatabase', 'targetRegion'])(
         else await expect(result).resolves.toEqual(grant.approvedProjectUuids);
     },
 );
-it.each(['sql', 'duckdb', 'external'])(
+it.each(['sql', 'duckdb', 'external', 'api'])(
     'requires raw SQL for query source %s',
     async (sourceType) => {
         const { service, token, user, grant } = setup();

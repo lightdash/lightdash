@@ -11,8 +11,7 @@ import type {
 import {
     ambientIdentityTarget,
     DEFAULT_THREADS,
-    envVar,
-    envVarReference,
+    SECRET_PLACEHOLDER,
 } from './helpers';
 
 export const athenaTarget = (
@@ -73,17 +72,11 @@ export const athenaTarget = (
                   }),
             ...(athenaAuthenticationType === AthenaAuthenticationType.ACCESS_KEY
                 ? {
-                      aws_access_key_id: envVarReference('accessKeyId'),
-                      aws_secret_access_key: envVarReference('secretAccessKey'),
+                      aws_access_key_id: SECRET_PLACEHOLDER,
+                      aws_secret_access_key: SECRET_PLACEHOLDER,
                   }
                 : {}),
         },
-        environment:
-            athenaAuthenticationType === AthenaAuthenticationType.ACCESS_KEY
-                ? {
-                      [envVar('accessKeyId')]: accessKeyId!,
-                      [envVar('secretAccessKey')]: secretAccessKey!,
-                  }
-                : {},
+        environment: {},
     };
 };

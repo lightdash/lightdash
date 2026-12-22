@@ -8,7 +8,7 @@ vi.mock('fs-extra', () => ({ access: vi.fn(), emptyDir: vi.fn() }));
 
 beforeEach(() => vi.clearAllMocks());
 
-it('uses only the existing git environment and pull arguments with a signal', async () => {
+it('uses a fixed git environment and the pull arguments with a signal', async () => {
     vi.mocked(execa).mockReturnValue(
         Object.assign(Promise.resolve({ stdout: '' }), {
             kill: vi.fn(),
@@ -36,13 +36,13 @@ it('uses only the existing git environment and pull arguments with a signal', as
         {
             cwd: '/tmp/leaf_a',
             extendEnv: false,
-            env: { GIT_TERMINAL_PROMPT: '0' },
+            env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
             ...(process.platform === 'linux' ? { detached: true } : {}),
         },
     );
 });
 
-it('keeps the simple-git refresh path unchanged without a signal', async () => {
+it('names the git config file on the simple-git refresh path without a signal', async () => {
     const git = { env: vi.fn(), cwd: vi.fn(), pull: vi.fn() };
     git.env.mockReturnValue(git);
     git.cwd.mockReturnValue(git);
@@ -54,7 +54,10 @@ it('keeps the simple-git refresh path unchanged without a signal', async () => {
         'main',
     );
     await repository.refresh();
-    expect(git.env).toHaveBeenCalledExactlyOnceWith('GIT_TERMINAL_PROMPT', '0');
+    expect(git.env.mock.calls).toEqual([
+        ['GIT_TERMINAL_PROMPT', '0'],
+        ['GIT_CONFIG_GLOBAL', '/dev/null'],
+    ]);
     expect(git.cwd).toHaveBeenCalledExactlyOnceWith('/tmp/leaf_a');
     expect(git.pull).toHaveBeenCalledExactlyOnceWith(
         'https://example.test/leaf_a.git',

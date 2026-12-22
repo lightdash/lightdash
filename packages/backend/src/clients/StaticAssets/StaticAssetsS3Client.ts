@@ -30,11 +30,7 @@ const isMissingObjectError = (error: unknown): boolean => {
 /**
  * Read-only client for the bucket retaining hashed frontend assets across
  * deploys, so stale browser tabs can still load chunks the latest image no
- * longer ships. The backend never writes: the bucket is populated at
- * release time (see push-static-assets in
- * .github/workflows/post-release.yml, or your own deploy pipeline when
- * self-hosting), and a lifecycle rule ages out chunks no release
- * re-uploads anymore.
+ * longer ships. A bucket lifecycle rule expires unused chunks.
  */
 export class StaticAssetsS3Client extends S3BaseClient {
     private readonly configuration: LightdashConfig['staticAssets']['s3'];

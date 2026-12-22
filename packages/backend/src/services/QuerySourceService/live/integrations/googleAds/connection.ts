@@ -18,7 +18,11 @@ export const googleAdsConnection: LiveConnection<ApiConnectorType.GOOGLE_ADS> =
         // Google's only Ads scope also allows changes, so the source reaches
         // nothing but the read-only report endpoint of its one account.
         access: ({ customerId, loginCustomerId }) => ({
-            rules: [readRule('POST', getGoogleAdsSearchPath(customerId))],
+            rules: [
+                readRule('POST', getGoogleAdsSearchPath(customerId), {
+                    exact: true,
+                }),
+            ],
             headers: loginCustomerId
                 ? { 'login-customer-id': loginCustomerId }
                 : null,

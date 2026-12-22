@@ -9,11 +9,16 @@ import { useProjectUuid } from '../../hooks/useProjectUuid';
 import useApp from '../../providers/App/useApp';
 import DashboardProvider from '../../providers/Dashboard/DashboardProvider';
 import EmbedDashboard from '../features/embed/EmbedDashboard/components/EmbedDashboard';
-import { type ChartSaveDestination } from '../features/embed/EmbedDashboard/types';
+import {
+    type ChartSaveDestination,
+    type DashboardInitialState,
+} from '../features/embed/EmbedDashboard/types';
 import useEmbed from '../providers/Embed/useEmbed';
 
 const EmbedDashboardPage: FC<{
     containerStyles?: React.CSSProperties;
+    initialState?: DashboardInitialState;
+    isExploring?: boolean;
     initialDashboard?: EmbedDashboardType;
     isEditMode?: boolean;
     onEditModeChange?: (isEditMode: boolean) => void;
@@ -25,6 +30,8 @@ const EmbedDashboardPage: FC<{
 }> = ({
     containerStyles,
     initialDashboard,
+    initialState,
+    isExploring,
     isEditMode,
     onEditModeChange,
     chartSaveDestinations,
@@ -37,6 +44,7 @@ const EmbedDashboardPage: FC<{
 
     const {
         embedToken,
+        filters,
         languageMap,
         projectUuid: projectUuidFromEmbed,
     } = useEmbed();
@@ -64,23 +72,27 @@ const EmbedDashboardPage: FC<{
         <ColumnWindowingProvider enabled>
             <DashboardProvider
                 embedToken={embedToken}
+                embedInitialState={initialState}
+                hasSdkFilters={filters !== undefined}
                 projectUuid={projectUuid}
                 parameterLabelOverrides={languageMap?.parameters}
                 // EmbedDashboard holds the edit mode
                 isEditModeExternal
             >
-                <TileQueryQueueProvider>
-                    <EmbedDashboard
-                        containerStyles={containerStyles}
-                        initialDashboard={initialDashboard}
-                        isEditMode={isEditMode}
-                        onEditModeChange={onEditModeChange}
-                        chartSaveDestinations={chartSaveDestinations}
-                        sharesViewWithAiAgent={sharesViewWithAiAgent}
-                        refreshKey={refreshKey}
-                        definitionRefreshKey={definitionRefreshKey}
-                    />
-                </TileQueryQueueProvider>
+                {!isExploring && (
+                    <TileQueryQueueProvider>
+                        <EmbedDashboard
+                            containerStyles={containerStyles}
+                            initialDashboard={initialDashboard}
+                            isEditMode={isEditMode}
+                            onEditModeChange={onEditModeChange}
+                            chartSaveDestinations={chartSaveDestinations}
+                            sharesViewWithAiAgent={sharesViewWithAiAgent}
+                            refreshKey={refreshKey}
+                            definitionRefreshKey={definitionRefreshKey}
+                        />
+                    </TileQueryQueueProvider>
+                )}
             </DashboardProvider>
         </ColumnWindowingProvider>
     );

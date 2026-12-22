@@ -446,6 +446,35 @@ describe('DashboardChartTile with a merged chart', () => {
         cleanup();
     });
 
+    it.each([false, true])(
+        'renders parameter values as literal title text with minimal=%s',
+        async (minimal) => {
+            const region = 'North & <South>';
+            renderTile(
+                {
+                    ...dashboardChartReadyQuery,
+                    executeQueryResponse: {
+                        ...dashboardChartReadyQuery.executeQueryResponse,
+                        usedParametersValues: { region },
+                    },
+                },
+                {
+                    minimal,
+                    tile: {
+                        ...tile,
+                        properties: {
+                            ...tile.properties,
+                            title: 'Orders in ${ld.parameters.region}',
+                        },
+                    },
+                },
+            );
+
+            const title = await screen.findByText(`Orders in ${region}`);
+            expect(title.childElementCount).toBe(0);
+        },
+    );
+
     it('renders the merged result columns under a dashboard filter', async () => {
         const { container, unmount } = renderTile();
 

@@ -1,4 +1,4 @@
-import { AnyType, MetricType } from '@lightdash/common';
+import { AnyType, MetricType, NotFoundError } from '@lightdash/common';
 import knex from 'knex';
 import type { Knex } from 'knex';
 import { getTracker, MockClient, Tracker } from 'knex-mock-client';
@@ -1336,5 +1336,76 @@ describe('findChartsForValidation', () => {
             expect(Array.isArray(binding)).toBe(true);
             expect(binding).toHaveLength(uniqueDashboardCount);
         });
+    });
+});
+
+describe('delete lifecycle mutations', () => {
+    const database = knex({ client: MockClient, dialect: 'pg' });
+    const model = new SavedChartModel({
+        database,
+        lightdashConfig: lightdashConfigMock,
+    });
+    const chartUuid = '11111111-1111-4111-8111-111111111111';
+    const projectUuid = '22222222-2222-4222-8222-222222222222';
+    const userUuid = '33333333-3333-4333-8333-333333333333';
+    let tracker: Tracker;
+
+    beforeAll(() => {
+        tracker = getTracker();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        tracker.reset();
+    });
+
+    test('permanentDelete fails with NotFoundError and skips cleanup if the delete matches zero rows', async () => {
+        vi.spyOn(model, 'get').mockResolvedValue({
+            ...chartSummary,
+            uuid: chartUuid,
+            projectUuid,
+        } as never);
+        tracker.on.delete(SavedChartsTableName).responseOnce(0);
+
+        await expect(
+            model.permanentDelete(chartUuid, {
+                projectUuid,
+                deleted: true,
+            }),
+        ).rejects.toThrow(NotFoundError);
+        expect(tracker.history.update).toHaveLength(0);
+    });
+
+    test('softDelete fails with NotFoundError and skips cleanup if the update matches zero rows', async () => {
+        vi.spyOn(model, 'get').mockResolvedValue({
+            ...chartSummary,
+            uuid: chartUuid,
+            projectUuid,
+        } as never);
+        tracker.on.update(SavedChartsTableName).responseOnce(0);
+
+        await expect(
+            model.softDelete(chartUuid, userUuid, { projectUuid }),
+        ).rejects.toThrow(NotFoundError);
+        expect(tracker.history.update).toHaveLength(1);
+    });
+
+    test('permanentDelete, softDelete, and restore reject non-uuid slugs without mutating', async () => {
+        await expect(
+            model.permanentDelete('not-a-uuid-slug', {
+                projectUuid,
+                deleted: true,
+            }),
+        ).rejects.toThrow(NotFoundError);
+        await expect(
+            model.softDelete('not-a-uuid-slug', userUuid, { projectUuid }),
+        ).rejects.toThrow(NotFoundError);
+        await expect(
+            model.restore('not-a-uuid-slug', { projectUuid }),
+        ).rejects.toThrow(NotFoundError);
+
+        expect(tracker.history.select).toHaveLength(0);
+        expect(tracker.history.delete).toHaveLength(0);
+        expect(tracker.history.update).toHaveLength(0);
     });
 });

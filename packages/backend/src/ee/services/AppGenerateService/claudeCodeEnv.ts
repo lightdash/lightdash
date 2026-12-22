@@ -4,6 +4,8 @@ import {
     normalizeAnthropicGatewayBaseUrl,
     normalizeLlmGatewayBaseUrl,
 } from '../../../config/aiGatewayConfig';
+import { getBedrockModelPrefix } from '../ai/models/bedrock';
+import { matchesPreset, MODEL_PRESETS } from '../ai/models/presets';
 
 /**
  * The subset of the Bedrock provider config the `claude` CLI needs: a region
@@ -182,6 +184,49 @@ export const buildClaudeCodeEnv = (
     }
 
     return base;
+};
+
+const CLAUDE_CODE_MODEL_ALIASES = ['opus', 'sonnet', 'haiku'] as const;
+
+/**
+ * Pins every model alias the `claude` CLI knows to a model the organization's
+ * Bedrock credential allows, so no turn (including background tasks) reaches a
+ * model outside that list. An alias with no allowed model of its own family
+ * uses the credential's first allowed Claude model.
+ */
+export const buildBedrockModelPinEnv = (bedrock: {
+    region: string;
+    inferenceProfilePrefix?: string;
+    availableModels?: string[];
+}): Record<string, string> => {
+    // In the credential's order: its first model is the admin's default.
+    const allowed = (bedrock.availableModels ?? []).flatMap((name) =>
+        MODEL_PRESETS.bedrock.filter(
+            (preset) =>
+                preset.name.startsWith('claude-') &&
+                matchesPreset(preset, name),
+        ),
+    );
+    if (allowed.length === 0) {
+        throw new MissingConfigError(
+            "The organization's Amazon Bedrock credential allows no model that data app builds support.",
+        );
+    }
+    const prefix = getBedrockModelPrefix(
+        bedrock.region,
+        bedrock.inferenceProfilePrefix,
+    );
+    return Object.fromEntries(
+        CLAUDE_CODE_MODEL_ALIASES.map((alias) => {
+            const preset =
+                allowed.find((p) => p.name.startsWith(`claude-${alias}-`)) ??
+                allowed[0];
+            return [
+                `ANTHROPIC_DEFAULT_${alias.toUpperCase()}_MODEL`,
+                `${prefix}.${preset.modelId}`,
+            ];
+        }),
+    );
 };
 
 /**

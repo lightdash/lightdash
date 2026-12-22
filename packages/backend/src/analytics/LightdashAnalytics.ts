@@ -4268,19 +4268,6 @@ export type ContentReviewSettingsUpdatedEvent = BaseTrack & {
     };
 };
 
-export type ContentReviewSimilarContentFoundEvent = BaseTrack & {
-    event: 'content_review_request.similar_content_found';
-    userId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        contentType: ContentReviewContentType;
-        contentId: string | null;
-        matchCount: number;
-        verifiedMatchCount: number;
-    };
-};
-
 /**
  * The browser fetching an artifact's chart data. Runs after the turn closed,
  * re-executing the query from the persisted config, so it is on the user's
@@ -5198,7 +5185,6 @@ type TypedEvent =
     | ContentVerificationEvent
     | ContentReviewRequestEvent
     | ContentReviewSettingsUpdatedEvent
-    | ContentReviewSimilarContentFoundEvent
     | ContentReviewNotificationSentEvent
     | AiCreditAllowanceAlertSentEvent
     | SchedulerOwnershipReassignedEvent
@@ -5345,8 +5331,14 @@ export class LightdashAnalytics extends Analytics {
                 : payload,
         );
 
-        if (payload.properties && 'embeddedUsage' in payload.properties) {
-            const { embeddedUsage, ...properties } = payload.properties;
+        // Embed viewer identities stay in first-party usage storage only.
+        if (
+            payload.properties &&
+            ('embeddedUsage' in payload.properties ||
+                'externalId' in payload.properties)
+        ) {
+            const { embeddedUsage, externalId, ...properties } =
+                payload.properties;
             payload = { ...payload, properties } as typeof payload;
         }
 
@@ -5517,6 +5509,8 @@ export class LightdashAnalytics extends Analytics {
         if (account.user.type === 'registered') {
             payload.userId = account.user.id;
         } else {
+            // Callers may pass the embed account id as userId; it must not leave the server.
+            delete payload.userId;
             payload.anonymousId = 'embed';
             payload.properties.externalId = account.user.id;
         }

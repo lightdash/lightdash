@@ -602,11 +602,6 @@ const compositeFixtures = [
     ],
     [
         'rest',
-        'ProjectCoderController.legacyUpsertGoogleSheetsSyncAsCode',
-        [AgentCapability.ContentWrite, AgentCapability.Publish],
-    ],
-    [
-        'rest',
         'QueryController.executeAsyncDashboardSqlChartQuery',
         [AgentCapability.Query, AgentCapability.RawSql],
     ],

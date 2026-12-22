@@ -18,6 +18,7 @@ import {
     DEFAULT_THREADS,
     envVar,
     envVarReference,
+    SECRET_PLACEHOLDER,
 } from './helpers';
 
 export const duckdbTarget = (
@@ -70,12 +71,10 @@ export const duckdbTarget = (
                 threads: credentials.threads || DEFAULT_THREADS,
                 extensions: ['motherduck'],
                 settings: {
-                    motherduck_token: envVarReference('token'),
+                    motherduck_token: SECRET_PLACEHOLDER,
                 },
             },
-            environment: {
-                [envVar('token')]: credentials.token,
-            },
+            environment: {},
         };
     }
     if (
@@ -101,8 +100,6 @@ export const duckdbTarget = (
             extensions.push('postgres');
             catalogIsPostgres = true;
             environment[envVar('catalog_user')] = credentials.catalog.user;
-            environment[envVar('catalog_password')] =
-                credentials.catalog.password;
             secrets.push({
                 name: CATALOG_SECRET,
                 type: 'postgres',
@@ -110,7 +107,7 @@ export const duckdbTarget = (
                 port: credentials.catalog.port,
                 database: credentials.catalog.database,
                 user: envVarReference('catalog_user'),
-                password: envVarReference('catalog_password'),
+                password: SECRET_PLACEHOLDER,
             });
             break;
         }
@@ -152,12 +149,8 @@ export const duckdbTarget = (
                 credentials.dataPath.accessKeyId &&
                 credentials.dataPath.secretAccessKey
             ) {
-                environment[envVar('s3_key')] =
-                    credentials.dataPath.accessKeyId;
-                environment[envVar('s3_secret')] =
-                    credentials.dataPath.secretAccessKey;
-                s3.key_id = envVarReference('s3_key');
-                s3.secret = envVarReference('s3_secret');
+                s3.key_id = SECRET_PLACEHOLDER;
+                s3.secret = SECRET_PLACEHOLDER;
             } else {
                 s3.provider = 'credential_chain';
             }
@@ -176,11 +169,8 @@ export const duckdbTarget = (
                 credentials.dataPath.hmacKeyId &&
                 credentials.dataPath.hmacSecret
             ) {
-                environment[envVar('gcs_key')] = credentials.dataPath.hmacKeyId;
-                environment[envVar('gcs_secret')] =
-                    credentials.dataPath.hmacSecret;
-                gcs.key_id = envVarReference('gcs_key');
-                gcs.secret = envVarReference('gcs_secret');
+                gcs.key_id = SECRET_PLACEHOLDER;
+                gcs.secret = SECRET_PLACEHOLDER;
             } else {
                 gcs.provider = 'credential_chain';
             }
@@ -196,19 +186,13 @@ export const duckdbTarget = (
                 scope: credentials.dataPath.url,
             };
             if (credentials.dataPath.connectionString) {
-                environment[envVar('azure_connection_string')] =
-                    credentials.dataPath.connectionString;
-                az.connection_string = envVarReference(
-                    'azure_connection_string',
-                );
+                az.connection_string = SECRET_PLACEHOLDER;
             } else if (
                 credentials.dataPath.accountName &&
                 credentials.dataPath.accountKey
             ) {
-                environment[envVar('azure_account_key')] =
-                    credentials.dataPath.accountKey;
                 az.account_name = credentials.dataPath.accountName;
-                az.account_key = envVarReference('azure_account_key');
+                az.account_key = SECRET_PLACEHOLDER;
             } else if (credentials.dataPath.accountName) {
                 az.account_name = credentials.dataPath.accountName;
                 az.provider = 'credential_chain';

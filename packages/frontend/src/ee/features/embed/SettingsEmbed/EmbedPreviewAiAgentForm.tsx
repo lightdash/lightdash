@@ -3,6 +3,7 @@ import {
     type AiAgentSummary,
     type ApiError,
     type CreateEmbedJwt,
+    type EmbedAiAgentActivity,
     type EmbedJwtContentAiAgent,
     type EmbedUrl,
     type IntrinsicUserAttributes,
@@ -68,6 +69,7 @@ type FormValues = {
     externalId?: string;
     canExplore: boolean;
     canViewDebugInfo: boolean;
+    agentActivity: EmbedAiAgentActivity;
 } & IntrinsicUserAttributes;
 
 const EmbedPreviewAiAgentForm: FC<{
@@ -95,6 +97,7 @@ const EmbedPreviewAiAgentForm: FC<{
             email: user?.email,
             canExplore: false,
             canViewDebugInfo: false,
+            agentActivity: 'full',
         },
         validate: {
             agentUuid: (value: undefined | string) => {
@@ -123,6 +126,7 @@ const EmbedPreviewAiAgentForm: FC<{
                     agentUuid: values.agentUuid!,
                     canExplore: values.canExplore,
                     canViewDebugInfo: values.canViewDebugInfo,
+                    agentActivity: values.agentActivity,
                 },
                 writeActions,
                 userAttributes: values.userAttributes.reduce<
@@ -340,6 +344,23 @@ const EmbedPreviewAiAgentForm: FC<{
                             {...form.getInputProps('canExplore', {
                                 type: 'checkbox',
                             })}
+                        />
+                        <Select
+                            label="Agent activity"
+                            description="Controls what appears above answers. Step data still reaches the browser."
+                            allowDeselect={false}
+                            data={[
+                                { value: 'full', label: 'Full details' },
+                                {
+                                    value: 'summary',
+                                    label: 'Summary (step labels only)',
+                                },
+                                {
+                                    value: 'hidden',
+                                    label: 'Hidden (working indicator only)',
+                                },
+                            ]}
+                            {...form.getInputProps('agentActivity')}
                         />
                         <Switch
                             label="Debug information"

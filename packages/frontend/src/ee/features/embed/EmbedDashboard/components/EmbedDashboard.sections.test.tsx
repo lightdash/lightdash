@@ -13,6 +13,7 @@ import {
     selectCurrentDateZoomConfig,
     selectDashboardFilters,
     selectDateZoomGranularity,
+    selectIsAddFilterDisabled,
     selectIsDateZoomDisabled,
     selectParameterControls,
     selectParameterPicks,
@@ -109,6 +110,18 @@ vi.mock('../../../../../features/dashboardControls/DateZoomTilesBar', () => ({
 }));
 vi.mock('../../../../../hooks/toaster/useToaster', () => ({
     default: () => ({ showToastWarning: vi.fn(), showToastInfo: vi.fn() }),
+}));
+// Shows what the host page is told, instead of posting it
+vi.mock('./EmbedDashboardContentStateEvent', () => ({
+    default: ({
+        dashboardVersion,
+    }: {
+        dashboardVersion: { config: { isAddFilterDisabled: boolean } };
+    }) => (
+        <output data-testid="reported-add-filter-hidden">
+            {String(dashboardVersion.config.isAddFilterDisabled)}
+        </output>
+    ),
 }));
 vi.mock('../../../../../features/comments', () => ({
     useGetComments: () => ({ data: undefined }),
@@ -210,6 +223,7 @@ const ParametersState: FC = () => {
     );
     const picks = useDashboardSelector(selectParameterPicks);
     const isDateZoomDisabled = useDashboardSelector(selectIsDateZoomDisabled);
+    const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
     const zoom = useDashboardSelector(selectDateZoomGranularity);
     const grains = useDashboardDateZoomGranularities();
     const zoomPicks = useDashboardSelector(selectControlGranularities);
@@ -234,6 +248,9 @@ const ParametersState: FC = () => {
             </output>
             <output data-testid="zoom-hidden">
                 {String(isDateZoomDisabled)}
+            </output>
+            <output data-testid="add-filter-hidden">
+                {String(isAddFilterDisabled)}
             </output>
         </>
     );
@@ -949,6 +966,122 @@ describe('EmbedDashboard editor controls', () => {
                 mocks.updateDashboard.mock.calls[0][0].config
                     .isDateZoomDisabled,
             ).toBe(true);
+        });
+    });
+
+    describe('"Hide Add filter for viewers"', () => {
+        // Saved hidden, with a token that lets viewers add filters
+        const hiddenDashboard = {
+            ...dashboard,
+            config: { ...dashboard.config, isAddFilterDisabled: true },
+            dashboardFiltersInteractivity: {
+                enabled: 'all',
+                canAddFilters: true,
+            },
+        } as unknown as Dashboard;
+        const addFilterHidden = () =>
+            screen.getByTestId('add-filter-hidden').textContent;
+        const openMenu = async () =>
+            userEvent.click(
+                await screen.findByRole('button', {
+                    name: 'Filter bar settings',
+                }),
+            );
+
+        it('starts from the saved value and keeps it through a save of other changes', async () => {
+            renderEmbed(true, hiddenDashboard);
+            await waitFor(() => expect(addFilterHidden()).toBe('true'));
+            expect(save()).toBeDisabled();
+            await openMenu();
+            expect(
+                await screen.findByRole('menuitem', {
+                    name: 'Show Add filter for viewers',
+                }),
+            ).toBeInTheDocument();
+            await userEvent.keyboard('{Escape}');
+
+            const name = screen.getByDisplayValue('Sales');
+            await userEvent.clear(name);
+            await userEvent.type(name, 'Sales 2');
+            await userEvent.click(save());
+            expect(
+                mocks.updateDashboard.mock.calls[0][0].config
+                    .isAddFilterDisabled,
+            ).toBe(true);
+        });
+
+        it('saves the value the editor toggles to', async () => {
+            renderEmbed(true, hiddenDashboard);
+            await openMenu();
+            await userEvent.click(
+                await screen.findByRole('menuitem', {
+                    name: 'Show Add filter for viewers',
+                }),
+            );
+            await waitFor(() => expect(save()).toBeEnabled());
+            await userEvent.click(save());
+            expect(
+                mocks.updateDashboard.mock.calls[0][0].config
+                    .isAddFilterDisabled,
+            ).toBe(false);
+        });
+
+        it('restores the saved value on Cancel and hands viewers back to the token', async () => {
+            const { rerender } = renderEmbed(true, hiddenDashboard);
+            await openMenu();
+            await userEvent.click(
+                await screen.findByRole('menuitem', {
+                    name: 'Show Add filter for viewers',
+                }),
+            );
+            await waitFor(() => expect(addFilterHidden()).toBe('false'));
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Cancel' }),
+            );
+            rerender(embedElement(true, hiddenDashboard));
+            await waitFor(() => expect(addFilterHidden()).toBe('true'));
+            expect(save()).toBeDisabled();
+
+            rerender(embedElement(false, hiddenDashboard));
+            await waitFor(() => expect(addFilterHidden()).toBe('false'));
+            expect(
+                await screen.findByRole('button', { name: 'Add filter' }),
+            ).toBeInTheDocument();
+        });
+
+        it('drops an unsaved toggle when the host switches dashboards in edit mode', async () => {
+            const other = {
+                ...hiddenDashboard,
+                uuid: 'dashboard-2',
+            } as unknown as Dashboard;
+            const { rerender } = renderEmbed(true, hiddenDashboard);
+            await openMenu();
+            await userEvent.click(
+                await screen.findByRole('menuitem', {
+                    name: 'Show Add filter for viewers',
+                }),
+            );
+            await waitFor(() => expect(addFilterHidden()).toBe('false'));
+            rerender(embedElement(true, other));
+            await waitFor(() => expect(addFilterHidden()).toBe('true'));
+        });
+
+        it("leaves an embed viewer's Add filter to the token, whatever is saved", async () => {
+            renderEmbed(false, hiddenDashboard);
+            expect(
+                await screen.findByRole('button', { name: 'Add filter' }),
+            ).toBeInTheDocument();
+            expect(addFilterHidden()).toBe('false');
+        });
+
+        it('tells the host page the saved value in view and edit mode alike', async () => {
+            const reported = () =>
+                screen.getByTestId('reported-add-filter-hidden').textContent;
+            const { rerender } = renderEmbed(false, hiddenDashboard);
+            await waitFor(() => expect(reported()).toBe('true'));
+            rerender(embedElement(true, hiddenDashboard));
+            await waitFor(() => expect(addFilterHidden()).toBe('true'));
+            expect(reported()).toBe('true');
         });
     });
 

@@ -27,7 +27,13 @@ export type DbMcpToolCall = {
 
 export type McpToolCallTable = Knex.CompositeTableType<
     DbMcpToolCall,
-    Omit<DbMcpToolCall, 'mcp_tool_call_uuid' | 'created_at'>,
+    Omit<
+        DbMcpToolCall,
+        'mcp_tool_call_uuid' | 'created_at' | 'project_uuid' | 'agent_uuid'
+    > & {
+        project_uuid: string | Knex.Raw<string> | null;
+        agent_uuid: string | Knex.Raw<string> | null;
+    },
     never
 >;
 

@@ -158,6 +158,47 @@ export class EmailModel {
     }
 
     /**
+     * Counts one attempt in the same statement that checks the limit, so
+     * parallel guesses cannot exceed `maxAttempts`. False when none are left.
+     */
+    async reservePrimaryEmailOtpAttempt(
+        userUuid: string,
+        maxAttempts: number,
+    ): Promise<boolean> {
+        const result = await this.database.raw<{ rows: unknown[] }>(
+            `
+            UPDATE email_one_time_passcodes
+            SET number_of_attempts = number_of_attempts + 1
+            FROM emails
+            INNER JOIN users ON users.user_id = emails.user_id
+            WHERE emails.is_primary = true
+            AND users.user_uuid = ?
+            AND email_one_time_passcodes.email_id = emails.email_id
+            AND email_one_time_passcodes.number_of_attempts < ?
+            RETURNING email_one_time_passcodes.email_id
+        `,
+            [userUuid, maxAttempts],
+        );
+        return result.rows.length > 0;
+    }
+
+    /** Gives back an attempt that was reserved for a code that matched. */
+    async releasePrimaryEmailOtpAttempt(userUuid: string): Promise<void> {
+        await this.database.raw(
+            `
+            UPDATE email_one_time_passcodes
+            SET number_of_attempts = GREATEST(number_of_attempts - 1, 0)
+            FROM emails
+            INNER JOIN users ON users.user_id = emails.user_id
+            WHERE emails.is_primary = true
+            AND users.user_uuid = ?
+            AND email_one_time_passcodes.email_id = emails.email_id
+        `,
+            [userUuid],
+        );
+    }
+
+    /**
      * No-op if email/user/otp does not exist
      * @param userUuid
      * @param email

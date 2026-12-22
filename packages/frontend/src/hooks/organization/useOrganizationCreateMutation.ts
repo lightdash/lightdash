@@ -1,12 +1,17 @@
-import { type ApiError, type CreateOrganization } from '@lightdash/common';
+import {
+    type ApiCreateOrganizationRequest,
+    type ApiError,
+    type CreateOrganization,
+} from '@lightdash/common';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type LightdashApi } from '../../api';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
+import { getRecaptchaToken } from '../../utils/recaptcha';
 import { refetchFeatureFlags } from '../useServerOrClientFeatureFlag';
 
 const createOrgQuery = async (
     lightdashApi: LightdashApi,
-    data: CreateOrganization,
+    data: ApiCreateOrganizationRequest,
 ) =>
     lightdashApi<null>({
         url: `/org`,
@@ -14,11 +19,20 @@ const createOrgQuery = async (
         body: JSON.stringify(data),
     });
 
-export const useOrganizationCreateMutation = () => {
+export const useOrganizationCreateMutation = (recaptchaSiteKey?: string) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     return useMutation<null, ApiError, CreateOrganization>(
-        (data: CreateOrganization) => createOrgQuery(lightdashApi, data),
+        async (data) =>
+            createOrgQuery(lightdashApi, {
+                ...data,
+                recaptchaToken: recaptchaSiteKey
+                    ? await getRecaptchaToken(
+                          recaptchaSiteKey,
+                          'organization_create',
+                      )
+                    : undefined,
+            }),
         {
             mutationKey: ['organization_create'],
             onSuccess: async () => {

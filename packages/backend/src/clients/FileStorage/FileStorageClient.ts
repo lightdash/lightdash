@@ -1,6 +1,10 @@
 import { type WarehouseResults } from '@lightdash/common';
 import { type ReadStream } from 'fs';
 import { type PassThrough, type Readable } from 'stream';
+import {
+    type StorageObjectLocation,
+    type StoredObject,
+} from '../../logging/storageAudit';
 
 /**
  * `contentDisposition` is the header stored on the object at upload time, which
@@ -9,10 +13,16 @@ import { type PassThrough, type Readable } from 'stream';
 export type FileStreamResult = {
     stream: Readable;
     contentDisposition: string | null;
+    sizeBytes?: number | null;
 };
 
 export interface FileStorageClient {
     readonly expirationDays: number | undefined;
+    readonly signedLinkLifetimeSeconds?: number;
+    getObjectLocation?(objectKey: string): StorageObjectLocation | undefined;
+    getStoredObjectMetadata?(
+        objectKey: string,
+    ): Promise<StoredObject | undefined>;
 
     uploadPdf(
         pdf: Buffer,
@@ -66,8 +76,6 @@ export interface FileStorageClient {
     };
 
     getFileUrl(fileName: string, expiresIn?: number): Promise<string>;
-
-    objectExists(fileName: string): Promise<boolean>;
 
     deleteFile(
         fileName: string,

@@ -3,6 +3,7 @@ import { sign } from 'cookie-signature';
 import express, { type Router } from 'express';
 import playwright from 'playwright';
 import { lightdashConfig } from '../config/lightdashConfig';
+import { logCaptureGrantRedeemed } from '../logging/captureAudit';
 import Logger from '../logging/logger';
 import { pinCaptureSessionExpiry } from '../middlewares/captureSessionExpiry';
 import { assertHeadlessBrowserEnabled } from '../services/UnfurlService/headlessBrowserPrecondition';
@@ -27,12 +28,13 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
             throw new ForbiddenError();
         }
 
-        const userUuid = await req.services
+        const grant = await req.services
             .getHeadlessBrowserService()
             .consumeLoginGrant(token);
-        if (userUuid === null) {
+        if (grant === null) {
             throw new ForbiddenError();
         }
+        const { userUuid, capturePurpose } = grant;
         Logger.debug(`Headless browser login request for user ${userUuid}`);
 
         const userService = req.services.getUserService();
@@ -41,6 +43,11 @@ headlessBrowserRouter.post('/login', async (req, res, next) => {
         const sessionUser =
             serviceAccountUser ??
             (await userService.getSessionByUserUuid(userUuid));
+        logCaptureGrantRedeemed(
+            userUuid,
+            sessionUser.organizationUuid ?? null,
+            capturePurpose,
+        );
 
         const sendLoginResponse = () => {
             const internalHost = new URL(
@@ -208,7 +215,6 @@ if (
                 'headwayapp.co',
                 'rudderlabs.com',
                 'analytics.lightdash.com',
-                'intercom.io',
             ];
             page.on('request', (request: AnyType) => {
                 const requestUrl = request.url();

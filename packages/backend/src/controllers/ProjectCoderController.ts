@@ -74,6 +74,7 @@ import {
 import {
     Body,
     Delete,
+    Deprecated,
     Get,
     Middlewares,
     OperationId,
@@ -89,6 +90,7 @@ import {
 import express from 'express';
 import { toSessionUser } from '../auth/account';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
+import { getDeprecatedRouteMiddleware } from './authentication';
 import { BaseController } from './baseController';
 import {
     CODE_READ_MIDDLEWARES,
@@ -174,6 +176,13 @@ type HomepageCoder = {
         publish?: boolean,
     ): Promise<ApiHomepageAsCodeUpsertResponse['results']>;
 };
+
+// Resource-first aliases of the /code routes, kept for scripts and old CLIs.
+const legacyCodeRouteDeprecation = (replacement: string) =>
+    getDeprecatedRouteMiddleware(new Date('2026-07-17'), {
+        removeOn: new Date('2027-01-15'),
+        suffixMessage: `Use ${replacement} instead. If the Lightdash CLI makes this call, upgrade it to 0.3406.1 or later.`,
+    });
 
 @Route('/api/v1/projects/{projectUuid}')
 @Response<ApiErrorPayload>('default', 'Error')
@@ -938,22 +947,6 @@ export class ProjectCoderController extends BaseController {
         );
     }
 
-    /**
-     * @summary List spaces as code (deprecated)
-     * @deprecated Use GET /code/spaces. Scheduled for removal after 2026-08-17.
-     */
-    @Tags('Spaces')
-    @Middlewares(CODE_READ_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Get('/spaces/code')
-    @OperationId('getSpacesAsCode')
-    async getSpacesAsCode(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-    ): Promise<ApiSpaceAsCodeListResponse> {
-        return this.getCodeSpaces(projectUuid, req);
-    }
-
     @Middlewares(CODE_READ_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Get('/code/aiAgents')
@@ -1383,31 +1376,6 @@ export class ProjectCoderController extends BaseController {
         );
     }
 
-    /**
-     * @summary Upsert space as code (deprecated)
-     * @deprecated Use POST /code/spaces. Scheduled for removal after 2026-08-17.
-     */
-    @Tags('Spaces')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/spaces/code')
-    @OperationId('upsertSpaceAsCode')
-    async upsertSpaceAsCode(
-        @Path() projectUuid: string,
-        @Body() space: SpaceAsCode,
-        @Request() req: express.Request,
-        @Query() skipSpaceCreate: boolean = false,
-        @Query() publicSpaceCreate: boolean = false,
-    ): Promise<ApiSpaceAsCodeUpsertResponse> {
-        return this.upsertCodeSpace(
-            projectUuid,
-            space,
-            req,
-            skipSpaceCreate,
-            publicSpaceCreate,
-        );
-    }
-
     @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/aiAgents')
@@ -1536,11 +1504,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Deprecated — use GET /api/v1/projects/{projectUuid}/code/charts instead.
      * @summary List charts as code (deprecated)
-     * @deprecated Use GET /code/charts. Remove after 2026-08-17.
+     * @deprecated Use GET /api/v1/projects/{projectUuid}/code/charts instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_READ_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'GET /api/v1/projects/{projectUuid}/code/charts',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/charts/code')
     @OperationId('getChartsAsCode')
@@ -1555,11 +1530,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Deprecated — use GET /api/v1/projects/{projectUuid}/code/dashboards instead.
      * @summary List dashboards as code (deprecated)
-     * @deprecated Use GET /code/dashboards. Remove after 2026-08-17.
+     * @deprecated Use GET /api/v1/projects/{projectUuid}/code/dashboards instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_READ_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'GET /api/v1/projects/{projectUuid}/code/dashboards',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/dashboards/code')
     @OperationId('getDashboardsAsCode')
@@ -1580,11 +1562,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Deprecated — use GET /api/v1/projects/{projectUuid}/code/sqlCharts instead.
      * @summary List SQL charts as code (deprecated)
-     * @deprecated Use GET /code/sqlCharts. Remove after 2026-08-17.
+     * @deprecated Use GET /api/v1/projects/{projectUuid}/code/sqlCharts instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_READ_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'GET /api/v1/projects/{projectUuid}/code/sqlCharts',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/sqlCharts/code')
     @OperationId('getSqlChartsAsCode')
@@ -1598,28 +1587,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
-     * @summary List virtual views as code (deprecated)
-     * @deprecated Use GET /code/virtualViews. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Get('/virtualViews/code')
-    @OperationId('getVirtualViewsAsCode')
-    async legacyGetVirtualViewsAsCode(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Query() slugs?: string[],
-    ): Promise<ApiVirtualViewAsCodeListResponse> {
-        return this.getVirtualViewsAsCode(projectUuid, req, slugs);
-    }
-
-    /**
+     * Deprecated — use GET /api/v1/projects/{projectUuid}/code/scheduledDeliveries instead.
      * @summary List scheduled deliveries as code (deprecated)
-     * @deprecated Use GET /code/scheduledDeliveries. Remove after 2026-08-17.
+     * @deprecated Use GET /api/v1/projects/{projectUuid}/code/scheduledDeliveries instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_READ_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'GET /api/v1/projects/{projectUuid}/code/scheduledDeliveries',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/scheduledDeliveries/code')
     @OperationId('getScheduledDeliveriesAsCode')
@@ -1632,44 +1611,17 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
-     * @summary List alerts as code (deprecated)
-     * @deprecated Use GET /code/alerts. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Get('/alerts/code')
-    @OperationId('getAlertsAsCode')
-    async legacyGetAlertsAsCode(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Query() slugs?: string[],
-    ): Promise<ApiAlertAsCodeListResponse> {
-        return this.getAlertsAsCode(projectUuid, req, slugs);
-    }
-
-    /**
-     * @summary List Google Sheets syncs as code (deprecated)
-     * @deprecated Use GET /code/googleSheets. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Get('/googleSheets/code')
-    @OperationId('getGoogleSheetsSyncsAsCode')
-    async legacyGetGoogleSheetsSyncsAsCode(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Query() slugs?: string[],
-    ): Promise<ApiGoogleSheetsSyncAsCodeListResponse> {
-        return this.getGoogleSheetsSyncsAsCode(projectUuid, req, slugs);
-    }
-
-    /**
+     * Deprecated — use GET /api/v1/projects/{projectUuid}/code/aiAgents instead.
      * @summary List AI agents as code (deprecated)
-     * @deprecated Use GET /code/aiAgents. Remove after 2026-08-17.
+     * @deprecated Use GET /api/v1/projects/{projectUuid}/code/aiAgents instead
      */
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_READ_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'GET /api/v1/projects/{projectUuid}/code/aiAgents',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Get('/aiAgents/code')
     @OperationId('getAiAgentsAsCode')
@@ -1683,105 +1635,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
-     * @summary Upsert virtual view as code (deprecated)
-     * @deprecated Use POST /code/virtualViews/{slug}. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/virtualViews/{slug}/code')
-    @OperationId('upsertVirtualViewAsCode')
-    async legacyUpsertVirtualViewAsCode(
-        @Path() projectUuid: string,
-        @Path() slug: string,
-        @Body() virtualView: VirtualViewAsCode,
-        @Request() req: express.Request,
-        @Query() force: boolean = false,
-    ): Promise<ApiVirtualViewAsCodeUpsertResponse> {
-        return this.upsertVirtualViewAsCode(
-            projectUuid,
-            slug,
-            virtualView,
-            req,
-            force,
-        );
-    }
-
-    /**
-     * @summary Upsert scheduled delivery as code (deprecated)
-     * @deprecated Use POST /code/scheduledDeliveries/{slug}. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/scheduledDeliveries/{slug}/code')
-    @OperationId('upsertScheduledDeliveryAsCode')
-    async legacyUpsertScheduledDeliveryAsCode(
-        @Path() projectUuid: string,
-        @Path() slug: string,
-        @Body() delivery: ScheduledDeliveryAsCode,
-        @Request() req: express.Request,
-        @Query() force: boolean = false,
-    ): Promise<ApiScheduledDeliveryAsCodeUpsertResponse> {
-        return this.upsertScheduledDeliveryAsCode(
-            projectUuid,
-            slug,
-            delivery,
-            req,
-            force,
-        );
-    }
-
-    /**
-     * @summary Upsert alert as code (deprecated)
-     * @deprecated Use POST /code/alerts/{slug}. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/alerts/{slug}/code')
-    @OperationId('upsertAlertAsCode')
-    async legacyUpsertAlertAsCode(
-        @Path() projectUuid: string,
-        @Path() slug: string,
-        @Body() alert: AlertAsCode,
-        @Request() req: express.Request,
-        @Query() force: boolean = false,
-    ): Promise<ApiAlertAsCodeUpsertResponse> {
-        return this.upsertAlertAsCode(projectUuid, slug, alert, req, force);
-    }
-
-    /**
-     * @summary Upsert Google Sheets sync as code (deprecated)
-     * @deprecated Use POST /code/googleSheets/{slug}. Remove after 2026-08-17.
-     */
-    @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/googleSheets/{slug}/code')
-    @OperationId('upsertGoogleSheetsSyncAsCode')
-    async legacyUpsertGoogleSheetsSyncAsCode(
-        @Path() projectUuid: string,
-        @Path() slug: string,
-        @Body() googleSheetsSync: GoogleSheetsSyncAsCode,
-        @Request() req: express.Request,
-        @Query() force: boolean = false,
-    ): Promise<ApiGoogleSheetsSyncAsCodeUpsertResponse> {
-        return this.upsertGoogleSheetsSyncAsCode(
-            projectUuid,
-            slug,
-            googleSheetsSync,
-            req,
-            force,
-        );
-    }
-
-    /**
+     * Deprecated — use POST /api/v1/projects/{projectUuid}/code/charts/{slug} instead.
      * @summary Upsert chart as code (deprecated)
-     * @deprecated Use POST /code/charts/{slug}. Remove after 2026-08-17.
+     * @deprecated Use POST /api/v1/projects/{projectUuid}/code/charts/{slug} instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'POST /api/v1/projects/{projectUuid}/code/charts/{slug}',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/charts/{slug}/code')
     @OperationId('upsertChartAsCode')
@@ -1803,11 +1668,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Deprecated — use POST /api/v1/projects/{projectUuid}/code/sqlCharts/{slug} instead.
      * @summary Upsert SQL chart as code (deprecated)
-     * @deprecated Use POST /code/sqlCharts/{slug}. Remove after 2026-08-17.
+     * @deprecated Use POST /api/v1/projects/{projectUuid}/code/sqlCharts/{slug} instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'POST /api/v1/projects/{projectUuid}/code/sqlCharts/{slug}',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/sqlCharts/{slug}/code')
     @OperationId('upsertSqlChartAsCode')
@@ -1829,11 +1701,18 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Deprecated — use POST /api/v1/projects/{projectUuid}/code/dashboards/{slug} instead.
      * @summary Upsert dashboard as code (deprecated)
-     * @deprecated Use POST /code/dashboards/{slug}. Remove after 2026-08-17.
+     * @deprecated Use POST /api/v1/projects/{projectUuid}/code/dashboards/{slug} instead
      */
     @Tags('Projects')
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
+    @Middlewares([
+        ...CODE_WRITE_MIDDLEWARES,
+        legacyCodeRouteDeprecation(
+            'POST /api/v1/projects/{projectUuid}/code/dashboards/{slug}',
+        ),
+    ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/dashboards/{slug}/code')
     @OperationId('upsertDashboardAsCode')
@@ -1852,23 +1731,6 @@ export class ProjectCoderController extends BaseController {
         @Request() req: express.Request,
     ): Promise<ApiDashboardAsCodeUpsertResponse> {
         return this.upsertDashboardAsCode(projectUuid, slug, dashboard, req);
-    }
-
-    /**
-     * @summary Upsert AI agents as code (deprecated)
-     * @deprecated Use POST /code/aiAgents. Remove after 2026-08-17.
-     */
-    @Middlewares(CODE_WRITE_MIDDLEWARES)
-    @SuccessResponse('200', 'Success')
-    @Post('/aiAgents/code')
-    @OperationId('upsertAiAgentsAsCode')
-    async legacyUpsertAiAgentsAsCode(
-        @Request() req: express.Request,
-        @Path() projectUuid: string,
-        @Body() body: { agents: AgentAsCode[] },
-        @Query() force?: boolean,
-    ): Promise<ApiAgentAsCodeUpsertResponse> {
-        return this.upsertAiAgentsAsCode(req, projectUuid, body, force);
     }
 
     /**

@@ -32,9 +32,9 @@ describe('live source results', () => {
         intrinsicUserAttributes: { email: 'a@b.c' },
     };
 
-    it('are api nodes that read without raw SQL', () => {
+    it('are api nodes that require raw SQL to read', () => {
         expect(getQueryResultNodeKind(parameters)).toBe('api');
-        expect(queryResultNodeRequiresRawSql(parameters)).toBe(false);
+        expect(queryResultNodeRequiresRawSql(parameters)).toBe(true);
     });
 
     it('keep the fingerprint they had as explore-less semantic results', () => {

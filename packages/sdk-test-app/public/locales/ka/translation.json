@@ -404,6 +404,7 @@
         "aiAgent.composer.engine": "Fusion query engine",
         "aiAgent.composer.resultError": "ამ შედეგის ჩატვირთვა ვერ მოხერხდა",
         "aiAgent.thread.loadError": "ამ საუბრის ჩატვირთვა ვერ მოხერხდა",
+        "aiAgent.activity.stopped": "შეჩერებულია",
         "aiAgent.thread.startNew": "ახალი საუბრის დაწყება",
         "aiAgent.nodeCitation.open": "მოთხოვნის შედეგის გახსნა: {figure}",
         "aiAgent.nodeCitation.loading": "მოთხოვნა იტვირთება…",

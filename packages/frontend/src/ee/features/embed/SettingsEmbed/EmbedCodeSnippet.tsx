@@ -439,6 +439,7 @@ const data = {
         agentUuid: agentUuid,
         canExplore: {{canExplore}},
         canViewDebugInfo: {{canViewDebugInfo}},
+        agentActivity: '{{agentActivity}}',
     },
     user: {
         externalId: {{externalId}},
@@ -469,6 +470,7 @@ data = {
         "agentUuid": agentUuid,
         "canExplore": {{canExplore}},
         "canViewDebugInfo": {{canViewDebugInfo}},
+        "agentActivity": "{{agentActivity}}",
     },
     "user": {
         "externalId": {{externalId}},
@@ -510,6 +512,7 @@ func main() {
             AgentUuid        string \`json:"agentUuid"\`
             CanExplore       bool   \`json:"canExplore"\`
             CanViewDebugInfo bool   \`json:"canViewDebugInfo"\`
+            AgentActivity    string \`json:"agentActivity"\`
         } \`json:"content"\`
         UserAttributes map[string]string \`json:"userAttributes"\`
         WriteActions *struct {
@@ -531,12 +534,14 @@ func main() {
             AgentUuid        string \`json:"agentUuid"\`
             CanExplore       bool   \`json:"canExplore"\`
             CanViewDebugInfo bool   \`json:"canViewDebugInfo"\`
+            AgentActivity    string \`json:"agentActivity"\`
         }{
             Type:             "aiAgent",
             ProjectUuid:      projectUuid,
             AgentUuid:        agentUuid,
             CanExplore:       {{canExplore}},
             CanViewDebugInfo: {{canViewDebugInfo}},
+            AgentActivity:    "{{agentActivity}}",
         },
         User: &struct {
             ExternalId *string \`json:"externalId,omitempty"\`
@@ -583,6 +588,7 @@ const data = {
         agentUuid: agentUuid,
         canExplore: {{canExplore}},
         canViewDebugInfo: {{canViewDebugInfo}},
+        agentActivity: '{{agentActivity}}',
     },
     user: {
         externalId: {{externalId}},
@@ -609,6 +615,7 @@ data = {
         "agentUuid": agentUuid,
         "canExplore": {{canExplore}},
         "canViewDebugInfo": {{canViewDebugInfo}},
+        "agentActivity": "{{agentActivity}}",
     },
     "user": {
         "externalId": {{externalId}},
@@ -644,6 +651,7 @@ func main() {
             AgentUuid        string \`json:"agentUuid"\`
             CanExplore       bool   \`json:"canExplore"\`
             CanViewDebugInfo bool   \`json:"canViewDebugInfo"\`
+            AgentActivity    string \`json:"agentActivity"\`
         } \`json:"content"\`
         UserAttributes map[string]string \`json:"userAttributes"\`
         WriteActions *struct {
@@ -665,12 +673,14 @@ func main() {
             AgentUuid        string \`json:"agentUuid"\`
             CanExplore       bool   \`json:"canExplore"\`
             CanViewDebugInfo bool   \`json:"canViewDebugInfo"\`
+            AgentActivity    string \`json:"agentActivity"\`
         }{
             Type:             "aiAgent",
             ProjectUuid:      projectUuid,
             AgentUuid:        agentUuid,
             CanExplore:       {{canExplore}},
             CanViewDebugInfo: {{canViewDebugInfo}},
+            AgentActivity:    "{{agentActivity}}",
         },
         User: &struct {
             ExternalId *string \`json:"externalId,omitempty"\`
@@ -1458,6 +1468,12 @@ const getBackendCodeSnippet = (
                 .replace(
                     '{{canExplore}}',
                     languageBoolean(language, data.content.canExplore ?? false),
+                )
+                .replace(
+                    '{{agentActivity}}',
+                    isAiAgentContent(data.content)
+                        ? (data.content.agentActivity ?? 'full')
+                        : 'full',
                 )
                 .replace(
                     '{{canViewDebugInfo}}',

@@ -14,6 +14,7 @@ import {
     isAuthenticated,
     unauthorisedInDemo,
 } from '../controllers/authentication';
+import { logStoredFileServed } from '../logging/dataAccessAudit';
 
 const fs = require('fs');
 
@@ -102,13 +103,10 @@ projectRouter.get(
     async (req, res, next) => {
         try {
             const { nanoId } = req.params;
+            const projectUuid = getObjectValue(req.params, 'projectUuid');
             const { path: filePath } = await req.services
                 .getDownloadFileService()
-                .getDownloadFileForProject(
-                    req.account!,
-                    getObjectValue(req.params, 'projectUuid'),
-                    nanoId,
-                );
+                .getDownloadFileForProject(req.account!, projectUuid, nanoId);
             const filename = path.basename(filePath);
             const normalizedPath = path.resolve('/tmp/', filename);
             if (!normalizedPath.startsWith('/tmp/')) {
@@ -117,6 +115,18 @@ projectRouter.get(
             if (!fs.existsSync(normalizedPath)) {
                 throw new NotFoundError(`File not found: ${filename}`);
             }
+            logStoredFileServed({
+                requester: req.account!,
+                requestContext: req.account!.requestContext,
+                organizationUuid:
+                    req.account!.organization.organizationUuid || 'unknown',
+                projectUuid,
+                fileType: 'csv',
+                sizeBytes:
+                    fs.statSync(normalizedPath, { throwIfNoEntry: false })
+                        ?.size ?? null,
+                link: { kind: 'download_file', id: nanoId },
+            });
             res.set('Content-Type', 'text/csv');
             res.set(
                 'Content-Disposition',

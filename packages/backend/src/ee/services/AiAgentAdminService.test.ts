@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     AiAgentReviewRemediation,
     DbtProjectType,
+    defineUserAbility,
     ExpectedNotFoundError,
     FeatureFlags,
     ForbiddenError,
@@ -22,6 +23,7 @@ import {
     getPullRequestComments,
     getPullRequestDiffFiles,
 } from '../../clients/github/Github';
+import { ProjectService } from '../../services/ProjectService/ProjectService';
 import {
     AiAgentAdminService,
     getAiAgentReviewItemWritebackEligibility,
@@ -469,6 +471,8 @@ const makeService = ({
             scheduleCompileProject: vi
                 .fn()
                 .mockResolvedValue({ jobUuid: COMPILE_JOB_UUID }),
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+            hasOrganizationAnalyticsAccess: vi.fn().mockReturnValue(false),
             ...projectService,
         },
         projectContextService,
@@ -987,8 +991,258 @@ describe('AiAgentAdminService.getAllEvals', () => {
             organizationUuid: ORGANIZATION_UUID,
             paginateArgs: { page: 2, pageSize: 25 },
             filters: { agentUuids: ['agent-1'], search: 'regression' },
+            excludedProjectUuids: [],
             sort: { field: 'title', direction: 'asc' },
         });
+    });
+});
+
+describe('AiAgentAdminService managed analytics scope', () => {
+    const ANALYTICS_PROJECT_UUID = '00000000-0000-0000-0000-0000000000a1';
+    const projectModel = {
+        getAllByOrganizationUuid: vi.fn().mockResolvedValue([
+            {
+                projectUuid: PROJECT_UUID,
+                type: ProjectType.DEFAULT,
+                provisioningSource: null,
+            },
+            {
+                projectUuid: ANALYTICS_PROJECT_UUID,
+                type: ProjectType.DEFAULT,
+                provisioningSource: 'analytics',
+            },
+        ]),
+    };
+    // The real managed analytics guard, with managed analytics turned on.
+    const realProjectService = () => {
+        const real: ProjectService = Object.assign(
+            Object.create(ProjectService.prototype),
+            {
+                isAnalyticsProjectEnabled: () => true,
+                logger: { debug: vi.fn() },
+            },
+        );
+        return {
+            canAccessAnalyticsProject:
+                real.canAccessAnalyticsProject.bind(real),
+            hasOrganizationAnalyticsAccess:
+                real.hasOrganizationAnalyticsAccess.bind(real),
+        };
+    };
+    // An org developer: manages AI agents org-wide, cannot read managed analytics.
+    const projectService = {
+        canAccessAnalyticsProject: vi.fn(
+            async (
+                _user: SessionUser,
+                project: { provisioningSource: string },
+            ) => project.provisioningSource !== 'analytics',
+        ),
+    };
+
+    it('excludes analytics threads without narrowing to a project list', async () => {
+        const findAdminThreadsPaginated = vi
+            .fn()
+            .mockResolvedValue({ data: { threads: [] } });
+        const service = makeService({
+            aiAgentModel: { findAdminThreadsPaginated },
+            projectModel,
+            projectService,
+        });
+
+        await service.getAllThreads(makeDeveloperUser());
+
+        expect(findAdminThreadsPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filters: undefined,
+                excludedProjectUuids: [ANALYTICS_PROJECT_UUID],
+            }),
+        );
+    });
+
+    it('drops an explicitly requested analytics project', async () => {
+        const findAdminThreadsPaginated = vi.fn();
+        const service = makeService({
+            aiAgentModel: { findAdminThreadsPaginated },
+            projectModel,
+            projectService,
+        });
+
+        const result = await service.getAllThreads(
+            makeDeveloperUser(),
+            undefined,
+            { projectUuids: [ANALYTICS_PROJECT_UUID] },
+        );
+
+        expect(result).toEqual({ data: { threads: [] } });
+        expect(findAdminThreadsPaginated).not.toHaveBeenCalled();
+    });
+
+    it('hides the analytics agent', async () => {
+        const service = makeService({
+            aiAgentModel: {
+                findAllAgents: vi.fn().mockResolvedValue([
+                    { uuid: 'agent-1', projectUuid: PROJECT_UUID },
+                    {
+                        uuid: 'analytics-agent',
+                        projectUuid: ANALYTICS_PROJECT_UUID,
+                    },
+                ]),
+            },
+            projectModel,
+            projectService,
+        });
+
+        const agents = await service.listAgents(makeDeveloperUser());
+
+        expect(agents.map((agent) => agent.uuid)).toEqual(['agent-1']);
+    });
+
+    it('keeps MCP activity that has no project', async () => {
+        const findActivityPaginated = vi.fn().mockResolvedValue({ data: [] });
+        const getActivityStats = vi.fn().mockResolvedValue({});
+        const service = makeService({ projectModel, projectService });
+        Object.assign(service, {
+            mcpToolCallModel: { findActivityPaginated, getActivityStats },
+        });
+
+        await service.getMcpActivity(makeDeveloperUser());
+        await service.getMcpActivityStats(makeDeveloperUser());
+
+        const unfilteredExceptAnalytics = expect.objectContaining({
+            filters: undefined,
+            excludedProjectUuids: [ANALYTICS_PROJECT_UUID],
+        });
+        expect(findActivityPaginated).toHaveBeenCalledWith(
+            unfilteredExceptAnalytics,
+        );
+        expect(getActivityStats).toHaveBeenCalledWith(
+            unfilteredExceptAnalytics,
+        );
+    });
+
+    it('keeps review items that have no project and drops analytics ones', async () => {
+        const service = makeService({
+            aiAgentReviewClassifierModel: {
+                listReviewItems: vi.fn().mockResolvedValue([
+                    makeReviewItem({ uuid: 'no-project', projectUuid: null }),
+                    makeReviewItem({
+                        uuid: 'analytics',
+                        projectUuid: ANALYTICS_PROJECT_UUID,
+                    }),
+                    makeReviewItem({ uuid: 'regular' }),
+                ]),
+            },
+            projectModel,
+            projectService,
+        });
+
+        const items = await service.listReviewItems(makeDeveloperUser());
+
+        expect(items.map((item) => item.uuid)).toEqual([
+            'no-project',
+            'regular',
+        ]);
+    });
+
+    describe('thread dump', () => {
+        const makeDumpService = (projectUuid: string) => {
+            const getAgent = vi.fn().mockResolvedValue(null);
+            const service = makeService({
+                aiAgentModel: {
+                    findThreadForDump: vi.fn().mockResolvedValue({
+                        thread: {
+                            threadUuid: 'thread-1',
+                            projectUuid,
+                            agentUuid: 'agent-1',
+                        },
+                        turns: [],
+                    }),
+                    getAgent,
+                },
+                projectModel,
+                projectService,
+            });
+            Object.assign(service, {
+                lightdashConfig: {
+                    ai: { copilot: { threadDumpEnabled: true } },
+                },
+            });
+            return { service, getAgent };
+        };
+
+        it('refuses an analytics thread', async () => {
+            const { service, getAgent } = makeDumpService(
+                ANALYTICS_PROJECT_UUID,
+            );
+
+            await expect(
+                service.getThreadDump(makeDeveloperUser(), 'thread-1'),
+            ).rejects.toThrow(ForbiddenError);
+            expect(getAgent).not.toHaveBeenCalled();
+        });
+
+        it('still dumps a thread from another project', async () => {
+            const { service } = makeDumpService(PROJECT_UUID);
+
+            await expect(
+                service.getThreadDump(makeDeveloperUser(), 'thread-1'),
+            ).resolves.toMatchObject({
+                threadUuid: 'thread-1',
+                projectUuid: PROJECT_UUID,
+            });
+        });
+    });
+
+    it('gives an org admin the org-wide scope without looking up projects', async () => {
+        const findAdminThreadsPaginated = vi
+            .fn()
+            .mockResolvedValue({ data: { threads: [] } });
+        const getAllByOrganizationUuid = vi.fn();
+        const service = makeService({
+            aiAgentModel: { findAdminThreadsPaginated },
+            projectModel: { getAllByOrganizationUuid },
+            projectService: realProjectService(),
+        });
+
+        await service.getAllThreads(makeAdminUser());
+
+        expect(getAllByOrganizationUuid).not.toHaveBeenCalled();
+        expect(findAdminThreadsPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filters: undefined,
+                excludedProjectUuids: [],
+            }),
+        );
+    });
+
+    it('excludes the analytics project for a real org developer', async () => {
+        const findAdminThreadsPaginated = vi
+            .fn()
+            .mockResolvedValue({ data: { threads: [] } });
+        const service = makeService({
+            aiAgentModel: { findAdminThreadsPaginated },
+            projectModel,
+            projectService: realProjectService(),
+        });
+
+        await service.getAllThreads({
+            ...makeAdminUser(),
+            role: OrganizationMemberRole.DEVELOPER,
+            ability: defineUserAbility(
+                {
+                    organizationUuid: ORGANIZATION_UUID,
+                    userUuid: USER_UUID,
+                    role: OrganizationMemberRole.DEVELOPER,
+                },
+                [],
+            ),
+        });
+
+        expect(findAdminThreadsPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({
+                excludedProjectUuids: [ANALYTICS_PROJECT_UUID],
+            }),
+        );
     });
 });
 
@@ -1376,8 +1630,7 @@ describe('AiAgentAdminService review notification settings', () => {
             slackChannelId: 'C123',
         });
 
-        expect(upsertSettings).toHaveBeenCalledWith({
-            organizationUuid: ORGANIZATION_UUID,
+        expect(upsertSettings).toHaveBeenCalledWith(ORGANIZATION_UUID, {
             enabled: true,
             slackChannelId: 'C123',
             linearEnabled: true,
@@ -1424,13 +1677,15 @@ describe('AiAgentAdminService review notification settings', () => {
             },
         );
 
-        expect(upsertLinearDestination).toHaveBeenCalledWith({
-            organizationUuid: ORGANIZATION_UUID,
-            projectUuid: PROJECT_UUID,
-            enabled: true,
-            linearTeamId: 'team-1',
-            linearProjectId: 'linear-project-1',
-        });
+        expect(upsertLinearDestination).toHaveBeenCalledWith(
+            ORGANIZATION_UUID,
+            PROJECT_UUID,
+            {
+                enabled: true,
+                linearTeamId: 'team-1',
+                linearProjectId: 'linear-project-1',
+            },
+        );
     });
 
     it('requires a team when a project destination is enabled', async () => {
@@ -1472,8 +1727,7 @@ describe('AiAgentAdminService review notification settings', () => {
             linearProjectId: 'linear-project-1',
         });
 
-        expect(upsertLinearRouting).toHaveBeenCalledWith({
-            organizationUuid: ORGANIZATION_UUID,
+        expect(upsertLinearRouting).toHaveBeenCalledWith(ORGANIZATION_UUID, {
             applyToAllProjects: true,
             projectUuids: [],
             enabled: true,
@@ -1508,8 +1762,7 @@ describe('AiAgentAdminService review notification settings', () => {
         expect(getAllByOrganizationUuid).toHaveBeenCalledWith(
             ORGANIZATION_UUID,
         );
-        expect(upsertLinearRouting).toHaveBeenCalledWith({
-            organizationUuid: ORGANIZATION_UUID,
+        expect(upsertLinearRouting).toHaveBeenCalledWith(ORGANIZATION_UUID, {
             applyToAllProjects: false,
             projectUuids: [PROJECT_UUID, OTHER_PROJECT_UUID],
             enabled: true,
@@ -1580,6 +1833,100 @@ describe('AiAgentAdminService review notification settings', () => {
             fingerprints: ['fp-1'],
             reviewRunUuid: null,
             userUuid: USER_UUID,
+        });
+    });
+
+    describe('ignores organization and project ids sent in the body', () => {
+        const foreignIds = {
+            organizationUuid: '00000000-0000-0000-0000-0000000000aa',
+            projectUuid: '00000000-0000-0000-0000-0000000000bb',
+        };
+        const routing = {
+            ...foreignIds,
+            applyToAllProjects: true,
+            projectUuids: [],
+            enabled: false,
+        };
+
+        it.each([
+            {
+                upsert: 'upsertSettings',
+                update: (service: AiAgentAdminService) =>
+                    service.updateReviewNotificationSettings(makeAdminUser(), {
+                        ...foreignIds,
+                        enabled: false,
+                        slackChannelId: null,
+                    }),
+                trustedIds: [ORGANIZATION_UUID],
+            },
+            {
+                upsert: 'upsertLinearRouting',
+                update: (service: AiAgentAdminService) =>
+                    service.updateReviewLinearRouting(makeAdminUser(), {
+                        ...routing,
+                        linearTeamId: null,
+                        linearProjectId: null,
+                    }),
+                trustedIds: [ORGANIZATION_UUID],
+            },
+            {
+                upsert: 'upsertJiraRouting',
+                update: (service: AiAgentAdminService) =>
+                    service.updateReviewJiraRouting(makeAdminUser(), {
+                        ...routing,
+                        jiraProjectId: null,
+                        jiraIssueTypeId: null,
+                    }),
+                trustedIds: [ORGANIZATION_UUID],
+            },
+            {
+                upsert: 'upsertLinearDestination',
+                update: (service: AiAgentAdminService) =>
+                    service.updateReviewLinearDestination(
+                        makeAdminUser(),
+                        PROJECT_UUID,
+                        {
+                            ...foreignIds,
+                            enabled: false,
+                            linearTeamId: null,
+                            linearProjectId: null,
+                        },
+                    ),
+                trustedIds: [ORGANIZATION_UUID, PROJECT_UUID],
+            },
+            {
+                upsert: 'upsertJiraDestination',
+                update: (service: AiAgentAdminService) =>
+                    service.updateReviewJiraDestination(
+                        makeAdminUser(),
+                        PROJECT_UUID,
+                        {
+                            ...foreignIds,
+                            enabled: false,
+                            jiraProjectId: null,
+                            jiraIssueTypeId: null,
+                        },
+                    ),
+                trustedIds: [ORGANIZATION_UUID, PROJECT_UUID],
+            },
+        ])('$upsert', async ({ upsert, update, trustedIds }) => {
+            const upsertFn = vi.fn().mockResolvedValue({ enabled: false });
+            const service = makeService({
+                projectModel: {
+                    get: vi.fn().mockResolvedValue({
+                        projectUuid: PROJECT_UUID,
+                        organizationUuid: ORGANIZATION_UUID,
+                    }),
+                },
+                aiAgentReviewNotificationModel: { [upsert]: upsertFn },
+            });
+
+            await update(service);
+
+            expect(upsertFn).toHaveBeenCalledWith(
+                ...trustedIds,
+                expect.anything(),
+            );
         });
     });
 });

@@ -1,5 +1,8 @@
 import { GetObjectCommand, S3ServiceException } from '@aws-sdk/client-s3';
-import { type DataAppViewOutcome } from '@lightdash/common';
+import {
+    LIGHTDASH_APP_PREVIEW_TOKEN_MAX_AGE_SECONDS,
+    type DataAppViewOutcome,
+} from '@lightdash/common';
 import express, { type Router } from 'express';
 import { type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -467,14 +470,33 @@ export const createAppPreviewRouter = (
 
             await streamFromS3(s3Key, res, () => {
                 // Allow cross-origin loading from sandboxed iframes (opaque origin).
-                // Safe because assets are static build artifacts, not user data.
                 res.setHeader('Access-Control-Allow-Origin', '*');
                 res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
                 res.setHeader('Content-Type', contentType);
                 res.setHeader('X-Content-Type-Options', 'nosniff');
+                // Replaces the main app's policy that helmet set earlier. The
+                // `sandbox` directive only takes effect when an asset is
+                // opened as a document (an SVG or HTML file navigated to
+                // directly): it then gets an opaque origin and runs no
+                // script. Loading the asset as a script, style, font or
+                // image is unaffected.
+                res.setHeader(
+                    'Content-Security-Policy',
+                    `${buildCspHeader(
+                        config,
+                        frameAncestors,
+                        previewTokenPayload.browserImageOrigins,
+                    )}; sandbox`,
+                );
+                // `private` keeps shared caches (the CDN) from storing the
+                // response: a shared cache would keep serving it after the
+                // token in the URL expires, and on any host that shares its
+                // cache key. The URL changes with every token, so only the
+                // browser that holds the token can reuse the entry, and
+                // caching it past the token's lifetime gains nothing.
                 res.setHeader(
                     'Cache-Control',
-                    'public, max-age=31536000, immutable',
+                    `private, max-age=${LIGHTDASH_APP_PREVIEW_TOKEN_MAX_AGE_SECONDS}, immutable`,
                 );
             });
         },

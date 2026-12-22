@@ -84,6 +84,9 @@ export const createSnowflakeAiPassportStrategy = (
                 const agentSession = await snowflakeAiSessionCheck
                     .check(client.account, accessToken, {
                         accessUrl: client.accessUrl,
+                        allowedAccessUrlOrigins:
+                            lightdashConfig.warehouseClient
+                                .allowedSnowflakeAccessUrlOrigins,
                     })
                     .catch((error: unknown) => {
                         sessionCheckError = error;

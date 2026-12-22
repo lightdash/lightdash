@@ -1,6 +1,25 @@
+import { ChartType, type CreateSavedChartVersion } from '@lightdash/common';
 import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const drilledChart: CreateSavedChartVersion = {
+    tableName: 'orders',
+    metricQuery: {
+        exploreName: 'orders',
+        dimensions: ['orders_status'],
+        metrics: ['orders_count'],
+        filters: {},
+        sorts: [],
+        limit: 500,
+        tableCalculations: [],
+    },
+    chartConfig: {
+        type: ChartType.CARTESIAN,
+        config: { layout: {}, eChartsConfig: {} },
+    },
+    tableConfig: { columnOrder: [] },
+};
 
 let mockEmbedWriteContext: { canUpdateSavedChart: boolean } | undefined;
 
@@ -14,11 +33,27 @@ vi.mock('../src/ee/pages/EmbedDashboard', async () => {
         await import('../src/providers/LightdashApi/useLightdashApi');
 
     return {
-        default: function MockEmbedDashboard() {
+        default: function MockEmbedDashboard({
+            initialState,
+            isExploring,
+        }: {
+            initialState?: DashboardInitialState;
+            isExploring?: boolean;
+        }) {
+            const [tab, setTab] = React.useState(initialState?.activeTabUuid);
             const { onExplore } = useEmbed();
             const lightdashApi = useLightdashApi();
+            if (isExploring) return null;
             return (
-                <div data-testid="embed-dashboard">
+                <div
+                    data-testid="embed-dashboard"
+                    data-tab={tab}
+                    data-initial-tab={initialState?.activeTabUuid}
+                >
+                    <button
+                        data-testid="switch-tab"
+                        onClick={() => setTab('edited')}
+                    />
                     <button
                         data-testid="dashboard-request"
                         onClick={() =>
@@ -37,7 +72,7 @@ vi.mock('../src/ee/pages/EmbedDashboard', async () => {
                         data-testid="drill-down-explore"
                         onClick={() =>
                             onExplore({
-                                chart: { tableName: 'orders' } as never,
+                                chart: drilledChart,
                             })
                         }
                     />
@@ -133,7 +168,7 @@ vi.mock('../src/ee/pages/EmbedExplore', async () => {
                         data-testid="explore-drill-down"
                         onClick={() =>
                             onExplore({
-                                chart: { tableName: 'orders' } as never,
+                                chart: drilledChart,
                             })
                         }
                     />
@@ -415,6 +450,7 @@ import {
     AiAgent,
     Chart,
     Dashboard,
+    type DashboardInitialState,
     Explore,
     MetricsCatalog,
     createLightdashApiClient,
@@ -636,6 +672,33 @@ describe('SDK Dashboard - URL Sync Behavior', () => {
         });
     });
 
+    it('keeps viewer state through inline Explore and ignores later initialState props', async () => {
+        const dashboard = (activeTabUuid: string) => (
+            <Dashboard
+                token={mockToken}
+                instanceUrl={mockInstanceUrl}
+                initialState={{ activeTabUuid }}
+            />
+        );
+        const { findByTestId, getByTestId, queryByTestId, rerender } = render(
+            dashboard('shared'),
+        );
+        expect((await findByTestId('embed-dashboard')).dataset.tab).toBe(
+            'shared',
+        );
+        fireEvent.click(getByTestId('switch-tab'));
+        rerender(dashboard('changed'));
+        expect(getByTestId('embed-dashboard').dataset.initialTab).toBe(
+            'shared',
+        );
+        fireEvent.click(getByTestId('drill-down-explore'));
+        expect(queryByTestId('embed-dashboard')).toBeNull();
+        fireEvent.click(await findByTestId('explore-back'));
+        expect((await findByTestId('embed-dashboard')).dataset.tab).toBe(
+            'edited',
+        );
+    });
+
     it('opens saved tiles inside the SDK dashboard when the host has no onExplore', async () => {
         const { getByTestId, queryByTestId } = render(
             <Dashboard
@@ -668,12 +731,37 @@ describe('SDK Dashboard - URL Sync Behavior', () => {
         expect(queryByTestId('embed-explore')).toBeNull();
     });
 
-    it('should render drill-down explores inside the SDK dashboard', async () => {
+    it('routes dashboard drills and saved tiles to separate host callbacks', async () => {
+        const onExplore = vi.fn();
+        const onDrillDown = vi.fn();
+        const { findByTestId, getByTestId, queryByTestId } = render(
+            <Dashboard
+                token={mockToken}
+                instanceUrl={mockInstanceUrl}
+                onExplore={onExplore}
+                onDrillDown={onDrillDown}
+            />,
+        );
+
+        fireEvent.click(await findByTestId('drill-down-explore'));
+        expect(onExplore).not.toHaveBeenCalled();
+        expect(queryByTestId('embed-explore')).toBeNull();
+        fireEvent.click(getByTestId('saved-chart-explore'));
+        expect(onExplore).toHaveBeenCalledWith({
+            chart: { uuid: 'saved-chart-uuid' },
+        });
+        expect(onDrillDown).toHaveBeenCalledExactlyOnceWith({
+            chart: drilledChart,
+        });
+    });
+
+    it('keeps dashboard drills inline when only onExplore is provided', async () => {
+        const onExplore = vi.fn();
         const { getByTestId } = render(
             <Dashboard
                 token={mockToken}
                 instanceUrl={mockInstanceUrl}
-                filters={[]}
+                onExplore={onExplore}
             />,
         );
 
@@ -687,6 +775,7 @@ describe('SDK Dashboard - URL Sync Behavior', () => {
             expect(getByTestId('embed-explore')).toBeTruthy();
             expect(window.location.pathname).toBe('/test');
         });
+        expect(onExplore).not.toHaveBeenCalled();
         expect(getByTestId('explore-back').dataset.backDestination).toBe(
             'dashboard',
         );
@@ -724,6 +813,39 @@ describe('SDK Dashboard - URL Sync Behavior', () => {
             expect(getByTestId('embed-dashboard')).toBeTruthy();
         });
         expect(queryByTestId('embed-explore')).toBeNull();
+    });
+
+    it('resets nested navigation for a new drilled chart on the same table', async () => {
+        const renderExplore = (chart: CreateSavedChartVersion) => (
+            <Explore
+                token={mockToken}
+                instanceUrl={mockInstanceUrl}
+                exploreId={chart.tableName}
+                savedChart={chart}
+            />
+        );
+        const { findByTestId, getByTestId, queryByTestId, rerender } = render(
+            renderExplore(drilledChart),
+        );
+
+        expect((await findByTestId('embed-explore')).dataset.metrics).toBe(
+            'orders_count',
+        );
+        fireEvent.click(getByTestId('explore-drill-down-unsaved'));
+        expect(getByTestId('explore-back')).toBeInTheDocument();
+        rerender(
+            renderExplore({
+                ...drilledChart,
+                metricQuery: {
+                    ...drilledChart.metricQuery,
+                    metrics: ['orders_total'],
+                },
+            }),
+        );
+        expect(getByTestId('embed-explore').dataset.metrics).toBe(
+            'orders_total',
+        );
+        expect(queryByTestId('explore-back')).toBeNull();
     });
 
     it('drills in place inside the SDK explore and returns to the saved chart', async () => {
@@ -977,6 +1099,28 @@ describe('SDK Chart edit mode', () => {
         expect(explorer).toHaveAttribute('data-edit-mode', 'true');
     });
 
+    it('hands chart drills to the host independently of onExplore', async () => {
+        mockEmbedWriteContext = { canUpdateSavedChart: true };
+        const onDrillDown = vi.fn();
+        const { findByTestId, queryByTestId } = render(
+            <Chart
+                token={mockToken}
+                instanceUrl={mockInstanceUrl}
+                id="test-chart-uuid"
+                isEditMode={false}
+                onDrillDown={onDrillDown}
+            />,
+        );
+
+        const chart = await findByTestId('embed-chart-edit');
+        fireEvent.click(within(chart).getByTestId('explore-drill-down'));
+        expect(onDrillDown).toHaveBeenCalledExactlyOnceWith({
+            chart: drilledChart,
+        });
+        expect(chart).toBeInTheDocument();
+        expect(queryByTestId('embed-explore')).toBeNull();
+    });
+
     it('drills in place inside the SDK chart and returns to the chart', async () => {
         mockEmbedWriteContext = { canUpdateSavedChart: true };
         const onExplore = vi.fn();
@@ -1060,15 +1204,18 @@ describe('SDK Chart edit mode', () => {
     });
 
     it('opens the saved chart inside the SDK chart when the host has no onExplore', async () => {
+        const onDrillDown = vi.fn();
         const { findByTestId, getByTestId, queryByTestId } = render(
             <Chart
                 token={mockToken}
                 instanceUrl={mockInstanceUrl}
                 id="test-chart-uuid"
+                onDrillDown={onDrillDown}
             />,
         );
 
         fireEvent.click(await findByTestId('chart-saved-explore'));
+        expect(onDrillDown).not.toHaveBeenCalled();
 
         await waitFor(() => {
             expect(getByTestId('embed-explore').dataset.savedChartUuid).toBe(

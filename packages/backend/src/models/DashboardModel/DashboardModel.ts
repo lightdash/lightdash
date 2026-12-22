@@ -22,8 +22,9 @@ import {
     DashboardTileTypes,
     DashboardUnversionedFields,
     DashboardVersionedFields,
+    findUnsafeMarkdownTileMarkup,
     getMalformedParameterControlMessages,
-    HTML_SANITIZE_MARKDOWN_TILE_RULES,
+    hasMarkdownSyntaxScriptUrl,
     isDashboardChartTileType,
     isDashboardDataAppTileType,
     isDashboardHeadingTileType,
@@ -35,7 +36,7 @@ import {
     NotFoundError,
     ParameterError,
     pruneParameterControls,
-    sanitizeHtml,
+    sanitizeMarkdownTileContent,
     SavedChart,
     SessionUser,
     UnexpectedServerError,
@@ -481,15 +482,33 @@ export class DashboardModel {
             isDashboardMarkdownTileType,
         );
         if (markdownTiles.length > 0) {
+            const cleanedTiles = markdownTiles.map(({ uuid, properties }) => ({
+                uuid,
+                properties,
+                content: sanitizeMarkdownTileContent(properties.content),
+            }));
+            cleanedTiles.forEach(({ uuid, properties, content }) => {
+                const tile = `markdown tile ${uuid} for dashboard ${dashboardId} version ${versionId.dashboard_version_id}`;
+                const unsafeMarkup = findUnsafeMarkdownTileMarkup(
+                    properties.content,
+                );
+                if (unsafeMarkup.length > 0) {
+                    Logger.warn(
+                        `Removed unsafe markup from ${tile}: ${unsafeMarkup.join(', ')}`,
+                    );
+                }
+                if (hasMarkdownSyntaxScriptUrl(content)) {
+                    Logger.warn(
+                        `Saved ${tile} with a script URL in markdown syntax, which renderers drop`,
+                    );
+                }
+            });
             await trx(DashboardTileMarkdownsTableName).insert(
-                markdownTiles.map(({ uuid, properties }) => ({
+                cleanedTiles.map(({ uuid, properties, content }) => ({
                     dashboard_version_id: versionId.dashboard_version_id,
                     dashboard_tile_uuid: uuid,
                     title: properties.title,
-                    content: sanitizeHtml(
-                        properties.content,
-                        HTML_SANITIZE_MARKDOWN_TILE_RULES,
-                    ),
+                    content,
                     hide_frame: properties.hideFrame ?? false,
                 })),
             );
@@ -1683,7 +1702,9 @@ export class DashboardModel {
                                 type: DashboardTileTypes.MARKDOWN,
                                 properties: {
                                     ...commonProperties,
-                                    content: content || '',
+                                    content: sanitizeMarkdownTileContent(
+                                        content || '',
+                                    ),
                                     hideFrame: hide_frame ?? false,
                                 },
                             };
@@ -2045,22 +2066,13 @@ export class DashboardModel {
      * Used for the offboarding flow when deleting an organization member.
      */
     async getDashboardsSummaryByOwner(
+        organizationUuid: string,
         userUuid: string,
     ): Promise<UserDashboardsSummary> {
-        const rows = await this.database(DashboardsTableName)
-            .innerJoin(
-                SpaceTableName,
-                `${SpaceTableName}.space_id`,
-                `${DashboardsTableName}.space_id`,
-            )
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${DashboardsTableName}.owner_user_uuid`, userUuid)
-            .whereNull(`${DashboardsTableName}.deleted_at`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
+        const rows = await this.ownedDashboardsInOrganization(
+            organizationUuid,
+            userUuid,
+        )
             .groupBy(
                 `${ProjectTableName}.project_uuid`,
                 `${ProjectTableName}.name`,
@@ -2100,31 +2112,24 @@ export class DashboardModel {
      * another, scoped to the given projects. Returns the number updated.
      */
     async updateOwnerByUser(
+        organizationUuid: string,
         fromUserUuid: string,
         toUserUuid: string,
         projectUuids: string[],
     ): Promise<number> {
         if (projectUuids.length === 0) return 0;
 
-        const dashboardUuids = this.database(DashboardsTableName)
+        const dashboardUuids = this.ownedDashboardsInOrganization(
+            organizationUuid,
+            fromUserUuid,
+        )
             .select(`${DashboardsTableName}.dashboard_uuid`)
-            .innerJoin(
-                SpaceTableName,
-                `${SpaceTableName}.space_id`,
-                `${DashboardsTableName}.space_id`,
-            )
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${DashboardsTableName}.owner_user_uuid`, fromUserUuid)
-            .whereNull(`${DashboardsTableName}.deleted_at`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
             .whereIn(`${ProjectTableName}.project_uuid`, projectUuids);
 
         const updated = await this.database(DashboardsTableName)
             .update({ owner_user_uuid: toUserUuid })
+            .where('owner_user_uuid', fromUserUuid)
+            .whereNull('deleted_at')
             .whereIn('dashboard_uuid', dashboardUuids);
         await Promise.all(
             projectUuids.map((projectUuid) =>
@@ -2287,6 +2292,35 @@ export class DashboardModel {
                 this.getByIdOrSlug(dashboard.uuid, { projectUuid }),
             ),
         );
+    }
+
+    private ownedDashboardsInOrganization(
+        organizationUuid: string,
+        userUuid: string,
+    ) {
+        return this.database(DashboardsTableName)
+            .innerJoin(
+                SpaceTableName,
+                `${SpaceTableName}.space_id`,
+                `${DashboardsTableName}.space_id`,
+            )
+            .innerJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_id`,
+                `${SpaceTableName}.project_id`,
+            )
+            .innerJoin(
+                OrganizationTableName,
+                `${OrganizationTableName}.organization_id`,
+                `${ProjectTableName}.organization_id`,
+            )
+            .where(
+                `${OrganizationTableName}.organization_uuid`,
+                organizationUuid,
+            )
+            .where(`${DashboardsTableName}.owner_user_uuid`, userUuid)
+            .whereNull(`${DashboardsTableName}.deleted_at`)
+            .whereNull(`${SpaceTableName}.deleted_at`);
     }
 
     /** Holds the dashboard against new versions and deletion until the transaction ends. */
@@ -3325,7 +3359,9 @@ export class DashboardModel {
                                 type: DashboardTileTypes.MARKDOWN,
                                 properties: {
                                     ...commonProperties,
-                                    content: content || '',
+                                    content: sanitizeMarkdownTileContent(
+                                        content || '',
+                                    ),
                                     hideFrame: hide_frame ?? false,
                                 },
                             };

@@ -4,6 +4,7 @@ import {
     type WarehouseClient,
 } from '@lightdash/common';
 import {
+    DUCKDB_DEFAULT_QUERY_TIMEOUT_MS,
     DuckdbWarehouseClient,
     type DuckdbQueryProfileMetrics,
     type DuckdbResourceLimits,
@@ -57,6 +58,7 @@ type CreateComposeEngineWarehouseClientArgs = {
     organizationConcurrencyLimit?: number;
     organizationConcurrencyAcquireTimeoutMs?: number;
     processConcurrencyLimit?: number;
+    queryTimeoutMs?: number;
 };
 
 type CreateComposeEngineWarehouseClient = (
@@ -132,6 +134,7 @@ export class ComposeEngineClient {
                             warehouseArgs.organizationConcurrencyAcquireTimeoutMs,
                         processConcurrencyLimit:
                             warehouseArgs.processConcurrencyLimit,
+                        queryTimeoutMs: warehouseArgs.queryTimeoutMs,
                         objectStorageOnly: true,
                         logger: Logger,
                         enableQueryProfiling: true,
@@ -201,6 +204,20 @@ export class ComposeEngineClient {
         }
     }
 
+    private getExecutionControls() {
+        return {
+            organizationConcurrencyLimit:
+                this.lightdashConfig.externalSources
+                    .maxConcurrentDuckdbQueriesPerOrganization,
+            organizationConcurrencyAcquireTimeoutMs:
+                this.lightdashConfig.externalSources
+                    .duckdbQuerySlotWaitTimeoutMs,
+            processConcurrencyLimit:
+                this.lightdashConfig.externalSources.maxConcurrentDuckdbQueries,
+            queryTimeoutMs: DUCKDB_DEFAULT_QUERY_TIMEOUT_MS,
+        };
+    }
+
     /** A session that reads only these local copies of referenced results. */
     createLocalFilesWarehouseClient(
         localFiles: readonly string[],
@@ -209,6 +226,7 @@ export class ComposeEngineClient {
             resourceLimits:
                 this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
             logger: Logger,
+            ...this.getExecutionControls(),
         });
     }
 
@@ -233,22 +251,7 @@ export class ComposeEngineClient {
                 s3Config: { ...s3Config, scope },
                 resourceLimits:
                     this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
-                // Only external sources carry a per-organization cap today
-                organizationConcurrencyLimit:
-                    session.storage === 'externalSources'
-                        ? this.lightdashConfig.externalSources
-                              .maxConcurrentDuckdbQueriesPerOrganization
-                        : undefined,
-                organizationConcurrencyAcquireTimeoutMs:
-                    session.storage === 'externalSources'
-                        ? this.lightdashConfig.externalSources
-                              .duckdbQuerySlotWaitTimeoutMs
-                        : undefined,
-                processConcurrencyLimit:
-                    session.storage === 'externalSources'
-                        ? this.lightdashConfig.externalSources
-                              .maxConcurrentDuckdbQueries
-                        : undefined,
+                ...this.getExecutionControls(),
             });
         }
 

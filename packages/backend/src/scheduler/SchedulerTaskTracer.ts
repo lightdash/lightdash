@@ -142,12 +142,6 @@ const getTagsForTask: {
         'project.uuid': payload.projectUuid,
     }),
 
-    [SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY]: (payload) => ({
-        'organization.uuid': payload.organizationUuid,
-        'user.uuid': payload.userUuid,
-        'project.uuid': payload.projectUuid,
-    }),
-
     [SCHEDULER_TASKS.REPLACE_CUSTOM_FIELDS]: (payload) => ({
         'organization.uuid': payload.organizationUuid,
         'user.uuid': payload.userUuid,
@@ -310,6 +304,7 @@ const getTagsForTask: {
     [SCHEDULER_TASKS.CLEAN_DEPLOY_SESSIONS]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_WAREHOUSE_CONNECT_CODES]: () => ({}),
+    [SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE]: () => ({}),
     [SCHEDULER_TASKS.CLEAR_DUE_RESULTS_CACHES]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_AGENT_CONNECTION_APPROVAL_REQUESTS]: () => ({}),
     [SCHEDULER_TASKS.RECONCILE_PLAYGROUND_BUNDLES]: () => ({}),

@@ -20,7 +20,6 @@ import {
     QueryExecutionContext,
     SchedulerAndTargets,
     SqlRunnerBody,
-    SqlRunnerPivotQueryBody,
     UpdateSqlChart,
     UpdateVirtualViewPayload,
 } from '@lightdash/common';
@@ -150,6 +149,7 @@ export class SqlRunnerController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/sql instead.',
         }),
@@ -182,47 +182,6 @@ export class SqlRunnerController extends BaseController {
     }
 
     /**
-     * Run a SQL pivot query
-     * @summary Run SQL pivot query
-     *
-     * @deprecated Use POST /api/v2/projects/{projectUuid}/query/sql with pivotConfiguration instead
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-        getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
-            suffixMessage:
-                'Use POST /api/v2/projects/{projectUuid}/query/sql with pivotConfiguration instead.',
-        }),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Post('/runPivotQuery')
-    @OperationId('runSqlPivotQuery')
-    @Deprecated()
-    async runSqlPivotQuery(
-        @Path() projectUuid: string,
-        @Body() body: SqlRunnerPivotQueryBody,
-        @Request() req: express.Request,
-    ): Promise<ApiJobScheduledResponse> {
-        assertRegisteredAccount(req.account);
-        this.setStatus(200);
-
-        return {
-            status: 'ok',
-            results: await this.services
-                .getSavedSqlService()
-                .getResultJobFromSqlPivotQuery(
-                    toSessionUser(req.account),
-                    projectUuid,
-                    body,
-                    getContextFromQueryOrHeader(req),
-                    req.account,
-                ),
-        };
-    }
-
-    /**
      * Get results from a file stored locally
      * @summary Get stored results
      * @param fileId the fileId for the file
@@ -235,6 +194,7 @@ export class SqlRunnerController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use GET /api/v2/projects/{projectUuid}/query/{queryUuid}/results instead.',
         }),
@@ -335,6 +295,7 @@ export class SqlRunnerController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/sql-chart with the chart slug instead.',
         }),
@@ -379,6 +340,7 @@ export class SqlRunnerController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/sql-chart with savedSqlUuid instead.',
         }),

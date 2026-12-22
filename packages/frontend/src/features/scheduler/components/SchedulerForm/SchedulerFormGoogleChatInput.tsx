@@ -67,7 +67,7 @@ export const SchedulerFormGoogleChatInput: FC<GoogleChatDestinationProps> = ({
                 <Text size="xs" c="dimmed" mt={4}>
                     <Anchor
                         size="xs"
-                        href="https://developers.google.com/workspace/chat/create-webhook"
+                        href="https://developers.google.com/workspace/chat/quickstart/webhooks"
                         target="_blank"
                     >
                         Create a webhook

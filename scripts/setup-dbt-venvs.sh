@@ -18,9 +18,10 @@ VERSIONS_FILE="$SCRIPT_DIR/dbt-versions.json"
 VENVS_BASE=".venvs/dbt"
 ALIASES_DIR=".venvs/bin"
 HASH_FILE=".venvs/.versions-hash"
+TARBALL_NAME_PATCHES="$SCRIPT_DIR/../docker/dbt-tarball-names"
 
 # Check hash — skip if nothing changed
-current_hash=$(shasum -a 256 "$VERSIONS_FILE" | cut -d' ' -f1)
+current_hash=$(cat "$VERSIONS_FILE" "$TARBALL_NAME_PATCHES"/* | shasum -a 256 | cut -d' ' -f1)
 
 if [ -f "$HASH_FILE" ] && [ "$(cat "$HASH_FILE")" = "$current_hash" ] && [ -d "$ALIASES_DIR" ]; then
   exit 0
@@ -53,8 +54,8 @@ for ((i = 0; i < count; i++)); do
     pip install "dbt-core~=$core" \
       --disable-pip-version-check --no-warn-script-location
 
-    # Build adapter pip args from JSON
-    pip_args=()
+    # Build adapter pip args from JSON; repeat the core range so pip cannot move core to fit an adapter
+    pip_args=("dbt-core~=$core")
     while IFS='=' read -r name ver; do
       pip_args+=("dbt-${name}~=${ver}")
     done < <(jq -r ".versions[$i].adapters | to_entries[] | \"\(.key)=\(.value)\"" "$VERSIONS_FILE")
@@ -66,6 +67,11 @@ for ((i = 0; i < count; i++)); do
     deactivate
     echo "dbt $core venv setup complete."
   fi
+
+  # dbt-core has no fix for path-like tarball package names before 1.11. Safe to rerun.
+  case "$core" in
+    1.[4-9].* | 1.10.*) sh "$TARBALL_NAME_PATCHES/apply.sh" "$venv_path" ;;
+  esac
 
   # Create/update symlink alias
   if [ -f "$dbt_bin" ]; then

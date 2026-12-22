@@ -19,7 +19,6 @@ import {
     validateEmail,
 } from '@lightdash/common';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
-import { UpdateDBProjectGroupAccess } from '../database/entities/projectGroupAccess';
 import { GroupsModel } from '../models/GroupsModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import {
@@ -612,68 +611,5 @@ export class GroupsService extends BaseService {
         });
 
         return removed;
-    }
-
-    /** @deprecated Only used by the deprecated group project access endpoint; use RolesService.updateProjectRoleAssignment instead. */
-    async updateProjectAccess(
-        user: SessionUser,
-        {
-            groupUuid,
-            projectUuid,
-        }: Pick<ProjectGroupAccess, 'groupUuid' | 'projectUuid'>,
-        updateAttributes: UpdateDBProjectGroupAccess,
-    ): Promise<ProjectGroupAccess> {
-        await assertHumanOnlyMutation({
-            organizationUuid: user.organizationUuid,
-            ability: user.ability,
-            oauth: false,
-            database: this.groupsModel.database,
-            featureFlagModel: this.featureFlagService,
-        });
-
-        const auditedAbility = this.createAuditedAbility(user);
-        const group = await this.groupsModel.getGroup(groupUuid);
-        const project = await this.projectModel.get(projectUuid);
-
-        if (
-            auditedAbility.cannot(
-                'update',
-                subject('Group', {
-                    organizationUuid: group.organizationUuid,
-                    metadata: {
-                        groupUuid: group.uuid,
-                        groupName: group.name,
-                    },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        if (
-            auditedAbility.cannot(
-                'update',
-                subject('Project', {
-                    organizationUuid: project.organizationUuid,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        if (project.organizationUuid !== group.organizationUuid) {
-            throw new ForbiddenError();
-        }
-
-        const updated = await this.groupsModel.updateProjectAccess(
-            { groupUuid, projectUuid },
-            updateAttributes,
-        );
-
-        return {
-            projectUuid: updated.project_uuid,
-            groupUuid: updated.group_uuid,
-            role: updated.role_uuid || updated.role,
-        };
     }
 }

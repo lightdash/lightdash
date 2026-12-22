@@ -11,7 +11,7 @@ import PrometheusMetrics, { getHttpUriLabel } from './PrometheusMetrics';
 
 type PartialRequest = Partial<express.Request>;
 
-describe('query polling timeout metrics', () => {
+describe('startup counter metrics', () => {
     beforeEach(() => {
         prometheus.register.clear();
         vi.spyOn(http.Server.prototype, 'listen').mockImplementation(
@@ -24,6 +24,33 @@ describe('query polling timeout metrics', () => {
     afterEach(() => {
         prometheus.register.clear();
         vi.restoreAllMocks();
+    });
+
+    it('exports zero reCAPTCHA outcomes for every action before the first request', async () => {
+        const metrics = new PrometheusMetrics({
+            ...lightdashConfigMock.prometheus,
+            enabled: true,
+        });
+        metrics.start();
+        const verifications = prometheus.register.getSingleMetric(
+            'lightdash_recaptcha_verifications_total',
+        );
+        expect((await verifications?.get())?.values).toEqual(
+            [
+                'password_reset',
+                'login_email_otp_request',
+                'login_options',
+                'signup_email_otp_request',
+                'signup_password',
+                'organization_create',
+            ].flatMap((action) =>
+                ['passed', 'rejected', 'unavailable'].map((outcome) => ({
+                    labels: { action, outcome },
+                    value: 0,
+                })),
+            ),
+        );
+        await metrics.stop();
     });
 
     it('counts query polling timeouts by source from a zero baseline', async () => {

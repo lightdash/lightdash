@@ -3,6 +3,7 @@ import {
     ConflictError,
     DATA_APP_VIZ_TEMPLATE,
     EXTERNAL_CONNECTION_DEFAULTS,
+    ForbiddenError,
     generateSlug,
     getAppDisplayName,
     NotFoundError,
@@ -285,22 +286,26 @@ export class ExternalConnectionModel {
     }
 
     /**
-     * Copy every (non-deleted) connection in `sourceProjectUuid` into
-     * `targetProjectUuid` — with its secret and saved samples — and return a
-     * source→target connection-uuid map. Used when a preview project is
-     * created: the copied data apps re-link to the preview's own connections
-     * instead of the upstream project's (which are separate, project-scoped
-     * entities the preview can't reference). The secret ciphertext is copied
-     * verbatim — `EncryptionUtil` is instance-wide, so the payload is portable
-     * across projects on the same instance (no decrypt/re-encrypt).
+     * Copy authorized `data_app` connections in `sourceProjectUuid` into
+     * `targetProjectUuid` — with their secrets and optional saved samples —
+     * returning a source→target connection-uuid map. Callers must pass an
+     * explicit allowlist of connection UUIDs; live sources are never copied.
      */
     async copyConnectionsToProject(
         sourceProjectUuid: string,
         targetProjectUuid: string,
+        connectionUuids: string[],
+        copySamplesForUuids: ReadonlySet<string>,
     ): Promise<Map<string, string>> {
+        if (connectionUuids.length === 0) {
+            return new Map();
+        }
+
         return this.database.transaction(async (trx) => {
             const sources = await trx(ExternalConnectionsTableName)
                 .where('project_uuid', sourceProjectUuid)
+                .where('connection_kind', 'data_app')
+                .whereIn('external_connection_uuid', connectionUuids)
                 .whereNull('deleted_at')
                 .select<DbExternalConnection[]>('*');
 
@@ -375,24 +380,27 @@ export class ExternalConnectionModel {
                     });
                 }
 
-                // Carry saved samples so in-preview iteration keeps the same
-                // code-gen grounding as upstream.
-                const samples = await trx(ExternalConnectionSamplesTableName)
-                    .where(
-                        'external_connection_uuid',
-                        src.external_connection_uuid,
+                if (copySamplesForUuids.has(src.external_connection_uuid)) {
+                    const samples = await trx(
+                        ExternalConnectionSamplesTableName,
                     )
-                    .select<DbExternalConnectionSample[]>('*');
-                if (samples.length > 0) {
-                    await trx(ExternalConnectionSamplesTableName).insert(
-                        samples.map((sample) => ({
-                            external_connection_uuid: targetUuid,
-                            label: sample.label,
-                            request: JSON.stringify(sample.request),
-                            response: JSON.stringify(sample.response),
-                            created_by_user_uuid: sample.created_by_user_uuid,
-                        })),
-                    );
+                        .where(
+                            'external_connection_uuid',
+                            src.external_connection_uuid,
+                        )
+                        .select<DbExternalConnectionSample[]>('*');
+                    if (samples.length > 0) {
+                        await trx(ExternalConnectionSamplesTableName).insert(
+                            samples.map((sample) => ({
+                                external_connection_uuid: targetUuid,
+                                label: sample.label,
+                                request: JSON.stringify(sample.request),
+                                response: JSON.stringify(sample.response),
+                                created_by_user_uuid:
+                                    sample.created_by_user_uuid,
+                            })),
+                        );
+                    }
                 }
             }
             /* eslint-enable no-await-in-loop */
@@ -1114,16 +1122,47 @@ export class ExternalConnectionModel {
      * Reconciles an app's links to exactly match `links`: removes links whose
      * alias is absent, and upserts the rest — repointing an existing alias to
      * a different connection, unlike `linkToApp`'s conflict-ignore.
+     * Locks the app row to serialize against concurrent unlinks, and when
+     * `requireExistingConnectionUuids` is given, rejects if any exempt link
+     * was revoked before this write.
      */
     async replaceAppLinks(
         appId: string,
         links: Array<{ externalConnectionUuid: string; alias: string }>,
+        opts?: {
+            requireExistingConnectionUuids?: ReadonlySet<string>;
+            trx?: Knex;
+        },
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        const run = async (trx: Knex) => {
+            await trx(AppsTableName)
+                .where('app_id', appId)
+                .forUpdate()
+                .first('app_id');
             await ExternalConnectionModel.assertLinkableToApps(
                 trx,
                 links.map((link) => link.externalConnectionUuid),
             );
+            if (
+                opts?.requireExistingConnectionUuids &&
+                opts.requireExistingConnectionUuids.size > 0
+            ) {
+                const currentRows = await trx(AppExternalConnectionsTableName)
+                    .where('app_id', appId)
+                    .select<{ external_connection_uuid: string }[]>(
+                        'external_connection_uuid',
+                    );
+                const currentUuids = new Set(
+                    currentRows.map((row) => row.external_connection_uuid),
+                );
+                for (const requiredUuid of opts.requireExistingConnectionUuids) {
+                    if (!currentUuids.has(requiredUuid)) {
+                        throw new ForbiddenError(
+                            'You do not have permission to link this external connection',
+                        );
+                    }
+                }
+            }
             await trx(AppExternalConnectionsTableName)
                 .where('app_id', appId)
                 .modify((query) => {
@@ -1148,7 +1187,13 @@ export class ExternalConnectionModel {
                     .onConflict(['app_id', 'alias'])
                     .merge(['external_connection_uuid']);
             }
-        });
+        };
+
+        if (opts?.trx) {
+            await run(opts.trx);
+        } else {
+            await this.database.transaction(run);
+        }
     }
 
     /** Live sources answer live API queries only; apps never reach them. */
@@ -1169,13 +1214,21 @@ export class ExternalConnectionModel {
     }
 
     async unlinkFromApp(appId: string, alias: string): Promise<void> {
-        const count = await this.database(AppExternalConnectionsTableName)
-            .where('app_id', appId)
-            .where('alias', alias)
-            .delete();
-        if (count === 0) {
-            throw new NotFoundError('App external connection link not found');
-        }
+        await this.database.transaction(async (trx) => {
+            await trx(AppsTableName)
+                .where('app_id', appId)
+                .forUpdate()
+                .first('app_id');
+            const count = await trx(AppExternalConnectionsTableName)
+                .where('app_id', appId)
+                .where('alias', alias)
+                .delete();
+            if (count === 0) {
+                throw new NotFoundError(
+                    'App external connection link not found',
+                );
+            }
+        });
     }
 
     async listAppLinks(

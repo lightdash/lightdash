@@ -12,7 +12,6 @@ import {
     NotFoundError,
     OpenIdIdentityIssuerType,
     OrganizationMemberRole,
-    PasswordLoginBlockedError,
     projectMemberAbilities,
     ProjectMemberRole,
     ProjectType,
@@ -40,6 +39,7 @@ import { hashWithSecret } from '../utils/hash';
 import { type FeatureFlagModel } from './FeatureFlagModel/FeatureFlagModel';
 import {
     mapDbUserDetailsToLightdashUser,
+    PasswordLoginLockStartedError,
     UserModel,
     type DbUserDetails,
 } from './UserModel';
@@ -1605,52 +1605,78 @@ describe('UserModel', () => {
             );
         });
 
-        it('blocks the account for 30 minutes on the fifth recent failed attempt', async () => {
-            vi.useFakeTimers();
-            vi.setSystemTime('2026-08-05T12:00:00.000Z');
-            const update = vi.fn(async () => 1);
-            const passwordLogin = {
-                user_id: 1,
-                password_hash: 'hash',
-                created_at: new Date(),
-                failed_attempt_count: 4,
-                last_attempt_at: new Date('2026-08-05T11:59:00.000Z'),
-                blocked_until: null,
-            };
-            const trx = vi.fn(() => {
-                const query = createThenableQuery([passwordLogin]) as {
-                    update?: typeof update;
+        it.each([
+            {
+                name: 'with email set up',
+                smtp: { host: 'smtp.example.com' },
+                offersReset: true,
+            },
+            { name: 'without email', smtp: undefined, offersReset: false },
+        ])(
+            'blocks the account for 30 minutes on the fifth recent failed attempt $name',
+            async ({ smtp, offersReset }) => {
+                vi.useFakeTimers();
+                vi.setSystemTime('2026-08-05T12:00:00.000Z');
+                const update = vi.fn(async () => 1);
+                const passwordLogin = {
+                    user_id: 1,
+                    password_hash: 'hash',
+                    created_at: new Date(),
+                    failed_attempt_count: 4,
+                    last_attempt_at: new Date('2026-08-05T11:59:00.000Z'),
+                    blocked_until: null,
+                    user_uuid: 'locked-user-uuid',
+                    organization_uuid: 'locked-org-uuid',
                 };
-                query.update = update;
-                return query;
-            });
-            const database = Object.assign(vi.fn(), {
-                transaction: vi.fn(
-                    async (callback: (transaction: Knex) => unknown) =>
-                        callback(trx as unknown as Knex),
-                ),
-            }) as unknown as Knex;
-            const model = new UserModel({
-                database,
-                lightdashConfig,
-                featureFlagModel,
-            });
-            vi.spyOn(bcrypt, 'compare').mockResolvedValue(false as never);
+                const trx = Object.assign(
+                    vi.fn(() => {
+                        const query = createThenableQuery([passwordLogin]) as {
+                            update?: typeof update;
+                        };
+                        query.update = update;
+                        return query;
+                    }),
+                    { raw: vi.fn() },
+                );
+                const database = Object.assign(vi.fn(), {
+                    transaction: vi.fn(
+                        async (callback: (transaction: Knex) => unknown) =>
+                            callback(trx as unknown as Knex),
+                    ),
+                }) as unknown as Knex;
+                const model = new UserModel({
+                    database,
+                    lightdashConfig: {
+                        ...lightdashConfig,
+                        smtp,
+                    } as LightdashConfig,
+                    featureFlagModel,
+                });
+                vi.spyOn(bcrypt, 'compare').mockResolvedValue(false as never);
 
-            await expect(
-                model.getUserByPrimaryEmailAndPassword(
-                    'user@example.com',
-                    'wrong-password',
-                ),
-            ).rejects.toBeInstanceOf(PasswordLoginBlockedError);
+                const error = await model
+                    .getUserByPrimaryEmailAndPassword(
+                        'user@example.com',
+                        'wrong-password',
+                    )
+                    .catch((e) => e);
+                expect(error).toBeInstanceOf(PasswordLoginLockStartedError);
+                expect(error.message.includes('Reset your password')).toBe(
+                    offersReset,
+                );
+                expect(error.target).toEqual({
+                    userUuid: 'locked-user-uuid',
+                    organizationUuid: 'locked-org-uuid',
+                });
 
-            expect(update).toHaveBeenCalledWith({
-                failed_attempt_count: 5,
-                last_attempt_at: new Date('2026-08-05T12:00:00.000Z'),
-                blocked_until: new Date('2026-08-05T12:30:00.000Z'),
-            });
-            vi.useRealTimers();
-        });
+                expect(update).toHaveBeenCalledWith({
+                    failed_attempt_count: 5,
+                    last_attempt_at: new Date('2026-08-05T12:00:00.000Z'),
+                    blocked_until: new Date('2026-08-05T12:30:00.000Z'),
+                });
+                vi.useRealTimers();
+            },
+        );
     });
 
     describe('updateUser', () => {

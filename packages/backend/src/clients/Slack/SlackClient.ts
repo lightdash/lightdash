@@ -1693,8 +1693,15 @@ export class SlackClient {
                     logLevel,
                 });
             } else {
+                const { signingSecret } = this.lightdashConfig.slack;
+                if (!signingSecret) {
+                    throw new MissingConfigError(
+                        'Missing "SLACK_SIGNING_SECRET" to receive Slack events over HTTP',
+                    );
+                }
                 const slackReceiver = new ExpressReceiver({
                     ...slackOptions,
+                    signingSecret,
                     installationStore,
                     logLevel,
                     app: expressApp,

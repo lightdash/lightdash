@@ -8,8 +8,11 @@ release line.
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities privately to security@lightdash.com.
-Do not open a public issue.
+Please report suspected vulnerabilities privately to security@lightdash.com
+or use GitHub’s private vulnerability reporting option when available.
+Do not share details in public issues, pull requests, comments or commits.
+Use synthetic examples and remove secrets and customer data from reports
+and attachments.
 
 Include the affected component and version, impact, reproduction steps, and any
 known mitigations. We will acknowledge the report, investigate it, and
@@ -113,7 +116,6 @@ for more information.
 
 ## Maintainer disclosure process
 
-Maintainers publishing or correcting an advisory must follow the
-[security advisory runbook](.github/docs/security-advisory-runbook.md), which
-defines the required metadata, release ordering, Docker-image verification,
-and post-publication checks.
+Maintainers publishing or correcting an advisory follow an internal runbook
+that defines the required metadata, release ordering, Docker-image
+verification, and post-publication checks.

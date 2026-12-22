@@ -2041,37 +2041,41 @@ describe("Lightdash's own analytics content", () => {
 });
 
 describe('SQL the query engine will accept', () => {
-    // The engine refuses a query that reads a file: a file function, or FROM or JOIN followed by a
-    // quoted string. A comparison written IS DISTINCT FROM 'x' matches the second rule and every tile
-    // on it fails live, so every managed chart goes through the engine's own check here.
-    it('passes the file-access check for every managed chart, plain and library', () => {
+    // Every managed chart goes through DuckDB's own parse-tree check here.
+    it('passes the file-access check for every managed chart, plain and library', async () => {
         const all = analyticsContentAsCode.flatMap((bundle) => bundle.charts);
         const { charts: drawn } = withLibraryCharts(
             all,
             analyticsLibraryChartBindings,
             installedTypes(),
         );
-        const refused = [...all, ...drawn].flatMap((chart) => {
-            if (!explores.some(({ name }) => name === chart.tableName))
-                return [`${chart.slug}: no explore`];
-            try {
-                DuckdbWarehouseClient.validateUserSqlFileAccess(sqlOf(chart));
-                return [];
-            } catch (error) {
-                return [`${chart.slug}: ${(error as Error).message}`];
-            }
-        });
+        const refused = (
+            await Promise.all(
+                [...all, ...drawn].map(async (chart) => {
+                    if (!explores.some(({ name }) => name === chart.tableName))
+                        return [`${chart.slug}: no explore`];
+                    try {
+                        await DuckdbWarehouseClient.validateUserSqlFileAccess(
+                            sqlOf(chart),
+                        );
+                        return [];
+                    } catch (error) {
+                        return [`${chart.slug}: ${(error as Error).message}`];
+                    }
+                }),
+            )
+        ).flat();
         expect(refused).toEqual([]);
         expect(all.length).toBeGreaterThan(100);
         // Compiles every chart twice, which takes longer than the default five seconds on a busy machine
     }, 60_000);
 
-    it('would have caught a comparison written IS DISTINCT FROM a string', () => {
-        expect(() =>
+    it('accepts a comparison written IS DISTINCT FROM a string', async () => {
+        await expect(
             DuckdbWarehouseClient.validateUserSqlFileAccess(
                 "SELECT 1 FROM t WHERE a IS DISTINCT FROM 'ANALYTICS'",
             ),
-        ).toThrow('file table paths are not allowed');
+        ).resolves.toBeUndefined();
     });
 });
 

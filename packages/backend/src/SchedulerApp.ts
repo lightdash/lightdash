@@ -24,13 +24,15 @@ import {
 import { setGithubRateLimitObserver } from './clients/github/Github';
 import { LightdashConfig } from './config/parseConfig';
 import { createDatabase } from './database/createDatabase';
+import {
+    createProjectOrganizationLookup,
+    registerAuditProjectOrganizationLookup,
+} from './logging/auditResourceOwner';
 import Logger from './logging/logger';
+import { rejectNonOriginFormRequestTarget } from './middlewares/requestTargetGuard/requestTargetGuard';
 import { flush as flushFeatureFlagChecks } from './models/FeatureFlagModel/flagCheckAggregator';
 import { ModelProviderMap, ModelRepository } from './models/ModelRepository';
-import {
-    initOtelHttpMetrics,
-    shouldSelfRegisterHttpInstrumentation,
-} from './prometheus/otelHttpMetrics';
+import { initOtelHttpMetrics } from './prometheus/otelHttpMetrics';
 import PrometheusMetrics from './prometheus/PrometheusMetrics';
 import { SchedulerWorker } from './scheduler/SchedulerWorker';
 import schedulerWorkerEventEmitter, {
@@ -141,7 +143,10 @@ const schedulerWorkerFactory = (context: {
         mobileAppLinkModel: context.models.getMobileAppLinkModel(),
         warehouseConnectCodeModel:
             context.models.getWarehouseConnectCodeModel(),
+        deprecatedRouteUsageModel:
+            context.models.getDeprecatedRouteUsageModel(),
         mobileSignInCodeModel: context.models.getMobileSignInCodeModel(),
+        authRateLimitModel: context.models.getAuthRateLimitModel(),
         agentConnectionApprovalRequestModel:
             context.models.getAgentConnectionApprovalRequestModel(),
         aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),
@@ -242,6 +247,9 @@ export default class SchedulerApp {
             utils,
         });
         registerAiUsageLedger(createAiUsageLedgerSink(this.models));
+        registerAuditProjectOrganizationLookup(
+            createProjectOrganizationLookup(this.database),
+        );
 
         this.clients = new ClientRepository({
             clientProviders: args.clientProviders,
@@ -310,10 +318,7 @@ export default class SchedulerApp {
 
     private async initSentry() {
         initOtelHttpMetrics(this.lightdashConfig.prometheus, {
-            registerHttpInstrumentation: shouldSelfRegisterHttpInstrumentation({
-                hasSentryDsn: !!this.lightdashConfig.sentry.backend.dsn,
-                isOtelTracingEnabled: otelTracingEnabled(),
-            }),
+            recordServerRequests: !otelTracingEnabled(),
         });
         Sentry.init({
             release: VERSION,
@@ -375,6 +380,7 @@ export default class SchedulerApp {
         workerHealth: SchedulerWorkerHealth,
     ) {
         const app = express();
+        app.use(rejectNonOriginFormRequestTarget);
         if (this.lightdashConfig.prometheus.extendedMetricsEnabled) {
             app.use(
                 this.prometheusMetrics.httpServerRequestMetricsMiddleware(),

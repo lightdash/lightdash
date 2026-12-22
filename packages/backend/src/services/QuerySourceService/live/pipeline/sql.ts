@@ -179,20 +179,29 @@ const loadTable = async (
     }
 };
 
-/** Runs `sql`, stopping it once it runs past the timeout. */
-const runWithTimeout = async (connection: DuckDBConnection, sql: string) => {
+const timeoutError = () =>
+    new Error(`it ran for over ${TIMEOUT_MS / 1000} seconds and was stopped`);
+
+/** Stops execution past the timeout and refuses rows converted past it. */
+const runWithTimeout = async <T>(
+    connection: DuckDBConnection,
+    run: () => Promise<T>,
+): Promise<T> => {
+    const startedAt = Date.now();
     let timedOut = false;
     const timer = setTimeout(() => {
         timedOut = true;
         connection.interrupt();
     }, TIMEOUT_MS);
     try {
-        return await connection.run(sql);
+        const result = await run();
+        if (timedOut || Date.now() - startedAt >= TIMEOUT_MS) {
+            throw timeoutError();
+        }
+        return result;
     } catch (error) {
         if (timedOut) {
-            throw new Error(
-                `it ran for over ${TIMEOUT_MS / 1000} seconds and was stopped`,
-            );
+            throw timeoutError();
         }
         throw error;
     } finally {
@@ -212,7 +221,14 @@ export type LiveSqlResult = {
 
 /** A session over the loaded tables: queries run one at a time. */
 export type LiveSqlSession = {
-    run: (sql: string) => Promise<LiveSqlResult>;
+    run: (sql: string, rowLimit?: number) => Promise<LiveSqlResult>;
+};
+
+const withDisplayLimit = (sql: string, rowLimit: number): string => {
+    if (!Number.isInteger(rowLimit) || rowLimit < 0) {
+        throw new Error('its row limit must be a non-negative integer');
+    }
+    return `SELECT * FROM (${sql.trim().replace(/;+$/, '')}\n) AS lightdash_display_limit LIMIT ${rowLimit}`;
 };
 
 /**
@@ -236,31 +252,42 @@ export const withLiveSql = async <T>(
                 Promise.resolve(),
             );
             return await use({
-                run: async (sql) => {
+                run: async (sql, rowLimit) => {
                     // One statement only: custom SQL is an expression
                     const statements = await connection.extractStatements(sql);
                     if (statements.count !== 1) {
                         throw new Error('it must be one expression');
                     }
-                    const result = await runWithTimeout(connection, sql);
-                    const columnTypes = result.columnTypes();
-                    const types = Object.fromEntries(
-                        result
-                            .columnNames()
-                            .map((name, index) => [
-                                name,
-                                toLiveResultType(columnTypes[index].toString()),
-                            ]),
-                    );
-                    const rows = (await result.getRowObjectsJS()).map((row) =>
-                        Object.fromEntries(
-                            Object.entries(row).map(([name, value]) => [
-                                name,
-                                toRowValue(value, types[name]),
-                            ]),
-                        ),
-                    );
-                    return { rows, types };
+                    return runWithTimeout(connection, async () => {
+                        const result =
+                            rowLimit === undefined
+                                ? await connection.run(sql)
+                                : await connection.streamAndReadUntil(
+                                      withDisplayLimit(sql, rowLimit),
+                                      rowLimit,
+                                  );
+                        const columnTypes = result.columnTypes();
+                        const types = Object.fromEntries(
+                            result
+                                .columnNames()
+                                .map((name, index) => [
+                                    name,
+                                    toLiveResultType(
+                                        columnTypes[index].toString(),
+                                    ),
+                                ]),
+                        );
+                        const rows = (await result.getRowObjectsJS()).map(
+                            (row) =>
+                                Object.fromEntries(
+                                    Object.entries(row).map(([name, value]) => [
+                                        name,
+                                        toRowValue(value, types[name]),
+                                    ]),
+                                ),
+                        );
+                        return { rows, types };
+                    });
                 },
             });
         } finally {

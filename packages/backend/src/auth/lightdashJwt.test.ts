@@ -203,6 +203,24 @@ describe('JwtUtil', () => {
             },
         );
 
+        it('rejects an unknown AI agent activity mode on a signed token', () => {
+            const token = encodeLightdashJwt(
+                {
+                    ...mockJwtData,
+                    content: {
+                        type: 'aiAgent',
+                        agentUuid: 'agent',
+                        agentActivity: 'off',
+                    },
+                } as unknown as CreateEmbedJwt,
+                encodedSecret,
+                '1h',
+            );
+            expect(() => decodeLightdashJwt(token, encodedSecret)).toThrow(
+                ForbiddenError,
+            );
+        });
+
         const sourceSpaceUuid = '3c90c3cc-0d44-4b50-8888-8dd25736052a';
 
         it.each([

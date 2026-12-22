@@ -790,6 +790,10 @@ describe('space-owned composer charts follow their space on the real schema', ()
             owner.spaceUuid,
             owner.userUuid,
         );
+        // Both deletes can land in the same millisecond, which restore matches on
+        await database('composer_charts')
+            .where('composer_chart_uuid', deletedEarlier)
+            .update({ deleted_at: new Date(Date.now() - 60_000) });
         const earlierStamp = await deletedStamp(deletedEarlier);
 
         const cascaded = await spaceModel.softDelete(

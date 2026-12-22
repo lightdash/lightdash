@@ -424,11 +424,12 @@ describe('SavedChartService chart drafts', () => {
             snapshot: undefined,
         });
 
-        await expect(
-            service.delete(editor, chart.uuid),
-        ).resolves.toBeUndefined();
+        await expect(service.delete(editor, chart.uuid)).resolves.toBe(
+            chart.uuid,
+        );
         expect(savedChartModel.permanentDelete).toHaveBeenCalledWith(
             chart.uuid,
+            { projectUuid: chart.projectUuid, deleted: false },
         );
     });
 
@@ -438,12 +439,13 @@ describe('SavedChartService chart drafts', () => {
             softDeleteEnabled: true,
         });
 
-        await expect(
-            service.delete(editor, chart.uuid),
-        ).resolves.toBeUndefined();
+        await expect(service.delete(editor, chart.uuid)).resolves.toBe(
+            chart.uuid,
+        );
         expect(savedChartModel.softDelete).toHaveBeenCalledWith(
             chart.uuid,
             editor.userUuid,
+            { projectUuid: chart.projectUuid },
         );
         expect(savedChartModel.permanentDelete).not.toHaveBeenCalled();
     });
@@ -453,23 +455,25 @@ describe('SavedChartService chart drafts', () => {
             settings: { syncEnabled: false },
         });
 
-        await expect(
-            service.delete(editor, chart.uuid),
-        ).resolves.toBeUndefined();
+        await expect(service.delete(editor, chart.uuid)).resolves.toBe(
+            chart.uuid,
+        );
         expect(snapshotGet).not.toHaveBeenCalled();
         expect(savedChartModel.permanentDelete).toHaveBeenCalledWith(
             chart.uuid,
+            { projectUuid: chart.projectUuid, deleted: false },
         );
     });
 
     it('lets a content-as-code manager delete a Git-backed chart', async () => {
         const { service, savedChartModel } = buildService();
 
-        await expect(
-            service.delete(reviewer, chart.uuid),
-        ).resolves.toBeUndefined();
+        await expect(service.delete(reviewer, chart.uuid)).resolves.toBe(
+            chart.uuid,
+        );
         expect(savedChartModel.permanentDelete).toHaveBeenCalledWith(
             chart.uuid,
+            { projectUuid: chart.projectUuid, deleted: false },
         );
     });
 

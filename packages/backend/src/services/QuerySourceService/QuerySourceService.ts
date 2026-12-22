@@ -45,11 +45,12 @@ import { BaseService } from '../BaseService';
 import type { ComposerBoundRunContext } from '../ComposerChartService/ComposerChartService';
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { QuerySourceRegistry } from './QuerySourceRegistry';
-import type {
-    QuerySourceClient,
-    SourceQueryAiAttribution,
-    SourceQueryExecutionContext,
-    SourceQuerySubmissionResult,
+import {
+    getOwn,
+    type QuerySourceClient,
+    type SourceQueryAiAttribution,
+    type SourceQueryExecutionContext,
+    type SourceQuerySubmissionResult,
 } from './types';
 
 /** A submission as the server sees it: the public row plus what the run reported. */
@@ -79,6 +80,8 @@ type SubmitQueriesArgs = SourceQueryExecutionContext & {
     context: QueryExecutionContext;
     plans: Record<string, DuckdbQueryPlan>;
     aiAttribution: SourceQueryAiAttribution | null;
+    /** Trusted viewer whose native-query access is checked; execution may use the embed writer. */
+    accessAccount?: Account;
 };
 
 /** One query of a submission with its source and in-request dependencies. */
@@ -259,11 +262,6 @@ export class QuerySourceService extends BaseService {
      * Running a source query needs the same ability as running a query from
      * the explorer: interactive viewers and up. Each source's submitQuery
      * additionally applies the checks of the execution path it wraps.
-     *
-     * A native query (an api node's raw vendor query, such as HogQL or SOQL)
-     * runs as the live source's integration user, with no explore access,
-     * field access or user attribute filters, so only project admins may
-     * send one.
      */
     private async throwIfCannotRunQueries(
         account: Account,
@@ -281,11 +279,25 @@ export class QuerySourceService extends BaseService {
         ) {
             throw new ForbiddenError();
         }
+    }
+
+    /** Native vendor queries bypass explore and field permissions on every submission path. */
+    private async throwIfCannotRunNativeQueries(
+        account: Account,
+        projectUuid: string,
+        queries: SourceQuery[],
+    ): Promise<void> {
         if (
-            queries.some(
+            !queries.some(
                 ({ sourceType }) => sourceType === QuerySourceType.API,
-            ) &&
-            ability.cannot(
+            )
+        ) {
+            return;
+        }
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        if (
+            this.createAuditedAbility(account).cannot(
                 'manage',
                 subject('Project', { organizationUuid, projectUuid }),
             )
@@ -394,7 +406,7 @@ export class QuerySourceService extends BaseService {
             if (
                 query.pivotConfiguration !== undefined &&
                 !source.supportsPivot &&
-                plans[nodeId] === undefined
+                getOwn(plans, nodeId) === undefined
             ) {
                 throw new ParameterError(
                     `Query "${nodeId}" carries a pivotConfiguration, which ${query.sourceType} queries do not support yet`,
@@ -579,6 +591,7 @@ export class QuerySourceService extends BaseService {
         plans,
         authority,
         aiAttribution,
+        accessAccount,
     }: SubmitQueriesArgs & {
         authority: QueryRunAuthority;
     }): Promise<{ queries: InternalSourceQuerySubmission[] }> {
@@ -598,11 +611,17 @@ export class QuerySourceService extends BaseService {
         if (
             ordered.some(
                 ({ source }) =>
-                    source.definition.sourceType === QuerySourceType.SQL,
+                    source.definition.sourceType === QuerySourceType.SQL ||
+                    source.definition.sourceType === QuerySourceType.API,
             )
         ) {
             await this.assertAgentSqlAccess(account, projectUuid);
         }
+        await this.throwIfCannotRunNativeQueries(
+            accessAccount ?? account,
+            projectUuid,
+            ordered.map(({ query }) => query),
+        );
         QuerySourceService.throwIfSourcesUnavailable(
             ordered.map(({ source }) => source),
         );
@@ -630,13 +649,14 @@ export class QuerySourceService extends BaseService {
 
         // nodeId -> queryUuid, grown as submissions happen so later queries'
         // node-id references resolve
-        const resolvedReferences: Record<string, string> = {};
+        const resolvedReferences: Record<string, string> = Object.create(null);
         const submissions: InternalSourceQuerySubmission[] = [];
         for (const entry of ordered) {
             // eslint-disable-next-line no-await-in-loop -- dependency order: later submits need earlier queryUuids
             const { queryUuid, cacheHit } = await entry.source.submitQuery({
                 authority,
                 account,
+                ...(accessAccount ? { accessAccount } : {}),
                 projectUuid,
                 context,
                 querySurface,
@@ -650,10 +670,12 @@ export class QuerySourceService extends BaseService {
                 pivotConfiguration: entry.query.pivotConfiguration ?? null,
                 dateZoom:
                     authority.kind === 'composer'
-                        ? (authority.binding.dateZoomByNodeId[entry.nodeId] ??
-                          null)
+                        ? (getOwn(
+                              authority.binding.dateZoomByNodeId,
+                              entry.nodeId,
+                          ) ?? null)
                         : null,
-                plan: plans[entry.nodeId] ?? null,
+                plan: getOwn(plans, entry.nodeId) ?? null,
             });
             resolvedReferences[entry.nodeId] = queryUuid;
             submissions.push({

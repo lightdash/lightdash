@@ -162,6 +162,7 @@ export class ClientRepository
             () =>
                 new EmailClient({
                     lightdashConfig: this.context.lightdashConfig,
+                    fileStorageClient: this.getFileStorageClient(),
                 }),
         );
     }

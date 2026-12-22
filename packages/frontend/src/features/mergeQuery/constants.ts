@@ -62,6 +62,7 @@ export const EMPTY_MERGE = {
     setRepeatValues: () => {},
     setSourceFilters: () => {},
     addSourceAdditionalMetric: () => {},
+    addSourceCustomDimension: () => {},
     addTableCalculation: () => {},
     updateTableCalculation: () => {},
     removeTableCalculation: () => {},

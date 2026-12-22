@@ -2,10 +2,8 @@ import type { NodeOptions } from '@sentry/node';
 import * as Sentry from '@sentry/node';
 import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import { lightdashConfig } from './config/lightdashConfig';
-import {
-    initOtelHttpMetrics,
-    shouldSelfRegisterHttpInstrumentation,
-} from './prometheus/otelHttpMetrics';
+import { redactFileAccessPath } from './logging/redactFileAccessPath';
+import { initOtelHttpMetrics } from './prometheus/otelHttpMetrics';
 import { dropIgnoredErrors } from './sentry/ignoredErrors';
 import {
     scrubConnectionRequest,
@@ -18,18 +16,9 @@ import { VERSION } from './version';
 
 const sentryDsn = lightdashConfig.sentry.backend.dsn;
 
-// Register the global OTel MeterProvider before Sentry.init() so the http
-// instrumentation emits http.server.request.duration into it. Register our own
-// instrumentation only when nobody else will: Sentry's httpIntegration registers
-// it when a DSN is set (unless it skips OTel setup for the tracing path), and the
-// OTel tracing path registers its own when enabled. With no DSN and no tracing
-// (self-hosted without Sentry), we must register it or the metric is never
-// recorded.
+// Before Sentry.init() and before express loads, which the express route patch needs.
 initOtelHttpMetrics(lightdashConfig.prometheus, {
-    registerHttpInstrumentation: shouldSelfRegisterHttpInstrumentation({
-        hasSentryDsn: sentryDsn !== '',
-        isOtelTracingEnabled: otelTracingEnabled(),
-    }),
+    recordServerRequests: !otelTracingEnabled(),
 });
 
 /**
@@ -64,6 +53,13 @@ const SENTRY_SPAN_INTEGRATIONS = new Set([
     'Kafka',
     'LruMemoizer',
     'VercelAI',
+    // Added to the default set in @sentry/node 10
+    'Hono',
+    'Firebase',
+    'LangChain',
+    'LangGraph',
+    'Anthropic_AI',
+    'Google_GenAI',
 ]);
 
 /**
@@ -71,9 +67,8 @@ const SENTRY_SPAN_INTEGRATIONS = new Set([
  * re-adds Http/NodeFetch with spans disabled — they still provide per-request
  * isolation and breadcrumbs for error capture.
  */
-// Two @sentry/core versions coexist in the dependency tree; derive the
-// Integration type from @sentry/node so it matches the SDK we call.
-type Integration = ReturnType<typeof Sentry.httpIntegration>;
+// Derive the Integration type from the SDK options so it matches the SDK we call.
+type Integration = Extract<NodeOptions['integrations'], unknown[]>[number];
 
 export const errorsOnlyIntegrations = (
     defaultIntegrations: Integration[],
@@ -185,10 +180,47 @@ Sentry.init({
               ...anrIntegrations,
           ]
         : selfHostedIntegrations(),
-    beforeSend: (event) =>
-        dropIgnoredErrors(
-            scrubConnectionRequest(scrubProvisioningRequest(event)),
-        ),
+    beforeSend: (event) => {
+        const { request } = event;
+        const url = request?.url && redactFileAccessPath(request.url);
+        const redactedEvent =
+            url && url !== request?.url
+                ? {
+                      ...event,
+                      request: {
+                          ...request,
+                          url: url.split(/[?#]/u)[0],
+                          query_string: undefined,
+                      },
+                  }
+                : event;
+        return dropIgnoredErrors(
+            scrubConnectionRequest(scrubProvisioningRequest(redactedEvent)),
+        );
+    },
+    beforeSendSpan(span) {
+        const data = { ...span.data };
+        const description =
+            span.description && redactFileAccessPath(span.description);
+        let redactedPath = description !== span.description;
+        for (const key of ['http.target', 'http.url', 'url.full', 'url.path']) {
+            const value = data[key];
+            if (typeof value === 'string') {
+                const redacted = redactFileAccessPath(value);
+                if (redacted !== value) {
+                    [data[key]] = redacted.split(/[?#]/u);
+                    redactedPath = true;
+                }
+            }
+        }
+        if (!redactedPath) return span;
+        const {
+            'url.query': _urlQuery,
+            'http.query': _httpQuery,
+            ...safeData
+        } = data;
+        return { ...span, description, data: safeData };
+    },
     ...(otelTracingEnabled()
         ? {}
         : {
@@ -199,6 +231,16 @@ Sentry.init({
     beforeBreadcrumb(rawBreadcrumb) {
         const breadcrumb = scrubOutboundQuery(rawBreadcrumb);
         if (breadcrumb.category === 'http' && breadcrumb.data?.url) {
+            const redacted = redactFileAccessPath(breadcrumb.data.url);
+            if (redacted !== breadcrumb.data.url) {
+                return {
+                    ...breadcrumb,
+                    data: {
+                        ...breadcrumb.data,
+                        url: redacted.split(/[?#]/u)[0],
+                    },
+                };
+            }
             const url = new URL(breadcrumb.data.url);
             if (url.hostname === 'basemaps.cartocdn.com') {
                 // CARTO requires a query-string credential; keep it out of telemetry.

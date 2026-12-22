@@ -47,6 +47,7 @@ import { toSessionUser } from '../../auth/account';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { LightdashConfig } from '../../config/parseConfig';
 import { createAuditLogEvent } from '../../logging/auditLog';
+import { emitAuthAuditEvent } from '../../logging/authAudit';
 import {
     CaslAuditWrapper,
     createActorFromAccount,
@@ -266,31 +267,38 @@ export class RolesService extends BaseService {
         }
     }
 
-    private async validateProjectAccess(
+    private async getProjectForRoleManagement(
         account: Account,
-        projectUuid?: string,
+        projectUuid: string,
     ) {
-        if (projectUuid) {
-            const project = await this.projectModel.getSummary(projectUuid);
-            const auditedAbility = this.createAuditedAbility(account);
-            if (
-                auditedAbility.cannot(
-                    'manage',
-                    subject('Project', {
-                        organizationUuid: project.organizationUuid,
-                        projectUuid,
-                        metadata: {
-                            projectUuid,
-                            projectName: project.name,
-                        },
-                    }),
-                )
-            ) {
-                throw new ForbiddenError(
-                    'You do not have permission to manage this project',
-                );
-            }
+        const { organizationUuid } = account.organization;
+        if (!organizationUuid) {
+            throw new ForbiddenError();
         }
+
+        const project = await this.projectModel.getSummary(projectUuid);
+
+        const auditedAbility = this.createAuditedAbility(account);
+        if (
+            auditedAbility.cannot(
+                'manage',
+                subject('Project', {
+                    organizationUuid: project.organizationUuid,
+                    projectUuid,
+                    metadata: {
+                        projectUuid,
+                        projectName: project.name,
+                    },
+                }),
+            ) ||
+            project.organizationUuid !== organizationUuid
+        ) {
+            throw new ForbiddenError(
+                'You do not have permission to manage this project',
+            );
+        }
+
+        return project;
     }
 
     private static validateRoleName(name: string): void {
@@ -983,9 +991,17 @@ export class RolesService extends BaseService {
                 ]),
             ],
         };
-        const existingUser = await this.userModel.findUserByEmail(
+        const userWithEmail = await this.userModel.findUserByEmail(
             desiredUser.email,
         );
+        // Anyone can pre-register an email they don't own, so an org-less
+        // account with an unverified email is replaced, never joined.
+        const existingUser =
+            userWithEmail &&
+            !userWithEmail.organizationUuid &&
+            (await this.userModel.deleteUnclaimedUser(userWithEmail.userUuid))
+                ? undefined
+                : userWithEmail;
 
         if (
             existingUser?.organizationUuid &&
@@ -1048,6 +1064,19 @@ export class RolesService extends BaseService {
             );
             userUuid = createdUser.userUuid;
             action = PromotionAction.CREATE;
+            emitAuthAuditEvent({
+                actor: createActorFromAccount(account),
+                action: 'user_created',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid,
+                metadata: {
+                    email: desiredUser.email.toLowerCase(),
+                    basis: 'user_as_code',
+                    userUuid,
+                },
+                context: account.requestContext,
+            });
         } else if (!existingUser.organizationUuid) {
             await this.userModel.joinOrg(
                 existingUser.userUuid,
@@ -1414,8 +1443,6 @@ export class RolesService extends BaseService {
         account: Account,
         projectId: string,
     ): Promise<RoleAssignment[]> {
-        await this.validateProjectAccess(account, projectId);
-
         // Get existing project access data
         const projectAccess = await this.getProjectAccess(account, projectId);
 
@@ -1531,9 +1558,10 @@ export class RolesService extends BaseService {
     ): Promise<RoleAssignment> {
         await this.assertHumanMutation(account);
         const { roleId } = request;
-        const project = await this.projectModel.getSummary(projectUuid);
-
-        await this.validateProjectAccess(account, projectUuid);
+        const project = await this.getProjectForRoleManagement(
+            account,
+            projectUuid,
+        );
         const role = await this.rolesModel.getRoleWithScopesByUuid(roleId);
 
         const user = await this.userModel.getUserDetailsByUuid(userUuid);
@@ -1655,14 +1683,16 @@ export class RolesService extends BaseService {
     ): Promise<RoleAssignment> {
         await this.assertHumanMutation(account);
         const { roleId } = request;
-        const project = await this.projectModel.getSummary(projectUuid);
+        const project = await this.getProjectForRoleManagement(
+            account,
+            projectUuid,
+        );
         const auditedAbility = this.createAuditedAbility(account);
         RolesService.validateOrganizationAccess(
             account,
             auditedAbility,
             project.organizationUuid,
         );
-        await this.validateProjectAccess(account, projectUuid);
         const role = await this.rolesModel.getRoleWithScopesByUuid(roleId);
         const group = await this.groupsModel.getGroup(groupUuid);
         if (group.organizationUuid !== project.organizationUuid) {
@@ -1969,7 +1999,7 @@ export class RolesService extends BaseService {
         userUuid: string,
     ): Promise<ProjectRoleSet> {
         await this.assertRoleSetsEnabled(account);
-        await this.validateProjectAccess(account, projectUuid);
+        await this.getProjectForRoleManagement(account, projectUuid);
         return this.rolesModel.getProjectUserRoleSet(projectUuid, userUuid);
     }
 
@@ -1980,8 +2010,10 @@ export class RolesService extends BaseService {
     ): Promise<{ organizationUuid: string }> {
         await this.assertRoleSetsEnabled(account);
         RolesService.assertNonEmptyRoleSet(roleSet);
-        const project = await this.projectModel.getSummary(projectUuid);
-        await this.validateProjectAccess(account, projectUuid);
+        const project = await this.getProjectForRoleManagement(
+            account,
+            projectUuid,
+        );
         if (roleSet.systemRole !== null && !isSystemRole(roleSet.systemRole)) {
             throw new ParameterError(`Unknown project role`);
         }
@@ -2055,7 +2087,7 @@ export class RolesService extends BaseService {
         groupUuid: string,
     ): Promise<ProjectRoleSet> {
         await this.assertRoleSetsEnabled(account);
-        await this.validateProjectAccess(account, projectUuid);
+        await this.getProjectForRoleManagement(account, projectUuid);
         return this.rolesModel.getProjectGroupRoleSet(projectUuid, groupUuid);
     }
 
@@ -2171,7 +2203,7 @@ export class RolesService extends BaseService {
             auditedAbility,
             organizationUuid,
         );
-        await this.validateProjectAccess(account, projectUuid);
+        await this.getProjectForRoleManagement(account, projectUuid);
 
         await this.rolesModel.unassignCustomRoleFromUser(userUuid, projectUuid);
 
@@ -2197,8 +2229,10 @@ export class RolesService extends BaseService {
         const auditedAbility = this.createAuditedAbility(account);
         RolesService.validateRoleOwnership(account, auditedAbility, role);
         RolesService.validateCustomRoleLevel(role, 'project');
-        const project = await this.projectModel.getSummary(projectUuid);
-        await this.validateProjectAccess(account, projectUuid);
+        const project = await this.getProjectForRoleManagement(
+            account,
+            projectUuid,
+        );
 
         if (
             !isSystemRole(roleUuid) &&
@@ -2241,7 +2275,7 @@ export class RolesService extends BaseService {
             auditedAbility,
             account.organization?.organizationUuid,
         );
-        await this.validateProjectAccess(account, projectUuid);
+        await this.getProjectForRoleManagement(account, projectUuid);
 
         await this.rolesModel.unassignRoleFromGroup(groupUuid, projectUuid);
 
@@ -2256,7 +2290,7 @@ export class RolesService extends BaseService {
     }
 
     private async getProjectAccess(account: Account, projectUuid: string) {
-        await this.validateProjectAccess(account, projectUuid);
+        await this.getProjectForRoleManagement(account, projectUuid);
 
         const userAccess = await this.rolesModel.getProjectAccess(projectUuid);
 
@@ -2275,14 +2309,16 @@ export class RolesService extends BaseService {
         userUuid: string,
     ): Promise<void> {
         await this.assertHumanMutation(account);
-        const project = await this.projectModel.getSummary(projectUuid);
+        const project = await this.getProjectForRoleManagement(
+            account,
+            projectUuid,
+        );
         const auditedAbility = this.createAuditedAbility(account);
         RolesService.validateOrganizationAccess(
             account,
             auditedAbility,
             project.organizationUuid,
         );
-        await this.validateProjectAccess(account, projectUuid);
 
         await this.rolesModel.removeUserProjectAccess(userUuid, projectUuid);
 
@@ -2337,34 +2373,6 @@ export class RolesService extends BaseService {
                 roleUuid,
                 scopeNames: scopeData.scopeNames,
                 organizationUuid: foundRole.organizationUuid,
-            },
-        });
-    }
-
-    /** @deprecated Only used by the deprecated remove-scope endpoint; use updateRole with scopes.remove instead. */
-    async removeScopeFromRole(
-        account: Account,
-        roleUuid: string,
-        scopeName: string,
-    ): Promise<void> {
-        await this.assertHumanMutation(account);
-        if (isSystemRole(roleUuid)) {
-            throw new ParameterError('Cannot remove scopes from system roles');
-        }
-
-        const role = await this.rolesModel.getRoleByUuid(roleUuid);
-        const auditedAbility = this.createAuditedAbility(account);
-        RolesService.validateRoleOwnership(account, auditedAbility, role);
-
-        await this.rolesModel.removeScopeFromRole(roleUuid, scopeName);
-
-        this.analytics.track({
-            event: 'role.scope_removed',
-            userId: account.user?.id,
-            properties: {
-                roleUuid,
-                scopeName,
-                organizationUuid: role.organizationUuid,
             },
         });
     }

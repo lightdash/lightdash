@@ -1,8 +1,12 @@
+import { CompileError } from '../types/errors';
 import type { WarehouseSqlBuilder } from '../types/warehouse';
 import {
     AGGREGATE_FUNCTIONS,
     buildTotalFieldRegex,
     extractTotalReferences,
+    MAX_OFFSET_LIST_COUNT,
+    MAX_OFFSET_LIST_SQL_CHARS,
+    MAX_TOTAL_OFFSET_LIST_VALUES,
     parseTableCalculationFunctions,
     PIVOT_FUNCTIONS,
     ROW_FUNCTIONS,
@@ -1148,6 +1152,169 @@ describe('tableCalculationFunctions', () => {
                     const expectedSql =
                         'CASE WHEN "column_index" = 0 THEN MAX(CASE WHEN "column_index" = (SELECT MIN("column_index") FROM (SELECT "column_index", status = "active" AS condition FROM DUAL) WHERE condition = TRUE) THEN revenue ELSE NULL END) OVER (PARTITION BY "row_index") ELSE CASE WHEN LAG("column_index", 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") = "column_index" + (-1) THEN LAG(revenue, 1) OVER (PARTITION BY "row_index" ORDER BY "column_index") ELSE NULL END END';
                     expect(compiled).toBe(expectedSql);
+                });
+            });
+
+            describe('offset_list and pivot_offset_list limits', () => {
+                const expectCompileError = (
+                    fn: () => unknown,
+                    expectedMessage: string,
+                ) => {
+                    let caught: unknown;
+                    try {
+                        fn();
+                    } catch (e) {
+                        caught = e;
+                    }
+                    expect(caught).toBeInstanceOf(CompileError);
+                    expect((caught as CompileError).statusCode).toBe(400);
+                    expect((caught as CompileError).message).toBe(
+                        expectedMessage,
+                    );
+                };
+
+                it.each([
+                    [
+                        'offset_list',
+                        `offset_list(revenue, 0, ${MAX_OFFSET_LIST_COUNT + 1})`,
+                    ],
+                    ['offset_list', 'offset_list(revenue, 0, -1)'],
+                    ['offset_list', 'offset_list(revenue, 0, 1.5)'],
+                    [
+                        'offset_list',
+                        `offset_list(revenue, 0, ${'9'.repeat(400)})`,
+                    ],
+                    [
+                        'offset_list',
+                        'offset_list(revenue, 0, 9007199254740993)',
+                    ],
+                    [
+                        'pivot_offset_list',
+                        `pivot_offset_list(revenue, 0, ${MAX_OFFSET_LIST_COUNT + 1})`,
+                    ],
+                    ['pivot_offset_list', 'pivot_offset_list(revenue, 0, -1)'],
+                    ['pivot_offset_list', 'pivot_offset_list(revenue, 0, 1.5)'],
+                    [
+                        'pivot_offset_list',
+                        `pivot_offset_list(revenue, 0, ${'9'.repeat(400)})`,
+                    ],
+                    [
+                        'pivot_offset_list',
+                        'pivot_offset_list(revenue, 0, 9007199254740993)',
+                    ],
+                ] as const)(
+                    'rejects invalid %s count with CompileError: %s',
+                    (fnName, sql) => {
+                        const functions = parseTableCalculationFunctions(sql);
+                        expect(functions).toHaveLength(1);
+                        expectCompileError(
+                            () => compiler.compileFunctions(sql, functions),
+                            `The ${fnName}() count must be a whole number between 0 and ${MAX_OFFSET_LIST_COUNT}.`,
+                        );
+                    },
+                );
+
+                it('allows count 0 and exact MAX_OFFSET_LIST_COUNT for both functions', () => {
+                    const zeroRow = 'offset_list(revenue, 0, 0)';
+                    expect(
+                        compiler.compileFunctions(
+                            zeroRow,
+                            parseTableCalculationFunctions(zeroRow),
+                        ),
+                    ).toBe('ARRAY[]');
+
+                    const zeroPivot = 'pivot_offset_list(revenue, 0, 0)';
+                    expect(
+                        compiler.compileFunctions(
+                            zeroPivot,
+                            parseTableCalculationFunctions(zeroPivot),
+                        ),
+                    ).toBe('ARRAY[]');
+
+                    const maxRow = `offset_list(revenue, 0, ${MAX_OFFSET_LIST_COUNT})`;
+                    const compiledRow = compiler.compileFunctions(
+                        maxRow,
+                        parseTableCalculationFunctions(maxRow),
+                        '"date"',
+                    );
+                    expect(compiledRow.match(/\bLEAD\(/g)).toHaveLength(
+                        MAX_OFFSET_LIST_COUNT - 1,
+                    );
+
+                    const maxPivot = `pivot_offset_list(revenue, 0, ${MAX_OFFSET_LIST_COUNT})`;
+                    const compiledPivot = compiler.compileFunctions(
+                        maxPivot,
+                        parseTableCalculationFunctions(maxPivot),
+                    );
+                    expect(
+                        compiledPivot.match(/\bCASE WHEN LEAD\(/g),
+                    ).toHaveLength(MAX_OFFSET_LIST_COUNT - 1);
+                });
+
+                it('rejects combined values exceeding MAX_TOTAL_OFFSET_LIST_VALUES across calls', () => {
+                    const callsToExceed =
+                        Math.floor(
+                            MAX_TOTAL_OFFSET_LIST_VALUES /
+                                MAX_OFFSET_LIST_COUNT,
+                        ) + 1;
+                    const sql = Array.from(
+                        { length: callsToExceed },
+                        (_, i) =>
+                            `offset_list(c${i}, 0, ${MAX_OFFSET_LIST_COUNT})`,
+                    ).join(' + ');
+
+                    expectCompileError(
+                        () =>
+                            compiler.compileFunctions(
+                                sql,
+                                parseTableCalculationFunctions(sql),
+                            ),
+                        `Table calculations cannot exceed ${MAX_TOTAL_OFFSET_LIST_VALUES} combined offset_list() and pivot_offset_list() values. Reduce the counts or use fewer calls.`,
+                    );
+                });
+
+                it('rejects a single call whose inner expression would exceed MAX_OFFSET_LIST_SQL_CHARS', () => {
+                    const hugeExpr = 'a'.repeat(
+                        Math.ceil(
+                            MAX_OFFSET_LIST_SQL_CHARS / MAX_OFFSET_LIST_COUNT,
+                        ) + 100,
+                    );
+                    const sql = `offset_list(${hugeExpr}, 0, ${MAX_OFFSET_LIST_COUNT})`;
+
+                    expectCompileError(
+                        () =>
+                            compiler.compileFunctions(
+                                sql,
+                                parseTableCalculationFunctions(sql),
+                            ),
+                        `offset_list() expands to more than ${MAX_OFFSET_LIST_SQL_CHARS} characters of SQL in one query. Shorten the expression or reduce the count.`,
+                    );
+                });
+            });
+
+            describe('replacement token safety', () => {
+                it('preserves JavaScript String.replace special tokens verbatim in offset()', () => {
+                    const sql =
+                        "SELECT prefix || offset('$` $& $\\' $$ $1', 0) || suffix";
+                    const functions = parseTableCalculationFunctions(sql);
+
+                    const compiled = compiler.compileFunctions(sql, functions);
+
+                    expect(compiled).toBe(
+                        "SELECT prefix || '$` $& $\\' $$ $1' || suffix",
+                    );
+                });
+
+                it('preserves special replacement tokens in pivot_offset()', () => {
+                    const sql =
+                        "prefix || pivot_offset('$` $& $\\' $$', 0) || suffix";
+                    const functions = parseTableCalculationFunctions(sql);
+
+                    const compiled = compiler.compileFunctions(sql, functions);
+
+                    expect(compiled).toBe(
+                        "prefix || '$` $& $\\' $$' || suffix",
+                    );
                 });
             });
         });

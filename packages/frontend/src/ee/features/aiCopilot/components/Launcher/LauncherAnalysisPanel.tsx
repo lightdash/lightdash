@@ -41,7 +41,11 @@ import {
 } from '../../../../../features/apps/analysis/useDataAppAnalysisAvailability';
 import { useTimeAgo } from '../../../../../hooks/useTimeAgo';
 import useApp from '../../../../../providers/App/useApp';
-import { rehypeRemoveHeaderLinks } from '../../../../../utils/markdownUtils';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+    rehypeRemoveHeaderLinks,
+} from '../../../../../utils/markdownUtils';
 import { closePanel } from '../../store/aiAgentLauncherSlice';
 import { useAiAgentStoreDispatch } from '../../store/hooks';
 import launcherStyles from './AiAgentsLauncher.module.css';
@@ -162,6 +166,8 @@ const CompactAnomalyCard: FC<{
                             }
                         >
                             <MDEditor.Markdown
+                                urlTransform={markdownUrlTransform}
+                                rehypePlugins={markdownSanitizeRehypePlugins}
                                 source={investigation.investigation.explanation}
                                 rehypeRewrite={rehypeRemoveHeaderLinks}
                             />

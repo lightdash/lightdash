@@ -894,6 +894,7 @@ const missCloseness: Record<PreAggregateMissReason, number> = {
     [PreAggregateMissReason.USER_BYPASS]: 0,
     [PreAggregateMissReason.EXPLORE_RESOLUTION_ERROR]: 0,
     [PreAggregateMissReason.NO_ACTIVE_MATERIALIZATION]: 0,
+    [PreAggregateMissReason.PERSONAL_CREDENTIALS]: 0,
     [PreAggregateMissReason.METRIC_NOT_IN_PRE_AGGREGATE]: 0,
     [PreAggregateMissReason.NON_ADDITIVE_METRIC]: 1,
     [PreAggregateMissReason.NON_ADDITIVE_METRIC_REQUIRES_EXACT_MATCH]: 1,
@@ -1599,6 +1600,30 @@ export const findMatch = (
         preAggregateName: smallestMatchingDef.name,
         miss: null,
     };
+};
+
+/** Personal credentials only use external pre-aggregates: managed ones are built with another login. */
+export const findMatchForPersonalCredentials = (
+    metricQuery: MetricQuery,
+    explore: Explore,
+): PreAggregateMatchResult => {
+    const external = explore.preAggregates?.filter(({ table }) => table) ?? [];
+    const externalMatch = findMatch(metricQuery, {
+        ...explore,
+        preAggregates: external,
+    });
+    if (externalMatch.hit) return externalMatch;
+
+    const hasOnlyManaged =
+        external.length === 0 && !!explore.preAggregates?.length;
+    if (hasOnlyManaged || findMatch(metricQuery, explore).hit) {
+        return {
+            hit: false,
+            preAggregateName: null,
+            miss: { reason: PreAggregateMissReason.PERSONAL_CREDENTIALS },
+        };
+    }
+    return externalMatch;
 };
 
 export const applyUserBypass = (

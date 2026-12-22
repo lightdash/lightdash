@@ -204,12 +204,13 @@ import {
 } from '../../models/ProjectModelDocumentModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import {
-    assertSupabaseKey,
+    assertApiSourceKey,
     validateApiSourceConnection,
     withApiSourceAccessRules,
 } from '../connections/apiSourceConnection';
 import {
     assertCanManageConnection,
+    assertCanReuseStoredSecret,
     assertCanViewConnection,
     connectionKindProperties,
     loadProjectConnection,
@@ -785,6 +786,18 @@ export class LiveSourceService extends BaseService {
             );
         }
         const resolved = resolveConnectionUpdate(existing, data);
+        const suppliesReplacementSecret =
+            typeof data.secret === 'string' && data.secret.length > 0;
+        if (
+            existing.hasSecret &&
+            resolved.hasSecret &&
+            !suppliesReplacementSecret
+        ) {
+            await assertCanReuseStoredSecret(
+                this.externalConnectionModel,
+                existing.projectUuid,
+            );
+        }
         // Persist the resolved type-specific fields so foreign fields (and the
         // stale scopes/api-key config) are cleared when the type changes.
         const updated = await this.externalConnectionModel.update(
@@ -902,7 +915,7 @@ export class LiveSourceService extends BaseService {
             connectionUuid,
         );
         assertNotSignInType(existing.type);
-        assertSupabaseKey(existing.apiSource, secret);
+        assertApiSourceKey(existing.apiSource, secret);
         await this.externalConnectionModel.rotateSecret(connectionUuid, secret);
         await this.purgeAfterCredentialChange(connectionUuid);
         this.trackLiveSourceLifecycle(account, 'secret_rotated', existing);
@@ -1047,8 +1060,22 @@ export class LiveSourceService extends BaseService {
             );
         }
 
+        const suppliesReplacementSecret =
+            typeof req.config?.secret === 'string' &&
+            req.config.secret.length > 0;
+        if (
+            storedConnection.hasSecret &&
+            connection.hasSecret &&
+            !suppliesReplacementSecret
+        ) {
+            await assertCanReuseStoredSecret(
+                this.externalConnectionModel,
+                storedConnection.projectUuid,
+            );
+        }
+
         const secret =
-            connection.type === 'none'
+            connection.type === 'none' || !connection.hasSecret
                 ? null
                 : req.config?.secret ||
                   (await this.externalConnectionModel.getDecryptedSecret(
@@ -1502,6 +1529,8 @@ export class LiveSourceService extends BaseService {
         projectUuid: string,
         connectionUuid: string,
         rateLimitDeadlineMs: number,
+        userAttributes?: UserAttributeValueMap,
+        accessAccount: Account = account,
     ): Promise<MeteredLiveSource> {
         const connection = await this.loadConnection(
             projectUuid,
@@ -1515,7 +1544,13 @@ export class LiveSourceService extends BaseService {
                 `"${connection.name}" is not a live source`,
             );
         }
-        if (!(await this.canQueryLiveSource(account, connection))) {
+        if (
+            !(await this.canQueryLiveSource(
+                accessAccount,
+                connection,
+                userAttributes,
+            ))
+        ) {
             throw new ForbiddenError(
                 'You do not have permission to query this live source',
             );
@@ -1541,10 +1576,17 @@ export class LiveSourceService extends BaseService {
      * never applies.
      */
     private async canQueryLiveSource(
-        account: RegisteredAccount,
+        account: Account,
         connection: ExternalConnection,
+        userAttributes?: UserAttributeValueMap,
     ): Promise<boolean> {
-        if (!(await this.passesLiveSourceAccessRule(account, connection))) {
+        if (
+            !(await this.passesLiveSourceAccessRule(
+                account,
+                connection,
+                userAttributes,
+            ))
+        ) {
             return false;
         }
         const ability = this.createAuditedAbility(account);
@@ -1561,7 +1603,7 @@ export class LiveSourceService extends BaseService {
     }
 
     private async passesLiveSourceAccessRule(
-        account: RegisteredAccount,
+        account: Account,
         connection: ExternalConnection,
         // The attributes a query already runs with; the member's own otherwise
         userAttributes?: UserAttributeValueMap,
@@ -5382,7 +5424,7 @@ export class LiveSourceService extends BaseService {
                 : '';
         if (!isSalesforceInstanceOrigin(origin)) {
             throw new WarehouseConnectionError(
-                'Salesforce signed in without a My Domain URL Lightdash can call. Check the org has My Domain deployed.',
+                'Salesforce signed in without a My Domain URL the server can call. Check the org has My Domain deployed.',
             );
         }
         if (!grant.tokens.refreshToken) {

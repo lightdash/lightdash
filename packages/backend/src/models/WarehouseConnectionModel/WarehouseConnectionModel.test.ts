@@ -1,4 +1,9 @@
-import { WarehouseTypes, type CreateTrinoCredentials } from '@lightdash/common';
+import {
+    DuckdbConnectionType,
+    ParameterError,
+    WarehouseTypes,
+    type CreateTrinoCredentials,
+} from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -71,6 +76,30 @@ describe('updating an extra connection warehouse type', () => {
         expect(JSON.parse(saved!.toString())).toMatchObject({
             type: WarehouseTypes.POSTGRES,
         });
+    });
+
+    it('rejects an extra connection whose database is :memory:', async () => {
+        tracker.reset();
+        await expect(
+            model.createExtra(project, {
+                name: 'memory',
+                warehouseType: WarehouseTypes.DUCKDB,
+                source: {
+                    kind: 'project',
+                    credentials: {
+                        type: WarehouseTypes.DUCKDB,
+                        connectionType: DuckdbConnectionType.MOTHERDUCK,
+                        database: ':memory:',
+                        schema: 'main',
+                        token: '',
+                    },
+                },
+                listAllDatabases: false,
+                additionalDatabases: [],
+                createdByUserUuid: 'user',
+            }),
+        ).rejects.toThrow(ParameterError);
+        expect(tracker.history.insert).toHaveLength(0);
     });
 
     it('rejects a retired organization link even when inline credentials exist', async () => {

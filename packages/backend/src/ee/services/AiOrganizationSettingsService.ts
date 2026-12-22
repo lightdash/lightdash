@@ -39,16 +39,20 @@ import {
 } from '@lightdash/common';
 import { toSessionUser } from '../../auth/account';
 import { LightdashConfig } from '../../config/parseConfig';
-import { createAuditLogEvent } from '../../logging/auditLog';
-import { createActorFromAccount } from '../../logging/caslAuditWrapper';
-import { logAuditEvent } from '../../logging/winston';
+import {
+    createActorFromAccount,
+    createActorFromUser,
+} from '../../logging/caslAuditWrapper';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { OrganizationModel } from '../../models/OrganizationModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { assertHumanOnlyMutation } from '../../services/AgentPermissionService/assertHumanOnlyMutation';
 import { BaseService } from '../../services/BaseService';
 import { AiOrganizationProviderCredentialModel } from '../models/AiOrganizationProviderCredentialModel';
-import { AiOrganizationSettingsModel } from '../models/AiOrganizationSettingsModel';
+import {
+    AiOrganizationSettingsModel,
+    type StoredAiOrganizationSettings,
+} from '../models/AiOrganizationSettingsModel';
 import { CommercialFeatureFlagModel } from '../models/CommercialFeatureFlagModel';
 import { isCreatedInAiTrial } from './ai/aiTrial';
 import {
@@ -70,6 +74,13 @@ import {
     OrgAiCopilotConfigResolver,
     type ReviewJudgeAvailability,
 } from './ai/OrgAiCopilotConfigResolver';
+import {
+    auditRefusedWrite,
+    clipForAudit,
+    diffForAudit,
+    logAiSettingsAudit,
+    type AuditChanges,
+} from './aiSettingsAudit';
 import { isSameMcpProjectAccess } from './McpService/mcpProjectAccess';
 
 type AvailableModelPreset = ModelPreset<SelectableModelProvider>;
@@ -245,6 +256,54 @@ export const areReviewsEnabledForSettings = (
 ): boolean => {
     if (!settings?.aiAgentReviewsEnabled) return false;
     return !byo.hasActiveByoKey || byo.canJudgeOnByoKey;
+};
+
+/**
+ * Fields whose stored value differs, for the audit log. The stored entity
+ * holds key hints and base URLs, never the provider keys themselves.
+ */
+export const diffAiOrganizationSettings = (
+    before: StoredAiOrganizationSettings | null,
+    after: StoredAiOrganizationSettings,
+): AuditChanges => diffForAudit(before, after);
+
+// Request bodies can carry properties the type does not list.
+const AI_SETTINGS_UPDATE_FIELDS: Record<
+    keyof UpdateAiOrganizationSettings,
+    true
+> = {
+    aiAgentsVisible: true,
+    aiAgentReviewsEnabled: true,
+    deepResearchLimits: true,
+    deepResearchRawSqlEnabled: true,
+    mcpEnabled: true,
+    mcpProjectAccess: true,
+    mcpContentWritesEnabled: true,
+    mcpAgentsEnabled: true,
+    dataAppRuntimeAiEnabled: true,
+    dataAppContinueInAskAiEnabled: true,
+    dataAppAnalysisLimits: true,
+    dataAppAnalysisDefaultInstructions: true,
+    requireExplicitSlackChannelLinking: true,
+    defaultAiAgentModelConfig: true,
+    modelVisibility: true,
+    dataAppModelVisibility: true,
+    providerApiKeys: true,
+    threadRetentionHours: true,
+};
+
+/** Known field names only, so the caller cannot choose what is logged. */
+export const describeRequestedAiSettingsFields = (
+    update: UpdateAiOrganizationSettings,
+): { requestedFields: string[]; unknownFieldCount: number } => {
+    const keys = Object.keys(update);
+    const requestedFields = keys.filter((key) =>
+        Object.hasOwn(AI_SETTINGS_UPDATE_FIELDS, key),
+    );
+    return {
+        requestedFields,
+        unknownFieldCount: keys.length - requestedFields.length,
+    };
 };
 
 type AiOrganizationSettingsServiceDependencies = {
@@ -781,6 +840,27 @@ export class AiOrganizationSettingsService extends BaseService {
         account: RegisteredAccount,
         aiSettingsUpdate: UpdateAiOrganizationSettings,
     ): Promise<AiOrganizationSettings> {
+        return auditRefusedWrite(
+            () => ({
+                actor: createActorFromAccount(account),
+                requestContext: account.requestContext,
+                action: 'update',
+                resource: {
+                    type: 'OrganizationSettings',
+                    organizationUuid:
+                        account.organization.organizationUuid || 'unknown',
+                    metadata:
+                        describeRequestedAiSettingsFields(aiSettingsUpdate),
+                },
+            }),
+            () => this.applySettingsUpdate(account, aiSettingsUpdate),
+        );
+    }
+
+    private async applySettingsUpdate(
+        account: RegisteredAccount,
+        aiSettingsUpdate: UpdateAiOrganizationSettings,
+    ): Promise<AiOrganizationSettings> {
         const user = toSessionUser(account);
         await assertHumanOnlyMutation({
             organizationUuid: user.organizationUuid,
@@ -1123,49 +1203,33 @@ export class AiOrganizationSettingsService extends BaseService {
                   }
                 : {}),
         };
+        const before =
+            await this.aiOrganizationSettingsModel.findByOrganizationUuid(
+                organizationUuid,
+            );
         const settings = await this.aiOrganizationSettingsModel.upsert(
             organizationUuid,
             update,
         );
-        if (
-            update.mcpEnabled !== undefined ||
-            update.mcpProjectAccess !== undefined
-        ) {
-            try {
-                logAuditEvent(
-                    createAuditLogEvent(
-                        createActorFromAccount(account),
-                        'update',
-                        {
-                            type: 'OrganizationSettings',
-                            organizationUuid,
-                            metadata: {
-                                ...(update.mcpEnabled !== undefined
-                                    ? { mcpEnabled: settings.mcpEnabled }
-                                    : {}),
-                                ...(update.mcpProjectAccess !== undefined
-                                    ? {
-                                          mcpProjectAccess:
-                                              settings.mcpProjectAccess,
-                                      }
-                                    : {}),
-                            },
-                        },
-                        {
-                            ip: account.requestContext?.ip,
-                            userAgent: account.requestContext?.userAgent,
-                            requestId: account.requestContext?.requestId,
-                        },
-                        'allowed',
-                    ),
-                );
-            } catch (error) {
-                this.logger.warn('Failed to log MCP settings audit event', {
-                    error: getErrorMessage(error),
-                    organizationUuid,
-                });
-            }
-        }
+        logAiSettingsAudit(() => ({
+            actor: createActorFromAccount(account),
+            requestContext: account.requestContext,
+            action: 'update',
+            resource: {
+                type: 'OrganizationSettings',
+                organizationUuid,
+                metadata: {
+                    ...(update.mcpEnabled !== undefined
+                        ? { mcpEnabled: settings.mcpEnabled }
+                        : {}),
+                    ...(update.mcpProjectAccess !== undefined
+                        ? { mcpProjectAccess: settings.mcpProjectAccess }
+                        : {}),
+                    ...describeRequestedAiSettingsFields(aiSettingsUpdate),
+                    changes: diffAiOrganizationSettings(before, settings),
+                },
+            },
+        }));
 
         return { ...settings, aiAgentMemoryEnabled: false };
     }
@@ -1460,22 +1524,112 @@ export class AiOrganizationSettingsService extends BaseService {
         }
     }
 
+    /** Credentials as the API lists them (key hints only), keyed by uuid. */
+    private async snapshotProviderCredentials(
+        organizationUuid: string,
+    ): Promise<{
+        credentials: Record<string, unknown>;
+        settings: StoredAiOrganizationSettings | null;
+    } | null> {
+        try {
+            const [{ credentials, unreadable }, settings] = await Promise.all([
+                this.aiOrganizationProviderCredentialModel.findAllByOrganizationUuid(
+                    organizationUuid,
+                ),
+                this.aiOrganizationSettingsModel.findByOrganizationUuid(
+                    organizationUuid,
+                ),
+            ]);
+            return {
+                credentials: Object.fromEntries([
+                    ...credentials.map(({ uuid, ...rest }) => [uuid, rest]),
+                    ...unreadable.map(({ uuid, label }) => [
+                        uuid,
+                        { label, unreadable: true },
+                    ]),
+                ]),
+                settings,
+            };
+        } catch (error) {
+            this.logger.warn('Failed to snapshot AI provider credentials', {
+                error: getErrorMessage(error),
+                organizationUuid,
+            });
+            return null;
+        }
+    }
+
+    /**
+     * Records which credentials a write changed, and what it did to the
+     * organization settings it mirrors into. Call after the permission check.
+     */
+    private async auditCredentialWrite<T>(
+        user: SessionUser,
+        action: 'create' | 'update' | 'delete',
+        metadata: Record<string, unknown>,
+        write: () => Promise<T>,
+    ): Promise<T> {
+        const organizationUuid = user.organizationUuid!;
+        const describe = (extra: Record<string, unknown>) => () => ({
+            actor: createActorFromUser(user),
+            requestContext: user.requestContext,
+            action,
+            resource: {
+                type: 'AiProviderCredential',
+                organizationUuid,
+                metadata: { ...metadata, ...extra },
+            },
+        });
+        const before = await this.snapshotProviderCredentials(organizationUuid);
+        const result = await auditRefusedWrite(describe({}), write);
+        const after = await this.snapshotProviderCredentials(organizationUuid);
+        logAiSettingsAudit(
+            describe(
+                before && after
+                    ? {
+                          changes: diffForAudit(
+                              before.credentials,
+                              after.credentials,
+                          ),
+                          settingsChanges: diffForAudit(
+                              before.settings,
+                              after.settings,
+                          ),
+                      }
+                    : { changes: null },
+            ),
+        );
+        return result;
+    }
+
     async createProviderCredential(
         user: SessionUser,
         data: CreateAiProviderCredential,
     ): Promise<{ uuid: string }> {
         this.checkManageAiAgentAccess(user);
         const organizationUuid = user.organizationUuid!;
-        await this.assertCustomProvidersEnabled(organizationUuid);
-        await this.adoptLegacyBedrockCredential(user, organizationUuid);
-        const uuid = await this.aiOrganizationProviderCredentialModel.create(
-            organizationUuid,
-            user.userUuid,
-            data,
+        return this.auditCredentialWrite(
+            user,
+            'create',
+            { operation: 'createCredential' },
+            async () => {
+                await this.assertCustomProvidersEnabled(organizationUuid);
+                await this.adoptLegacyBedrockCredential(user, organizationUuid);
+                const uuid =
+                    await this.aiOrganizationProviderCredentialModel.create(
+                        organizationUuid,
+                        user.userUuid,
+                        data,
+                    );
+                await this.mirrorDefaultCredentialToLegacyBlob(
+                    organizationUuid,
+                );
+                await this.reconcileDefaultModelForCredentials(
+                    organizationUuid,
+                );
+                return { uuid };
+            },
         );
-        await this.mirrorDefaultCredentialToLegacyBlob(organizationUuid);
-        await this.reconcileDefaultModelForCredentials(organizationUuid);
-        return { uuid };
     }
 
     async updateProviderCredential(
@@ -1484,11 +1638,21 @@ export class AiOrganizationSettingsService extends BaseService {
         data: UpdateAiProviderCredential,
     ): Promise<void> {
         this.checkManageAiAgentAccess(user);
-        await this.assertCustomProvidersEnabled(user.organizationUuid!);
-        await this.aiOrganizationProviderCredentialModel.update(
-            user.organizationUuid!,
-            credentialUuid,
-            data,
+        await this.auditCredentialWrite(
+            user,
+            'update',
+            {
+                operation: 'updateCredential',
+                credentialUuid: clipForAudit(credentialUuid, 64),
+            },
+            async () => {
+                await this.assertCustomProvidersEnabled(user.organizationUuid!);
+                await this.aiOrganizationProviderCredentialModel.update(
+                    user.organizationUuid!,
+                    credentialUuid,
+                    data,
+                );
+            },
         );
     }
 
@@ -1503,14 +1667,28 @@ export class AiOrganizationSettingsService extends BaseService {
         data: CreateAiProviderCredential,
     ): Promise<void> {
         this.checkManageAiAgentAccess(user);
-        await this.assertCustomProvidersEnabled(user.organizationUuid!);
-        await this.aiOrganizationProviderCredentialModel.replace(
-            user.organizationUuid!,
-            credentialUuid,
-            data,
+        await this.auditCredentialWrite(
+            user,
+            'update',
+            {
+                operation: 'replaceCredential',
+                credentialUuid: clipForAudit(credentialUuid, 64),
+            },
+            async () => {
+                await this.assertCustomProvidersEnabled(user.organizationUuid!);
+                await this.aiOrganizationProviderCredentialModel.replace(
+                    user.organizationUuid!,
+                    credentialUuid,
+                    data,
+                );
+                await this.mirrorDefaultCredentialToLegacyBlob(
+                    user.organizationUuid!,
+                );
+                await this.reconcileDefaultModelForCredentials(
+                    user.organizationUuid!,
+                );
+            },
         );
-        await this.mirrorDefaultCredentialToLegacyBlob(user.organizationUuid!);
-        await this.reconcileDefaultModelForCredentials(user.organizationUuid!);
     }
 
     async deleteProviderCredential(
@@ -1518,12 +1696,26 @@ export class AiOrganizationSettingsService extends BaseService {
         credentialUuid: string,
     ): Promise<void> {
         this.checkManageAiAgentAccess(user);
-        await this.aiOrganizationProviderCredentialModel.delete(
-            user.organizationUuid!,
-            credentialUuid,
+        await this.auditCredentialWrite(
+            user,
+            'delete',
+            {
+                operation: 'deleteCredential',
+                credentialUuid: clipForAudit(credentialUuid, 64),
+            },
+            async () => {
+                await this.aiOrganizationProviderCredentialModel.delete(
+                    user.organizationUuid!,
+                    credentialUuid,
+                );
+                await this.mirrorDefaultCredentialToLegacyBlob(
+                    user.organizationUuid!,
+                );
+                await this.reconcileDefaultModelForCredentials(
+                    user.organizationUuid!,
+                );
+            },
         );
-        await this.mirrorDefaultCredentialToLegacyBlob(user.organizationUuid!);
-        await this.reconcileDefaultModelForCredentials(user.organizationUuid!);
     }
 
     async setDefaultProviderCredential(
@@ -1531,13 +1723,27 @@ export class AiOrganizationSettingsService extends BaseService {
         credentialUuid: string,
     ): Promise<void> {
         this.checkManageAiAgentAccess(user);
-        await this.assertCustomProvidersEnabled(user.organizationUuid!);
-        await this.aiOrganizationProviderCredentialModel.setDefault(
-            user.organizationUuid!,
-            credentialUuid,
+        await this.auditCredentialWrite(
+            user,
+            'update',
+            {
+                operation: 'setDefaultCredential',
+                credentialUuid: clipForAudit(credentialUuid, 64),
+            },
+            async () => {
+                await this.assertCustomProvidersEnabled(user.organizationUuid!);
+                await this.aiOrganizationProviderCredentialModel.setDefault(
+                    user.organizationUuid!,
+                    credentialUuid,
+                );
+                await this.mirrorDefaultCredentialToLegacyBlob(
+                    user.organizationUuid!,
+                );
+                await this.reconcileDefaultModelForCredentials(
+                    user.organizationUuid!,
+                );
+            },
         );
-        await this.mirrorDefaultCredentialToLegacyBlob(user.organizationUuid!);
-        await this.reconcileDefaultModelForCredentials(user.organizationUuid!);
     }
 
     /**
@@ -1580,30 +1786,65 @@ export class AiOrganizationSettingsService extends BaseService {
             user,
             projectUuid,
         );
-        // Resolved through the organization so a project can never be pinned to
-        // another organization's credential. Clearing a pin stays allowed while
-        // the flag is off so a flag-off organization can clean up.
-        if (credentialUuid !== null) {
-            await this.assertCustomProvidersEnabled(organizationUuid);
-            const resolution =
-                await this.aiOrganizationProviderCredentialModel.findDecrypted(
-                    organizationUuid,
+        const describe = (metadata: Record<string, unknown>) => () => ({
+            actor: createActorFromUser(user),
+            requestContext: user.requestContext,
+            action: 'update',
+            resource: {
+                type: 'AiProviderCredential',
+                organizationUuid,
+                projectUuid,
+                metadata: { operation: 'setProjectCredential', ...metadata },
+            },
+        });
+        const to =
+            credentialUuid === null ? null : clipForAudit(credentialUuid, 64);
+        const from = await auditRefusedWrite(
+            describe({ credentialUuid: to }),
+            async () => {
+                // For the audit log only, so a failed read must not block.
+                let previous: string | null;
+                try {
+                    previous =
+                        await this.aiOrganizationProviderCredentialModel.findProjectCredentialUuid(
+                            projectUuid,
+                        );
+                } catch {
+                    previous = 'unknown';
+                }
+                // Resolved through the organization so a project can never be
+                // pinned to another organization's credential. Clearing a pin
+                // stays allowed while the flag is off so a flag-off
+                // organization can clean up.
+                if (credentialUuid !== null) {
+                    await this.assertCustomProvidersEnabled(organizationUuid);
+                    const resolution =
+                        await this.aiOrganizationProviderCredentialModel.findDecrypted(
+                            organizationUuid,
+                            credentialUuid,
+                        );
+                    if (resolution.status === 'none') {
+                        throw new ParameterError(
+                            'AI provider credential not found',
+                        );
+                    }
+                    // Refused at pin time rather than at the project's first AI
+                    // request, which would otherwise fail with no obvious cause.
+                    if (resolution.status === 'unreadable') {
+                        throw new ParameterError(
+                            'That credential cannot be read with the current encryption secret. Replace its API key before pinning a project to it.',
+                        );
+                    }
+                }
+                await this.aiOrganizationProviderCredentialModel.setProjectCredential(
+                    projectUuid,
                     credentialUuid,
                 );
-            if (resolution.status === 'none') {
-                throw new ParameterError('AI provider credential not found');
-            }
-            // Refused at pin time rather than at the project's first AI
-            // request, which would otherwise fail with no obvious cause.
-            if (resolution.status === 'unreadable') {
-                throw new ParameterError(
-                    'That credential cannot be read with the current encryption secret. Replace its API key before pinning a project to it.',
-                );
-            }
-        }
-        await this.aiOrganizationProviderCredentialModel.setProjectCredential(
-            projectUuid,
-            credentialUuid,
+                return previous;
+            },
+        );
+        logAiSettingsAudit(
+            describe({ changes: { credentialUuid: { from, to } } }),
         );
     }
 

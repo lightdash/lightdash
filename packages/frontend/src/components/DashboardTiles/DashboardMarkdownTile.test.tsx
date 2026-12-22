@@ -125,6 +125,98 @@ describe('MarkdownTile content', () => {
         );
     });
 
+    it('drops script-capable URLs written in markdown syntax', () => {
+        const { container } = renderTile({
+            content: [
+                '[script link](javascript:alert(1))',
+                '[mixed case](JaVaScRiPt:alert(1))',
+                '[encoded](&#106;avascript:alert(1))',
+                '[page link](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)',
+                '[other script](vbscript:msgbox(1))',
+                '[reference][unsafe]',
+                '![script image](javascript:alert(1))',
+                '[unsafe]: javascript:alert(1)',
+            ].join('\n\n'),
+        });
+
+        const links = Array.from(container.querySelectorAll('a'));
+        expect(links).toHaveLength(6);
+        links.forEach((link) => expect(link).toHaveAttribute('href', ''));
+        expect(screen.getByAltText('script image')).not.toHaveAttribute('src');
+        expect(container.innerHTML).not.toMatch(/script:|data:/i);
+    });
+
+    it('keeps web links and inline images written in markdown syntax', () => {
+        renderTile({
+            content: [
+                '[docs](https://example.com/docs)',
+                '[email](mailto:someone@example.com)',
+                '[dashboard](/projects/abc/dashboards/def)',
+                '![logo](data:image/png;base64,iVBORw0KGgo=)',
+            ].join('\n\n'),
+        });
+
+        expect(screen.getByText('docs')).toHaveAttribute(
+            'href',
+            'https://example.com/docs',
+        );
+        expect(screen.getByText('email')).toHaveAttribute(
+            'href',
+            'mailto:someone@example.com',
+        );
+        expect(screen.getByText('dashboard')).toHaveAttribute(
+            'href',
+            '/projects/abc/dashboards/def',
+        );
+        expect(screen.getByAltText('logo')).toHaveAttribute(
+            'src',
+            'data:image/png;base64,iVBORw0KGgo=',
+        );
+    });
+
+    it('renders no script-capable markup written as HTML', () => {
+        const { container } = renderTile({
+            content: [
+                '<script>alert(1)</script>',
+                '<img src="x" onerror="alert(1)" alt="broken" />',
+                '<a href="javascript:alert(1)" onclick="alert(1)">html link</a>',
+                '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
+                '<svg onload="alert(1)"><circle /></svg>',
+                '<form action="https://example.com"><input name="password" /></form>',
+                '`code`\n<!--rehype:onclick=alert(1)&style=position:fixed-->',
+            ].join('\n\n'),
+        });
+
+        const rendered = container.querySelector('.markdown-tile');
+        expect(
+            rendered?.querySelectorAll('script, svg, form, input'),
+        ).toHaveLength(0);
+        expect(rendered?.querySelector('iframe')).not.toHaveAttribute('srcdoc');
+        expect(screen.getByAltText('broken')).not.toHaveAttribute('onerror');
+        expect(screen.getByText('html link')).not.toHaveAttribute('href');
+        expect(screen.getByText('code')).not.toHaveAttribute('style');
+        expect(rendered?.innerHTML).not.toMatch(/alert\(1\)|onclick|onload/);
+    });
+
+    it('keeps a frame of the page origin from acting as that origin, unless it shows an app page', () => {
+        const { container } = renderTile({
+            content: [
+                '<iframe src="/api/v1/file/abc"></iframe>',
+                `<iframe src="${window.location.origin}/api/apps/abc/versions/1/t/token/"></iframe>`,
+                '<iframe src="/embed/abc#token"></iframe>',
+                `<iframe src="${window.location.origin}/projects/abc/dashboards/def"></iframe>`,
+            ].join('\n\n'),
+        });
+
+        const sandboxes = Array.from(container.querySelectorAll('iframe')).map(
+            (frame) => frame.getAttribute('sandbox'),
+        );
+        const isolated = 'allow-scripts allow-forms allow-popups';
+        const full =
+            'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox';
+        expect(sandboxes).toEqual([isolated, isolated, full, full]);
+    });
+
     it('leaves frames out in minimal mode', () => {
         const { container } = renderTile({
             minimal: true,

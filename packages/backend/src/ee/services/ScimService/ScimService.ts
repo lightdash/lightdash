@@ -47,6 +47,8 @@ import {
 import { parse } from 'scim2-parse-filter';
 import { LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { LightdashConfig } from '../../../config/parseConfig';
+import { emitAuthAuditEvent } from '../../../logging/authAudit';
+import { createActorFromAccount } from '../../../logging/caslAuditWrapper';
 import { EmailModel } from '../../../models/EmailModel';
 import { GroupsModel } from '../../../models/GroupsModel';
 import { OpenIdIdentityModel } from '../../../models/OpenIdIdentitiesModel';
@@ -629,10 +631,19 @@ export class ScimService extends BaseService {
             // Without this, the AlreadyExistsError thrown below would also leave
             // openid_identity rows wiped (deleteOpenIdIdentitiesForUser is not
             // transactional with userModel.createUser), breaking the user's SSO.
-            const existingUser = await this.userModel.findUserByEmail(email);
-            if (existingUser?.organizationUuid) {
+            const userWithEmail = await this.userModel.findUserByEmail(email);
+            if (userWithEmail?.organizationUuid) {
                 throw new AlreadyExistsError(`Email ${email} already in use`);
             }
+            // Anyone can pre-register an email they don't own, so an org-less
+            // account with an unverified email is replaced, never adopted.
+            const existingUser =
+                userWithEmail &&
+                (await this.userModel.deleteUnclaimedUser(
+                    userWithEmail.userUuid,
+                ))
+                    ? undefined
+                    : userWithEmail;
 
             let dbUser: LightdashUser;
             if (existingUser) {
@@ -660,6 +671,19 @@ export class ScimService extends BaseService {
                     },
                     user.active,
                 );
+                emitAuthAuditEvent({
+                    actor: createActorFromAccount(account),
+                    action: 'user_created',
+                    resourceType: 'User',
+                    status: 'allowed',
+                    organizationUuid,
+                    metadata: {
+                        email: email.toLowerCase(),
+                        basis: 'scim',
+                        userUuid: dbUser.userUuid,
+                    },
+                    context: account.requestContext,
+                });
             }
             // Extract role from extension schema if available
             const extensionData = user[ScimSchemaType.LIGHTDASH_USER_EXTENSION];
@@ -865,6 +889,22 @@ export class ScimService extends BaseService {
                 },
                 true, // automatically verify email
             );
+            // Identity providers resend the address on every sync, in any casing
+            if (dbUser.email.toLowerCase() !== emailToUpdate.toLowerCase()) {
+                emitAuthAuditEvent({
+                    actor: createActorFromAccount(account),
+                    action: 'email_change',
+                    resourceType: 'User',
+                    status: 'allowed',
+                    organizationUuid,
+                    metadata: {
+                        email: emailToUpdate.toLowerCase(),
+                        previousEmail: dbUser.email.toLowerCase(),
+                        userUuid: dbUser.userUuid,
+                    },
+                    context: account.requestContext,
+                });
+            }
 
             // Update user's organization role if provided in the extension schema
             const extensionData = user[ScimSchemaType.LIGHTDASH_USER_EXTENSION];
@@ -1590,9 +1630,9 @@ export class ScimService extends BaseService {
             }
 
             const group = await this.groupsModel.createGroup({
+                organizationUuid,
                 createdByUserUuid: null,
                 createGroup: {
-                    organizationUuid,
                     name: groupToCreate.displayName,
                     ...(groupToCreate.members !== undefined
                         ? {

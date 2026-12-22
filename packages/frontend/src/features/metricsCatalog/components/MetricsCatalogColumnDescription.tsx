@@ -15,6 +15,10 @@ import { useState, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import { useIsLineClamped } from '../../../hooks/useIsLineClamped';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../../utils/markdownUtils';
 import { useAppDispatch, useAppSelector } from '../../sqlRunner/store/hooks';
 import { setDescriptionPopoverIsClosing } from '../store/metricsCatalogSlice';
 import classes from './MetricsCatalogColumnDescription.module.css';
@@ -44,6 +48,7 @@ export const MetricsCatalogColumnDescription: FC<Props> = ({
     );
 
     const markdownPreviewProps: MarkdownPreviewProps = {
+        rehypePlugins: markdownSanitizeRehypePlugins,
         style: {
             fontSize: theme.fontSizes.sm,
             color: theme.colors.ldGray[6],
@@ -81,6 +86,7 @@ export const MetricsCatalogColumnDescription: FC<Props> = ({
                 className={classes.preview}
             >
                 <MarkdownPreview
+                    urlTransform={markdownUrlTransform}
                     source={description ?? '\\-'}
                     {...markdownPreviewProps}
                 />
@@ -141,6 +147,7 @@ export const MetricsCatalogColumnDescription: FC<Props> = ({
                         />
                     </Group>
                     <MarkdownPreview
+                        urlTransform={markdownUrlTransform}
                         {...markdownPreviewProps}
                         source={description ?? ''}
                     />

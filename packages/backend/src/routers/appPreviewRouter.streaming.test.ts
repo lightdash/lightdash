@@ -336,6 +336,38 @@ describe('preview storage connection lifecycle', () => {
         );
     });
 
+    describe('asset response headers', () => {
+        const getAsset = async () =>
+            new Promise<IncomingMessage>((resolve, reject) => {
+                get(`${baseUrl}assets/small.css`, { agent: false }, (res) => {
+                    downloads.push(res);
+                    res.resume();
+                    res.on('end', () => resolve(res));
+                }).on('error', reject);
+            });
+
+        beforeEach(() => {
+            completeDownload = true;
+        });
+
+        it('keeps assets out of shared caches and bounds reuse to the token lifetime', async () => {
+            const res = await getAsset();
+
+            expect(res.statusCode).toBe(200);
+            expect(res.headers['cache-control']).toBe(
+                'private, max-age=3600, immutable',
+            );
+        });
+
+        it('sandboxes an asset that is opened as a document', async () => {
+            const res = await getAsset();
+
+            const csp = res.headers['content-security-policy'];
+            expect(csp).toContain("default-src 'none'");
+            expect(csp).toMatch(/; sandbox$/);
+        });
+    });
+
     describe('index.html cross-origin access', () => {
         const mint = (viewContext: PreviewTokenPayload['viewContext']) =>
             mintPreviewToken(

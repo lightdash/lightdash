@@ -1301,6 +1301,7 @@ describe('empty finishes and interrupts', () => {
     const runStreamOnFinish = async (
         interrupted: boolean,
         execution?: Record<string, unknown>,
+        { finalReplyOnly = false, narration = '', answer = '' } = {},
     ) => {
         const { updatePrompt, dependencies } =
             buildInterruptibleDependencies(interrupted);
@@ -1311,6 +1312,7 @@ describe('empty finishes and interrupts', () => {
         }) as AnyType);
 
         await streamAgentResponse({
+            finalReplyOnly,
             args: buildAgentArgs(execution) as AnyType,
             dependencies,
             mcpToolSetup: mcpToolSetup(),
@@ -1320,16 +1322,21 @@ describe('empty finishes and interrupts', () => {
         await capturedOptions.onEnd({
             usage: { totalTokens: 100 },
             totalUsage: { totalTokens: 100 },
-            // Two text-less steps join to "\n".
             steps: [
                 {
-                    text: '',
-                    toolCalls: [],
+                    text: narration,
+                    toolCalls: [
+                        {
+                            toolName: 'loadSkill',
+                            toolCallId: 'skill',
+                            input: {},
+                        },
+                    ],
                     toolResults: [],
                     usage: { totalTokens: 10 },
                 },
                 {
-                    text: '',
+                    text: answer,
                     toolCalls: [],
                     toolResults: [],
                     usage: { totalTokens: 10 },
@@ -1345,6 +1352,36 @@ describe('empty finishes and interrupts', () => {
         );
         return updatePrompt;
     };
+
+    it.each([
+        { finalReplyOnly: true, expected: 'The answer' },
+        {
+            finalReplyOnly: false,
+            expected: 'Checking the dashboard\nThe answer',
+        },
+    ])(
+        'saves the correct response with finalReplyOnly=$finalReplyOnly',
+        async ({ finalReplyOnly, expected }) => {
+            const updatePrompt = await runStreamOnFinish(false, undefined, {
+                finalReplyOnly,
+                narration: 'Checking the dashboard',
+                answer: 'The answer',
+            });
+            expect(updatePrompt).toHaveBeenCalledWith(
+                expect.objectContaining({ response: expected }),
+            );
+        },
+    );
+
+    it('does not save narration as an interrupted hidden reply', async () => {
+        const updatePrompt = await runStreamOnFinish(true, undefined, {
+            finalReplyOnly: true,
+            narration: 'Checking the dashboard',
+        });
+        expect(updatePrompt).toHaveBeenCalledWith(
+            expect.objectContaining({ response: '' }),
+        );
+    });
 
     it('stream: persists an empty response instead of an error when the prompt was interrupted', async () => {
         const updatePrompt = await runStreamOnFinish(true);

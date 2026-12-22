@@ -34,6 +34,8 @@ const GA4_ACCOUNT_SUMMARIES_URL =
 const GA4_ACCOUNT_SUMMARY_PAGES = 5;
 const YOUTUBE_CHANNELS_URL =
     'https://youtube.googleapis.com/youtube/v3/channels?part=snippet&mine=true&maxResults=50';
+// 1,000 channels; a page is one YouTube Data quota unit
+const YOUTUBE_CHANNEL_PAGES = 20;
 
 /** Reads a Google API as the signed-in account; returns the status and parsed JSON body. */
 export type GoogleApiGet = (
@@ -98,6 +100,7 @@ const channelsSchema = z.object({
             }),
         )
         .optional(),
+    nextPageToken: z.string().optional(),
 });
 
 const SITE_PERMISSION_LABELS: Record<string, string> = {
@@ -161,6 +164,8 @@ const customerClientsSchema = z.object({
 });
 
 const GOOGLE_ADS_MAX_ROOT_CUSTOMERS = 50;
+// Ids go into the request path and the login-customer-id header
+const GOOGLE_ADS_CUSTOMER_ID = /^\d{10}$/;
 // Metrics can only be read from client accounts, never from a manager
 const GOOGLE_ADS_CUSTOMER_CLIENTS_QUERY =
     'SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.status FROM customer_client WHERE customer_client.manager = FALSE LIMIT 1000';
@@ -188,6 +193,7 @@ const listGoogleAdsChoices = async (
         []
     )
         .map((name) => name.replace(/^customers\//, ''))
+        .filter((id) => GOOGLE_ADS_CUSTOMER_ID.test(id))
         .slice(0, GOOGLE_ADS_MAX_ROOT_CUSTOMERS);
     const responses = await Promise.all(
         rootIds.map(async (rootId) => ({
@@ -225,6 +231,7 @@ const listGoogleAdsChoices = async (
                 .data?.results?.forEach(({ customerClient }) => {
                     const { id, descriptiveName, currencyCode, status } =
                         customerClient;
+                    if (!GOOGLE_ADS_CUSTOMER_ID.test(id)) return;
                     const viaManager = id !== rootId;
                     const value = viaManager ? `${rootId}/${id}` : id;
                     const description = [
@@ -357,16 +364,27 @@ export const GOOGLE_CONNECTORS: Record<
         scope: 'https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.readonly',
         origin: YOUTUBE_ANALYTICS_ORIGIN,
         listChoices: async ({ get }, accessToken) => {
-            const response = await get(YOUTUBE_CHANNELS_URL, accessToken);
-            assertOk(response, 'YouTube Data');
-            const parsed = channelsSchema.safeParse(response.body);
-            return (parsed.success ? (parsed.data.items ?? []) : [])
-                .map(({ id, snippet }) => ({
-                    value: id,
-                    label: snippet?.title ?? id,
-                    description: `Channel ${id}`,
-                }))
-                .sort((a, b) => a.label.localeCompare(b.label));
+            const choices: GoogleLiveSourceChoice[] = [];
+            let pageToken: string | undefined;
+            for (let page = 0; page < YOUTUBE_CHANNEL_PAGES; page += 1) {
+                const url = new URL(YOUTUBE_CHANNELS_URL);
+                if (pageToken) url.searchParams.set('pageToken', pageToken);
+                // eslint-disable-next-line no-await-in-loop
+                const response = await get(url.href, accessToken);
+                assertOk(response, 'YouTube Data');
+                const parsed = channelsSchema.safeParse(response.body);
+                if (!parsed.success) break;
+                parsed.data.items?.forEach(({ id, snippet }) =>
+                    choices.push({
+                        value: id,
+                        label: snippet?.title ?? id,
+                        description: `Channel ${id}`,
+                    }),
+                );
+                pageToken = parsed.data.nextPageToken;
+                if (!pageToken) break;
+            }
+            return choices.sort((a, b) => a.label.localeCompare(b.label));
         },
         toApiSource: (channelId) => ({
             connector: ApiConnectorType.YOUTUBE_ANALYTICS,

@@ -1,4 +1,5 @@
 import { ParameterError } from '../types/errors';
+import { SNOWFLAKE_HOST_SUFFIXES } from './warehouse';
 
 export const SNOWFLAKE_AI_CALLBACK_PATH = '/oauth/redirect/snowflake-ai';
 
@@ -108,14 +109,16 @@ export const parseSnowflakeAccountUrl = (
     } catch {
         throw invalid();
     }
-    const suffix = '.snowflakecomputing.com';
+    const suffix = SNOWFLAKE_HOST_SUFFIXES.find((domain) =>
+        url.hostname.endsWith(domain),
+    );
     if (
         url.protocol !== 'https:' ||
         url.username ||
         url.password ||
         url.port ||
         url.pathname !== '/' ||
-        !url.hostname.endsWith(suffix)
+        !suffix
     )
         throw invalid();
     const accountHost = url.hostname.slice(0, -suffix.length);

@@ -12,7 +12,8 @@ type DbtLocalProjectAdapterArgs = {
     profilesDir: string;
     target: string | undefined;
     profileName?: string | undefined;
-    environment?: Record<string, string>;
+    environment: Record<string, string>;
+    profileEnvironment: Record<string, string>;
     environmentVariableAllowlist: string[];
     explicitCredentials: boolean;
     cachedWarehouse: CachedWarehouse;
@@ -33,6 +34,7 @@ export class DbtLocalProjectAdapter extends DbtBaseProjectAdapter {
         target,
         profileName,
         environment,
+        profileEnvironment,
         environmentVariableAllowlist,
         explicitCredentials,
         cachedWarehouse,
@@ -45,7 +47,8 @@ export class DbtLocalProjectAdapter extends DbtBaseProjectAdapter {
         const dbtClient = new DbtCliClient({
             dbtProjectDirectory: projectDir,
             dbtProfilesDirectory: profilesDir,
-            environment: environment || {},
+            environment,
+            profileEnvironment,
             environmentVariableAllowlist,
             explicitCredentials,
             profileName,

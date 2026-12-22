@@ -19,6 +19,7 @@ import {
     getGitlabProjects,
     getGitlabUser,
     getOrRefreshToken,
+    GITLAB_OAUTH_INSTANCE_URL,
     refreshGitlabToken,
 } from '../../clients/gitlab/Gitlab';
 import { LightdashConfig } from '../../config/parseConfig';
@@ -50,7 +51,7 @@ export class GitlabAppService extends BaseService {
         this.analytics = args.analytics;
     }
 
-    async installRedirect(user: SessionUser, gitlabInstanceUrl?: string) {
+    async installRedirect(user: SessionUser) {
         this.canManageOrg(user);
 
         this.analytics.track({
@@ -58,7 +59,7 @@ export class GitlabAppService extends BaseService {
             userId: user.userUuid,
             properties: {
                 organizationId: user.organizationUuid!,
-                gitlabInstanceUrl: gitlabInstanceUrl || 'https://gitlab.com',
+                gitlabInstanceUrl: GITLAB_OAUTH_INSTANCE_URL,
             },
         });
 
@@ -85,7 +86,6 @@ export class GitlabAppService extends BaseService {
             clientId,
             redirectUri,
             state,
-            gitlabInstanceUrl,
         );
 
         return {
@@ -101,7 +101,6 @@ export class GitlabAppService extends BaseService {
         oauth: SessionData['oauth'],
         code?: string,
         state?: string,
-        gitlabInstanceUrl?: string,
     ) {
         this.canManageOrg(user);
 
@@ -137,11 +136,10 @@ export class GitlabAppService extends BaseService {
                 clientId,
                 clientSecret,
                 redirectUri,
-                gitlabInstanceUrl,
             );
 
             // Get user info to use as installation ID
-            const gitlabUser = await getGitlabUser(token, gitlabInstanceUrl);
+            const gitlabUser = await getGitlabUser(token);
             const installationId = gitlabUser.id.toString();
 
             await this.upsertInstallation(
@@ -149,7 +147,6 @@ export class GitlabAppService extends BaseService {
                 installationId,
                 token,
                 refreshToken,
-                gitlabInstanceUrl || 'https://gitlab.com',
             );
 
             this.analytics.track({
@@ -157,8 +154,7 @@ export class GitlabAppService extends BaseService {
                 userId: user.userUuid,
                 properties: {
                     organizationId: user.organizationUuid!,
-                    gitlabInstanceUrl:
-                        gitlabInstanceUrl || 'https://gitlab.com',
+                    gitlabInstanceUrl: GITLAB_OAUTH_INSTANCE_URL,
                 },
             });
 
@@ -209,7 +205,6 @@ export class GitlabAppService extends BaseService {
         installationId: string,
         token: string,
         refreshToken: string,
-        gitlabInstanceUrl: string,
     ) {
         const user = await this.userModel.findSessionUserByUUID(userUuid);
 
@@ -226,6 +221,8 @@ export class GitlabAppService extends BaseService {
             await this.gitlabAppInstallationsModel.updateInstallation(
                 user,
                 installationId,
+                token,
+                refreshToken,
             );
         } else {
             await this.gitlabAppInstallationsModel.createInstallation(
@@ -233,7 +230,6 @@ export class GitlabAppService extends BaseService {
                 installationId,
                 token,
                 refreshToken,
-                gitlabInstanceUrl,
             );
         }
     }
@@ -271,7 +267,6 @@ export class GitlabAppService extends BaseService {
             const { token } = await this.getOrRefreshTokenInternal(
                 auth.token,
                 auth.refreshToken,
-                auth.gitlabInstanceUrl,
                 user.organizationUuid!,
             );
 
@@ -297,7 +292,6 @@ export class GitlabAppService extends BaseService {
     private async getOrRefreshTokenInternal(
         token: string,
         refreshToken: string,
-        gitlabInstanceUrl: string,
         organizationUuid: string,
     ) {
         const { clientId, clientSecret } = this.lightdashConfig.gitlab;
@@ -314,7 +308,6 @@ export class GitlabAppService extends BaseService {
             refreshToken,
             clientId,
             clientSecret,
-            gitlabInstanceUrl,
         );
 
         // Update stored tokens if they changed

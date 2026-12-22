@@ -137,6 +137,10 @@ const buildService = ({
     };
     const analytics = { track: vi.fn() };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         analytics,
         openIdIdentityModel,

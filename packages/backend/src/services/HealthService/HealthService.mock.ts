@@ -3,6 +3,7 @@ import {
     HealthState,
     LightdashMode,
     SessionUser,
+    SignupMode,
 } from '@lightdash/common';
 
 export const BaseResponse: HealthState = {
@@ -33,6 +34,7 @@ export const BaseResponse: HealthState = {
     siteUrl: 'https://test.lightdash.cloud',
     staticIp: '',
     signupUrl: undefined,
+    signupMode: SignupMode.OPEN,
     helpMenuUrl: undefined,
     hasEmailClient: false,
     hasPlaygroundProjects: false,
@@ -91,10 +93,6 @@ export const BaseResponse: HealthState = {
             loginExperienceVersion: 1,
             available: true,
         },
-    },
-    intercom: {
-        apiBase: '',
-        appId: '',
     },
     latest: {
         version: '0.2.7',

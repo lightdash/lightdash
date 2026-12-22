@@ -56,9 +56,11 @@ const fixture = async () => {
         actor: Account,
         context = QueryExecutionContext.EXPLORE,
         projectUuid = projects[0].project_uuid,
+        createdByAccount: string | null = null,
     ) =>
         (
             await model.create(actor, {
+                createdByAccount,
                 projectUuid,
                 organizationUuid: org.organization_uuid,
                 context,
@@ -158,11 +160,23 @@ test('batch refuses another creator or project exactly as get does', async () =>
     );
 });
 
-test('batch scopes anonymous results and permits only AI rows of an embed AI creator', async () => {
+test('batch scopes embed AI results to the original viewer', async () => {
     const f = await fixture();
     const anonymous = buildAccount({ accountType: 'jwt' });
     const own = await f.create(anonymous);
-    const ai = await f.create(f.owner, QueryExecutionContext.AI);
+    const unscopedAi = await f.create(f.owner, QueryExecutionContext.AI);
+    const ai = await f.create(
+        f.owner,
+        QueryExecutionContext.AI,
+        f.projects[0].project_uuid,
+        anonymous.user.id,
+    );
+    const otherViewerAi = await f.create(
+        f.owner,
+        QueryExecutionContext.AI,
+        f.projects[0].project_uuid,
+        'another-viewer',
+    );
     const ordinary = await f.create(f.owner);
     const embedAi = {
         ...anonymous,
@@ -189,13 +203,17 @@ test('batch scopes anonymous results and permits only AI rows of an embed AI cre
             ]);
         }),
     );
-    await expect(
-        f.model.getManyWithDuckdbExecutions(
-            [ai],
-            f.projects[0].project_uuid,
-            anonymous,
+    await Promise.all(
+        [unscopedAi, otherViewerAi].map((queryUuid) =>
+            expect(
+                f.model.getManyWithDuckdbExecutions(
+                    [queryUuid],
+                    f.projects[0].project_uuid,
+                    embedAi,
+                ),
+            ).rejects.toThrow(NotFoundError),
         ),
-    ).rejects.toThrow(NotFoundError);
+    );
     expect(
         await f.model.getManyWithDuckdbExecutions(
             [own, ai],

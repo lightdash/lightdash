@@ -145,6 +145,10 @@ import {
     isSqlChartContent,
 } from './contentAsCode/fileDiscovery';
 import {
+    isSafePathSegment,
+    isSafeRelativePath,
+} from './contentAsCode/fileNames';
+import {
     AI_AGENT_CODE_RESOURCE,
     ALERT_CODE_RESOURCE,
     DOCUMENT_CODE_RESOURCE,
@@ -471,20 +475,30 @@ const sanitizeChartForDownload = (
 // NAME_MAX shared by ext4, APFS and NTFS; slugs are ASCII so bytes equal characters
 const MAX_FILE_NAME_LENGTH = 255;
 
-const getSlugTooLongWarning = (
+const getUnusableSlugWarning = (
     contentType: ContentAsCodeType['type'],
     slug: string,
+    reason: 'too long' | 'unsafe',
 ): string => {
+    // JSON quoting escapes any control characters in the slug
+    const quoted = JSON.stringify(slug);
+    const [problem, fix] =
+        reason === 'too long'
+            ? ['the slug is too long to use as a file name', 'Shorten']
+            : ['the slug is not a safe file name', 'Change'];
     switch (contentType) {
         case 'chart':
         case 'dashboard':
-            return `Skipped ${contentType} "${slug}": the slug is too long to use as a file name. Shorten it with: lightdash slug-update --type ${contentType} --from "${slug}" --to <new-slug>`;
+            // A shell could expand anything else pasted from the command
+            return /^[A-Za-z0-9_-]+$/.test(slug)
+                ? `Skipped ${contentType} ${quoted}: ${problem}. ${fix} it with: lightdash slug-update --type ${contentType} --from ${quoted} --to <new-slug>`
+                : `Skipped ${contentType} ${quoted}: ${problem}. ${fix} it in the app or with lightdash slug-update.`;
         case 'sqlChart':
-            return `Skipped SQL chart "${slug}": the slug is too long to use as a file name.`;
+            return `Skipped SQL chart ${quoted}: ${problem}.`;
         case 'composerChart':
-            return `Skipped fusion query "${slug}": the slug is too long to use as a file name.`;
+            return `Skipped fusion query ${quoted}: ${problem}.`;
         default:
-            return assertUnreachable(contentType, 'getSlugTooLongWarning');
+            return assertUnreachable(contentType, 'getUnusableSlugWarning');
     }
 };
 
@@ -505,6 +519,20 @@ const writeContent = async (
         `${content.slug}${extension}`,
         ...(writesTranslationMap ? [`${content.slug}.language.map.yml`] : []),
     ];
+    if (!isSafePathSegment(content.slug)) {
+        console.info(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'Skipped one item: its slug is not a safe file name.'
+                    : getUnusableSlugWarning(
+                          contentAsCode.type,
+                          content.slug,
+                          'unsafe',
+                      ),
+            ),
+        );
+        return null;
+    }
     if (
         fileNames.some(
             (fileName) => Buffer.byteLength(fileName) > MAX_FILE_NAME_LENGTH,
@@ -512,7 +540,11 @@ const writeContent = async (
     ) {
         console.info(
             styles.warning(
-                getSlugTooLongWarning(contentAsCode.type, content.slug),
+                getUnusableSlugWarning(
+                    contentAsCode.type,
+                    content.slug,
+                    'too long',
+                ),
             ),
         );
         return null;
@@ -882,6 +914,16 @@ const writeSpaceContent = async <T extends CodeFileContent>({
     folderScheme: FolderScheme;
     stripPivotSeries: boolean;
 }): Promise<MetadataEntry[]> => {
+    if (folderScheme === 'nested' && !isSafeRelativePath(spaceSlug)) {
+        console.info(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'Skipped one space: its path is not a safe folder name.'
+                    : `Skipped the ${folder} in space ${JSON.stringify(spaceSlug)}: the space path is not a safe folder name.`,
+            ),
+        );
+        return [];
+    }
     const outputDir = await createDirForContent(
         projectName,
         spaceSlug,
@@ -1514,7 +1556,8 @@ const isExternalConnectionsUnavailableError = (error: unknown): boolean =>
 
 const isAiAgentsUnavailableError = (error: unknown): boolean =>
     error instanceof LightdashError &&
-    [403, 404, 422].includes(error.statusCode);
+    ([403, 404].includes(error.statusCode) ||
+        (error.statusCode === 422 && error.name !== 'ValidateError'));
 
 /** A model name safe to use as a file name: models are named like explores. */
 const LIVE_SOURCE_MODEL_NAME = /^[A-Za-z0-9_-]+$/;
@@ -1765,23 +1808,23 @@ const downloadLiveSources = async (
         ),
     );
 
-    await writeCodeResourceDocuments({
+    const written = await writeCodeResourceDocuments({
         definition: LIVE_SOURCE_CODE_RESOURCE,
         basePath: getDownloadFolder(customPath),
         documents: liveSources,
         pruneOtherDocuments: slugs.length === 0,
     });
-    for (const { slug } of liveSources) {
+    for (const { slug } of written) {
         await downloadLiveSourceModelFiles(projectId, slug, customPath);
     }
-    if (liveSources.length > 0) {
+    if (written.length > 0) {
         GlobalState.log(
             styles.warning(
                 'Live source credentials are never downloaded. A live source an upload creates stays disconnected until it is connected in the app.',
             ),
         );
     }
-    return liveSources.length;
+    return written.length;
 };
 
 const downloadExternalConnections = async (
@@ -1845,14 +1888,14 @@ const downloadExternalConnections = async (
         ),
     );
 
-    await writeCodeResourceDocuments({
+    const written = await writeCodeResourceDocuments({
         definition: EXTERNAL_CONNECTION_CODE_RESOURCE,
         basePath: getDownloadFolder(customPath),
         documents: connections,
         pruneOtherDocuments: slugs.length === 0,
     });
 
-    const secretEnvVars = connections
+    const secretEnvVars = written
         .filter(({ authType }) =>
             EXTERNAL_CONNECTION_SECRET_TYPES.has(authType),
         )
@@ -1865,7 +1908,7 @@ const downloadExternalConnections = async (
         );
     }
 
-    return connections.length;
+    return written.length;
 };
 
 const readLiveSourceFiles = async (
@@ -2102,13 +2145,13 @@ const downloadDocuments = async (
             ),
         ),
     );
-    await writeCodeResourceDocuments({
+    const written = await writeCodeResourceDocuments({
         definition: DOCUMENT_CODE_RESOURCE,
         basePath: getDownloadFolder(customPath),
         documents,
         pruneOtherDocuments: slugs.length === 0,
     });
-    return documents.length;
+    return written.length;
 };
 
 const upsertDocuments = async (
@@ -2256,20 +2299,27 @@ const downloadAiAgents = async (
         } while (offset < total);
 
         const basePath = getDownloadFolder(customPath);
-        await writeCodeResourceDocuments({
-            definition: AI_AGENT_CODE_RESOURCE,
-            basePath,
-            documents: agents.map(toAgentAsCodeFile),
-            pruneOtherDocuments: ids.length === 0,
-        });
+        const writtenSlugs = new Set(
+            (
+                await writeCodeResourceDocuments({
+                    definition: AI_AGENT_CODE_RESOURCE,
+                    basePath,
+                    documents: agents.map(toAgentAsCodeFile),
+                    pruneOtherDocuments: ids.length === 0,
+                })
+            ).map(({ slug }) => slug),
+        );
+        downloaded = writtenSlugs.size;
         const agentsFolder = path.join(
             basePath,
             AI_AGENT_CODE_RESOURCE.folderName,
         );
         await Promise.all(
-            agents.map((agent) =>
-                writeAgentKnowledgeDocuments(agentsFolder, agent),
-            ),
+            agents
+                .filter(({ slug }) => writtenSlugs.has(slug))
+                .map((agent) =>
+                    writeAgentKnowledgeDocuments(agentsFolder, agent),
+                ),
         );
     } catch (error) {
         if (implicit && isAiAgentsUnavailableError(error)) {
@@ -2413,7 +2463,23 @@ const downloadScheduledContent = async (
         scheduledContent = results.scheduledDeliveries;
     }
 
-    for (const item of scheduledContent) {
+    const safeContent = scheduledContent.filter((item) => {
+        if (
+            isSafePathSegment(item.slug) &&
+            isSafeRelativePath(item.resource.slug)
+        ) {
+            return true;
+        }
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'Skipped one scheduled item: its slug is not a safe file name.'
+                    : `Skipped ${config.singular} ${JSON.stringify(item.slug)} of ${item.resource.type} ${JSON.stringify(item.resource.slug)}: one of their slugs is not a safe file name.`,
+            ),
+        );
+        return false;
+    });
+    for (const item of safeContent) {
         const outputDir = path.join(
             config.folder,
             item.resource.type === 'chart' ? 'charts' : 'dashboards',
@@ -2434,7 +2500,7 @@ const downloadScheduledContent = async (
         ),
     );
 
-    return scheduledContent.length;
+    return safeContent.length;
 };
 
 const readScheduledContentFiles = async (
@@ -5942,6 +6008,7 @@ export const testHelpers = {
     downloadComposerCharts,
     downloadExternalConnections,
     downloadLiveSources,
+    downloadScheduledContent,
     isFilteredWithNoDashboards,
     readAiAgentFiles,
     readExternalConnectionFiles,

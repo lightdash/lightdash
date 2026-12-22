@@ -6,23 +6,31 @@ import {
 } from '@duckdb/node-api';
 import {
     AnyType,
+    assertNoInMemoryDuckdbCredentials,
     assertUnreachable,
     CreateDuckdbCredentials,
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbEmbeddedCredentials,
     CreateDuckdbMotherduckCredentials,
     CreateDucklakeDataPath,
+    createNullPrototypeRecord,
     DimensionType,
+    DUCKDB_IN_MEMORY_DATABASE,
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
     formatMilliseconds,
     getErrorMessage,
+    getIntrinsicUserAttributeRegex,
+    getUserAttributeRegex,
     getWarehouseTableType,
+    lightdashVariablePattern,
     Metric,
     MetricType,
     NotImplementedError,
     ParameterError,
+    parameterRegex,
+    replaceCatalogTable,
     setCatalogTimestampDomain,
     SupportedDbtAdapter,
     WarehouseCatalog,
@@ -39,6 +47,7 @@ import fsSync from 'fs';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { sanitizeDuckdbError } from '../utils/sanitizeDuckdbError';
 import {
     AnalyticsQueryCancelledError,
     toAnalyticsQueryError,
@@ -260,6 +269,8 @@ export type DuckdbWarehouseClientOptions = {
     organizationConcurrencyAcquireTimeoutMs?: number;
     /** Process-local cap, across organizations, on the queries that take a per-organization slot. */
     processConcurrencyLimit?: number;
+    /** Interrupt the query and result conversion once this deadline passes. */
+    queryTimeoutMs?: number;
     /**
      * Confine the instance to its storage bucket(s) and a private temp
      * directory. Serve sessions only read object storage, so they have no
@@ -386,7 +397,7 @@ const mapFieldTypeFromString = (typeName: string): DimensionType => {
 const DUCKDB_INTERNAL_CREDENTIALS: CreateDuckdbMotherduckCredentials = {
     type: WarehouseTypes.DUCKDB,
     connectionType: DuckdbConnectionType.MOTHERDUCK,
-    database: ':memory:',
+    database: DUCKDB_IN_MEMORY_DATABASE,
     schema: 'main',
     token: '',
 };
@@ -528,7 +539,9 @@ class ConcurrencyBudget {
     }
 }
 
-const PARQUET_QUERY_TIMEOUT_MS = 120_000;
+export const DUCKDB_DEFAULT_QUERY_TIMEOUT_MS = 120_000;
+
+const DUCKDB_CANCELLATION_POLL_MS = 100;
 
 class ParquetQueryTimeoutError extends WarehouseQueryError {
     constructor() {
@@ -540,6 +553,14 @@ class ParquetQueryTimeoutError extends WarehouseQueryError {
 
 // DuckDB StatementType values — see duckdb/common/enums/statement_type.hpp
 const ALLOWED_STATEMENT_TYPES_USER_SQL = new Set([1 /* SELECT */]);
+
+const BASE_TABLE_PLAN_SCANS = new Set(['seq_scan', 'ducklake_scan']);
+
+// MotherDuck binds a table in the account to this scan. User SQL cannot call it by name.
+const MOTHERDUCK_BASE_TABLE_PLAN_SCANS = new Set([
+    ...BASE_TABLE_PLAN_SCANS,
+    'md_remote_catalog_table',
+]);
 
 const BLOCKED_STATEMENT_TYPES_INTERNAL_SQL = new Set([
     12, // VARIABLE_SET
@@ -560,8 +581,6 @@ const DUCKLAKE_WRITE_FUNCTION_PATTERN =
 // Names that DuckDB opens as a file when no table has them
 const FILE_TABLE_NAME_PATTERN =
     /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
-
-const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
 const DUCKLAKE_CATALOG_ALIAS_PATTERN = /^[a-z_][a-z0-9_]*$/i;
 
@@ -844,6 +863,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private readonly processConcurrencyLimit?: number;
 
+    private readonly queryTimeoutMs?: number;
+
     private readonly objectStorageOnly: boolean;
 
     private readonly localFiles?: readonly string[];
@@ -941,6 +962,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
         // Project DuckDB credentials map to MotherDuck only. The in-memory
         // internal credentials remain available for pre-aggregate helper flows.
+        // Internal means "built from our own credentials object", never the
+        // database name: a project connection can carry any name.
         if (this.embeddedConfig) {
             this.databasePath = resolveEmbeddedDatabasePath(
                 this.embeddedConfig.dataset,
@@ -948,10 +971,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             );
         } else if (
             this.ducklakeConfig ||
-            effectiveCredentials.database === ':memory:'
+            effectiveCredentials === DUCKDB_INTERNAL_CREDENTIALS
         ) {
-            this.databasePath = ':memory:';
+            this.databasePath = DUCKDB_IN_MEMORY_DATABASE;
         } else {
+            assertNoInMemoryDuckdbCredentials(effectiveCredentials);
             const token = effectiveCredentials.token.trim();
             if (!token) {
                 throw new ParameterError(
@@ -1001,6 +1025,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         this.organizationConcurrencyAcquireTimeoutMs =
             options?.organizationConcurrencyAcquireTimeoutMs ?? 0;
         this.processConcurrencyLimit = options?.processConcurrencyLimit;
+        this.queryTimeoutMs = options?.queryTimeoutMs;
         this.objectStorageOnly = options?.objectStorageOnly ?? false;
         this.localFiles = options?.localFiles;
     }
@@ -1026,9 +1051,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     /** An isolated client that can read these files and nothing else. */
     static createForLocalFiles(
         localFiles: readonly string[],
-        options: {
+        options: DuckdbWarehouseClientOptions & {
             resourceLimits: DuckdbResourceLimits;
-            logger?: DuckdbLogger;
         },
     ): DuckdbWarehouseClient {
         const client = new DuckdbWarehouseClient(undefined, {
@@ -2373,9 +2397,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         } catch (error) {
             // Keep DuckDB's reason, but never the token: a failed statement
             // can echo its parameters.
-            const reason = getErrorMessage(error)
-                .split(token)
-                .join('[redacted]');
+            const reason = sanitizeDuckdbError(
+                getErrorMessage(error).split(token).join('[redacted]'),
+            );
             throw new Error(
                 `Unable to configure GCP OAuth for DuckDB storage: ${reason}`,
             );
@@ -2569,12 +2593,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     instance: sharedInstanceAcquisition.instance,
                 };
             } catch (error) {
+                const errorMessage = sanitizeDuckdbError(error);
                 this.logger?.info(
-                    `DuckDB shared connection attempt failed: cacheKey=${instanceCacheKey} attempt=${attempt} error=${getErrorMessage(error)}`,
+                    `DuckDB shared connection attempt failed: cacheKey=${instanceCacheKey} attempt=${attempt} error=${errorMessage}`,
                     {
                         instanceCacheKey,
                         attempt,
-                        error: getErrorMessage(error),
+                        error: errorMessage,
                     },
                 );
             }
@@ -2682,6 +2707,88 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         );
     }
 
+    private getQueryTimeoutError(): WarehouseQueryError {
+        const timeoutMs =
+            this.queryTimeoutMs ?? DUCKDB_DEFAULT_QUERY_TIMEOUT_MS;
+        return new WarehouseQueryError(
+            `DuckDB query exceeded the ${timeoutMs / 1000} second execution limit and was stopped. Try a simpler query.`,
+            { timeoutMs },
+        );
+    }
+
+    private async withExecutionBounds<T>(
+        connection: DuckdbConnection,
+        callback: () => Promise<T>,
+        isQueuedQueryCancelled?: () => Promise<boolean>,
+    ): Promise<T> {
+        let cancelled = false;
+        let deadlineExceeded = false;
+        let cancellationCheckInFlight = false;
+        const checkForCancellation = async () => {
+            if (
+                !isQueuedQueryCancelled ||
+                cancelled ||
+                cancellationCheckInFlight
+            ) {
+                return;
+            }
+            cancellationCheckInFlight = true;
+            try {
+                if (await isQueuedQueryCancelled()) {
+                    cancelled = true;
+                    connection.interrupt();
+                }
+            } catch (error) {
+                this.logger?.warn?.('DuckDB cancellation check failed', {
+                    error: getErrorMessage(error),
+                });
+            } finally {
+                cancellationCheckInFlight = false;
+            }
+        };
+
+        await checkForCancellation();
+        if (cancelled) {
+            throw new AnalyticsQueryCancelledError();
+        }
+        const cancellationTimer = isQueuedQueryCancelled
+            ? setInterval(() => {
+                  void checkForCancellation();
+              }, DUCKDB_CANCELLATION_POLL_MS)
+            : undefined;
+        cancellationTimer?.unref();
+        const deadlineTimer =
+            this.queryTimeoutMs === undefined
+                ? undefined
+                : setTimeout(() => {
+                      deadlineExceeded = true;
+                      connection.interrupt();
+                  }, this.queryTimeoutMs);
+        deadlineTimer?.unref();
+
+        try {
+            const result = await callback();
+            if (cancelled) {
+                throw new AnalyticsQueryCancelledError();
+            }
+            if (deadlineExceeded) {
+                throw this.getQueryTimeoutError();
+            }
+            return result;
+        } catch (error) {
+            if (cancelled) {
+                throw new AnalyticsQueryCancelledError();
+            }
+            if (deadlineExceeded) {
+                throw this.getQueryTimeoutError();
+            }
+            throw error;
+        } finally {
+            if (cancellationTimer) clearInterval(cancellationTimer);
+            if (deadlineTimer) clearTimeout(deadlineTimer);
+        }
+    }
+
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
     private async withIsolatedSession<T>(
         callback: (db: DuckdbConnection, tempDir: string) => Promise<T>,
@@ -2689,6 +2796,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             phase: WarehouseQueryPhase,
             durationMs: number,
         ) => void,
+        isQueuedQueryCancelled?: () => Promise<boolean>,
     ): Promise<T> {
         const sessionStart = performance.now();
 
@@ -2715,7 +2823,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             onPhaseTiming?.('session', bootstrapMs);
 
             const queryStart = performance.now();
-            const result = await callback(connection, tempDir);
+            const result = await this.withExecutionBounds(
+                connection,
+                () => callback(connection, tempDir),
+                isQueuedQueryCancelled,
+            );
             const queryMs = performance.now() - queryStart;
 
             const totalMs = performance.now() - sessionStart;
@@ -2806,7 +2918,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 timeout = setTimeout(() => {
                     deadlineExceeded = true;
                     connection?.interrupt();
-                }, PARQUET_QUERY_TIMEOUT_MS);
+                }, DUCKDB_DEFAULT_QUERY_TIMEOUT_MS);
                 timeout.unref();
             }
 
@@ -2901,6 +3013,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private async withSharedSession<T>(
         callback: (db: DuckdbConnection) => Promise<T>,
+        isQueuedQueryCancelled?: () => Promise<boolean>,
     ): Promise<T> {
         const sessionStart = performance.now();
 
@@ -2921,7 +3034,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 ),
             );
             const queryStart = performance.now();
-            const result = await callback(sharedConnection.connection);
+            const result = await this.withExecutionBounds(
+                sharedConnection.connection,
+                () => callback(sharedConnection.connection),
+                isQueuedQueryCancelled,
+            );
             const queryMs = performance.now() - queryStart;
 
             const totalMs = performance.now() - sessionStart;
@@ -2971,6 +3088,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         querySql?: string,
         isQueuedQueryCancelled?: () => Promise<boolean>,
     ): Promise<T> {
+        if (isQueuedQueryCancelled && (await isQueuedQueryCancelled())) {
+            throw new AnalyticsQueryCancelledError();
+        }
         let releaseOrganizationConcurrency: (() => void) | undefined;
         if (
             !this.embeddedConfig &&
@@ -2998,7 +3118,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             }
             if (!releaseOrganizationConcurrency) {
                 throw new WarehouseQueryError(
-                    'External source query capacity is full. Try again shortly.',
+                    'DuckDB query capacity is full. Try again shortly.',
                 );
             }
         }
@@ -3047,14 +3167,25 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             }
 
             if (this.localFiles || this.hasResourceLimits()) {
-                return await this.withIsolatedSession(callback, onPhaseTiming);
+                return await this.withIsolatedSession(
+                    callback,
+                    onPhaseTiming,
+                    isQueuedQueryCancelled,
+                );
             }
 
             if (this.instanceCacheKey) {
-                return await this.withSharedSession(callback);
+                return await this.withSharedSession(
+                    callback,
+                    isQueuedQueryCancelled,
+                );
             }
 
-            return await this.withEphemeralQuerySession(callback);
+            return await this.withEphemeralQuerySession(
+                callback,
+                querySql,
+                isQueuedQueryCancelled,
+            );
         } finally {
             releaseOrganizationConcurrency?.();
         }
@@ -3502,7 +3633,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         return result;
     }
 
-    private static validateSqlFunctions(sql: string): void {
+    static validateSqlFunctions(sql: string): void {
         const stripped = DuckdbWarehouseClient.stripSqlComments(sql);
         const match = stripped.match(BLOCKED_FUNCTION_PATTERN);
         if (match) {
@@ -3512,32 +3643,64 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
-    // Public so callers that inject server-built file reads (e.g. query-result
-    // references) can pre-validate the raw user SQL before substitution.
-    static validateUserSqlFileAccess(sql: string): void {
-        const stripped = DuckdbWarehouseClient.stripSqlComments(sql);
-        const functionMatch = stripped.match(
-            BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN,
-        );
-        if (functionMatch) {
-            const functionName = functionMatch[1].replace(/\s+/g, '');
-            throw new Error(
-                `SQL validation error: function '${functionName}' is not allowed`,
-            );
-        }
+    private static userSqlParser: Promise<DuckdbInstance> | null = null;
 
-        if (BLOCKED_USER_SQL_FILE_TABLE_PATTERN.test(stripped)) {
-            throw new Error(
-                'SQL validation error: file table paths are not allowed',
+    private static getUserSqlParser(): Promise<DuckdbInstance> {
+        DuckdbWarehouseClient.userSqlParser ??= DuckDBInstance.create(
+            ':memory:',
+            {
+                ...INSTANCE_OPTIONS,
+                enable_external_access: 'false',
+                autoload_known_extensions: 'false',
+                autoinstall_known_extensions: 'false',
+                allow_community_extensions: 'false',
+                lock_configuration: 'true',
+                threads: '1',
+                memory_limit: '32MB',
+            },
+        ).catch((error) => {
+            DuckdbWarehouseClient.userSqlParser = null;
+            throw error;
+        });
+        return DuckdbWarehouseClient.userSqlParser;
+    }
+
+    // Public so callers can validate raw user SQL before injecting trusted reads.
+    static async validateUserSqlFileAccess(sql: string): Promise<void> {
+        const parser = await DuckdbWarehouseClient.getUserSqlParser();
+        const db = await parser.connect();
+        // Execution substitutes values and identifiers; use an inert token to parse both.
+        const sqlForValidation = sql
+            .replace(getUserAttributeRegex(), 'lightdash_value')
+            .replace(getIntrinsicUserAttributeRegex(), 'lightdash_value')
+            .replace(parameterRegex, 'lightdash_value')
+            .replace(lightdashVariablePattern, 'lightdash_value');
+        try {
+            // Referenced tables do not exist until trusted CTEs are injected.
+            await DuckdbWarehouseClient.validateSelectSql(
+                db,
+                sqlForValidation,
+                null,
+                [
+                    BLOCKED_FUNCTION_PATTERN,
+                    BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN,
+                ],
+                USER_TABLE_FUNCTION_PATTERN,
+                null,
             );
+        } finally {
+            db.closeSync?.();
         }
     }
 
-    private async validateSelectSql(
+    private static async validateSelectSql(
         db: DuckdbConnection,
         sql: string,
+        ducklake: CreateDuckdbDucklakeCredentials | null,
         blockedFunctions: RegExp[],
         allowedTableFunctions: RegExp,
+        boundPlanTableFunctions: RegExp | null = allowedTableFunctions,
+        baseTablePlanScans: ReadonlySet<string> = BASE_TABLE_PLAN_SCANS,
     ): Promise<void> {
         const extracted = await db.extractStatements(sql);
 
@@ -3555,16 +3718,40 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await DuckdbWarehouseClient.validateParsedSql(
             db,
             sql,
-            this.ducklakeConfig ?? null,
+            ducklake,
             blockedFunctions,
             allowedTableFunctions,
         );
+
+        if (!boundPlanTableFunctions) {
+            return;
+        }
+
+        const isPlanChecked =
+            (await DuckdbWarehouseClient.validateSerializedPlan(
+                db,
+                sql,
+                blockedFunctions,
+                boundPlanTableFunctions,
+                baseTablePlanScans,
+            )) ||
+            (await DuckdbWarehouseClient.validateExplainedPlan(
+                db,
+                sql,
+                boundPlanTableFunctions,
+                baseTablePlanScans,
+            ));
 
         const stmt = await extracted.prepare(0);
         try {
             if (!ALLOWED_STATEMENT_TYPES_USER_SQL.has(stmt.statementType)) {
                 throw new Error(
                     `SQL validation error: only SELECT statements are allowed (got statement type ${stmt.statementType})`,
+                );
+            }
+            if (!isPlanChecked) {
+                throw new Error(
+                    'SQL validation error: the query cannot be checked',
                 );
             }
         } finally {
@@ -3602,15 +3789,21 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'Internal analytics catalog access is not allowed',
             );
         }
-        DuckdbWarehouseClient.validateSqlFunctions(sql);
-        DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
-        await this.validateSelectSql(
+        const allowedTableFunctions = this.ducklakeConfig
+            ? DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN
+            : USER_TABLE_FUNCTION_PATTERN;
+        await DuckdbWarehouseClient.validateSelectSql(
             db,
             sql,
+            this.ducklakeConfig ?? null,
             [BLOCKED_FUNCTION_PATTERN, BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN],
-            this.ducklakeConfig
-                ? DUCKLAKE_SESSION_TABLE_FUNCTION_PATTERN
-                : USER_TABLE_FUNCTION_PATTERN,
+            allowedTableFunctions,
+            this.parquetConfig
+                ? STORAGE_SESSION_TABLE_FUNCTION_PATTERN
+                : allowedTableFunctions,
+            this.isMotherduck()
+                ? MOTHERDUCK_BASE_TABLE_PLAN_SCANS
+                : BASE_TABLE_PLAN_SCANS,
         );
     }
 
@@ -3636,7 +3829,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const isInLake = (name: string[]) =>
             ducklake !== null && name.find(Boolean)?.toLowerCase() === lake;
         const isFile = (name: string[]) =>
-            !isInLake(name) && FILE_TABLE_NAME_PATTERN.test(name.join('.'));
+            !isInLake(name) &&
+            // A name with a path separator is a path, whatever its extension
+            (name.some((part) => part.includes('/')) ||
+                FILE_TABLE_NAME_PATTERN.test(name.join('.')));
         const isSettingsView = (name: string[]) =>
             !isInLake(name) && /^pg_settings$/i.test(name.at(-1) ?? '');
         const isAllowedTableFunction = (call: AnyType) => {
@@ -3716,14 +3912,94 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    /** Checks the bound plan too: its table and scalar calls include expanded views and macros. */
+    private static async validateSerializedPlan(
+        db: DuckdbConnection,
+        sql: string,
+        blockedFunctions: RegExp[],
+        allowedTableFunctions: RegExp,
+        baseTablePlanScans: ReadonlySet<string>,
+    ): Promise<boolean> {
+        let nodes: AnyType[];
+        try {
+            const result = await db.run(
+                'SELECT json_serialize_plan($1::VARCHAR)::VARCHAR AS plan',
+                [sql],
+            );
+            const [row] = await result.getRowObjects();
+            if (typeof row?.plan !== 'string') return false;
+            const plan = JSON.parse(
+                row.plan.replace(/("value":)-?Infinity/g, '$1null'),
+            );
+            if (plan.error !== false || !Array.isArray(plan.plans)) {
+                return false;
+            }
+            nodes = [plan];
+        } catch {
+            return false;
+        }
+        const isBlockedFunction = (name: unknown) =>
+            typeof name === 'string' &&
+            (DENIED_FUNCTION_NAMES.has(name.toLowerCase()) ||
+                blockedFunctions.some((pattern) => pattern.test(`${name}(`)));
+        // eslint-disable-next-line no-restricted-syntax
+        for (const node of nodes) {
+            const { name } = node;
+            if (
+                (node.type === 'BOUND_FUNCTION' && isBlockedFunction(name)) ||
+                (node.type === 'LOGICAL_GET' &&
+                    typeof name === 'string' &&
+                    !baseTablePlanScans.has(name.toLowerCase()) &&
+                    !allowedTableFunctions.test(name))
+            ) {
+                throw new Error(
+                    `SQL validation error: function '${name}' is not allowed`,
+                );
+            }
+            Object.values(node).forEach((child) => {
+                if (child && typeof child === 'object') nodes.push(child);
+            });
+        }
+        return true;
+    }
+
+    /** Explains JSON scans that json_serialize_plan cannot represent, without running them. */
+    private static async validateExplainedPlan(
+        db: DuckdbConnection,
+        sql: string,
+        allowedTableFunctions: RegExp,
+        baseTablePlanScans: ReadonlySet<string>,
+    ): Promise<boolean> {
+        const result = await db.run(`EXPLAIN ${sql}`);
+        const rows = await result.getRowObjects();
+        const plan = rows
+            .map((row) => String(row.explain_value ?? ''))
+            .join('\n');
+        if (!plan) return false;
+        DuckdbWarehouseClient.validateSqlFunctions(plan);
+        for (const match of plan.matchAll(/\bFunction:\s*([A-Za-z0-9_]+)/g)) {
+            const name = match[1];
+            if (
+                !baseTablePlanScans.has(name.toLowerCase()) &&
+                !allowedTableFunctions.test(name)
+            ) {
+                throw new Error(
+                    `SQL validation error: function '${name.toLowerCase()}' is not allowed`,
+                );
+            }
+        }
+        return true;
+    }
+
     private async validatePreAggregateSql(
         db: DuckdbConnection,
         sql: string,
     ): Promise<void> {
         DuckdbWarehouseClient.validateSqlFunctions(sql);
-        await this.validateSelectSql(
+        await DuckdbWarehouseClient.validateSelectSql(
             db,
             sql,
+            this.ducklakeConfig ?? null,
             [BLOCKED_FUNCTION_PATTERN],
             STORAGE_SESSION_TABLE_FUNCTION_PATTERN,
         );
@@ -3942,7 +4218,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         config: { database: string; schema: string; table: string }[],
     ): Promise<WarehouseCatalog> {
         return this.withSession(async (db) => {
-            const catalog: WarehouseCatalog = {};
+            const catalog: WarehouseCatalog = createNullPrototypeRecord();
 
             /* eslint-disable no-await-in-loop */
             // eslint-disable-next-line no-restricted-syntax
@@ -3957,18 +4233,16 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 const rows = await result.getRowObjects();
 
                 if (rows.length > 0) {
-                    if (!catalog[ref.database]) {
-                        catalog[ref.database] = {};
-                    }
-                    if (!catalog[ref.database][ref.schema]) {
-                        catalog[ref.database][ref.schema] = {};
-                    }
-                    catalog[ref.database][ref.schema][ref.table] = {};
+                    const tableSchema = replaceCatalogTable(
+                        catalog,
+                        ref.database,
+                        ref.schema,
+                        ref.table,
+                    );
                     rows.forEach((row) => {
                         const colName = row.column_name as string;
                         const colType = row.data_type as string;
-                        catalog[ref.database][ref.schema][ref.table][colName] =
-                            mapFieldTypeFromString(colType);
+                        tableSchema[colName] = mapFieldTypeFromString(colType);
                         setCatalogTimestampDomain(
                             catalog,
                             ref.database,

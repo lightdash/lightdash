@@ -60,6 +60,17 @@ describe('FileController', () => {
             expect(headers['Content-Type']).toBe('text/csv; charset=utf-8');
         });
 
+        it('keeps the file out of every cache', async () => {
+            const { controller, req, headers } = setup({
+                s3Key: 'csv-my-chart-1755512345678.csv',
+                contentDisposition: null,
+            });
+
+            await controller.getFile(FILE_ID, req);
+
+            expect(headers['Cache-Control']).toBe('private, no-store');
+        });
+
         it('falls back to the storage key when the object has no content disposition', async () => {
             const { controller, req, headers } = setup({
                 s3Key: 'csv-my-chart-1755512345678.csv',

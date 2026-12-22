@@ -3,6 +3,7 @@ import { SSOOIDCClient } from '@aws-sdk/client-sso-oidc';
 import { Ability } from '@casl/ability';
 import {
     AgentCapability,
+    AlreadyExistsError,
     AnyType,
     AuthorizationError,
     CommercialFeatureFlags,
@@ -18,6 +19,7 @@ import {
     LightdashMode,
     LightdashUser,
     LocalIssuerTypes,
+    ManagedSignInError,
     NotFoundError,
     OpenIdIdentityIssuerType,
     OpenIdUser,
@@ -26,18 +28,23 @@ import {
     OrganizationSettings,
     OrganizationSsoProvider,
     ParameterError,
+    PasswordLoginBlockedError,
     PasswordResetLink,
     PossibleAbilities,
     ProjectMemberRole,
     SessionUser,
+    SignupMode,
     SnowflakeAuthenticationType,
+    TooManyRequestsError,
     UserWarehouseCredentialPurpose,
     WarehouseTypes,
     type LearnProgress,
     type RegisteredAccount,
 } from '@lightdash/common';
+import { GoogleAuth } from 'google-auth-library';
 import { type Knex } from 'knex';
 import { analyticsMock } from '../analytics/LightdashAnalytics.mock';
+import { getObservedSessionVersion } from '../auth/observedSessionVersion';
 import { limitAbility } from '../auth/operationAccess/accessLimit';
 import EmailClient from '../clients/EmailClient/EmailClient';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
@@ -45,11 +52,13 @@ import { LightdashConfig } from '../config/parseConfig';
 import { FeatureFlagsTableName } from '../database/entities/featureFlags';
 import * as winston from '../logging/winston';
 import { AgentCapabilityPolicyModel } from '../models/AgentCapabilityPolicyModel';
+import { AuthRateLimitModel } from '../models/AuthRateLimitModel';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
 import { EmailModel } from '../models/EmailModel';
 import { FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from '../models/GroupsModel';
 import { InviteLinkModel } from '../models/InviteLinkModel';
+import { ManagedSignInModel } from '../models/ManagedSignInModel';
 import { OpenIdIdentityModel } from '../models/OpenIdIdentitiesModel';
 import { OrganizationAllowedEmailDomainsModel } from '../models/OrganizationAllowedEmailDomainsModel';
 import { OrganizationMemberProfileModel } from '../models/OrganizationMemberProfileModel';
@@ -57,12 +66,13 @@ import { OrganizationModel } from '../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../models/OrganizationSettingsModel';
 import { OrganizationSsoModel } from '../models/OrganizationSsoModel';
 import { PasswordResetLinkModel } from '../models/PasswordResetLinkModel';
+import { PendingSignupModel } from '../models/PendingSignupModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../models/RolesModel';
 import { SessionModel } from '../models/SessionModel';
 import { UserAvatarModel } from '../models/UserAvatarModel';
 import { UserLearnProgressModel } from '../models/UserLearnProgressModel';
-import { UserModel } from '../models/UserModel';
+import { PasswordLoginLockStartedError, UserModel } from '../models/UserModel';
 import { UserOAuthGrantsModel } from '../models/UserOAuthGrantsModel';
 import { UserOnboardingModel } from '../models/UserOnboardingModel';
 import { UserWarehouseCredentialsModel } from '../models/UserWarehouseCredentials/UserWarehouseCredentialsModel';
@@ -70,7 +80,10 @@ import { WarehouseAvailableTablesModel } from '../models/WarehouseAvailableTable
 import { getOrganizationSystemRoleScopes } from '../utils/organizationRolePermissions';
 import { type SnowflakeAgentClientResolver } from './AiAccessService/SnowflakeAgentClientResolver';
 import { snowflakeAgentClientMock } from './AiAccessService/SnowflakeAgentClientResolver.mock';
+import { ManagedSignInService } from './OAuthService/managedSignIn/ManagedSignInService';
+import { type MicrosoftTokenVerifier } from './OAuthService/managedSignIn/microsoftTokenVerifier';
 import { invalidateSessionMaxLifetimeCache } from './OrganizationSettingsService/SessionLifetimePolicy';
+import { SIGNUP_CLOSED_USER_MESSAGE } from './signupBasis';
 import { UserService } from './UserService';
 import {
     authenticatedUser,
@@ -106,6 +119,7 @@ const userModel = {
         cacheHit: false,
     })),
     invalidateSessionUserCache: vi.fn(),
+    getSessionVersion: vi.fn<UserModel['getSessionVersion']>(async () => 0),
     createUser: vi.fn<UserModel['createUser']>(async () => sessionUser),
     activateUser: vi.fn(async () => sessionUser),
     activateUserWithoutPassword: vi.fn(async () => sessionUser),
@@ -115,7 +129,7 @@ const userModel = {
     ),
     getUserByPrimaryEmailAndPassword: vi.fn<
         UserModel['getUserByPrimaryEmailAndPassword']
-    >(async () => userWithoutOrg),
+    >(async () => ({ ...userWithoutOrg, sessionVersion: 7 })),
     findUserByEmail: vi.fn<UserModel['findUserByEmail']>(async () => undefined),
     createPendingUser: vi.fn<UserModel['createPendingUser']>(
         async () => newUser,
@@ -128,9 +142,22 @@ const userModel = {
     >(async () => undefined),
     findServiceAccountByUserUuid: vi.fn(async () => undefined),
     joinOrg: vi.fn(async () => sessionUser),
+    deleteUnclaimedUser: vi.fn<UserModel['deleteUnclaimedUser']>(
+        async () => false,
+    ),
     hasUsers: vi.fn<UserModel['hasUsers']>(async () => false),
     updateUser: vi.fn(async () => sessionUser),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
+    endSessions: vi.fn<UserModel['endSessions']>(async () => undefined),
+    endSessionsOfOrganization: vi.fn<UserModel['endSessionsOfOrganization']>(
+        async () => 3,
+    ),
+    setPasswordAndEndSessions: vi.fn<UserModel['setPasswordAndEndSessions']>(
+        async () => ({
+            hadPassword: true,
+            primaryEmail: 'current@example.com',
+        }),
+    ),
     getUserDetailsByUuid: vi.fn<UserModel['getUserDetailsByUuid']>(
         async () => userWithoutOrg,
     ),
@@ -149,6 +176,7 @@ const openIdIdentityModel = {
     findIdentitiesByEmail: vi.fn(async () => [openIdIdentity]),
     createIdentity: vi.fn(async () => {}),
     updateIdentityByOpenId: vi.fn(async () => {}),
+    getIdentity: vi.fn(async () => openIdIdentity),
 };
 
 const emailModel = {
@@ -176,9 +204,44 @@ const emailModel = {
     incrementPrimaryEmailOtpAttempts: vi.fn<
         EmailModel['incrementPrimaryEmailOtpAttempts']
     >(async () => undefined),
+    reservePrimaryEmailOtpAttempt: vi.fn<
+        EmailModel['reservePrimaryEmailOtpAttempt']
+    >(async () => true),
+    releasePrimaryEmailOtpAttempt: vi.fn<
+        EmailModel['releasePrimaryEmailOtpAttempt']
+    >(async () => undefined),
     deleteEmailOtp: vi.fn<EmailModel['deleteEmailOtp']>(async () => undefined),
     verifyUserEmailIfExists: vi.fn<EmailModel['verifyUserEmailIfExists']>(
         async () => [],
+    ),
+};
+
+const authRateLimitModel = {
+    recordWithinLimits: vi.fn<AuthRateLimitModel['recordWithinLimits']>(
+        async () => 'rate-limit-event-uuid',
+    ),
+    release: vi.fn<AuthRateLimitModel['release']>(async () => undefined),
+};
+
+const pendingSignupRecord = {
+    pendingSignupUuid: '5c9ad3f5-4b2f-4f0a-9d0e-0a8a7f6d2c11',
+    email: 'new@example.com',
+    numberOfAttempts: 0,
+    createdAt: new Date(),
+};
+
+const pendingSignupModel = {
+    createWithinLimit: vi.fn<PendingSignupModel['createWithinLimit']>(
+        async () => pendingSignupRecord,
+    ),
+    find: vi.fn<PendingSignupModel['find']>(async () => pendingSignupRecord),
+    attemptPasscode: vi.fn<PendingSignupModel['attemptPasscode']>(async () => ({
+        pendingSignup: { ...pendingSignupRecord, numberOfAttempts: 1 },
+        isPasscodeValid: true,
+    })),
+    delete: vi.fn<PendingSignupModel['delete']>(async () => undefined),
+    deleteAllByEmail: vi.fn<PendingSignupModel['deleteAllByEmail']>(
+        async () => undefined,
     ),
 };
 
@@ -192,6 +255,8 @@ const inviteLinkModel = {
 };
 
 const emailClient = {
+    canSendEmail: vi.fn(() => true),
+    sendAccountSecurityEmail: vi.fn(async () => undefined),
     sendInviteEmail: vi.fn(),
     sendOneTimePasscodeEmail: vi.fn(),
     sendPasswordRecoveryEmail: vi.fn(),
@@ -233,6 +298,9 @@ const organizationAllowedEmailDomainsModel = {
     findAllowedEmailDomains: vi.fn(async () => undefined),
     getAllowedEmailDomains:
         vi.fn<OrganizationAllowedEmailDomainsModel['getAllowedEmailDomains']>(),
+    isEmailDomainAllowedByAnyOrganization: vi.fn<
+        OrganizationAllowedEmailDomainsModel['isEmailDomainAllowedByAnyOrganization']
+    >(async () => false),
 };
 
 const sessionModel = {
@@ -281,6 +349,9 @@ type UserServiceTestOverrides = {
             'getRoleWithScopesByUuid' | 'getOrganizationUserRoleSet'
         >
     >;
+    groupsModel?: Partial<
+        Pick<GroupsModel, 'addUserToGroupsIfExist' | 'getGroupWithMembers'>
+    >;
 };
 
 // Delegation checks read the caller's extra custom roles; default to none.
@@ -319,7 +390,8 @@ const createUserService = (
         userModel: userModel as unknown as UserModel,
         userOAuthGrantsModel:
             userOAuthGrantsModel as unknown as UserOAuthGrantsModel,
-        groupsModel: {} as GroupsModel,
+        groupsModel:
+            (overrides.groupsModel as GroupsModel) ?? ({} as GroupsModel),
         sessionModel: sessionModel as unknown as SessionModel,
         emailModel: emailModel as unknown as EmailModel,
         openIdIdentityModel:
@@ -327,6 +399,8 @@ const createUserService = (
         passwordResetLinkModel:
             (overrides.passwordResetLinkModel as PasswordResetLinkModel) ??
             ({} as PasswordResetLinkModel),
+        pendingSignupModel: pendingSignupModel as unknown as PendingSignupModel,
+        authRateLimitModel: authRateLimitModel as unknown as AuthRateLimitModel,
         emailClient: emailClient as unknown as EmailClient,
         organizationMemberProfileModel:
             organizationMemberProfileModel as unknown as OrganizationMemberProfileModel,
@@ -377,6 +451,27 @@ vi.spyOn(analyticsMock, 'group');
 const auditLogSpy = vi
     .spyOn(winston, 'logAuditEvent')
     .mockImplementation(() => {});
+
+const configWithEmailServer: LightdashConfig = {
+    ...lightdashConfigMock,
+    smtp: {
+        host: 'localhost',
+        port: 587,
+        secure: false,
+        allowInvalidCertificate: false,
+        useAuth: false,
+        auth: {
+            user: '',
+            pass: undefined,
+            accessToken: undefined,
+        },
+        sender: {
+            name: 'Lightdash',
+            email: 'lightdash@example.com',
+        },
+        inlineImageCid: false,
+    },
+};
 
 describe('UserService', () => {
     const userService = createUserService(lightdashConfigMock);
@@ -720,6 +815,516 @@ describe('UserService', () => {
         });
     });
 
+    describe('closed signup mode', () => {
+        const closedConfig: LightdashConfig = {
+            ...lightdashConfigMock,
+            signupMode: SignupMode.CLOSED,
+            allowMultiOrgs: true,
+        };
+        const closedWithEmail: LightdashConfig = {
+            ...closedConfig,
+            smtp: configWithEmailServer.smtp,
+        };
+        const closedWithoutEmail: LightdashConfig = {
+            ...closedConfig,
+            smtp: undefined,
+        };
+        const createClosedService = (
+            config: LightdashConfig = closedConfig,
+        ) => {
+            const service = createUserService(config);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            return service;
+        };
+        const allowDomain = () =>
+            organizationAllowedEmailDomainsModel.isEmailDomainAllowedByAnyOrganization.mockResolvedValueOnce(
+                true,
+            );
+        const passwordSignup = {
+            firstName: 'Full',
+            lastName: 'User',
+            email: 'full@example.com',
+            password: 'password1!',
+        };
+
+        beforeEach(() => {
+            organizationModel.hasOrgs.mockResolvedValue(true);
+            userModel.hasUsers.mockResolvedValue(true);
+        });
+
+        afterEach(() => {
+            vi.clearAllMocks();
+            organizationModel.hasOrgs.mockResolvedValue(false);
+            userModel.hasUsers.mockResolvedValue(false);
+        });
+
+        test('closed: refusal uses the agreed wording', async () => {
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toThrow(
+                "New accounts can't be created on this instance. Ask an existing admin for an invite link.",
+            );
+        });
+
+        test('closed: refuses an email on no allowed domain, even when multiple orgs are allowed', async () => {
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+        });
+
+        test('closed: allows an email on an allowed domain', async () => {
+            allowDomain();
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@acme.com',
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('closed: allows a mixed-case email on an allowed domain', async () => {
+            allowDomain();
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'Ana@Acme.COM',
+                ),
+            ).resolves.toBeUndefined();
+            expect(
+                organizationAllowedEmailDomainsModel.isEmailDomainAllowedByAnyOrganization,
+            ).toHaveBeenCalledWith('acme.com');
+        });
+
+        test('closed: the first admin can still register on an instance with no org', async () => {
+            organizationModel.hasOrgs.mockResolvedValue(false);
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('closed: createPendingSignup refuses before looking the email up', async () => {
+            const service = createClosedService(closedWithEmail);
+            const isEmailClaimed = vi.spyOn(
+                service as unknown as {
+                    isEmailClaimed: () => Promise<boolean>;
+                },
+                'isEmailClaimed',
+            );
+            await expect(
+                service.createPendingSignup('new@example.com'),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            expect(isEmailClaimed).not.toHaveBeenCalled();
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+        });
+
+        test('closed: createPendingSignup checks reCAPTCHA before the allowed-domain lookup', async () => {
+            const service = createClosedService({
+                ...closedWithEmail,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    recaptcha: {
+                        siteKey: 'test-key',
+                        projectId: 'test-project',
+                        enabled: true,
+                    },
+                },
+            });
+            await expect(
+                service.createPendingSignup('new@example.com'),
+            ).rejects.toThrow('Verification failed. Please try again.');
+            expect(
+                organizationAllowedEmailDomainsModel.isEmailDomainAllowedByAnyOrganization,
+            ).not.toHaveBeenCalled();
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+        });
+
+        test('closed: verifyPendingSignup creates no user and deletes none', async () => {
+            userModel.findUserByEmail.mockResolvedValue(userWithoutOrg);
+            try {
+                await expect(
+                    createClosedService(closedWithEmail).verifyPendingSignup(
+                        pendingSignupRecord.pendingSignupUuid,
+                        '123456',
+                    ),
+                ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            } finally {
+                userModel.findUserByEmail.mockResolvedValue(undefined);
+            }
+            expect(userModel.deleteUnclaimedUser).not.toHaveBeenCalled();
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('closed: registerOrActivateUser without an invite creates no user', async () => {
+            await expect(
+                createClosedService(closedWithoutEmail).registerOrActivateUser(
+                    passwordSignup,
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('closed: registerOrActivateUser with a live invite still activates', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: {
+                    ...inviteLink,
+                    expiresAt: new Date('2099-01-01'),
+                },
+                invitedByUserUuid: null,
+            });
+            const service = createClosedService(closedWithoutEmail);
+            vi.spyOn(
+                service,
+                'sendOneTimePasscodeToPrimaryEmail',
+            ).mockResolvedValue({ email: inviteLink.email, isVerified: false });
+
+            await service.registerOrActivateUser({
+                inviteCode: inviteLink.inviteCode,
+                firstName: 'Invited',
+                lastName: 'User',
+                password: 'password1!',
+            });
+
+            expect(userModel.activateUser).toHaveBeenCalledTimes(1);
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('closed: first SSO sign-in by an unknown email is refused and an unclaimed user with that email is kept', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(undefined);
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce({
+                ...sessionUser,
+                // The database returns null for an org-less user here.
+                organizationUuid: null as unknown as undefined,
+            });
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: openIdUser.openId.email,
+                isVerified: false,
+            });
+
+            await expect(
+                createClosedService().loginWithOpenId(
+                    openIdUser,
+                    undefined,
+                    undefined,
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            expect(userModel.deleteUnclaimedUser).not.toHaveBeenCalled();
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        describe.each([
+            ['closed mode', closedConfig],
+            [
+                'open mode with a single organization',
+                { ...lightdashConfigMock, allowMultiOrgs: false },
+            ],
+        ])('SSO sign-in by a claimed user, %s', (_name, config) => {
+            test('keeps the collision message and deletes nothing', async () => {
+                userModel.findSessionUserByOpenId.mockResolvedValueOnce(
+                    undefined,
+                );
+                userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                    sessionUser,
+                );
+                emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                    email: openIdUser.openId.email,
+                    isVerified: false,
+                });
+
+                const error = await createClosedService(config)
+                    .loginWithOpenId(openIdUser, undefined, undefined)
+                    .catch((e: unknown) => e);
+
+                expect(error).toBeInstanceOf(ForbiddenError);
+                expect((error as Error).message).toContain(
+                    'An account for test@test.com',
+                );
+                expect((error as Error).message).not.toBe(
+                    SIGNUP_CLOSED_USER_MESSAGE,
+                );
+                expect(userModel.deleteUnclaimedUser).not.toHaveBeenCalled();
+                expect(userModel.createUser).not.toHaveBeenCalled();
+            });
+        });
+
+        test('closed: SSO sign-in replaces an unclaimed user whose organization is null on an allowed domain', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(undefined);
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce({
+                ...sessionUser,
+                // The database returns null for an org-less user here.
+                organizationUuid: null as unknown as undefined,
+            });
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: openIdUser.openId.email,
+                isVerified: false,
+            });
+            // Pre-delete check, registration check, registerUser check.
+            allowDomain();
+            allowDomain();
+            allowDomain();
+            userModel.deleteUnclaimedUser.mockResolvedValueOnce(true);
+
+            await createClosedService().loginWithOpenId(
+                openIdUser,
+                undefined,
+                undefined,
+            );
+
+            expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+            );
+        });
+
+        test('closed: SSO sign-in with a live invite for an email on no allowed domain still activates', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: {
+                    ...inviteLink,
+                    email: openIdUser.openId.email,
+                    expiresAt: new Date('2099-01-01'),
+                },
+                invitedByUserUuid: null,
+            });
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await createClosedService().loginWithOpenId(
+                openIdUser,
+                undefined,
+                inviteLink.inviteCode,
+            );
+
+            expect(userModel.activateUser).toHaveBeenCalledTimes(1);
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('closed: SSO sign-in by an existing user is unchanged', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(
+                sessionUser,
+            );
+
+            await expect(
+                createClosedService().loginWithOpenId(
+                    openIdUser,
+                    undefined,
+                    undefined,
+                ),
+            ).resolves.toEqual(sessionUser);
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        const auditEvents = () =>
+            auditLogSpy.mock.calls.map(([event]) => event);
+
+        test('closed: a refusal records signup_denied with the mode and the context', async () => {
+            await expect(
+                createClosedService().checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                    { ip: '203.0.113.7', userAgent: 'agent' },
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+
+            expect(auditLogSpy).toHaveBeenCalledTimes(1);
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'signup_denied',
+                    status: 'denied',
+                    resource: expect.objectContaining({
+                        type: 'User',
+                        metadata: {
+                            email: 'someone@example.com',
+                            signupMode: SignupMode.CLOSED,
+                        },
+                    }),
+                }),
+            );
+            expect(JSON.stringify(auditEvents())).toContain('203.0.113.7');
+        });
+
+        test('closed, email server on: a direct account request records signup_denied and keeps its message', async () => {
+            const service = createUserService({
+                ...configWithEmailServer,
+                signupMode: SignupMode.CLOSED,
+            });
+
+            await expect(
+                service.registerOrActivateUser(
+                    {
+                        firstName: 'Full',
+                        lastName: 'User',
+                        email: 'someone@example.com',
+                        password: 'password1!',
+                    },
+                    { ip: '203.0.113.7', userAgent: 'agent' },
+                ),
+            ).rejects.toThrow(
+                'Signing up requires email verification. Reload the page and try again.',
+            );
+
+            expect(auditLogSpy).toHaveBeenCalledTimes(1);
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'signup_denied',
+                    status: 'denied',
+                    resource: expect.objectContaining({
+                        type: 'User',
+                        metadata: {
+                            email: 'someone@example.com',
+                            signupMode: SignupMode.CLOSED,
+                        },
+                    }),
+                }),
+            );
+            const serialized = JSON.stringify(auditEvents());
+            expect(serialized).toContain('203.0.113.7');
+            expect(serialized).not.toContain('password1!');
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('open, email server on: a direct account request records nothing', async () => {
+            const service = createUserService({
+                ...configWithEmailServer,
+                signupMode: SignupMode.OPEN,
+            });
+
+            await expect(
+                service.registerOrActivateUser({
+                    firstName: 'Full',
+                    lastName: 'User',
+                    email: 'someone@example.com',
+                    password: 'password1!',
+                }),
+            ).rejects.toThrow(
+                'Signing up requires email verification. Reload the page and try again.',
+            );
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
+        });
+
+        test('a refusal for the single-organization rule is not a signup_denied record', async () => {
+            organizationModel.getAllowedOrgsForDomain.mockResolvedValueOnce([]);
+            await expect(
+                createUserService({
+                    ...lightdashConfigMock,
+                    signupMode: SignupMode.OPEN,
+                    allowMultiOrgs: false,
+                }).checkNewUserRegistrationAllowed(
+                    undefined,
+                    'someone@example.com',
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(auditLogSpy).not.toHaveBeenCalledWith(
+                expect.objectContaining({ action: 'signup_denied' }),
+            );
+        });
+
+        test('closed: a refusal logs neither a password nor a passcode', async () => {
+            await expect(
+                createClosedService(closedWithoutEmail).registerOrActivateUser(
+                    passwordSignup,
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            await expect(
+                createClosedService(closedWithEmail).verifyPendingSignup(
+                    pendingSignupRecord.pendingSignupUuid,
+                    '123456',
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+
+            const serialized = JSON.stringify(auditEvents());
+            expect(serialized).toContain('signup_denied');
+            expect(serialized).not.toContain(passwordSignup.password);
+            expect(serialized).not.toContain('123456');
+        });
+
+        test('closed: a created user records user_created once with the basis', async () => {
+            // Registration check, then registerUser.
+            allowDomain();
+            allowDomain();
+
+            await createClosedService(
+                closedWithoutEmail,
+            ).registerOrActivateUser(passwordSignup, { ip: '203.0.113.7' });
+
+            const created = auditEvents().filter(
+                (event) => event.action === 'user_created',
+            );
+            expect(created).toHaveLength(1);
+            expect(created[0]).toEqual(
+                expect.objectContaining({
+                    status: 'allowed',
+                    resource: expect.objectContaining({
+                        type: 'User',
+                        metadata: {
+                            email: passwordSignup.email,
+                            basis: 'allowed_domain',
+                            signupMode: SignupMode.CLOSED,
+                            userUuid: sessionUser.userUuid,
+                        },
+                    }),
+                }),
+            );
+            expect(JSON.stringify(auditEvents())).not.toContain(
+                passwordSignup.password,
+            );
+        });
+
+        test('open: a created user records user_created with the open mode and the user id', async () => {
+            await createClosedService({
+                ...closedWithoutEmail,
+                signupMode: SignupMode.OPEN,
+            }).registerOrActivateUser(passwordSignup);
+
+            expect(
+                auditEvents().filter(
+                    (event) => event.action === 'user_created',
+                ),
+            ).toEqual([
+                expect.objectContaining({
+                    resource: expect.objectContaining({
+                        type: 'User',
+                        metadata: {
+                            email: passwordSignup.email,
+                            basis: 'open',
+                            signupMode: SignupMode.OPEN,
+                            userUuid: sessionUser.userUuid,
+                        },
+                    }),
+                }),
+            ]);
+        });
+
+        test('registerUser refuses on its own when a caller skipped the check', async () => {
+            const service = createClosedService(closedWithEmail);
+            vi.spyOn(
+                service,
+                'checkNewUserRegistrationAllowed',
+            ).mockResolvedValue(undefined);
+
+            await expect(
+                service.verifyPendingSignup(
+                    pendingSignupRecord.pendingSignupUuid,
+                    '123456',
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_USER_MESSAGE);
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+    });
+
     describe('joinOrg by allowed email domain', () => {
         const userWithoutOrganization: SessionUser = { ...sessionUser };
         delete userWithoutOrganization.organizationUuid;
@@ -884,6 +1489,67 @@ describe('UserService', () => {
         });
     });
 
+    describe('OpenID login through an organization SSO method', () => {
+        const victimOrganization = {
+            organizationUuid: 'victim-organization-uuid',
+            organizationName: 'Victim organization',
+            organizationCreatedAt: new Date('2025-01-01T00:00:00.000Z'),
+        };
+        const loginThroughOrgSso = (ssoOrganizationUuid: string) =>
+            userService.loginWithOpenId(
+                openIdUser,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                { ssoOrganizationUuid },
+            );
+
+        test.each([
+            ['a member', OrganizationMemberRole.MEMBER, [victimOrganization]],
+            ['an admin', OrganizationMemberRole.ADMIN, [victimOrganization]],
+            ['a user without an organization', undefined, []],
+        ])(
+            'refuses an identity of %s outside the SSO organization',
+            async (_label, role, organizations) => {
+                userModel.findSessionUserByOpenId.mockResolvedValueOnce({
+                    ...sessionUser,
+                    role,
+                });
+                userModel.getOrganizationsForUser.mockResolvedValueOnce(
+                    organizations,
+                );
+                openIdIdentityModel.updateIdentityByOpenId.mockClear();
+
+                await expect(
+                    loginThroughOrgSso('attacker-organization-uuid'),
+                ).rejects.toThrow(
+                    new ForbiddenError('Unable to sign in with this method.'),
+                );
+                expect(
+                    openIdIdentityModel.updateIdentityByOpenId,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        test('logs in an identity that belongs to the same organization', async () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(
+                sessionUser,
+            );
+            userModel.getOrganizationsForUser.mockResolvedValueOnce([
+                victimOrganization,
+            ]);
+
+            const result = await loginThroughOrgSso(
+                victimOrganization.organizationUuid,
+            );
+
+            expect(result.organizationUuid).toBe(
+                victimOrganization.organizationUuid,
+            );
+        });
+    });
+
     describe('OpenID sign-in while logged in', () => {
         const newOidcIdentity: OpenIdUser = {
             openId: {
@@ -1044,6 +1710,55 @@ describe('UserService', () => {
         });
     });
 
+    describe('canRunJobsAs', () => {
+        const inactive = { userUuid: 'userUuid', isActive: false };
+        const serviceAccount = (expiresAt: Date | null) => ({
+            uuid: 'service-account-uuid',
+            description: 'CI preview',
+            scopes: [],
+            organizationUuid: organisation.organizationUuid,
+            expiresAt,
+        });
+        const mockServiceAccount = (
+            value: ReturnType<typeof serviceAccount> | undefined,
+        ) =>
+            (
+                userModel.findServiceAccountByUserUuid as import('vitest').Mock
+            ).mockResolvedValueOnce(value);
+
+        test('allows an active user without a service account lookup', async () => {
+            const service = createUserService(licensedConfigMock);
+            expect(
+                await service.canRunJobsAs({ ...inactive, isActive: true }),
+            ).toBe(true);
+            expect(
+                userModel.findServiceAccountByUserUuid,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('refuses a deactivated user on an unlicensed instance', async () => {
+            expect(await userService.canRunJobsAs(inactive)).toBe(false);
+            expect(
+                userModel.findServiceAccountByUserUuid,
+            ).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['a deactivated person', undefined, false],
+            ['an expired service account', serviceAccount(new Date(0)), false],
+            ['a service account with no expiry', serviceAccount(null), true],
+            [
+                'a service account that expires later',
+                serviceAccount(new Date(Date.now() + 60_000)),
+                true,
+            ],
+        ])('for %s returns %s', async (_name, found, expected) => {
+            const service = createUserService(licensedConfigMock);
+            mockServiceAccount(found);
+            expect(await service.canRunJobsAs(inactive)).toBe(expected);
+        });
+    });
+
     describe('getAccountByUserUuidAndOrg', () => {
         test('should preserve the requested organization for normal users', async () => {
             const account = await userService.getAccountByUserUuidAndOrg(
@@ -1115,6 +1830,315 @@ describe('UserService', () => {
                 ),
             );
             expect(userModel.updateUser).not.toHaveBeenCalled();
+        });
+
+        describe('notice to the old address', () => {
+            const changeEmail = () =>
+                userService.updateUser(sessionUser, {
+                    email: 'new@lightdash.com',
+                });
+
+            beforeEach(() => {
+                emailClient.sendAccountSecurityEmail.mockClear();
+                emailClient.sendOneTimePasscodeEmail.mockClear();
+                emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                    email: 'old@lightdash.com',
+                    isVerified: true,
+                });
+            });
+
+            afterEach(() => {
+                emailModel.getPrimaryEmailStatus.mockReset();
+                emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                    email: 'example',
+                    isVerified: true,
+                });
+            });
+
+            test('is sent when the email changes', async () => {
+                await changeEmail();
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    recipient: 'old@lightdash.com',
+                    change: 'email_changed',
+                    changedAt: expect.any(Date),
+                });
+                // The update deletes the old address
+                expect(
+                    emailModel.getPrimaryEmailStatus.mock
+                        .invocationCallOrder[0],
+                ).toBeLessThan(
+                    userModel.updateUser.mock.invocationCallOrder[0],
+                );
+            });
+
+            test('is not sent when the email stays the same', async () => {
+                await userService.updateUser(sessionUser, {
+                    firstName: 'New',
+                    email: sessionUser.email!,
+                });
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('is not sent to an address that was never verified', async () => {
+                emailModel.getPrimaryEmailStatus.mockReset();
+                emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                    email: 'typo@lightdash.com',
+                    isVerified: false,
+                });
+                await changeEmail();
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('is skipped without an email client', async () => {
+                emailClient.canSendEmail.mockReturnValueOnce(false);
+                await changeEmail();
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('does not hold up the new code while it is still sending', async () => {
+                let finishSending = () => {};
+                emailClient.sendAccountSecurityEmail.mockReturnValueOnce(
+                    new Promise<undefined>((resolve) => {
+                        finishSending = () => resolve(undefined);
+                    }),
+                );
+                await changeEmail();
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).toHaveBeenCalledOnce();
+                expect(
+                    emailClient.sendOneTimePasscodeEmail,
+                ).toHaveBeenCalledOnce();
+                finishSending();
+            });
+
+            test('does not fail the change or the new code when sending fails', async () => {
+                emailClient.sendAccountSecurityEmail.mockRejectedValueOnce(
+                    new Error('SMTP down'),
+                );
+                await expect(changeEmail()).resolves.toBeDefined();
+                expect(
+                    emailClient.sendOneTimePasscodeEmail,
+                ).toHaveBeenCalledOnce();
+            });
+        });
+
+        describe('while an admin impersonates the user', () => {
+            const impersonatedUser: SessionUser = {
+                ...sessionUser,
+                impersonation: {
+                    adminId: 'admin-1',
+                    adminEmail: 'admin@example.com',
+                    adminRole: 'admin',
+                },
+            };
+
+            test('refuses a new email before persisting', async () => {
+                await expect(
+                    userService.updateUser(impersonatedUser, {
+                        firstName: 'New',
+                        email: 'new@lightdash.com',
+                    }),
+                ).rejects.toThrow(ForbiddenError);
+                expect(userModel.updateUser).not.toHaveBeenCalled();
+            });
+
+            test('still updates the profile when the email is unchanged', async () => {
+                await userService.updateUser(impersonatedUser, {
+                    firstName: 'New',
+                    email: sessionUser.email!.toUpperCase(),
+                });
+                expect(userModel.updateUser).toHaveBeenCalledWith(
+                    sessionUser.userUuid,
+                    sessionUser.email,
+                    expect.objectContaining({
+                        firstName: 'New',
+                        email: undefined,
+                    }),
+                );
+            });
+        });
+    });
+
+    describe('audit events for account changes', () => {
+        const context = { ip: '203.0.113.7', userAgent: 'agent' };
+        const eventsFor = (action: string) =>
+            auditLogSpy.mock.calls
+                .map(([event]) => event)
+                .filter((event) => event.action === action);
+
+        test('records an email change with the old and the new address', async () => {
+            vi.spyOn(
+                userService,
+                'sendOneTimePasscodeToPrimaryEmail',
+            ).mockResolvedValueOnce({
+                email: 'new@lightdash.com',
+                isVerified: false,
+            });
+
+            await userService.updateUser(
+                sessionUser,
+                { email: 'New@lightdash.com' },
+                context,
+            );
+
+            expect(eventsFor('email_change')).toEqual([
+                expect.objectContaining({
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining(context),
+                    resource: expect.objectContaining({
+                        metadata: {
+                            email: 'new@lightdash.com',
+                            previousEmail: sessionUser.email!.toLowerCase(),
+                            userUuid: sessionUser.userUuid,
+                        },
+                    }),
+                }),
+            ]);
+        });
+
+        test.each([
+            { name: 'stays the same', email: sessionUser.email! },
+            {
+                name: 'only changes casing',
+                email: sessionUser.email!.toUpperCase(),
+            },
+        ])(
+            'keeps the address and records nothing when it $name',
+            async ({ email }) => {
+                const sendCode = vi.spyOn(
+                    userService,
+                    'sendOneTimePasscodeToPrimaryEmail',
+                );
+                sendCode.mockClear();
+
+                await userService.updateUser(
+                    sessionUser,
+                    { firstName: 'New', email },
+                    context,
+                );
+
+                expect(userModel.updateUser).toHaveBeenCalledWith(
+                    sessionUser.userUuid,
+                    sessionUser.email,
+                    expect.objectContaining({ email: undefined }),
+                );
+                expect(sendCode).not.toHaveBeenCalled();
+                expect(eventsFor('email_change')).toEqual([]);
+            },
+        );
+
+        test.each([
+            { name: 'after', verifies: true },
+            { name: 'not without', verifies: false },
+        ])(
+            'records a passwordless invite as accepted $name the email verification',
+            async ({ verifies }) => {
+                vi.mocked(
+                    inviteLinkModel.getByCodeWithInviter,
+                ).mockResolvedValueOnce({
+                    inviteLink: {
+                        ...inviteLink,
+                        expiresAt: new Date('2099-01-01'),
+                    },
+                    invitedByUserUuid: null,
+                });
+                const service = createUserService(configWithEmailServer);
+                vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(
+                    true,
+                );
+                const failure = new Error('verification failed');
+                if (!verifies) {
+                    vi.mocked(
+                        emailModel.verifyUserEmailIfExists,
+                    ).mockRejectedValueOnce(failure);
+                }
+
+                const accepted = service.activateUserFromInviteWithoutPassword(
+                    inviteLink.inviteCode,
+                    context,
+                );
+                if (verifies) {
+                    await accepted;
+                } else {
+                    await expect(accepted).rejects.toBe(failure);
+                }
+
+                expect(eventsFor('invite_accepted')).toHaveLength(
+                    verifies ? 1 : 0,
+                );
+            },
+        );
+
+        test.each([
+            {
+                name: 'the attempt that starts the lock',
+                error: new PasswordLoginLockStartedError(
+                    new Date('2099-01-01'),
+                    { canResetPassword: true },
+                    {
+                        userUuid: 'locked-user-uuid',
+                        organizationUuid: 'locked-org-uuid',
+                    },
+                ),
+                locks: 1,
+            },
+            {
+                name: 'an attempt during the lock',
+                error: new PasswordLoginBlockedError(new Date('2099-01-01'), {
+                    canResetPassword: true,
+                }),
+                locks: 0,
+            },
+        ])('records account_locked $locks time(s) for $name', async (data) => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.getUserByPrimaryEmailAndPassword.mockRejectedValueOnce(
+                data.error,
+            );
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+
+            await expect(
+                service.loginWithPassword(
+                    'User@lightdash.com',
+                    'wrong',
+                    context,
+                ),
+            ).rejects.toBe(data.error);
+
+            expect(eventsFor('login')).toEqual([
+                expect.objectContaining({
+                    status: 'denied',
+                    reason: 'Account is locked after failed logins',
+                }),
+            ]);
+            const locked = eventsFor('account_locked');
+            expect(locked).toHaveLength(data.locks);
+            locked.forEach((event) =>
+                expect(event).toMatchObject({
+                    status: 'denied',
+                    reason: 'failed_password_attempts',
+                    context,
+                    actor: { uuid: 'unknown' },
+                    resource: {
+                        organizationUuid: 'locked-org-uuid',
+                        metadata: {
+                            email: 'user@lightdash.com',
+                            userUuid: 'locked-user-uuid',
+                        },
+                    },
+                }),
+            );
         });
     });
 
@@ -1400,6 +2424,15 @@ describe('UserService', () => {
         });
     });
 
+    const recaptchaEnabledAuth = {
+        ...lightdashConfigMock.auth,
+        recaptcha: {
+            siteKey: 'test-key',
+            projectId: 'test-project',
+            enabled: true,
+        },
+    };
+
     describe('registerOrActivateUser', () => {
         test('rejects HTML in a user name before registration', async () => {
             await expect(
@@ -1417,70 +2450,28 @@ describe('UserService', () => {
             expect(userModel.createUser).not.toHaveBeenCalled();
         });
 
-        test('registers an email-only user', async () => {
-            const service = createUserService({
-                ...lightdashConfigMock,
-                smtp: {
-                    host: 'localhost',
-                    port: 587,
-                    secure: false,
-                    allowInvalidCertificate: false,
-                    useAuth: false,
-                    auth: {
-                        user: '',
-                        pass: undefined,
-                        accessToken: undefined,
-                    },
-                    sender: {
-                        name: 'Lightdash',
-                        email: 'lightdash@example.com',
-                    },
-                    inlineImageCid: false,
-                },
-            });
-            const loginMethodAllowedSpy = vi
-                .spyOn(service, 'isLoginMethodAllowed')
-                .mockResolvedValue(true);
-            const sendOneTimePasscodeSpy = vi
-                .spyOn(service, 'sendOneTimePasscodeToPrimaryEmail')
-                .mockResolvedValue({
-                    email: 'email-only@example.com',
-                    isVerified: false,
-                });
+        test('refuses to create an account when emails can be verified', async () => {
+            const service = createUserService(configWithEmailServer);
 
-            await service.registerOrActivateUser({
-                email: 'email-only@example.com',
-            });
-
-            expect(vi.mocked(userModel.createUser)).toHaveBeenCalledWith(
-                {
-                    firstName: '',
-                    lastName: '',
+            await expect(
+                service.registerOrActivateUser({
+                    firstName: 'Full',
+                    lastName: 'User',
+                    email: 'full@example.com',
+                    password: 'password1!',
+                }),
+            ).rejects.toThrow(
+                new ForbiddenError(
+                    'Signing up requires email verification. Reload the page and try again.',
+                ),
+            );
+            await expect(
+                service.registerOrActivateUser({
                     email: 'email-only@example.com',
-                },
-                true,
-                false,
-            );
-            expect(loginMethodAllowedSpy).toHaveBeenCalledWith(
-                'email-only@example.com',
-                'email',
-            );
-            expect(sendOneTimePasscodeSpy).toHaveBeenCalledWith(
-                sessionUser,
-                'signup_verification',
-            );
-            expect(analyticsMock.track).toHaveBeenCalledWith({
-                event: 'user.created',
-                userId: sessionUser.userUuid,
-                properties: {
-                    context: 'registration',
-                    createdUserId: sessionUser.userUuid,
-                    organizationId: sessionUser.organizationUuid,
-                    userConnectionType: 'email_only',
-                    onboardingFlow: 'new',
-                    isOrganizationCreator: true,
-                },
-            });
+                }),
+            ).rejects.toThrow(ForbiddenError);
+
+            expect(userModel.createUser).not.toHaveBeenCalled();
         });
 
         test('rejects an email-only user without an email server', async () => {
@@ -1498,6 +2489,24 @@ describe('UserService', () => {
                     'Email-only signup requires an email server to be configured',
                 ),
             );
+
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('rejects public password sign-up without a CAPTCHA token when enabled', async () => {
+            const service = createUserService({
+                ...lightdashConfigMock,
+                auth: recaptchaEnabledAuth,
+            });
+
+            await expect(
+                service.registerOrActivateUser({
+                    firstName: 'Full',
+                    lastName: 'User',
+                    email: 'full@example.com',
+                    password: 'password1!',
+                }),
+            ).rejects.toThrow('Verification failed. Please try again.');
 
             expect(userModel.createUser).not.toHaveBeenCalled();
         });
@@ -1528,11 +2537,388 @@ describe('UserService', () => {
                 },
                 true,
                 false,
+                false,
             );
             expect(sendOneTimePasscodeSpy).toHaveBeenCalledWith(
                 sessionUser,
                 'signup_verification',
             );
+        });
+    });
+
+    describe('createPendingSignup', () => {
+        const createService = () => {
+            const service = createUserService(configWithEmailServer);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            return service;
+        };
+
+        test('rejects a sign-up code request without a CAPTCHA token when enabled', async () => {
+            const service = createUserService({
+                ...configWithEmailServer,
+                auth: recaptchaEnabledAuth,
+            });
+
+            await expect(
+                service.createPendingSignup('new@example.com'),
+            ).rejects.toThrow('Verification failed. Please try again.');
+
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+        });
+
+        test('emails a passcode without creating a user', async () => {
+            const result =
+                await createService().createPendingSignup('New@Example.com');
+
+            expect(result).toEqual({
+                pendingSignupUuid: pendingSignupRecord.pendingSignupUuid,
+                email: pendingSignupRecord.email,
+                expiresAt: new Date(
+                    pendingSignupRecord.createdAt.getTime() + 15 * 60 * 1000,
+                ),
+            });
+            expect(pendingSignupModel.createWithinLimit).toHaveBeenCalledWith(
+                { email: 'new@example.com', passcode: expect.any(String) },
+                { maxSignups: 5, windowSeconds: 3600 },
+            );
+            const [{ passcode }] =
+                pendingSignupModel.createWithinLimit.mock.calls[0];
+            expect(emailClient.sendOneTimePasscodeEmail).toHaveBeenCalledWith({
+                recipient: pendingSignupRecord.email,
+                passcode,
+            });
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('requires an email server', async () => {
+            await expect(
+                createUserService(lightdashConfigMock).createPendingSignup(
+                    'new@example.com',
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+        });
+
+        test('rejects an email whose account is in an organization', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await expect(
+                createService().createPendingSignup('new@example.com'),
+            ).rejects.toThrow(AlreadyExistsError);
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+        });
+
+        test('rejects an email whose account verified it', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(userWithoutOrg);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: 'new@example.com',
+                isVerified: true,
+            });
+
+            await expect(
+                createService().createPendingSignup('new@example.com'),
+            ).rejects.toThrow(AlreadyExistsError);
+            expect(pendingSignupModel.createWithinLimit).not.toHaveBeenCalled();
+        });
+
+        test('accepts an email held by an account that never verified it', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(userWithoutOrg);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: 'new@example.com',
+                isVerified: false,
+            });
+
+            await createService().createPendingSignup('new@example.com');
+
+            expect(pendingSignupModel.createWithinLimit).toHaveBeenCalledOnce();
+            expect(userModel.deleteUnclaimedUser).not.toHaveBeenCalled();
+        });
+
+        test('rejects sign-ups over the limit for an email', async () => {
+            pendingSignupModel.createWithinLimit.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                createService().createPendingSignup('new@example.com'),
+            ).rejects.toThrow(TooManyRequestsError);
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+        });
+
+        test('does not count a sign-up whose email failed to send', async () => {
+            emailClient.sendOneTimePasscodeEmail.mockRejectedValueOnce(
+                new Error('smtp down'),
+            );
+
+            await expect(
+                createService().createPendingSignup('new@example.com'),
+            ).rejects.toThrow('smtp down');
+            expect(pendingSignupModel.delete).toHaveBeenCalledWith(
+                pendingSignupRecord.pendingSignupUuid,
+            );
+            expect(authRateLimitModel.release).toHaveBeenCalled();
+        });
+
+        test('counts a sign-up against its email domain and the instance', async () => {
+            await createService().createPendingSignup('New@Lightdash.com');
+
+            expect(authRateLimitModel.recordWithinLimits.mock.calls).toEqual([
+                [
+                    'signup_domain:lightdash.com',
+                    [{ maxEvents: 20, windowSeconds: 3600 }],
+                ],
+                ['signup_instance', [{ maxEvents: 200, windowSeconds: 3600 }]],
+            ]);
+            expect(authRateLimitModel.release).not.toHaveBeenCalled();
+        });
+
+        test('rejects sign-ups over the limit for an email domain', async () => {
+            authRateLimitModel.recordWithinLimits.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                createService().createPendingSignup('new@lightdash.com'),
+            ).rejects.toThrow(TooManyRequestsError);
+
+            expect(
+                authRateLimitModel.recordWithinLimits,
+            ).toHaveBeenCalledOnce();
+            expect(pendingSignupModel.delete).toHaveBeenCalledWith(
+                pendingSignupRecord.pendingSignupUuid,
+            );
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'signup_denied',
+                    reason: 'domain_rate_limit',
+                }),
+            );
+        });
+
+        test('rejects sign-ups over the instance limit and gives the domain its count back', async () => {
+            authRateLimitModel.recordWithinLimits
+                .mockResolvedValueOnce('domain-event-uuid')
+                .mockResolvedValueOnce(undefined);
+
+            await expect(
+                createService().createPendingSignup('new@lightdash.com'),
+            ).rejects.toThrow(TooManyRequestsError);
+
+            expect(authRateLimitModel.release).toHaveBeenCalledWith(
+                'domain-event-uuid',
+            );
+            expect(pendingSignupModel.delete).toHaveBeenCalledWith(
+                pendingSignupRecord.pendingSignupUuid,
+            );
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'signup_denied',
+                    reason: 'instance_rate_limit',
+                }),
+            );
+        });
+
+        test('does not count a sign-up refused by the per-email limit', async () => {
+            pendingSignupModel.createWithinLimit.mockResolvedValueOnce(
+                undefined,
+            );
+
+            await expect(
+                createService().createPendingSignup('new@lightdash.com'),
+            ).rejects.toThrow(TooManyRequestsError);
+
+            expect(
+                authRateLimitModel.recordWithinLimits,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('gives both counts back when the email fails to send and the sign-up cannot be deleted', async () => {
+            emailClient.sendOneTimePasscodeEmail.mockRejectedValueOnce(
+                new Error('smtp down'),
+            );
+            pendingSignupModel.delete.mockRejectedValueOnce(
+                new Error('database down'),
+            );
+
+            await expect(
+                createService().createPendingSignup('new@lightdash.com'),
+            ).rejects.toThrow('database down');
+
+            expect(authRateLimitModel.release).toHaveBeenCalledTimes(2);
+        });
+
+        test('does not count a public email provider per domain', async () => {
+            await createService().createPendingSignup('someone@gmail.com');
+
+            expect(
+                authRateLimitModel.recordWithinLimits.mock.calls.map(
+                    ([key]) => key,
+                ),
+            ).toEqual(['signup_instance']);
+        });
+
+        test('skips a limit set to 0', async () => {
+            const service = createUserService({
+                ...configWithEmailServer,
+                signupRateLimits: {
+                    maxPerDomainPerHour: 0,
+                    maxPerInstancePerHour: 0,
+                },
+            });
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+
+            await service.createPendingSignup('new@lightdash.com');
+
+            expect(
+                authRateLimitModel.recordWithinLimits,
+            ).not.toHaveBeenCalled();
+            expect(emailClient.sendOneTimePasscodeEmail).toHaveBeenCalledOnce();
+        });
+
+        test('does not count a sign-up that is refused before the limits', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: 'new@example.com',
+                isVerified: true,
+            });
+
+            await expect(
+                createService().createPendingSignup('new@lightdash.com'),
+            ).rejects.toThrow();
+
+            expect(
+                authRateLimitModel.recordWithinLimits,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('lets the sign-up through when the limits cannot be checked', async () => {
+            authRateLimitModel.recordWithinLimits.mockRejectedValue(
+                new Error('database down'),
+            );
+
+            await createService().createPendingSignup('new@lightdash.com');
+
+            expect(emailClient.sendOneTimePasscodeEmail).toHaveBeenCalledOnce();
+            authRateLimitModel.recordWithinLimits.mockImplementation(
+                async () => 'rate-limit-event-uuid',
+            );
+        });
+    });
+
+    describe('verifyPendingSignup', () => {
+        const createService = () => {
+            const service = createUserService(configWithEmailServer);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            return service;
+        };
+        const verify = () =>
+            createService().verifyPendingSignup(
+                pendingSignupRecord.pendingSignupUuid,
+                '123456',
+            );
+
+        test('creates the user with a verified email', async () => {
+            const result = await verify();
+
+            expect(pendingSignupModel.attemptPasscode).toHaveBeenCalledWith(
+                pendingSignupRecord.pendingSignupUuid,
+                '123456',
+                { maxAttempts: 5, expirySeconds: 900 },
+            );
+            expect(userModel.createUser).toHaveBeenCalledWith(
+                { firstName: '', lastName: '', email: 'new@example.com' },
+                true,
+                false,
+                true,
+            );
+            expect(emailClient.sendOneTimePasscodeEmail).not.toHaveBeenCalled();
+            expect(pendingSignupModel.deleteAllByEmail).toHaveBeenCalledWith(
+                'new@example.com',
+            );
+            expect(analyticsMock.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'user.verified',
+                    userId: sessionUser.userUuid,
+                }),
+            );
+            expect(result).toEqual(sessionUser);
+        });
+
+        test('rejects a wrong passcode and reports the attempts left', async () => {
+            pendingSignupModel.attemptPasscode.mockResolvedValueOnce({
+                pendingSignup: { ...pendingSignupRecord, numberOfAttempts: 2 },
+                isPasscodeValid: false,
+            });
+
+            await expect(verify()).rejects.toThrow(
+                new AuthorizationError('Wrong code. 3 attempts left.'),
+            );
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('rejects the last wrong passcode as out of attempts', async () => {
+            pendingSignupModel.attemptPasscode.mockResolvedValueOnce({
+                pendingSignup: { ...pendingSignupRecord, numberOfAttempts: 5 },
+                isPasscodeValid: false,
+            });
+
+            await expect(verify()).rejects.toThrow(
+                new AuthorizationError(
+                    'Too many attempts. Send a new code to try again.',
+                ),
+            );
+        });
+
+        test('rejects a sign-up that is out of attempts', async () => {
+            pendingSignupModel.attemptPasscode.mockResolvedValueOnce(undefined);
+            pendingSignupModel.find.mockResolvedValueOnce({
+                ...pendingSignupRecord,
+                numberOfAttempts: 5,
+            });
+
+            await expect(verify()).rejects.toThrow(
+                new AuthorizationError(
+                    'Too many attempts. Send a new code to try again.',
+                ),
+            );
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['expired', { ...pendingSignupRecord, createdAt: new Date(0) }],
+            ['unknown', undefined],
+        ])('rejects an %s sign-up', async (_, found) => {
+            pendingSignupModel.attemptPasscode.mockResolvedValueOnce(undefined);
+            pendingSignupModel.find.mockResolvedValueOnce(found);
+
+            await expect(verify()).rejects.toThrow(
+                new AuthorizationError(
+                    'This code has expired. Send a new one.',
+                ),
+            );
+            expect(userModel.createUser).not.toHaveBeenCalled();
+        });
+
+        test('replaces an account that never verified the email', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(userWithoutOrg);
+            userModel.deleteUnclaimedUser.mockResolvedValueOnce(true);
+
+            await verify();
+
+            expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                userWithoutOrg.userUuid,
+            );
+            expect(userModel.createUser).toHaveBeenCalledOnce();
+        });
+
+        test('rejects an email claimed since the sign-up started', async () => {
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await expect(verify()).rejects.toThrow(AlreadyExistsError);
+            expect(userModel.createUser).not.toHaveBeenCalled();
         });
     });
 
@@ -1932,8 +3318,28 @@ describe('UserService', () => {
             password: 'password1!',
         };
 
-        await service.activateUserFromInvite(inviteLink.inviteCode, activation);
+        const context = { ip: '203.0.113.7', userAgent: 'agent' };
+        await service.activateUserFromInvite(
+            inviteLink.inviteCode,
+            activation,
+            context,
+        );
 
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'invite_accepted',
+                status: 'allowed',
+                context: expect.objectContaining(context),
+                resource: expect.objectContaining({
+                    metadata: {
+                        email: inviteLink.email.toLowerCase(),
+                        userUuid: sessionUser.userUuid,
+                        userConnectionType: 'password',
+                        invitedByUserUuid: null,
+                    },
+                }),
+            }),
+        );
         expect(userModel.activateUser).toHaveBeenCalledWith(
             inviteLink.userUuid,
             activation,
@@ -2007,6 +3413,30 @@ describe('UserService', () => {
         };
 
         describe('requestEmailOtpLogin', () => {
+            test('rejects a missing CAPTCHA token before looking up the address', async () => {
+                const service = createUserService({
+                    ...lightdashConfigMock,
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        recaptcha: {
+                            siteKey: 'test-key',
+                            projectId: 'test-project',
+                            enabled: true,
+                        },
+                    },
+                });
+
+                await expect(
+                    service.requestEmailOtpLogin('email'),
+                ).rejects.toThrow(
+                    new ForbiddenError(
+                        'Verification failed. Please try again.',
+                    ),
+                );
+
+                expect(userModel.findUserByEmail).not.toHaveBeenCalled();
+            });
+
             test('sends an OTP for a passwordless account', async () => {
                 const service = createUserService(lightdashConfigMock);
                 userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
@@ -2118,6 +3548,112 @@ describe('UserService', () => {
                 expect(
                     emailClient.sendOneTimePasscodeEmail,
                 ).not.toHaveBeenCalled();
+                expect(
+                    authRateLimitModel.recordWithinLimits,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('counts each code sent against the resend interval and the hourly limit for that email', async () => {
+                const service = createUserService(lightdashConfigMock);
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+
+                await service.requestEmailOtpLogin('Email@Example.com');
+
+                expect(
+                    authRateLimitModel.recordWithinLimits,
+                ).toHaveBeenCalledWith('login_code:email@example.com', [
+                    { maxEvents: 1, windowSeconds: 60 },
+                    { maxEvents: 5, windowSeconds: 3600 },
+                ]);
+                expect(authRateLimitModel.release).not.toHaveBeenCalled();
+            });
+
+            test('gives the event back when the code could not be sent', async () => {
+                const service = createUserService(lightdashConfigMock);
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+                vi.mocked(
+                    emailClient.sendOneTimePasscodeEmail,
+                ).mockRejectedValueOnce(new Error('mail server refused'));
+
+                await expect(
+                    service.requestEmailOtpLogin('email'),
+                ).rejects.toThrow('mail server refused');
+
+                expect(authRateLimitModel.release).toHaveBeenCalledWith(
+                    'rate-limit-event-uuid',
+                );
+            });
+
+            test('sends nothing and still resolves when the email is over the limit', async () => {
+                const service = createUserService(lightdashConfigMock);
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+                authRateLimitModel.recordWithinLimits.mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await expect(
+                    service.requestEmailOtpLogin('email'),
+                ).resolves.toBeUndefined();
+
+                expect(emailModel.createPrimaryEmailOtp).not.toHaveBeenCalled();
+                expect(
+                    emailClient.sendOneTimePasscodeEmail,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('does not count requests for an account that cannot use codes', async () => {
+                const service = createUserService(lightdashConfigMock);
+                userModel.findUserByEmail.mockResolvedValueOnce(undefined);
+
+                await service.requestEmailOtpLogin('missing@example.com');
+
+                expect(
+                    authRateLimitModel.recordWithinLimits,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('sends the code when the limit cannot be checked', async () => {
+                const service = createUserService(lightdashConfigMock);
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+                authRateLimitModel.recordWithinLimits.mockRejectedValueOnce(
+                    new Error('connection lost'),
+                );
+
+                await service.requestEmailOtpLogin('email');
+
+                expect(emailClient.sendOneTimePasscodeEmail).toHaveBeenCalled();
+            });
+
+            test('logs a failed limit check without the email address', async () => {
+                const service = createUserService(lightdashConfigMock);
+                const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+                Object.assign(service, { logger });
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+                // Query errors carry the bound values in their message
+                authRateLimitModel.recordWithinLimits.mockRejectedValueOnce(
+                    Object.assign(
+                        new Error(
+                            'select pg_advisory_xact_lock(hashtext($1)) - login_code:person@example.com',
+                        ),
+                        { code: '57014' },
+                    ),
+                );
+
+                await service.requestEmailOtpLogin('person@example.com');
+
+                expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+                    'Sign-in rate limit could not be checked (Error, code 57014)',
+                );
             });
         });
 
@@ -2148,6 +3684,9 @@ describe('UserService', () => {
                     userUuid: sessionUser.userUuid,
                     passcode: '123456',
                 });
+                expect(
+                    emailModel.releasePrimaryEmailOtpAttempt,
+                ).toHaveBeenCalledWith(sessionUser.userUuid);
                 expect(emailModel.verifyUserEmailIfExists).toHaveBeenCalledWith(
                     sessionUser.userUuid,
                     emailStatus.email,
@@ -2176,7 +3715,7 @@ describe('UserService', () => {
                 });
             });
 
-            test('increments attempts for a wrong code', async () => {
+            test('counts the attempt before comparing a wrong code', async () => {
                 const service = createUserService(lightdashConfigMock);
                 userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
                 emailModel.getPrimaryEmailStatus.mockResolvedValueOnce(
@@ -2191,8 +3730,18 @@ describe('UserService', () => {
                 );
 
                 expect(
-                    emailModel.incrementPrimaryEmailOtpAttempts,
-                ).toHaveBeenCalledWith(sessionUser.userUuid);
+                    emailModel.reservePrimaryEmailOtpAttempt,
+                ).toHaveBeenCalledWith(sessionUser.userUuid, 5);
+                expect(
+                    emailModel.reservePrimaryEmailOtpAttempt.mock
+                        .invocationCallOrder[0],
+                ).toBeLessThan(
+                    emailModel.getPrimaryEmailStatusByUserAndOtp.mock
+                        .invocationCallOrder[0],
+                );
+                expect(
+                    emailModel.releasePrimaryEmailOtpAttempt,
+                ).not.toHaveBeenCalled();
                 expect(analyticsMock.track).toHaveBeenCalledWith({
                     event: 'one_time_passcode.failed',
                     userId: sessionUser.userUuid,
@@ -2250,6 +3799,9 @@ describe('UserService', () => {
                 emailModel.getPrimaryEmailStatus.mockResolvedValueOnce(
                     activeOtp(5),
                 );
+                emailModel.reservePrimaryEmailOtpAttempt.mockResolvedValueOnce(
+                    false,
+                );
 
                 await expectInvalidCode(
                     service.loginWithEmailOtp('email', '123456'),
@@ -2257,9 +3809,6 @@ describe('UserService', () => {
 
                 expect(
                     emailModel.getPrimaryEmailStatusByUserAndOtp,
-                ).not.toHaveBeenCalled();
-                expect(
-                    emailModel.incrementPrimaryEmailOtpAttempts,
                 ).not.toHaveBeenCalled();
                 expect(analyticsMock.track).toHaveBeenCalledWith({
                     event: 'one_time_passcode.failed',
@@ -2471,11 +4020,403 @@ describe('UserService', () => {
         });
     });
 
+    test('a password sign-in carries the session version its password was checked at', async () => {
+        const service = createUserService(lightdashConfigMock);
+        vi.spyOn(service, 'loginToOrganization').mockResolvedValueOnce({
+            organizationUuid: sessionUser.organizationUuid,
+        } as Awaited<ReturnType<UserService['loginToOrganization']>>);
+
+        const user = await service.loginWithPassword(
+            'user@example.com',
+            'password1!',
+        );
+
+        expect(getObservedSessionVersion(user)).toBe(7);
+        expect(user).not.toHaveProperty('sessionVersion');
+    });
+
     describe('resetPassword', () => {
-        test('upserts the first password for a passwordless user', async () => {
+        const createResetService = (resetLink: PasswordResetLink) =>
+            createUserService(lightdashConfigMock, {
+                passwordResetLinkModel: {
+                    getByCode: vi.fn<PasswordResetLinkModel['getByCode']>(
+                        async () => resetLink,
+                    ),
+                },
+            });
+        const validResetLink: PasswordResetLink = {
+            code: 'reset-code',
+            email: 'user@example.com',
+            expiresAt: new Date(Date.now() + 60_000),
+            url: 'https://example.com/reset-password/reset-code',
+            isExpired: false,
+        };
+
+        beforeEach(() => {
+            emailClient.sendAccountSecurityEmail.mockClear();
+        });
+
+        test('sets the password and ends the sessions of the user in one step', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await service.resetPassword({
+                code: validResetLink.code,
+                newPassword: 'new-password1!',
+            });
+
+            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                'new-password1!',
+                { resetCode: validResetLink.code },
+            );
+        });
+
+        test('verifies the email address the link was sent to', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await service.resetPassword({
+                code: validResetLink.code,
+                newPassword: 'new-password1!',
+            });
+
+            expect(emailModel.verifyUserEmailIfExists).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                validResetLink.email,
+            );
+        });
+
+        test('records the reset in the audit log with the request context', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+
+            await service.resetPassword(
+                { code: validResetLink.code, newPassword: 'new-password1!' },
+                { ip: '203.0.113.7', userAgent: 'test-agent' },
+            );
+
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'password_reset',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
+        });
+
+        test('records nothing when the reset fails', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+            userModel.setPasswordAndEndSessions.mockRejectedValueOnce(
+                new Error('database unavailable'),
+            );
+            auditLogSpy.mockClear();
+
+            await expect(
+                service.resetPassword({
+                    code: validResetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow('database unavailable');
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
+            expect(emailClient.sendAccountSecurityEmail).not.toHaveBeenCalled();
+        });
+
+        test('changes nothing when the link has expired', async () => {
+            const service = createResetService({
+                ...validResetLink,
+                isExpired: true,
+            });
+            userModel.setPasswordAndEndSessions.mockClear();
+
+            await expect(
+                service.resetPassword({
+                    code: validResetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow(NotFoundError);
+
+            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
+        });
+
+        test('tells the owner by email without waiting for it to send', async () => {
+            const service = createResetService(validResetLink);
+            userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+            emailClient.sendAccountSecurityEmail.mockReturnValueOnce(
+                new Promise<undefined>(() => {}),
+            );
+
+            await service.resetPassword({
+                code: validResetLink.code,
+                newPassword: 'new-password1!',
+            });
+
+            expect(
+                emailClient.sendAccountSecurityEmail,
+            ).toHaveBeenCalledExactlyOnceWith({
+                recipient: validResetLink.email,
+                change: 'password_reset',
+                changedAt: expect.any(Date),
+            });
+        });
+    });
+
+    describe('updatePassword', () => {
+        const passwords = {
+            password: 'old-password1!',
+            newPassword: 'new-password1!',
+        };
+
+        beforeEach(() => {
+            emailClient.sendAccountSecurityEmail.mockClear();
+        });
+
+        test('hands the current password to the model to check and set in one step', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.updatePassword(sessionUser, passwords);
+
+            expect(userModel.setPasswordAndEndSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+                passwords.newPassword,
+                { currentPassword: passwords.password },
+            );
+        });
+
+        test('records nothing when the current password is wrong', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.setPasswordAndEndSessions.mockRejectedValueOnce(
+                new NotFoundError('Password not recognized.'),
+            );
+            auditLogSpy.mockClear();
+
+            await expect(
+                service.updatePassword(sessionUser, passwords),
+            ).rejects.toThrow(NotFoundError);
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
+            expect(emailClient.sendAccountSecurityEmail).not.toHaveBeenCalled();
+        });
+
+        test('records the change in the audit log with the request context', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.updatePassword(sessionUser, passwords, {
+                ip: '203.0.113.7',
+                userAgent: 'test-agent',
+            });
+
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'password_change',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
+        });
+
+        test.each([
+            ['password_changed', true],
+            ['password_added', false],
+        ])(
+            'sends the %s email when the user had a password: %s',
+            async (change, hadPassword) => {
+                const service = createUserService(lightdashConfigMock);
+                // The session can still hold an address from before a change
+                userModel.setPasswordAndEndSessions.mockResolvedValueOnce({
+                    hadPassword,
+                    primaryEmail: 'current@example.com',
+                });
+
+                await service.updatePassword(
+                    { ...sessionUser, email: 'stale@example.com' },
+                    passwords,
+                );
+
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    recipient: 'current@example.com',
+                    change,
+                    changedAt: expect.any(Date),
+                });
+            },
+        );
+
+        test('does not wait for the email to send', async () => {
+            const service = createUserService(lightdashConfigMock);
+            emailClient.sendAccountSecurityEmail.mockReturnValueOnce(
+                new Promise<undefined>(() => {}),
+            );
+
+            await service.updatePassword(sessionUser, passwords);
+
+            expect(emailClient.sendAccountSecurityEmail).toHaveBeenCalledOnce();
+        });
+
+        test('does not fail the change when sending fails', async () => {
+            const service = createUserService(lightdashConfigMock);
+            emailClient.sendAccountSecurityEmail.mockRejectedValueOnce(
+                new Error('SMTP down'),
+            );
+
+            await expect(
+                service.updatePassword(sessionUser, passwords),
+            ).resolves.toBeUndefined();
+        });
+    });
+
+    describe('signOutEverywhere', () => {
+        test('ends the sessions of the user and records it with the request context', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutEverywhere(sessionUser, {
+                ip: '203.0.113.7',
+                userAgent: 'test-agent',
+            });
+
+            expect(userModel.endSessions).toHaveBeenCalledWith(
+                sessionUser.userUuid,
+            );
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    status: 'allowed',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({
+                        ip: '203.0.113.7',
+                        userAgent: 'test-agent',
+                    }),
+                }),
+            );
+        });
+
+        test('records nothing when ending the sessions fails', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.endSessions.mockRejectedValueOnce(
+                new Error('database unavailable'),
+            );
+            auditLogSpy.mockClear();
+
+            await expect(
+                service.signOutEverywhere(sessionUser),
+            ).rejects.toThrow('database unavailable');
+
+            expect(auditLogSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('admin sign-out', () => {
+        const admin: SessionUser = {
+            ...sessionUser,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'OrganizationMemberProfile', action: ['manage'] },
+            ]),
+        };
+        const memberUuid = 'c1f0a3a2-6f0a-4b62-9c57-3c5a3b1d8e10';
+        const context = { ip: '203.0.113.7', userAgent: 'test-agent' };
+
+        beforeEach(() => {
+            userModel.endSessions.mockClear();
+            userModel.endSessionsOfOrganization.mockClear();
+            auditLogSpy.mockClear();
+        });
+
+        test('ends the sessions of a member and records who was signed out', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutOrganizationMember(admin, memberUuid, context);
+
+            expect(
+                organizationMemberProfileModel.getOrganizationMemberByUuid,
+            ).toHaveBeenCalledWith(admin.organizationUuid, memberUuid);
+            expect(userModel.endSessions).toHaveBeenCalledWith(memberUuid);
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    status: 'allowed',
+                    actor: expect.objectContaining({ uuid: admin.userUuid }),
+                    resource: expect.objectContaining({
+                        metadata: { targetUserUuid: memberUuid },
+                    }),
+                    context: expect.objectContaining(context),
+                }),
+            );
+        });
+
+        test('refuses to sign out a member without permission', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.signOutOrganizationMember(sessionUser, memberUuid),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            expect(userModel.endSessions).not.toHaveBeenCalled();
+        });
+
+        test('ends no sessions when the user is not a member of the organization', async () => {
+            const service = createUserService(lightdashConfigMock);
+            organizationMemberProfileModel.getOrganizationMemberByUuid.mockRejectedValueOnce(
+                new NotFoundError('No matching member found in organization'),
+            );
+
+            await expect(
+                service.signOutOrganizationMember(admin, memberUuid),
+            ).rejects.toBeInstanceOf(NotFoundError);
+
+            expect(userModel.endSessions).not.toHaveBeenCalled();
+        });
+
+        test('ends the sessions of every member and records the count', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutAllOrganizationMembers(admin, context);
+
+            expect(userModel.endSessionsOfOrganization).toHaveBeenCalledWith(
+                admin.organizationUuid,
+            );
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'sign_out_everywhere',
+                    resource: expect.objectContaining({
+                        metadata: { allMembers: true, usersSignedOut: 3 },
+                    }),
+                }),
+            );
+        });
+
+        test('refuses to sign out every member without permission', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.signOutAllOrganizationMembers(sessionUser),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+
+            expect(userModel.endSessionsOfOrganization).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('resetPassword input validation', () => {
+        test('refuses a reset link when password authentication is disabled', async () => {
             const resetLink: PasswordResetLink = {
                 code: 'reset-code',
-                email: 'passwordless@example.com',
+                email: 'user@example.com',
                 expiresAt: new Date(Date.now() + 60_000),
                 url: 'https://example.com/reset-password/reset-code',
                 isExpired: false,
@@ -2488,23 +4429,115 @@ describe('UserService', () => {
                     async () => undefined,
                 ),
             };
-            const service = createUserService(lightdashConfigMock, {
-                passwordResetLinkModel,
-            });
+            const service = createUserService(
+                {
+                    ...lightdashConfigMock,
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        disablePasswordAuthentication: true,
+                    },
+                },
+                { passwordResetLinkModel },
+            );
             userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+            userModel.setPasswordAndEndSessions.mockClear();
 
-            await service.resetPassword({
-                code: resetLink.code,
-                newPassword: 'new-password1!',
+            await expect(
+                service.resetPassword({
+                    code: resetLink.code,
+                    newPassword: 'new-password1!',
+                }),
+            ).rejects.toThrow(
+                new ForbiddenError('Password credentials are not allowed'),
+            );
+            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
+            expect(passwordResetLinkModel.deleteByCode).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['a missing body', undefined, 'Reset code is required'],
+            [
+                'a body without a code',
+                { newPassword: 'x' },
+                'Reset code is required',
+            ],
+            [
+                'a non-string code',
+                { code: { $ne: '' } },
+                'Reset code is required',
+            ],
+            ['an empty code', { code: ' ' }, 'Reset code is required'],
+            [
+                'a missing new password',
+                { code: 'reset-code' },
+                'New password is required',
+            ],
+            [
+                'a non-string new password',
+                { code: 'reset-code', newPassword: 123 },
+                'New password is required',
+            ],
+        ])('rejects password reset for %s', async (_, body, message) => {
+            const getByCode = vi.fn<PasswordResetLinkModel['getByCode']>();
+            const service = createUserService(lightdashConfigMock, {
+                passwordResetLinkModel: { getByCode },
             });
 
-            expect(userModel.upsertPassword).toHaveBeenCalledWith(
-                sessionUser.userUuid,
-                'new-password1!',
+            await expect(service.resetPassword(body as never)).rejects.toThrow(
+                new ParameterError(message),
             );
-            expect(passwordResetLinkModel.deleteByCode).toHaveBeenCalledWith(
-                resetLink.code,
+            expect(getByCode).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('updatePassword input validation', () => {
+        test.each([
+            ['a missing body', undefined],
+            ['a body without a new password', {}],
+            ['a non-string new password', { newPassword: ['a'] }],
+        ])('rejects %s', async (_, body) => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.updatePassword(sessionUser, body as never),
+            ).rejects.toThrow(new ParameterError('New password is required'));
+            expect(userModel.hasPassword).not.toHaveBeenCalled();
+        });
+
+        test('rejects a missing current password when the user has one', async () => {
+            const service = createUserService(lightdashConfigMock);
+            userModel.hasPassword.mockResolvedValueOnce(true);
+            userModel.setPasswordAndEndSessions.mockClear();
+
+            await expect(
+                service.updatePassword(sessionUser, {
+                    newPassword: 'new-password1!',
+                } as never),
+            ).rejects.toThrow(
+                new ParameterError('Current password is required'),
             );
+            expect(userModel.setPasswordAndEndSessions).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('deleteLinkedIdentity input validation', () => {
+        test.each([
+            ['a missing body', undefined],
+            ['a body without an issuer', { email: 'user@example.com' }],
+            ['a body without an email', { issuer: 'https://idp.example.com' }],
+            [
+                'a non-string email',
+                { issuer: 'https://idp.example.com', email: { $ne: '' } },
+            ],
+        ])('rejects %s', async (_, body) => {
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.deleteLinkedIdentity(sessionUser, body as never),
+            ).rejects.toThrow(
+                new ParameterError('Issuer and email are required'),
+            );
+            expect(openIdIdentityModel.getIdentity).not.toHaveBeenCalled();
         });
     });
 
@@ -3285,6 +5318,185 @@ describe('UserService', () => {
             },
         };
 
+        describe('answered from the domain only', () => {
+            const findMethods =
+                organizationSsoModel.findEnabledMethodsForEmailDomain as import('vitest').Mock;
+            const domainOnly = (service: UserService, email: string) =>
+                service.getLoginOptions(email, undefined, {
+                    useAccount: false,
+                });
+
+            test('never looks at the account', async () => {
+                findMethods.mockResolvedValueOnce([]);
+
+                await domainOnly(
+                    createUserService(configWithGoogleEnv),
+                    'user@unknown.com',
+                );
+
+                expect(userModel.findUserByEmail).not.toHaveBeenCalled();
+                expect(userModel.getOpenIdIssuers).not.toHaveBeenCalled();
+                expect(userModel.hasPasswordByEmail).not.toHaveBeenCalled();
+            });
+
+            test('shows the instance options for a domain with no SSO of its own', async () => {
+                findMethods.mockResolvedValueOnce([]);
+
+                expect(
+                    await domainOnly(
+                        createUserService(configWithGoogleEnv),
+                        'user@unknown.com',
+                    ),
+                ).toEqual({
+                    forceRedirect: false,
+                    redirectUri: undefined,
+                    showOptions: ['email', 'google'],
+                    needsVerification: true,
+                });
+            });
+
+            test('offers the emailed code next to the password when emails can be sent', async () => {
+                findMethods.mockResolvedValueOnce([]);
+
+                const options = await domainOnly(
+                    createUserService({
+                        ...configWithGoogleEnv,
+                        smtp: configWithEmailServer.smtp,
+                    }),
+                    'user@unknown.com',
+                );
+
+                expect(options.showOptions).toEqual([
+                    'email',
+                    'emailOtp',
+                    'google',
+                ]);
+            });
+
+            test('adds the providers of the domain to the instance options', async () => {
+                findMethods.mockResolvedValueOnce([azureMethod]);
+
+                const options = await domainOnly(
+                    createUserService(configWithGoogleEnv),
+                    'user@acme.com',
+                );
+
+                expect(options.showOptions).toEqual([
+                    'email',
+                    'google',
+                    'azuread',
+                ]);
+            });
+
+            test('never redirects, even to the only provider of a domain that does not allow passwords', async () => {
+                findMethods.mockResolvedValueOnce([
+                    { ...azureMethod, allowPassword: false },
+                ]);
+
+                expect(
+                    await domainOnly(
+                        createUserService(configWithGoogleEnv),
+                        'user@acme.com',
+                    ),
+                ).toEqual({
+                    forceRedirect: false,
+                    redirectUri: undefined,
+                    showOptions: ['email', 'google', 'azuread'],
+                    needsVerification: true,
+                });
+            });
+
+            test('never redirects for mobile SSO when one provider is left', async () => {
+                findMethods.mockResolvedValueOnce([azureMethod]);
+
+                expect(
+                    await createUserService(
+                        lightdashConfigMock,
+                    ).getLoginOptions('user@acme.com', 'sso', {
+                        useAccount: false,
+                    }),
+                ).toEqual({
+                    forceRedirect: false,
+                    redirectUri: undefined,
+                    showOptions: ['azuread'],
+                    needsVerification: true,
+                });
+            });
+        });
+
+        describe('canLoginOptionsUseAccount', () => {
+            const protectedConfig: LightdashConfig = {
+                ...lightdashConfigMock,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    recaptcha: {
+                        siteKey: 'test-key',
+                        projectId: 'test-project',
+                        enabled: true,
+                    },
+                },
+            };
+            const assessment = (score: number) => ({
+                data: {
+                    tokenProperties: {
+                        valid: true,
+                        hostname: new URL(protectedConfig.siteUrl).hostname,
+                        action: 'login_options',
+                    },
+                    riskAnalysis: { score },
+                },
+            });
+
+            test('uses the account when the CAPTCHA is off', async () => {
+                await expect(
+                    createUserService(
+                        lightdashConfigMock,
+                    ).canLoginOptionsUseAccount(undefined),
+                ).resolves.toBe(true);
+            });
+
+            test('does not use the account without a token', async () => {
+                const request = vi.spyOn(GoogleAuth.prototype, 'request');
+
+                await expect(
+                    createUserService(
+                        protectedConfig,
+                    ).canLoginOptionsUseAccount(undefined),
+                ).resolves.toBe(false);
+                expect(request).not.toHaveBeenCalled();
+                request.mockRestore();
+            });
+
+            test.each([
+                ['uses the account for a token that passes', 0.9, true],
+                ['does not use the account for a token that fails', 0.1, false],
+            ])('%s', async (_, score, expected) => {
+                const request = vi
+                    .spyOn(GoogleAuth.prototype, 'request')
+                    .mockResolvedValueOnce(assessment(score) as never);
+
+                await expect(
+                    createUserService(
+                        protectedConfig,
+                    ).canLoginOptionsUseAccount('a-token'),
+                ).resolves.toBe(expected);
+                request.mockRestore();
+            });
+
+            test('uses the account when the CAPTCHA check cannot be reached', async () => {
+                const request = vi
+                    .spyOn(GoogleAuth.prototype, 'request')
+                    .mockRejectedValueOnce(new Error('network down'));
+
+                await expect(
+                    createUserService(
+                        protectedConfig,
+                    ).canLoginOptionsUseAccount('a-token'),
+                ).resolves.toBe(true);
+                request.mockRestore();
+            });
+        });
+
         test('no per-org match → instance defaults shown', async () => {
             (
                 organizationSsoModel.findEnabledMethodsForEmailDomain as import('vitest').Mock
@@ -3982,6 +6194,387 @@ describe('UserService', () => {
         });
     });
 
+    describe('audit events for requests that target an email', () => {
+        const context = { ip: '203.0.113.7', userAgent: 'agent' };
+        const expectEvent = (
+            action: string,
+            email: string | undefined,
+            deniedReason?: string,
+        ) =>
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action,
+                    status: deniedReason === undefined ? 'allowed' : 'denied',
+                    reason: deniedReason,
+                    context: expect.objectContaining(context),
+                    resource: expect.objectContaining({
+                        type: 'User',
+                        metadata: expect.objectContaining({ email }),
+                    }),
+                }),
+            );
+        const createSignupService = () => {
+            const service = createUserService(configWithEmailServer);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            return service;
+        };
+
+        describe('sign-up', () => {
+            test('records a started sign-up once the code is sent', async () => {
+                await createSignupService().createPendingSignup(
+                    'New@Example.com',
+                    undefined,
+                    context,
+                );
+
+                expectEvent('signup_started', 'new@example.com');
+            });
+
+            test('records nothing as started when the email fails to send', async () => {
+                emailClient.sendOneTimePasscodeEmail.mockRejectedValueOnce(
+                    new Error('smtp down'),
+                );
+
+                await expect(
+                    createSignupService().createPendingSignup(
+                        'new@example.com',
+                        undefined,
+                        context,
+                    ),
+                ).rejects.toThrow('smtp down');
+
+                expect(auditLogSpy).not.toHaveBeenCalled();
+            });
+
+            test('records a sign-up over the per-email limit', async () => {
+                pendingSignupModel.createWithinLimit.mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await expect(
+                    createSignupService().createPendingSignup(
+                        'new@example.com',
+                        undefined,
+                        context,
+                    ),
+                ).rejects.toThrow(TooManyRequestsError);
+
+                expectEvent(
+                    'signup_denied',
+                    'new@example.com',
+                    'email_rate_limit',
+                );
+            });
+
+            test('records a wrong code', async () => {
+                pendingSignupModel.attemptPasscode.mockResolvedValueOnce({
+                    pendingSignup: {
+                        ...pendingSignupRecord,
+                        numberOfAttempts: 2,
+                    },
+                    isPasscodeValid: false,
+                });
+
+                await expect(
+                    createSignupService().verifyPendingSignup(
+                        pendingSignupRecord.pendingSignupUuid,
+                        '000000',
+                        context,
+                    ),
+                ).rejects.toThrow(AuthorizationError);
+
+                expectEvent(
+                    'signup_verification',
+                    pendingSignupRecord.email,
+                    'wrong_code',
+                );
+            });
+
+            test('records a guess made after the attempts ran out', async () => {
+                pendingSignupModel.attemptPasscode.mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await expect(
+                    createSignupService().verifyPendingSignup(
+                        pendingSignupRecord.pendingSignupUuid,
+                        '000000',
+                        context,
+                    ),
+                ).rejects.toThrow(AuthorizationError);
+
+                expectEvent(
+                    'signup_verification',
+                    pendingSignupRecord.email,
+                    'out_of_attempts',
+                );
+            });
+
+            test('records a guess at a sign-up that does not exist, with no email', async () => {
+                pendingSignupModel.attemptPasscode.mockResolvedValueOnce(
+                    undefined,
+                );
+                pendingSignupModel.find.mockResolvedValueOnce(undefined);
+
+                await expect(
+                    createSignupService().verifyPendingSignup(
+                        pendingSignupRecord.pendingSignupUuid,
+                        '000000',
+                        context,
+                    ),
+                ).rejects.toThrow(AuthorizationError);
+
+                expectEvent('signup_verification', undefined, 'expired');
+            });
+        });
+
+        describe('requests the CAPTCHA refuses', () => {
+            const createProtectedService = () =>
+                createUserService({
+                    ...configWithEmailServer,
+                    auth: recaptchaEnabledAuth,
+                });
+
+            test('records a refused sign-up', async () => {
+                await expect(
+                    createProtectedService().createPendingSignup(
+                        'New@Example.com',
+                        undefined,
+                        context,
+                    ),
+                ).rejects.toThrow('Verification failed. Please try again.');
+
+                expectEvent(
+                    'signup_denied',
+                    'new@example.com',
+                    'captcha_failed',
+                );
+            });
+
+            test('records a refused sign-in code request', async () => {
+                await expect(
+                    createProtectedService().requestEmailOtpLogin(
+                        'Person@Example.com',
+                        undefined,
+                        context,
+                    ),
+                ).rejects.toThrow('Verification failed. Please try again.');
+
+                expectEvent(
+                    'login_code_request',
+                    'person@example.com',
+                    'captcha_failed',
+                );
+            });
+
+            test('records a refused password reset request', async () => {
+                await expect(
+                    createProtectedService().recoverPassword(
+                        { email: 'User@Example.com' },
+                        context,
+                    ),
+                ).rejects.toThrow('Verification failed. Please try again.');
+
+                expectEvent(
+                    'password_reset_request',
+                    'user@example.com',
+                    'captcha_failed',
+                );
+            });
+            test('records a request made while the CAPTCHA check is unreachable', async () => {
+                const request = vi
+                    .spyOn(GoogleAuth.prototype, 'request')
+                    .mockRejectedValueOnce(new Error('network down'));
+
+                await expect(
+                    createProtectedService().requestEmailOtpLogin(
+                        'Person@Example.com',
+                        'a-token',
+                        context,
+                    ),
+                ).rejects.toThrow(
+                    'Verification is temporarily unavailable. Please try again.',
+                );
+
+                expectEvent(
+                    'login_code_request',
+                    'person@example.com',
+                    'captcha_unavailable',
+                );
+                request.mockRestore();
+            });
+        });
+
+        describe('the recorded target', () => {
+            test('is lowercased for a password reset request', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await createUserService(lightdashConfigMock).recoverPassword(
+                    { email: 'User@Example.com' },
+                    context,
+                );
+
+                expectEvent(
+                    'password_reset_request',
+                    'user@example.com',
+                    'no_account',
+                );
+            });
+
+            test('is left out when the email field holds something else', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await createUserService(lightdashConfigMock).recoverPassword(
+                    { email: 'hunter2-not-an-email' },
+                    context,
+                );
+
+                expectEvent('password_reset_request', undefined, 'no_account');
+                expect(JSON.stringify(auditLogSpy.mock.calls)).not.toContain(
+                    'hunter2',
+                );
+            });
+        });
+
+        describe('sign-in code request', () => {
+            const request = (
+                service = createUserService(lightdashConfigMock),
+            ) =>
+                service.requestEmailOtpLogin(
+                    'Person@Example.com',
+                    undefined,
+                    context,
+                );
+            const eligibleUser = () => {
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(false);
+                userModel.hasOpenIdIdentity.mockResolvedValueOnce(false);
+            };
+
+            test('records the target email when the code is sent', async () => {
+                eligibleUser();
+
+                await request();
+
+                expectEvent('login_code_request', 'person@example.com');
+            });
+
+            test('records a request for an address with no account', async () => {
+                userModel.findUserByEmail.mockResolvedValueOnce(undefined);
+
+                await request();
+
+                expectEvent(
+                    'login_code_request',
+                    'person@example.com',
+                    'no_account',
+                );
+            });
+
+            test('records a request for an account that cannot use codes', async () => {
+                userModel.findUserByEmail.mockResolvedValueOnce(sessionUser);
+                userModel.hasPassword.mockResolvedValueOnce(true);
+
+                await request();
+
+                expectEvent(
+                    'login_code_request',
+                    'person@example.com',
+                    'code_sign_in_not_available',
+                );
+            });
+
+            test('records a request over the limit', async () => {
+                eligibleUser();
+                authRateLimitModel.recordWithinLimits.mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await request();
+
+                expectEvent(
+                    'login_code_request',
+                    'person@example.com',
+                    'email_rate_limit',
+                );
+            });
+        });
+
+        describe('password reset request', () => {
+            const email = 'user@example.com';
+            const passwordResetLinkModel = {
+                getByCode: vi.fn(),
+                deleteByCode: vi.fn(),
+                createWithinLimit: vi.fn<
+                    PasswordResetLinkModel['createWithinLimit']
+                >(async (code, expiresAt) => ({
+                    code,
+                    email,
+                    expiresAt,
+                    url: `https://test.lightdash.cloud/reset-password/${code}`,
+                    isExpired: false,
+                })),
+            };
+            const service = createUserService(lightdashConfigMock, {
+                passwordResetLinkModel,
+            });
+
+            test('records the target email when the link is sent', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    sessionUser,
+                );
+
+                await service.recoverPassword({ email }, context);
+
+                expectEvent('password_reset_request', email);
+            });
+
+            test('records a request for an address with no account', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await service.recoverPassword({ email }, context);
+
+                expectEvent('password_reset_request', email, 'no_account');
+            });
+
+            test('records a request over the limit', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    sessionUser,
+                );
+                passwordResetLinkModel.createWithinLimit.mockResolvedValueOnce(
+                    undefined,
+                );
+
+                await service.recoverPassword({ email }, context);
+
+                expectEvent(
+                    'password_reset_request',
+                    email,
+                    'email_rate_limit',
+                );
+            });
+
+            test('records a link that could not be sent', async () => {
+                vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
+                    sessionUser,
+                );
+                vi.mocked(
+                    emailClient.sendPasswordRecoveryEmail,
+                ).mockRejectedValueOnce(new Error('smtp down'));
+
+                await service.recoverPassword({ email }, context);
+
+                expectEvent('password_reset_request', email, 'email_not_sent');
+            });
+        });
+    });
+
     describe('password reset email limit', () => {
         const email = 'user@example.com';
         const passwordResetLinkModel = {
@@ -3999,6 +6592,30 @@ describe('UserService', () => {
         };
         const service = createUserService(lightdashConfigMock, {
             passwordResetLinkModel,
+        });
+
+        test('rejects a missing CAPTCHA token before looking up the address', async () => {
+            const protectedService = createUserService({
+                ...lightdashConfigMock,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    recaptcha: {
+                        siteKey: 'test-key',
+                        projectId: 'test-project',
+                        enabled: true,
+                    },
+                },
+            });
+
+            await expect(
+                protectedService.recoverPassword({ email }),
+            ).rejects.toThrow(
+                new ForbiddenError('Verification failed. Please try again.'),
+            );
+            expect(userModel.findUserByEmail).not.toHaveBeenCalled();
+            expect(
+                emailClient.sendPasswordRecoveryEmail,
+            ).not.toHaveBeenCalled();
         });
 
         test('allows 3 reset links per address per hour', async () => {
@@ -4051,9 +6668,9 @@ describe('UserService', () => {
                 sendError,
             );
 
-            await expect(service.recoverPassword({ email })).rejects.toThrow(
-                sendError,
-            );
+            await expect(
+                service.recoverPassword({ email }),
+            ).resolves.toBeUndefined();
             const [code] =
                 passwordResetLinkModel.createWithinLimit.mock.calls[0];
             expect(passwordResetLinkModel.deleteByCode).toHaveBeenCalledWith(
@@ -4162,7 +6779,7 @@ describe('UserService', () => {
             ).toHaveBeenCalledTimes(1);
         });
 
-        test('surfaces the organization SSO message from password recovery', async () => {
+        test('skips password recovery for accounts requiring organization SSO', async () => {
             const method = createMatchingMethod('organization-1', false);
             vi.mocked(
                 organizationSsoModel.findEnabledMethodsForEmailDomain,
@@ -4176,9 +6793,10 @@ describe('UserService', () => {
 
             await expect(
                 userService.recoverPassword({ email: 'user@example.com' }),
-            ).rejects.toThrow(
-                new ForbiddenError('Your organisation requires SSO sign-in'),
-            );
+            ).resolves.toBeUndefined();
+            expect(
+                emailClient.sendPasswordRecoveryEmail,
+            ).not.toHaveBeenCalled();
         });
 
         test.each([
@@ -4326,14 +6944,16 @@ describe('UserService', () => {
             ).rejects.toThrow(
                 new ForbiddenError('Password credentials are not allowed'),
             );
-            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce(
-                sessionUser,
-            );
             await expect(
                 service.recoverPassword({ email: 'user@example.com' }),
-            ).rejects.toThrow(
-                new ForbiddenError('Password credentials are not allowed'),
-            );
+            ).resolves.toBeUndefined();
+            await expect(
+                service.recoverPassword({ email: 'unknown@example.com' }),
+            ).resolves.toBeUndefined();
+            expect(userModel.findUserByEmail).not.toHaveBeenCalled();
+            expect(
+                emailClient.sendPasswordRecoveryEmail,
+            ).not.toHaveBeenCalled();
             await expect(
                 service.isLoginMethodAllowed(
                     'user@example.com',
@@ -4654,6 +7274,7 @@ describe('UserService', () => {
                 openIdUser,
                 true,
                 false,
+                false,
             );
             expect(
                 userModel.activateUser as import('vitest').Mock,
@@ -4873,6 +7494,52 @@ describe('UserService', () => {
                     ).rejects.toBeInstanceOf(ForbiddenError);
                     expect(
                         vi.mocked(openIdIdentityModel.createIdentity),
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            test.each([
+                ['in another organisation', sessionUser.organizationUuid],
+                ['without an organisation', undefined],
+            ])(
+                'a managed sign-in saves nothing for a user %s',
+                async (_label, organizationUuid) => {
+                    vi.mocked(
+                        openIdIdentityModel.findIdentitiesByEmail,
+                    ).mockResolvedValueOnce([webIdentity]);
+                    userModel.findSessionUserByUUID.mockResolvedValueOnce({
+                        ...sessionUser,
+                        organizationUuid,
+                    });
+                    const service = createUserService(configWithLinking(true));
+                    const managedSignInService = new ManagedSignInService({
+                        lightdashConfig: lightdashConfigMock,
+                        organizationSsoModel: {
+                            findEnabledAzureAdMethodsByTenantId: async () => [
+                                { organizationUuid: 'another-organisation' },
+                            ],
+                        } as unknown as OrganizationSsoModel,
+                        managedSignInModel: {} as ManagedSignInModel,
+                        getUserService: () => service,
+                        verifier: {
+                            verify: async () => ({
+                                tid: tenantId,
+                                oid: mobileUser.openId.subject,
+                                email: mobileUser.openId.email,
+                            }),
+                        } as unknown as MicrosoftTokenVerifier,
+                    });
+
+                    await expect(
+                        managedSignInService.exchangeIdToken({
+                            subjectToken: 'token',
+                            clientId: 'lightdash-mobile',
+                        }),
+                    ).rejects.toMatchObject({
+                        code: ManagedSignInError.USER_NOT_ALLOWED,
+                    });
+                    expect(
+                        openIdIdentityModel.createIdentity,
                     ).not.toHaveBeenCalled();
                 },
             );
@@ -5138,6 +7805,29 @@ describe('UserService', () => {
                 ).not.toHaveBeenCalled();
             });
 
+            test('replaces an account that never joined an organization or verified the email', async () => {
+                userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce({
+                    ...sessionUser,
+                    // The database returns null for an org-less user here.
+                    organizationUuid: null as unknown as undefined,
+                });
+                emailModel.getPrimaryEmailStatus.mockResolvedValueOnce(
+                    unverifiedEmail,
+                );
+                userModel.deleteUnclaimedUser.mockResolvedValueOnce(true);
+
+                await userService.loginWithOpenId(
+                    openIdUser,
+                    undefined,
+                    undefined,
+                );
+
+                expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                    sessionUser.userUuid,
+                );
+                expect(userModel.createUser).toHaveBeenCalledOnce();
+            });
+
             test('tells a pending user to get an invite when one-time-code login is unavailable', async () => {
                 const service = createUserService({
                     ...lightdashConfigMock,
@@ -5401,6 +8091,461 @@ describe('UserService', () => {
         });
     });
 
+    describe('Group sync organization binding', () => {
+        const SSO_ORG = 'unrelated-sso-org-uuid';
+        const USER_ORG = sessionUser.organizationUuid!;
+        const openIdUserWithGroups: OpenIdUser = {
+            openId: { ...openIdUser.openId, groups: ['admins'] },
+        };
+        const groupSyncConfig: LightdashConfig = {
+            ...lightdashConfigMock,
+            auth: { ...lightdashConfigMock.auth, enableGroupSync: true },
+        };
+
+        const addUserToGroupsIfExist = vi.fn<
+            GroupsModel['addUserToGroupsIfExist']
+        >(async () => ['group-uuid']);
+        const getGroupWithMembers = vi.fn<GroupsModel['getGroupWithMembers']>(
+            async () => ({
+                uuid: 'group-uuid',
+                name: 'admins',
+                createdAt: new Date(),
+                createdByUserUuid: null,
+                updatedAt: new Date(),
+                updatedByUserUuid: null,
+                organizationUuid: USER_ORG,
+                members: [],
+                memberUuids: [],
+            }),
+        );
+        const createGroupSyncService = (config: LightdashConfig) =>
+            createUserService(config, {
+                groupsModel: { addUserToGroupsIfExist, getGroupWithMembers },
+            });
+
+        const mockExistingIdentityLogin = () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(
+                sessionUser,
+            );
+            userModel.getOrganizationsForUser.mockResolvedValueOnce([
+                {
+                    organizationUuid: USER_ORG,
+                    organizationName: 'organizationName',
+                    organizationCreatedAt: new Date(),
+                },
+            ]);
+        };
+
+        const mockAutoLinkLogin = () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(undefined);
+            openIdIdentityModel.findIdentitiesByEmail.mockResolvedValueOnce([
+                openIdIdentity,
+            ]);
+        };
+
+        const mockEmailLinkLogin = () => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(undefined);
+            openIdIdentityModel.findIdentitiesByEmail.mockResolvedValueOnce([]);
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                sessionUser,
+            );
+        };
+
+        const mockRegistrationLogin = (createdUser: SessionUser) => {
+            userModel.findSessionUserByOpenId.mockResolvedValueOnce(undefined);
+            openIdIdentityModel.findIdentitiesByEmail.mockResolvedValueOnce([]);
+            userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
+                undefined,
+            );
+            userModel.findSessionUserByUUID.mockResolvedValueOnce(createdUser);
+        };
+
+        describe('existing identity login', () => {
+            test('syncs groups when the SSO org matches the user org', async () => {
+                mockExistingIdentityLogin();
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: USER_ORG },
+                );
+
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+
+            test('refuses the login and does not sync groups when the SSO org differs from the user org', async () => {
+                mockExistingIdentityLogin();
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await expect(
+                    service.loginWithOpenId(
+                        openIdUserWithGroups,
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        { ssoOrganizationUuid: SSO_ORG },
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+
+            test('syncs groups for instance-level env SSO without org provenance', async () => {
+                mockExistingIdentityLogin();
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                );
+
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+
+            test('does not sync groups when the feature flag is disabled', async () => {
+                mockExistingIdentityLogin();
+                const service = createGroupSyncService(lightdashConfigMock);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                );
+
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('automatic identity linking', () => {
+            const linkingConfig: LightdashConfig = {
+                ...groupSyncConfig,
+                auth: {
+                    ...groupSyncConfig.auth,
+                    enableOidcLinking: true,
+                },
+            };
+
+            test('refuses to link or sync groups when the SSO org differs from the matched user org', async () => {
+                mockAutoLinkLogin();
+                const service = createGroupSyncService(linkingConfig);
+
+                await expect(
+                    service.loginWithOpenId(
+                        openIdUserWithGroups,
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        { ssoOrganizationUuid: SSO_ORG },
+                    ),
+                ).rejects.toThrow(
+                    new ForbiddenError('Unable to sign in with this method.'),
+                );
+
+                expect(
+                    openIdIdentityModel.createIdentity,
+                ).not.toHaveBeenCalled();
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+
+            test('syncs groups when the SSO org matches the linked user org', async () => {
+                mockAutoLinkLogin();
+                const service = createGroupSyncService(linkingConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: USER_ORG },
+                );
+
+                expect(openIdIdentityModel.createIdentity).toHaveBeenCalled();
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+        });
+
+        describe('verified primary email linking', () => {
+            const emailLinkingConfig: LightdashConfig = {
+                ...groupSyncConfig,
+                auth: {
+                    ...groupSyncConfig.auth,
+                    enableOidcToEmailLinking: true,
+                },
+            };
+
+            test('refuses to link or sync groups when the SSO org differs from the matched user org', async () => {
+                mockEmailLinkLogin();
+                const service = createGroupSyncService(emailLinkingConfig);
+
+                await expect(
+                    service.loginWithOpenId(
+                        openIdUserWithGroups,
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        { ssoOrganizationUuid: SSO_ORG },
+                    ),
+                ).rejects.toThrow(
+                    new ForbiddenError('Unable to sign in with this method.'),
+                );
+
+                expect(
+                    openIdIdentityModel.createIdentity,
+                ).not.toHaveBeenCalled();
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+
+            test('syncs groups when the SSO org matches the linked user org', async () => {
+                mockEmailLinkLogin();
+                const service = createGroupSyncService(emailLinkingConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: USER_ORG },
+                );
+
+                expect(openIdIdentityModel.createIdentity).toHaveBeenCalled();
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+        });
+
+        describe('authenticated identity linking', () => {
+            test('rejects linking a sign-in method from another organization', async () => {
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await expect(
+                    service.loginWithOpenId(
+                        openIdUserWithGroups,
+                        authenticatedUser,
+                        undefined,
+                        undefined,
+                        undefined,
+                        {
+                            linkIntentConfirmed: true,
+                            ssoOrganizationUuid: SSO_ORG,
+                        },
+                    ),
+                ).rejects.toThrow(
+                    'This sign-in method belongs to a different organization.',
+                );
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+
+            test('syncs groups when the SSO org matches the authenticated user org', async () => {
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    authenticatedUser,
+                    undefined,
+                    undefined,
+                    undefined,
+                    {
+                        linkIntentConfirmed: true,
+                        ssoOrganizationUuid: USER_ORG,
+                    },
+                );
+
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: authenticatedUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+        });
+
+        describe('registration and claim-driven organization auto-join', () => {
+            const organizationlessUser: SessionUser = { ...sessionUser };
+            delete organizationlessUser.organizationUuid;
+            delete organizationlessUser.organizationName;
+            delete organizationlessUser.organizationCreatedAt;
+            delete organizationlessUser.role;
+
+            const mockAutoJoinDomain = () => {
+                organizationModel.getAllowedOrgsForDomain.mockResolvedValueOnce(
+                    [organisation] as never,
+                );
+                vi.mocked(emailModel.getPrimaryEmailStatus).mockResolvedValue({
+                    email: openIdUser.openId.email,
+                    isVerified: true,
+                });
+                vi.mocked(
+                    organizationAllowedEmailDomainsModel.getAllowedEmailDomains,
+                ).mockResolvedValueOnce({
+                    organizationUuid: USER_ORG,
+                    emailDomains: ['test.com'],
+                    role: OrganizationMemberRole.MEMBER,
+                    projects: [],
+                });
+            };
+
+            test('does not auto-join or sync when the allowlisted org differs from the SSO org', async () => {
+                mockRegistrationLogin(organizationlessUser);
+                mockAutoJoinDomain();
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: SSO_ORG },
+                );
+
+                expect(userModel.joinOrg).not.toHaveBeenCalled();
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+
+            test('auto-joins and syncs when the allowlisted org is the SSO org', async () => {
+                mockRegistrationLogin(organizationlessUser);
+                mockAutoJoinDomain();
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: USER_ORG },
+                );
+
+                expect(userModel.joinOrg).toHaveBeenCalledWith(
+                    organizationlessUser.userUuid,
+                    USER_ORG,
+                    OrganizationMemberRole.MEMBER,
+                    {},
+                );
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: organizationlessUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+
+            test('does not sync a newly registered org member when the SSO org differs', async () => {
+                mockRegistrationLogin(sessionUser);
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.loginWithOpenId(
+                    openIdUserWithGroups,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    { ssoOrganizationUuid: SSO_ORG },
+                );
+
+                expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+            });
+        });
+
+        test('linkOpenIdIdentityToUser refuses a deactivated user', async () => {
+            const service = createGroupSyncService(groupSyncConfig);
+            vi.mocked(openIdIdentityModel.createIdentity).mockClear();
+
+            await expect(
+                service.linkOpenIdIdentityToUser(
+                    { ...sessionUser, isActive: false },
+                    openIdUserWithGroups,
+                ),
+            ).rejects.toBeInstanceOf(DeactivatedAccountError);
+            expect(openIdIdentityModel.createIdentity).not.toHaveBeenCalled();
+        });
+
+        describe('linkOpenIdIdentityToUser group writes', () => {
+            test.each([
+                ['differs from the user org', USER_ORG],
+                ['is given and the user has no org', undefined],
+            ])(
+                'refuses to link or sync when the SSO org %s',
+                async (_label, organizationUuid) => {
+                    const service = createGroupSyncService(groupSyncConfig);
+
+                    await expect(
+                        service.linkOpenIdIdentityToUser(
+                            { ...sessionUser, organizationUuid },
+                            openIdUserWithGroups,
+                            undefined,
+                            SSO_ORG,
+                        ),
+                    ).rejects.toThrow(
+                        new ForbiddenError(
+                            'Unable to sign in with this method.',
+                        ),
+                    );
+
+                    expect(
+                        openIdIdentityModel.createIdentity,
+                    ).not.toHaveBeenCalled();
+                    expect(addUserToGroupsIfExist).not.toHaveBeenCalled();
+                },
+            );
+
+            test('syncs when the SSO org provenance matches the user org', async () => {
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.linkOpenIdIdentityToUser(
+                    sessionUser,
+                    openIdUserWithGroups,
+                    undefined,
+                    USER_ORG,
+                );
+
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+
+            test('syncs when no SSO org provenance is given (env/slack paths)', async () => {
+                const service = createGroupSyncService(groupSyncConfig);
+
+                await service.linkOpenIdIdentityToUser(
+                    sessionUser,
+                    openIdUserWithGroups,
+                );
+
+                expect(addUserToGroupsIfExist).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    groups: ['admins'],
+                    organizationUuid: USER_ORG,
+                });
+            });
+        });
+    });
+
     describe('audit events for login failures', () => {
         test('should emit denied audit event when password is wrong', async () => {
             const failingUserModel = {
@@ -5425,6 +8570,8 @@ describe('UserService', () => {
                 openIdIdentityModel:
                     openIdIdentityModel as unknown as OpenIdIdentityModel,
                 passwordResetLinkModel: {} as PasswordResetLinkModel,
+                pendingSignupModel: {} as PendingSignupModel,
+                authRateLimitModel: {} as AuthRateLimitModel,
                 emailClient: emailClient as unknown as EmailClient,
                 organizationMemberProfileModel:
                     {} as OrganizationMemberProfileModel,
@@ -5508,6 +8655,8 @@ describe('UserService', () => {
                 openIdIdentityModel:
                     openIdIdentityModel as unknown as OpenIdIdentityModel,
                 passwordResetLinkModel: {} as PasswordResetLinkModel,
+                pendingSignupModel: {} as PendingSignupModel,
+                authRateLimitModel: {} as AuthRateLimitModel,
                 emailClient: emailClient as unknown as EmailClient,
                 organizationMemberProfileModel:
                     {} as OrganizationMemberProfileModel,
@@ -5710,6 +8859,74 @@ describe('UserService', () => {
             expect(
                 inviteLinkModel.upsert as import('vitest').Mock,
             ).toHaveBeenCalledTimes(1);
+        });
+        test('should replace, not join, an org-less user with an unverified email', async () => {
+            const preRegisteredUuid = 'pre-registered-user-uuid';
+            userModel.findUserByEmail.mockResolvedValueOnce({
+                ...newUser,
+                userUuid: preRegisteredUuid,
+                organizationUuid: undefined,
+            });
+            userModel.deleteUnclaimedUser.mockResolvedValueOnce(true);
+
+            await userService.createPendingUserAndInviteLink(
+                { ...sessionUser, requestContext: { ip: '203.0.113.7' } },
+                inviteUser,
+            );
+
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'user_created',
+                    actor: expect.objectContaining({
+                        uuid: sessionUser.userUuid,
+                    }),
+                    context: expect.objectContaining({ ip: '203.0.113.7' }),
+                    resource: expect.objectContaining({
+                        metadata: {
+                            email: inviteUser.email.toLowerCase(),
+                            basis: 'invite',
+                            userUuid: newUser.userUuid,
+                        },
+                    }),
+                }),
+            );
+            expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                preRegisteredUuid,
+            );
+            expect(userModel.joinOrg).not.toHaveBeenCalled();
+            expect(userModel.createPendingUser).toHaveBeenCalledOnce();
+            expect(vi.mocked(inviteLinkModel.upsert)).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.any(Date),
+                sessionUser.organizationUuid,
+                newUser.userUuid,
+                InviteLinkPurpose.Member,
+                sessionUser.userUuid,
+            );
+        });
+        test('should join an org-less user with a verified email', async () => {
+            const verifiedUuid = 'verified-user-uuid';
+            userModel.findUserByEmail.mockResolvedValueOnce({
+                ...newUser,
+                userUuid: verifiedUuid,
+                organizationUuid: undefined,
+            });
+
+            await userService.createPendingUserAndInviteLink(
+                sessionUser,
+                inviteUser,
+            );
+
+            expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                verifiedUuid,
+            );
+            expect(userModel.createPendingUser).not.toHaveBeenCalled();
+            expect(userModel.joinOrg).toHaveBeenCalledWith(
+                verifiedUuid,
+                sessionUser.organizationUuid,
+                OrganizationMemberRole.MEMBER,
+                undefined,
+            );
         });
         test('should default the purpose to member', async () => {
             const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -6708,7 +9925,107 @@ describe('UserService', () => {
             const result = await service.loginWithPersonalAccessToken('token');
 
             expect(result.userUuid).toEqual(sessionUser.userUuid);
+            expect(result.personalAccessToken?.reference).toEqual({
+                uuid: 'pat-uuid',
+                rotatedAt: null,
+            });
+            expect(result.personalAccessToken?.description).toEqual(
+                'test token',
+            );
             expect(patModel.updateUsedDate).toHaveBeenCalledWith('pat-uuid');
+        });
+
+        describe('scheduled PAT downloads', () => {
+            const reference = { uuid: 'pat-uuid', rotatedAt: null };
+            const setup = () => {
+                const token = {
+                    ...patLookup().data.personalAccessToken,
+                    cliOAuthPatCompat: true,
+                };
+                const getUserToken = vi.fn(async () => token);
+                const service = createUserService(
+                    {
+                        ...lightdashConfigMock,
+                        auth: {
+                            ...lightdashConfigMock.auth,
+                            pat: {
+                                ...lightdashConfigMock.auth.pat,
+                                enabled: true,
+                            },
+                        },
+                    },
+                    {
+                        personalAccessTokenModel: {
+                            getUserToken,
+                        } as unknown as PersonalAccessTokenModel,
+                    },
+                );
+                const fresh = vi
+                    .spyOn(service, 'getSessionByUserUuidAndOrg')
+                    .mockResolvedValue({
+                        ...sessionUser,
+                        ability: patAbility,
+                    });
+                const restore = () =>
+                    service.getAccountForScheduledPatDownload(
+                        sessionUser.userUuid,
+                        'org-uuid',
+                        reference,
+                    );
+                return { getUserToken, token, restore, fresh };
+            };
+
+            it('restores a current PAT for its owner and organization without its bearer', async () => {
+                const { restore, getUserToken, fresh } = setup();
+                expect((await restore()).authentication).toEqual({
+                    type: 'pat',
+                    reference,
+                    source: '',
+                    cliOAuthPatCompat: true,
+                });
+                expect(getUserToken).toHaveBeenCalledWith({
+                    userUuid: sessionUser.userUuid,
+                    tokenUuid: reference.uuid,
+                    expectedRotation: reference.rotatedAt,
+                });
+                expect(fresh).toHaveBeenCalledWith(
+                    sessionUser.userUuid,
+                    'org-uuid',
+                );
+            });
+
+            it('refuses an expired token', async () => {
+                const { restore, getUserToken, token } = setup();
+                getUserToken.mockResolvedValue({
+                    ...token,
+                    expiresAt: new Date(0),
+                });
+                await expect(restore()).rejects.toThrow(AuthorizationError);
+            });
+
+            it('refuses a deleted token', async () => {
+                const { restore, getUserToken } = setup();
+                getUserToken.mockRejectedValue(
+                    new NotFoundError('Token not found'),
+                );
+                await expect(restore()).rejects.toThrow(NotFoundError);
+            });
+
+            it('rechecks the user can still authenticate with the token', async () => {
+                const { restore, fresh } = setup();
+                fresh.mockResolvedValueOnce({
+                    ...sessionUser,
+                    isActive: false,
+                });
+                await expect(restore()).rejects.toThrow(
+                    DeactivatedAccountError,
+                );
+                fresh.mockResolvedValueOnce({
+                    ...sessionUser,
+                    ability: new Ability<PossibleAbilities>([]),
+                });
+                await expect(restore()).rejects.toThrow(ForbiddenError);
+            });
         });
 
         it('rejects a deactivated account', async () => {
@@ -6757,7 +10074,10 @@ describe('UserService', () => {
             await expect(
                 service.loginWithPersonalAccessToken('token'),
             ).rejects.toBeInstanceOf(AuthorizationError);
-            expect(patModel.delete).toHaveBeenCalledWith('pat-uuid');
+            expect(patModel.delete).toHaveBeenCalledWith({
+                userUuid: sessionUser.userUuid,
+                personalAccessTokenUuid: 'pat-uuid',
+            });
         });
     });
 });
@@ -7333,5 +10653,79 @@ describe('UserService.resolveSessionUser maximum session length', () => {
             resolve(service, 'org-unlicensed', Date.now() - 1000 * HOUR_MS),
         ).resolves.toBeDefined();
         expect(settingsGet.mock.calls.length).toBe(callsBefore);
+    });
+});
+
+describe('UserService.resolveSessionUser session version', () => {
+    const getSessionVersion =
+        userModel.getSessionVersion as import('vitest').Mock;
+
+    const resolve = (sessionVersion?: number) =>
+        createUserService(lightdashConfigMock).resolveSessionUser(
+            {
+                id: sessionUser.userUuid,
+                organization: 'org-session-version',
+                sessionVersion,
+            },
+            undefined,
+            vi.fn(),
+        );
+
+    test('keeps a session stamped with the current version', async () => {
+        getSessionVersion.mockResolvedValueOnce(3);
+
+        await expect(resolve(3)).resolves.toBeDefined();
+    });
+
+    test('ends a session stamped with an older version', async () => {
+        getSessionVersion.mockResolvedValueOnce(3);
+
+        await expect(resolve(2)).rejects.toThrow(InvalidUser);
+    });
+
+    test('keeps an unstamped session until the version first changes', async () => {
+        getSessionVersion.mockResolvedValueOnce(0);
+
+        await expect(resolve()).resolves.toBeDefined();
+    });
+
+    test('ends an unstamped session once the version has changed', async () => {
+        getSessionVersion.mockResolvedValueOnce(1);
+
+        await expect(resolve()).rejects.toThrow(InvalidUser);
+    });
+
+    test('reads the version from the database, not the session user cache', async () => {
+        getSessionVersion.mockClear();
+        getSessionVersion.mockResolvedValueOnce(0);
+
+        await resolve(0);
+
+        expect(getSessionVersion).toHaveBeenCalledWith(sessionUser.userUuid);
+    });
+});
+
+describe('UserService.getSessionVersion', () => {
+    const getSessionVersion =
+        userModel.getSessionVersion as import('vitest').Mock;
+
+    test('returns the version to stamp on a new session', async () => {
+        getSessionVersion.mockResolvedValueOnce(4);
+
+        await expect(
+            createUserService(lightdashConfigMock).getSessionVersion(
+                sessionUser.userUuid,
+            ),
+        ).resolves.toBe(4);
+    });
+
+    test('refuses to start a session for a user that no longer exists', async () => {
+        getSessionVersion.mockResolvedValueOnce(undefined);
+
+        await expect(
+            createUserService(lightdashConfigMock).getSessionVersion(
+                sessionUser.userUuid,
+            ),
+        ).rejects.toThrow(InvalidUser);
     });
 });

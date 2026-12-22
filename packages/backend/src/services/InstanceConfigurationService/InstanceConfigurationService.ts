@@ -546,7 +546,7 @@ export class InstanceConfigurationService extends BaseService {
             // All other service accounts with the org admin scope are deleted.
             await Promise.all(
                 staleServiceAccounts.map((sa) =>
-                    this.serviceAccountModel?.delete(sa.uuid),
+                    this.serviceAccountModel?.delete(sa.uuid, null),
                 ),
             );
 

@@ -25,7 +25,7 @@ Content-Type: application/json
 }
 
 ### Update dashboards on config
-PATCH http://localhost:8080/api/v1/embed/3675b69e-8324-4110-bdca-059031aa8da3/config/dashboards
+PATCH http://localhost:8080/api/v1/embed/3675b69e-8324-4110-bdca-059031aa8da3/config
 Content-Type: application/json
 
 {

@@ -10,6 +10,7 @@ import {
     getEmbedDefaultWriteSpaceUuid,
     getErrorMessage,
     type AiThreadBinding,
+    type CreateSavedChartVersion,
     type EmbedDashboard as EmbedDashboardType,
     type LanguageMap,
     type SavedChart,
@@ -46,8 +47,10 @@ import { AiAgentsCoreProvider } from '../src/ee/features/aiCopilot/components/La
 import { AgentContainerWidthContext } from '../src/ee/features/aiCopilot/hooks/useAgentMaxWidth';
 import {
     type ChartSaveDestination,
+    type DashboardInitialState,
     type SdkFilter,
 } from '../src/ee/features/embed/EmbedDashboard/types';
+import { useEmbedExploreKey } from '../src/ee/features/embed/EmbedExplore/useEmbedExploreKey';
 import {
     LightdashEventType,
     type AppEventPayload,
@@ -145,7 +148,14 @@ type BaseProps = {
     onEvent?: LightdashEventHandler;
 };
 
-type DashboardProps = BaseProps & {
+type DrillableProps = BaseProps & {
+    /** Takes over "Drill into". Omit to open the drilled chart inline. */
+    onDrillDown?: (options: { chart: CreateSavedChartVersion }) => void;
+};
+
+type DashboardProps = DrillableProps & {
+    /** Viewer state from contentStateChanged. Read once on mount. */
+    initialState?: DashboardInitialState;
     paletteUuid?: string;
     isEditMode?: boolean;
     onEditModeChange?: (isEditMode: boolean) => void;
@@ -163,12 +173,12 @@ type DashboardProps = BaseProps & {
 
 type DashboardBuilderProps = Omit<
     DashboardProps,
-    'refreshKey' | 'definitionRefreshKey'
+    'refreshKey' | 'definitionRefreshKey' | 'initialState' | 'onDrillDown'
 > & {
     onDashboardReady?: (dashboard: EmbedDashboardType) => void;
 };
 
-type ChartProps = Omit<BaseProps, 'filters'> & {
+type ChartProps = Omit<DrillableProps, 'filters'> & {
     id: string;
     isEditMode?: boolean;
 };
@@ -324,13 +334,14 @@ const getInitialNavigation = (
     restoredChart: undefined,
 });
 
-// Saved charts go to the host's onExplore when one is provided; otherwise they
-// render in place like derived charts (drill-downs).
-// Back leaves every drill-down at once and restores the root's query.
-const useEmbedExploreNavigation = (
-    onExplore: BaseProps['onExplore'],
-    rootKey?: string,
-) => {
+// Back leaves every inline drill-down at once and restores the root's query.
+const useEmbedExploreNavigation = ({
+    onExplore,
+    onDrillDown,
+    rootKey,
+}: Pick<DrillableProps, 'onExplore' | 'onDrillDown'> & {
+    rootKey?: string;
+}) => {
     const [state, setState] = useState(() => getInitialNavigation(rootKey));
     // A new root chart from the host starts a fresh navigation
     const navigation =
@@ -345,6 +356,10 @@ const useEmbedExploreNavigation = (
                 onExplore({ chart });
                 return;
             }
+            if (!('uuid' in chart) && onDrillDown) {
+                onDrillDown({ chart });
+                return;
+            }
             setState((prev) => ({
                 ...prev,
                 exploreChart: chart,
@@ -354,7 +369,7 @@ const useEmbedExploreNavigation = (
                     : (sourceChart ?? prev.restoredChart),
             }));
         },
-        [onExplore],
+        [onExplore, onDrillDown],
     );
 
     const handleBackToDashboard = useCallback(
@@ -688,9 +703,11 @@ const Dashboard: FC<DashboardProps> = ({
     styles,
     theme,
     filters,
+    initialState,
     contentOverrides,
     uiOverrides,
     onExplore,
+    onDrillDown,
     onError,
     onEvent,
     paletteUuid,
@@ -700,13 +717,14 @@ const Dashboard: FC<DashboardProps> = ({
     refreshKey,
     definitionRefreshKey,
 }) => {
+    const [mountState] = useState(initialState);
     const tokenContext = useEmbedTokenContext(
         instanceUrl,
         tokenOrTokenPromise,
         onError,
     );
     const { exploreChart, handleExplore, handleBackToDashboard } =
-        useEmbedExploreNavigation(onExplore);
+        useEmbedExploreNavigation({ onExplore, onDrillDown });
 
     if (!tokenContext) {
         return null;
@@ -731,7 +749,7 @@ const Dashboard: FC<DashboardProps> = ({
                 onExplore={handleExplore}
                 onBackToDashboard={handleBackToDashboard}
             >
-                {exploreChart ? (
+                {exploreChart && (
                     <EmbedExplore
                         exploreId={exploreChart.tableName}
                         savedChart={exploreChart}
@@ -740,19 +758,17 @@ const Dashboard: FC<DashboardProps> = ({
                             theme,
                         )}
                     />
-                ) : (
-                    <EmbedDashboard
-                        containerStyles={getDashboardContainerStyles(
-                            styles,
-                            theme,
-                        )}
-                        isEditMode={isEditMode}
-                        onEditModeChange={onEditModeChange}
-                        chartSaveDestinations={chartSaveDestinations}
-                        refreshKey={refreshKey}
-                        definitionRefreshKey={definitionRefreshKey}
-                    />
                 )}
+                <EmbedDashboard
+                    initialState={mountState}
+                    isExploring={!!exploreChart}
+                    containerStyles={getDashboardContainerStyles(styles, theme)}
+                    isEditMode={isEditMode}
+                    onEditModeChange={onEditModeChange}
+                    chartSaveDestinations={chartSaveDestinations}
+                    refreshKey={refreshKey}
+                    definitionRefreshKey={definitionRefreshKey}
+                />
             </EmbedProvider>
         </SdkProviders>
     );
@@ -893,7 +909,7 @@ const DashboardBuilder: FC<DashboardBuilderProps> = ({
         onError,
     );
     const { exploreChart, handleExplore, handleBackToDashboard } =
-        useEmbedExploreNavigation(onExplore);
+        useEmbedExploreNavigation({ onExplore });
 
     if (!tokenContext) {
         return null;
@@ -945,7 +961,7 @@ const DashboardBuilder: FC<DashboardBuilderProps> = ({
 };
 
 const Explore: FC<
-    BaseProps & { exploreId: string; savedChart: SavedChart }
+    BaseProps & { exploreId: string; savedChart: EmbedExploreChart }
 > = ({
     token: tokenOrTokenPromise,
     instanceUrl,
@@ -965,12 +981,17 @@ const Explore: FC<
         tokenOrTokenPromise,
         onError,
     );
+    const rootKey = useEmbedExploreKey({
+        exploreId,
+        savedChart,
+        allowChartUpdate: undefined,
+    });
     const {
         exploreChart,
         restoredChart,
         handleExplore,
         handleBackToDashboard,
-    } = useEmbedExploreNavigation(onExplore, `${exploreId}:${savedChart.uuid}`);
+    } = useEmbedExploreNavigation({ onExplore, rootKey });
     const currentChart = exploreChart ?? restoredChart;
 
     if (!tokenContext) {
@@ -1080,6 +1101,7 @@ const Chart: FC<ChartProps> = ({
     contentOverrides,
     uiOverrides,
     onExplore,
+    onDrillDown,
     onError,
     onEvent,
     id,
@@ -1091,7 +1113,7 @@ const Chart: FC<ChartProps> = ({
         onError,
     );
     const { exploreChart, handleExplore, handleBackToDashboard } =
-        useEmbedExploreNavigation(onExplore);
+        useEmbedExploreNavigation({ onExplore, onDrillDown });
 
     if (!tokenContext) {
         return null;
@@ -1668,6 +1690,7 @@ export type {
     AppEventPayload,
     ContentStateChangedPayload,
     DashboardContentState,
+    DashboardInitialState,
     ChartContentState,
     ChartExportRequest,
     ExploreContentState,

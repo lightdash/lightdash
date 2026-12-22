@@ -229,13 +229,13 @@ describe.each(['exchange', 'refresh'] as const)(
                     exchange: () =>
                         mode === 'exchange'
                             ? exchangeDatabricksOAuthCredentialsWithDeadline(
-                                  'workspace.test',
+                                  'workspace.cloud.databricks.com',
                                   'client',
                                   'secret',
                                   50,
                               )
                             : refreshDatabricksOAuthTokenWithDeadline(
-                                  'workspace.test',
+                                  'workspace.cloud.databricks.com',
                                   'client',
                                   'refresh',
                                   'secret',
@@ -265,7 +265,7 @@ describe.each(['exchange', 'refresh'] as const)(
                 expect(released).toHaveBeenCalledTimes(1);
                 expect(persist).not.toHaveBeenCalled();
                 expect(fetch).toHaveBeenCalledWith(
-                    'https://workspace.test/oidc/v1/token',
+                    'https://workspace.cloud.databricks.com/oidc/v1/token',
                     expect.objectContaining({
                         agent,
                         method: 'POST',

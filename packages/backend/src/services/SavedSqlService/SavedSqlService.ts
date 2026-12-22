@@ -23,7 +23,6 @@ import {
     SchedulerFormat,
     SessionUser,
     SqlChart,
-    SqlRunnerPivotQueryBody,
     UpdateSqlChart,
     VIZ_DEFAULT_AGGREGATION,
     type Account,
@@ -47,6 +46,7 @@ import {
 } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { WarehouseConnectionIdentityModel } from '../../models/WarehouseConnectionIdentityModel/WarehouseConnectionIdentityModel';
+import { logDeliveryChange } from '../../scheduler/deliveryAudit';
 import { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { BaseService } from '../BaseService';
 import type {
@@ -910,73 +910,6 @@ export class SavedSqlService
         return { jobId };
     }
 
-    /** @deprecated Superseded by AsyncQueryService.executeAsyncSqlQuery with pivotConfiguration. */
-    async getResultJobFromSqlPivotQuery(
-        user: SessionUser,
-        projectUuid: string,
-        body: SqlRunnerPivotQueryBody,
-        context?: QueryExecutionContext,
-        authenticatedAccount: Account | null = null,
-    ): Promise<{ jobId: string }> {
-        const { savedSqlUuid } = body;
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-
-        let savedChart;
-
-        if (savedSqlUuid) {
-            savedChart = await this.savedSqlModel.getByUuid(savedSqlUuid, {
-                projectUuid,
-            });
-
-            if (!savedChart) {
-                throw new Error('Saved chart not found');
-            }
-            if (
-                !(await this.hasChartSpaceAccess(user, savedChart.space.uuid))
-            ) {
-                throw new ForbiddenError();
-            }
-        } else {
-            // If it's not a saved chart, check if the user has access to run a pivot query
-            const auditedAbility = this.createAuditedAbility(user);
-            if (
-                auditedAbility.cannot(
-                    'create',
-                    subject('Job', {
-                        organizationUuid,
-                        projectUuid,
-                    }),
-                ) ||
-                auditedAbility.cannot(
-                    'manage',
-                    subject('SqlRunner', {
-                        organizationUuid,
-                        projectUuid,
-                    }),
-                )
-            ) {
-                throw new ForbiddenError();
-            }
-        }
-        const jobId = await this.schedulerClient.runSqlPivotQuery({
-            authMethod: authenticatedAccount?.authentication.type ?? null,
-            savedSqlUuid: savedChart?.savedSqlUuid,
-            sql: savedChart?.sql || body.sql,
-            limit: savedChart?.limit || body.limit,
-            indexColumn: body.indexColumn,
-            valuesColumns: body.valuesColumns,
-            groupByColumns: body.groupByColumns,
-            sortBy: body.sortBy,
-            userUuid: user.userUuid,
-            organizationUuid,
-            projectUuid,
-            context: context || QueryExecutionContext.SQL_RUNNER,
-        });
-
-        return { jobId };
-    }
-
     /** @deprecated Superseded by AsyncQueryService.executeAsyncSqlChartQuery. */
     async getSqlChartResultJob(
         user: SessionUser,
@@ -1183,12 +1116,21 @@ export class SavedSqlService
             throw new ParameterError('Timezone string is not valid');
         }
 
-        return this.schedulerModel.createScheduler({
+        const scheduler = await this.schedulerModel.createScheduler({
             ...newScheduler,
             createdBy: user.userUuid,
             savedChartUuid: null,
             dashboardUuid: null,
             savedSqlUuid,
         });
+        logDeliveryChange({
+            action: 'created',
+            actorUserUuid: user.userUuid,
+            organizationUuid,
+            projectUuid,
+            before: null,
+            after: scheduler,
+        });
+        return scheduler;
     }
 }

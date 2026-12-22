@@ -93,7 +93,10 @@ export const useVirtualTable = ({
             const values = sample.map((row, index) => {
                 const value = column.accessorFn?.(row, index);
                 if (isCompact && value == null) return 'null';
-                return formatRowValueFromWarehouse(value);
+                return formatRowValueFromWarehouse(
+                    value,
+                    config?.formatOptions,
+                );
             });
             return {
                 id: fieldId,

@@ -4,7 +4,6 @@ import {
     ApiGroupMembersResponse,
     ApiGroupResponse,
     ApiSuccessEmpty,
-    ApiUpdateProjectGroupAccess,
     assertRegisteredAccount,
     CreateProjectGroupAccess,
     UpdateGroupWithMembers,
@@ -28,10 +27,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import {
-    CreateDBProjectGroupAccess,
-    UpdateDBProjectGroupAccess,
-} from '../database/entities/projectGroupAccess';
+import { CreateDBProjectGroupAccess } from '../database/entities/projectGroupAccess';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
@@ -115,6 +111,7 @@ export class GroupsController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use PATCH /api/v1/groups/{groupUuid} with the full member set instead.',
         }),
@@ -154,6 +151,7 @@ export class GroupsController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use PATCH /api/v1/groups/{groupUuid} with the full member set instead.',
         }),
@@ -191,6 +189,7 @@ export class GroupsController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use GET /api/v1/groups/{groupUuid}?includeMembers=N instead.',
         }),
@@ -250,9 +249,11 @@ export class GroupsController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2025-08-26'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage: 'Use ProjectRoleAssignments instead.',
         }),
     ])
+    @Deprecated()
     @Post('{groupUuid}/projects/{projectUuid}')
     @OperationId('addProjectAccessToGroup')
     async addProjectAccessToGroup(
@@ -277,44 +278,6 @@ export class GroupsController extends BaseController {
     }
 
     /**
-     * Update project access for a group
-     * @summary Update project access for group
-     *
-     *  @deprecated Use ProjectRoleAssignments instead
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-        getDeprecatedRouteMiddleware(new Date('2025-08-26'), {
-            suffixMessage: 'Use ProjectRoleAssignments instead.',
-        }),
-    ])
-    @Patch('{groupUuid}/projects/{projectUuid}')
-    @OperationId('updateProjectAccessForGroup')
-    async updateProjectAccessForGroup(
-        @Path() groupUuid: string,
-        @Path() projectUuid: string,
-        @Body()
-        projectGroupAccess: UpdateDBProjectGroupAccess,
-        @Request() req: express.Request,
-    ): Promise<ApiUpdateProjectGroupAccess> {
-        assertRegisteredAccount(req.account);
-        const results = await this.services
-            .getGroupService()
-            .updateProjectAccess(
-                toSessionUser(req.account),
-                { groupUuid, projectUuid },
-                projectGroupAccess,
-            );
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results,
-        };
-    }
-
-    /**
      * Remove project access from a group
      * @summary Remove project access from group
      *
@@ -325,9 +288,11 @@ export class GroupsController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2025-08-26'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage: 'Use ProjectRoleAssignments instead.',
         }),
     ])
+    @Deprecated()
     @Delete('{groupUuid}/projects/{projectUuid}')
     @OperationId('removeProjectAccessFromGroup')
     async removeProjectAccessFromGroup(

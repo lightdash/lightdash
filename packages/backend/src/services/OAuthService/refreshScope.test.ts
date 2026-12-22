@@ -68,7 +68,7 @@ const refresh = (scope?: string, resource?: unknown) =>
 beforeEach(() => {
     getTracker()
         .on.select(/from "users"/)
-        .response({ user_uuid: 'user' });
+        .response({ user_uuid: 'user', is_active: true });
     vi.spyOn(Logger, 'warn').mockImplementation(() => Logger);
     vi.spyOn(model, 'getClient').mockResolvedValue(client);
     vi.spyOn(model, 'getRefreshToken').mockResolvedValue({

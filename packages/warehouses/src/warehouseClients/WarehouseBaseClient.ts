@@ -1,7 +1,9 @@
 import {
     AnyType,
+    createNullPrototypeRecord,
     CreateWarehouseCredentials,
     DimensionType,
+    ensureCatalogTable,
     Metric,
     setCatalogTimestampDomain,
     SupportedDbtAdapter,
@@ -248,7 +250,7 @@ export default abstract class WarehouseBaseClient<
         mapFieldType: (type: string) => DimensionType,
         mapTimestampDomain?: (type: string) => TimestampDomain | undefined,
     ): WarehouseCatalog {
-        return rows.reduce(
+        return rows.reduce<WarehouseCatalog>(
             (
                 acc,
                 {
@@ -259,14 +261,14 @@ export default abstract class WarehouseBaseClient<
                     data_type,
                 },
             ) => {
-                acc[table_catalog] = acc[table_catalog] || {};
-                acc[table_catalog][table_schema] =
-                    acc[table_catalog][table_schema] || {};
-                acc[table_catalog][table_schema][table_name] =
-                    acc[table_catalog][table_schema][table_name] || {};
+                const tableSchema = ensureCatalogTable(
+                    acc,
+                    table_catalog,
+                    table_schema,
+                    table_name,
+                );
                 if (column_name && data_type) {
-                    acc[table_catalog][table_schema][table_name][column_name] =
-                        mapFieldType(data_type);
+                    tableSchema[column_name] = mapFieldType(data_type);
                     setCatalogTimestampDomain(
                         acc,
                         table_catalog,
@@ -278,7 +280,7 @@ export default abstract class WarehouseBaseClient<
                 }
                 return acc;
             },
-            {},
+            createNullPrototypeRecord(),
         );
     }
 

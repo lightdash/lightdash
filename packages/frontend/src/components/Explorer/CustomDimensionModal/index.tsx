@@ -5,20 +5,27 @@ import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import { useCannotAuthorCustomSql } from '../../../hooks/user/useCannotAuthorCustomSql';
 import { CustomBinDimensionModal } from './CustomBinDimensionModal';
 import { CustomSqlDimensionModal } from './CustomSqlDimensionModal';
+import { useCustomDimensionTarget } from './useCustomDimensionTarget';
 
 export const CustomDimensionModal = memo(() => {
-    const { isOpen, isEditing, table, item } = useExplorerSelector(
-        (state) => state.explorer.modals.customDimension,
-    );
+    const { isOpen, isEditing, table, item, mergeSourceId } =
+        useExplorerSelector((state) => state.explorer.modals.customDimension);
+    const target = useCustomDimensionTarget(mergeSourceId);
     const projectUuid = useProjectUuid();
     const cannotAuthorCustomSql = useCannotAuthorCustomSql(projectUuid);
 
-    if (!isOpen) {
+    if (!isOpen || !target) {
         return null;
     }
 
     if (isDimension(item) || isCustomBinDimension(item)) {
-        return <CustomBinDimensionModal isEditing={!!isEditing} item={item} />;
+        return (
+            <CustomBinDimensionModal
+                isEditing={!!isEditing}
+                item={item}
+                target={target}
+            />
+        );
     }
 
     if (cannotAuthorCustomSql) {
@@ -31,6 +38,7 @@ export const CustomDimensionModal = memo(() => {
                 isEditing={!!isEditing}
                 table={table}
                 item={item}
+                target={target}
             />
         );
     }
@@ -41,6 +49,7 @@ export const CustomDimensionModal = memo(() => {
                 isEditing={isEditing}
                 table={item.table}
                 item={item}
+                target={target}
             />
         );
     }

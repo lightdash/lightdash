@@ -52,6 +52,7 @@ import type {
 } from '../../models/AiAgentModel';
 import { AiAgentModel } from '../../models/AiAgentModel';
 import type { AiDecisionClient } from './decisions/AiDecisionClient';
+import { CLEARED_PENDING_MCP_OAUTH_FIELDS } from './mcpOAuthSession';
 import type { AiAgentMcpServer, UnavailableMcpServer } from './types/aiAgent';
 import { createUserFacingErrorResolver } from './utils/errorMessages';
 import {
@@ -437,8 +438,7 @@ export const normalizeMcpOAuthPayloadForRedirect = (
                 | Record<string, unknown>
                 | undefined,
             clientMetadata: defaultClientMetadata,
-            codeVerifier: undefined,
-            state: undefined,
+            ...CLEARED_PENDING_MCP_OAUTH_FIELDS,
             tokens: undefined,
         };
     }
@@ -541,6 +541,12 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
 
     private readonly defaultClientMetadata: OAuthClientMetadata;
 
+    private readonly oauthInitiatorUserUuid?: string;
+
+    private readonly oauthSessionNonceHash?: string;
+
+    private readonly onState?: (state: string) => void;
+
     constructor(args: {
         mcpServerUuid: string;
         credentialScope: AiMcpCredentialScope;
@@ -548,9 +554,12 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
         getCredential: () => Promise<AiMcpCredential | undefined>;
         saveCredential: (payload: AiMcpOAuthCredentialPayload) => Promise<void>;
         onAuthorizationUrl?: (url: URL) => void | Promise<void>;
+        onState?: (state: string) => void;
         forceReauth?: boolean;
         connectionStatusOnAuthorization?: AiMcpServerConnectionStatus;
         clientMetadata?: OAuthClientMetadata;
+        oauthInitiatorUserUuid?: string;
+        oauthSessionNonceHash?: string;
     }) {
         this.mcpServerUuid = args.mcpServerUuid;
         this.credentialScope = args.credentialScope;
@@ -558,12 +567,15 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
         this.getCredential = args.getCredential;
         this.saveCredential = args.saveCredential;
         this.onAuthorizationUrl = args.onAuthorizationUrl;
+        this.onState = args.onState;
         this.forceReauth = args.forceReauth ?? false;
         this.connectionStatusOnAuthorization =
             args.connectionStatusOnAuthorization ?? 'connecting';
         this.defaultClientMetadata =
             args.clientMetadata ??
             buildDefaultClientMetadata(this.redirectTargetUrl);
+        this.oauthInitiatorUserUuid = args.oauthInitiatorUserUuid;
+        this.oauthSessionNonceHash = args.oauthSessionNonceHash;
     }
 
     get redirectUrl(): string {
@@ -623,8 +635,11 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
         await this.persist({
             ...payload,
             state,
+            oauthInitiatorUserUuid: this.oauthInitiatorUserUuid,
+            oauthSessionNonceHash: this.oauthSessionNonceHash,
             lastError: undefined,
         });
+        this.onState?.(state);
         return state;
     }
 
@@ -658,8 +673,7 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
         await this.persist({
             ...payload,
             tokens: fromSdkTokens(tokens, payload.tokens),
-            codeVerifier: undefined,
-            state: undefined,
+            ...CLEARED_PENDING_MCP_OAUTH_FIELDS,
             connectionStatus: 'connected',
             lastError: undefined,
         });
@@ -707,8 +721,7 @@ class PersistentMcpOAuthClientProvider implements OAuthClientProvider {
             nextPayload.tokens = undefined;
         }
         if (scope === 'all' || scope === 'verifier') {
-            nextPayload.codeVerifier = undefined;
-            nextPayload.state = undefined;
+            Object.assign(nextPayload, CLEARED_PENDING_MCP_OAUTH_FIELDS);
         }
         if (scope === 'all' || scope === 'discovery') {
             nextPayload.resourceMetadata = undefined;
@@ -1343,7 +1356,10 @@ export class AiAgentMcpRuntimeClient {
         credentialScope: AiMcpCredentialScope;
         userUuid?: string;
         actorUserUuid?: string;
+        oauthInitiatorUserUuid?: string;
+        oauthSessionNonceHash?: string;
         onAuthorizationUrl?: (url: URL) => void | Promise<void>;
+        onState?: (state: string) => void;
         forceReauth?: boolean;
         connectionStatusOnAuthorization?: AiMcpServerConnectionStatus;
     }) {
@@ -1427,9 +1443,12 @@ export class AiAgentMcpRuntimeClient {
                 });
             },
             onAuthorizationUrl: args.onAuthorizationUrl,
+            onState: args.onState,
             forceReauth: args.forceReauth,
             connectionStatusOnAuthorization:
                 args.connectionStatusOnAuthorization,
+            oauthInitiatorUserUuid: args.oauthInitiatorUserUuid,
+            oauthSessionNonceHash: args.oauthSessionNonceHash,
         });
     }
 
@@ -1480,6 +1499,8 @@ export class AiAgentMcpRuntimeClient {
         userUuid?: string;
         serverUrl: string;
         actorUserUuid: string;
+        oauthSessionNonceHash: string;
+        onState?: (state: string) => void;
         connectionStatusOnAuthorization?: AiMcpServerConnectionStatus;
     }): Promise<string> {
         const secureFetch = createMcpTimeoutFetch(
@@ -1493,12 +1514,15 @@ export class AiAgentMcpRuntimeClient {
             credentialScope: args.credentialScope,
             userUuid: args.userUuid,
             actorUserUuid: args.actorUserUuid,
+            oauthInitiatorUserUuid: args.actorUserUuid,
+            oauthSessionNonceHash: args.oauthSessionNonceHash,
             forceReauth: true,
             connectionStatusOnAuthorization:
                 args.connectionStatusOnAuthorization,
             onAuthorizationUrl: (url) => {
                 authorizationUrl = url;
             },
+            onState: args.onState,
         });
 
         await auth(provider, {
@@ -1555,6 +1579,7 @@ export class AiAgentMcpRuntimeClient {
                 credentials: {
                     ...(args.credential
                         .credentials as AiMcpOAuthCredentialPayload),
+                    ...CLEARED_PENDING_MCP_OAUTH_FIELDS,
                     connectionStatus: 'error',
                     lastError:
                         error instanceof Error ? error.message : String(error),

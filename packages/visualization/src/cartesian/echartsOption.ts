@@ -57,6 +57,7 @@ import {
     MetricType,
     OTHER_PIVOT_LABEL,
     resolveGranularityInLabel,
+    resolveParametersInLabel,
     StackType,
     TableCalculationType,
     TimeFrames,
@@ -152,9 +153,16 @@ type TooltipOption = Omit<TooltipComponentOption, 'formatter'> & {
           >;
 };
 
-const resolveName = (name: unknown, granularityMap: GranularityMap): unknown =>
+const resolveAxisName = (
+    name: unknown,
+    granularityMap: GranularityMap,
+    parameters?: ParametersValuesMap,
+): unknown =>
     typeof name === 'string'
-        ? resolveGranularityInLabel(name, granularityMap)
+        ? resolveParametersInLabel(
+              resolveGranularityInLabel(name, granularityMap) ?? name,
+              parameters,
+          )
         : name;
 
 export const resolveCartesianGranularityLabels = ({
@@ -162,31 +170,43 @@ export const resolveCartesianGranularityLabels = ({
     yAxis,
     series,
     granularityMap,
+    parameters,
 }: {
     xAxis: Record<string, unknown>[];
     yAxis: Record<string, unknown>[];
     series: EChartsSeries[] | undefined;
     granularityMap: GranularityMap;
+    parameters?: ParametersValuesMap;
 }) => ({
     xAxis: xAxis.map((axis) => ({
         ...axis,
-        name: resolveName(axis.name, granularityMap),
+        name: resolveAxisName(axis.name, granularityMap, parameters),
     })),
     yAxis: yAxis.map((axis) => ({
         ...axis,
-        name: resolveName(axis.name, granularityMap),
+        name: resolveAxisName(axis.name, granularityMap, parameters),
     })),
     series: (series ?? []).map((serie) => ({
         ...serie,
-        name: resolveName(serie.name, granularityMap) as EChartsSeries['name'],
+        name:
+            typeof serie.name === 'string'
+                ? resolveGranularityInLabel(serie.name, granularityMap)
+                : serie.name,
     })),
 });
 
-const getLabelFromField = (fields: ItemsMap, key: string | undefined) => {
+const getLabelFromField = (
+    fields: ItemsMap,
+    key: string | undefined,
+    parameters?: ParametersValuesMap,
+) => {
     const item = key ? fields[key] : undefined;
 
     if (item) {
-        return getDateGroupLabel(item) || getItemLabelWithoutTableName(item);
+        return resolveParametersInLabel(
+            getDateGroupLabel(item) || getItemLabelWithoutTableName(item),
+            parameters,
+        );
     } else if (key) {
         return friendlyName(key);
     }
@@ -1189,7 +1209,11 @@ const getPivotSeries = ({
         dimensions: [
             {
                 name: xFieldHash,
-                displayName: getLabelFromField(itemsMap, xFieldHash),
+                displayName: getLabelFromField(
+                    itemsMap,
+                    xFieldHash,
+                    parameters,
+                ),
             },
             {
                 name: yFieldHash,
@@ -1199,6 +1223,7 @@ const getPivotSeries = ({
                         ? `[${pivotLabel}] ${getLabelFromField(
                               itemsMap,
                               series.encode.yRef.field,
+                              parameters,
                           )}`
                         : pivotLabel,
             },
@@ -1251,6 +1276,7 @@ const getPivotSeries = ({
                             const metricFieldName = getLabelFromField(
                                 itemsMap,
                                 series.encode.yRef.field,
+                                parameters,
                             );
 
                             return formatLabelWithOptions(
@@ -1362,11 +1388,11 @@ const getSimpleSeries = ({
     dimensions: [
         {
             name: xFieldHash,
-            displayName: getLabelFromField(itemsMap, xFieldHash),
+            displayName: getLabelFromField(itemsMap, xFieldHash, parameters),
         },
         {
             name: yFieldHash,
-            displayName: getLabelFromField(itemsMap, yFieldHash),
+            displayName: getLabelFromField(itemsMap, yFieldHash, parameters),
         },
     ],
     tooltip: {
@@ -1420,6 +1446,7 @@ const getSimpleSeries = ({
                         const metricFieldName = getLabelFromField(
                             itemsMap,
                             series.encode.yRef.field,
+                            parameters,
                         );
 
                         return formatLabelWithOptions(
@@ -1487,7 +1514,13 @@ export const getEchartsSeriesFromPivotedData = (
     // which respects the user's columnOrder preference
     const resultSeries = allSeries
         .filter((s) => !s.hidden)
-        .map<EChartsSeries>((series) => {
+        .map<EChartsSeries>((source) => {
+            const series = source.name
+                ? {
+                      ...source,
+                      name: resolveParametersInLabel(source.name, parameters),
+                  }
+                : source;
             const { flipAxes } = cartesianChart.layout;
             const xFieldHash = hashFieldReference(series.encode.xRef);
 
@@ -4832,6 +4865,7 @@ export const buildCartesianEchartsOptionFromData = (
             yAxis: sortedAxes.yAxis,
             series: sortedSeriesForChart,
             granularityMap: getGranularityMapFromItems(itemsMap),
+            parameters: data.parameters,
         });
 
         const dataZoomAnchor =

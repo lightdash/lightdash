@@ -75,6 +75,18 @@ const SchedulersViewActionMenu: FC<SchedulersViewActionMenuProps> = ({
         user.data?.ability.can('view', contentAsCodeSubject) &&
         user.data.ability.can('manage', scheduledDeliveriesSubject);
 
+    // The personal deliveries table passes no organization, so use the user's.
+    const userCanManageItem =
+        projectUuid &&
+        user.data?.ability.can(
+            'manage',
+            subject('ScheduledDeliveries', {
+                projectUuid,
+                organizationUuid: user.data.organizationUuid,
+                userUuid: item.createdBy,
+            }),
+        );
+
     const sendNowMutation = useSendNowSchedulerByUuid(item.schedulerUuid);
 
     const handleDelete = async () => {
@@ -99,14 +111,16 @@ const SchedulersViewActionMenu: FC<SchedulersViewActionMenuProps> = ({
                 </Menu.Target>
 
                 <Menu.Dropdown maw={320}>
-                    <Menu.Item
-                        component={Link}
-                        role="menuitem"
-                        leftSection={<MantineIcon icon={IconEdit} />}
-                        to={getSchedulerLink(item, projectUuid)}
-                    >
-                        Edit schedule
-                    </Menu.Item>
+                    {userCanManageItem && (
+                        <Menu.Item
+                            component={Link}
+                            role="menuitem"
+                            leftSection={<MantineIcon icon={IconEdit} />}
+                            to={getSchedulerLink(item, projectUuid)}
+                        >
+                            Edit schedule
+                        </Menu.Item>
+                    )}
                     <Menu.Item
                         component={Link}
                         role="menuitem"

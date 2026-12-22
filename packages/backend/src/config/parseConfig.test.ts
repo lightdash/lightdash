@@ -7,6 +7,7 @@ import {
     ParseError,
     SCHEDULER_TASKS,
     SentryConfig,
+    SignupMode,
     WarehouseTypes,
     WeekDay,
 } from '@lightdash/common';
@@ -251,6 +252,55 @@ describe('Snowflake AI OAuth configuration', () => {
     });
 });
 
+describe('Snowflake allowed access URL origins', () => {
+    it('allows no custom origin by default', () => {
+        expect(
+            parseConfig().warehouseClient.allowedSnowflakeAccessUrlOrigins,
+        ).toEqual([]);
+    });
+    it('turns allowed host names into https origins', () => {
+        process.env.SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS =
+            ' Snowflake-Proxy.example.com , other.example.com,';
+        expect(
+            parseConfig().warehouseClient.allowedSnowflakeAccessUrlOrigins,
+        ).toEqual([
+            'https://snowflake-proxy.example.com',
+            'https://other.example.com',
+        ]);
+    });
+    it('allows the test origin', () => {
+        process.env.SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS =
+            'snowflake-proxy.example.com';
+        process.env.SNOWFLAKE_AI_TEST_ACCOUNT_URL_ORIGIN =
+            'http://snowflake-ai-stub:3900';
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            expect(
+                parseConfig().warehouseClient.allowedSnowflakeAccessUrlOrigins,
+            ).toEqual([
+                'https://snowflake-proxy.example.com',
+                'http://snowflake-ai-stub:3900',
+            ]);
+        } finally {
+            warning.mockRestore();
+        }
+    });
+    it.each([
+        'https://snowflake-proxy.example.com',
+        'snowflake-proxy.example.com:8443',
+        'snowflake-proxy.example.com/path',
+        'user@snowflake-proxy.example.com',
+        '*.example.com',
+        'not a host',
+    ])('rejects the invalid host %s', (value) => {
+        process.env.SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS = value;
+        expect(() => parseConfig()).toThrow(ParseError);
+        expect(() => parseConfig()).toThrow(
+            'SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS',
+        );
+    });
+});
+
 describe('underlying data dimension limit', () => {
     it.each([
         [undefined, 50],
@@ -287,6 +337,21 @@ describe('AI decision credentials', () => {
     it('trims surrounding whitespace without changing the key', () => {
         process.env.JEV_API_KEY = ' \tdecision-test-key\n';
         expect(parseConfig().ai.decisions.apiKey).toBe('decision-test-key');
+    });
+});
+
+describe('SLACK_SIGNING_SECRET', () => {
+    it.each(['', ' ', '\n\t'])(
+        'treats a blank signing secret as unconfigured: %j',
+        (value) => {
+            process.env.SLACK_SIGNING_SECRET = value;
+            expect(parseConfig().slack?.signingSecret).toBeUndefined();
+        },
+    );
+
+    it('keeps a configured signing secret', () => {
+        process.env.SLACK_SIGNING_SECRET = 'dummy-signing-secret';
+        expect(parseConfig().slack?.signingSecret).toBe('dummy-signing-secret');
     });
 });
 
@@ -557,6 +622,72 @@ describe('usage events storage endpoint', () => {
             'https://storage.googleapis.com',
         );
         expect(process.env.S3_ENDPOINT).toBe('mock_endpoint');
+    });
+});
+
+describe('reCAPTCHA configuration', () => {
+    const shared = {
+        RECAPTCHA_SITE_KEY: 'shared-key',
+        RECAPTCHA_PROJECT_ID: 'shared-project',
+    };
+    const legacy = {
+        AUTH_PASSWORD_RESET_RECAPTCHA_SITE_KEY: 'legacy-key',
+        AUTH_PASSWORD_RESET_RECAPTCHA_PROJECT_ID: 'legacy-project',
+    };
+
+    it('keeps the shared key available without enabling password reset', () => {
+        Object.assign(process.env, shared);
+        expect(parseConfig().auth.recaptcha).toEqual({
+            siteKey: 'shared-key',
+            projectId: 'shared-project',
+            enabled: false,
+        });
+    });
+
+    it('enables password reset with a shared key and an explicit switch', () => {
+        Object.assign(process.env, legacy, shared, {
+            RECAPTCHA_ENABLED: 'true',
+        });
+        expect(parseConfig().auth.recaptcha).toEqual({
+            siteKey: 'shared-key',
+            projectId: 'shared-project',
+            enabled: true,
+        });
+    });
+
+    it('keeps already configured password reset protection active', () => {
+        Object.assign(process.env, legacy);
+        expect(parseConfig().auth.recaptcha).toEqual({
+            siteKey: 'legacy-key',
+            projectId: 'legacy-project',
+            enabled: true,
+        });
+    });
+
+    it('preserves enforcement while old and new settings overlap', () => {
+        Object.assign(process.env, legacy, shared);
+        expect(parseConfig().auth.recaptcha).toEqual({
+            siteKey: 'shared-key',
+            projectId: 'shared-project',
+            enabled: true,
+        });
+    });
+
+    it('supports turning off protection with a legacy key configured', () => {
+        Object.assign(process.env, legacy, {
+            RECAPTCHA_ENABLED: 'false',
+        });
+        expect(parseConfig().auth.recaptcha?.enabled).toBe(false);
+    });
+
+    it.each([
+        { RECAPTCHA_ENABLED: 'true' },
+        { RECAPTCHA_SITE_KEY: 'incomplete' },
+    ])('rejects incomplete configuration: %j', (env) => {
+        Object.assign(process.env, env);
+        expect(() => parseConfig()).toThrow(
+            'Set both RECAPTCHA_SITE_KEY and RECAPTCHA_PROJECT_ID',
+        );
     });
 });
 
@@ -3451,4 +3582,56 @@ describe('LD_SETUP_ANALYTICS_PROJECT', () => {
         process.env.LD_SETUP_ANALYTICS_PROJECT = 'true';
         expect(getUpdateSetupConfig()?.analyticsProject).toBe(true);
     });
+});
+
+describe('signup rate limits', () => {
+    it('defaults to 20 per domain and 200 per instance per hour', () => {
+        expect(parseConfig().signupRateLimits).toEqual({
+            maxPerDomainPerHour: 20,
+            maxPerInstancePerHour: 200,
+        });
+    });
+    it('reads both limits from the environment, and 0 turns one off', () => {
+        process.env.SIGNUP_MAX_PER_DOMAIN_PER_HOUR = '0';
+        process.env.SIGNUP_MAX_PER_INSTANCE_PER_HOUR = '1000';
+        expect(parseConfig().signupRateLimits).toEqual({
+            maxPerDomainPerHour: 0,
+            maxPerInstancePerHour: 1000,
+        });
+    });
+    it.each(['-1', 'many', '1.5'])('rejects a limit of %s', (value) => {
+        process.env.SIGNUP_MAX_PER_DOMAIN_PER_HOUR = value;
+        expect(() => parseConfig()).toThrow('SIGNUP_MAX_PER_DOMAIN_PER_HOUR');
+    });
+});
+
+describe('signup mode', () => {
+    it('defaults to open on a self-hosted instance', () => {
+        expect(parseConfig().signupMode).toBe(SignupMode.OPEN);
+    });
+    it('defaults to closed when LIGHTDASH_CLOUD_INSTANCE is set', () => {
+        process.env.LIGHTDASH_CLOUD_INSTANCE = 'app';
+        expect(parseConfig().signupMode).toBe(SignupMode.CLOSED);
+    });
+    it('defaults to closed when LIGHTDASH_MODE is cloud_beta', () => {
+        process.env.LIGHTDASH_MODE = 'cloud_beta';
+        expect(parseConfig().signupMode).toBe(SignupMode.CLOSED);
+    });
+    it('lets SIGNUP_MODE override the Cloud default', () => {
+        process.env.LIGHTDASH_CLOUD_INSTANCE = 'app';
+        process.env.SIGNUP_MODE = 'open';
+        expect(parseConfig().signupMode).toBe(SignupMode.OPEN);
+    });
+    it('treats an empty SIGNUP_MODE as unset', () => {
+        process.env.LIGHTDASH_CLOUD_INSTANCE = 'app';
+        process.env.SIGNUP_MODE = '';
+        expect(parseConfig().signupMode).toBe(SignupMode.CLOSED);
+    });
+    it.each(['Closed', 'approval', 'true'])(
+        'rejects SIGNUP_MODE=%s',
+        (value) => {
+            process.env.SIGNUP_MODE = value;
+            expect(() => parseConfig()).toThrow('SIGNUP_MODE');
+        },
+    );
 });

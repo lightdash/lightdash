@@ -190,7 +190,10 @@ export class ManagedAgentModel {
                 ...(mergedPolicy !== undefined && {
                     policy: mergedPolicy,
                 }),
-                enabled_by_user_uuid: update.enabled ? userUuid : undefined,
+                // Runs act as whoever last changed the settings, so an edit
+                // cannot borrow the permissions of the person who enabled it.
+                enabled_by_user_uuid:
+                    update.enabled === false ? undefined : userUuid,
                 updated_at: new Date(),
             })
             .returning('*');

@@ -15,6 +15,7 @@ import {
     AnyType,
     assertRegisteredAccount,
     assertUnreachable,
+    AuthType,
     buildComposerArtifactPipeline,
     buildRunSqlDescription,
     ChartType,
@@ -194,6 +195,7 @@ import { buildCspHeader } from '../../../routers/appPreviewRouter';
 import { verifyPreviewToken } from '../../../routers/appPreviewToken';
 import type { AgentPermissionService } from '../../../services/AgentPermissionService/AgentPermissionService';
 import {
+    agentExecutionContext,
     buildResultReader,
     getContentWriteAgentIdentity,
 } from '../../../services/AiAccessService/agentExecutionContext';
@@ -286,6 +288,7 @@ import {
 import { AiOrganizationSettingsService } from '../AiOrganizationSettingsService';
 import { AiRouterService } from '../AiRouterService/AiRouterService';
 import { AiWritebackService } from '../AiWritebackService/AiWritebackService';
+import { getProjectCapabilityScope } from '../projectCapabilityScope';
 import {
     buildMcpCustomChartTypeIndexUrl,
     buildMcpCustomChartTypeVizContext,
@@ -6188,11 +6191,18 @@ export class McpService extends BaseService {
         const accessLimit = options.req.user
             ? getAccessLimit(options.req.user.ability)
             : null;
-        if (accessLimit?.mode === 'enforce') {
+        if (
+            accessLimit !== null &&
+            (accessLimit.mode === 'enforce' ||
+                accessLimit.credential === 'capture')
+        ) {
             const registerTool = newServer.registerTool.bind(newServer);
             newServer.registerTool = (name, config, handler) => {
                 const tool = registerTool(name, config, handler);
-                if (!isMcpToolAllowed(accessLimit.scopes, name)) {
+                if (
+                    accessLimit.credential !== 'oauth' ||
+                    !isMcpToolAllowed(accessLimit.scopes, name)
+                ) {
                     tool.disable();
                 }
                 return tool;
@@ -6524,6 +6534,35 @@ export class McpService extends BaseService {
         return { user, account, organizationUuid: user.organizationUuid };
     }
 
+    private static getAuditCaller(context: McpProtocolContext): {
+        userUuid: string;
+        organizationUuid: string;
+        authType: AuthType;
+    } | null {
+        const user = context.authInfo?.extra.user;
+        const account = context.authInfo?.extra.account;
+        if (user?.organizationUuid && account) {
+            return {
+                userUuid: user.userUuid,
+                organizationUuid: user.organizationUuid,
+                authType: account.authentication.type,
+            };
+        }
+        const request = agentExecutionContext.getStore();
+        if (
+            request?.surface !== AgentActorSurface.MCP ||
+            request.authenticationType !== 'session' ||
+            request.organizationUuid === null
+        ) {
+            return null;
+        }
+        return {
+            userUuid: request.writerUuid,
+            organizationUuid: request.organizationUuid,
+            authType: request.authenticationType,
+        };
+    }
+
     public canAccessMcp(account: Account): boolean {
         if (account.authentication.type === 'oauth') {
             const { scopes } = account.authentication;
@@ -6811,17 +6850,18 @@ export class McpService extends BaseService {
     ): Promise<boolean> {
         const ability = this.createAuditedAbility(user);
 
-        if (headerProjectUuid && user.organizationUuid) {
-            return ability.can(
-                'manage',
-                subject('SqlRunner', {
-                    organizationUuid: user.organizationUuid,
-                    projectUuid: headerProjectUuid,
-                }),
-            );
+        if (headerProjectUuid === undefined) {
+            return ability.can('manage', 'SqlRunner');
         }
 
-        return ability.can('manage', 'SqlRunner');
+        const scope = await getProjectCapabilityScope(
+            this.projectModel,
+            user,
+            headerProjectUuid,
+        );
+        return (
+            scope !== null && ability.can('manage', subject('SqlRunner', scope))
+        );
     }
 
     /**
@@ -6838,17 +6878,18 @@ export class McpService extends BaseService {
     ): Promise<boolean> {
         const ability = this.createAuditedAbility(user);
 
-        if (headerProjectUuid && user.organizationUuid) {
-            return ability.can(
-                'manage',
-                subject('Explore', {
-                    organizationUuid: user.organizationUuid,
-                    projectUuid: headerProjectUuid,
-                }),
-            );
+        if (headerProjectUuid === undefined) {
+            return ability.can('manage', 'Explore');
         }
 
-        return ability.can('manage', 'Explore');
+        const scope = await getProjectCapabilityScope(
+            this.projectModel,
+            user,
+            headerProjectUuid,
+        );
+        return (
+            scope !== null && ability.can('manage', subject('Explore', scope))
+        );
     }
 
     /**
@@ -7467,8 +7508,15 @@ export class McpService extends BaseService {
         resultMetadata: object | null;
         trackAnalytics: boolean;
     }): Promise<void> {
-        const { user, account, organizationUuid } =
-            McpService.getAccount(context);
+        const caller = McpService.getAuditCaller(context);
+        if (!caller) {
+            this.logger.warn(
+                'MCP tool call was not recorded: no trusted caller identity',
+                { mcpToolName: toolName },
+            );
+            return;
+        }
+        const { userUuid, organizationUuid, authType } = caller;
         const { userAgent, protocolVersion, headerProjectUuid, sessionId } =
             context.authInfo?.extra ?? {};
 
@@ -7485,7 +7533,7 @@ export class McpService extends BaseService {
         try {
             if (!explicitScope.success) {
                 const contextRow = await this.mcpContextModel.getContext(
-                    user.userUuid,
+                    userUuid,
                     organizationUuid,
                 );
                 const contextProjectUuid = contextRow?.context.projectUuid;
@@ -7500,7 +7548,7 @@ export class McpService extends BaseService {
             clientInfo = sessionId
                 ? await this.mcpToolCallModel.findSessionClientInfo(
                       sessionId,
-                      user.userUuid,
+                      userUuid,
                       organizationUuid,
                   )
                 : undefined;
@@ -7510,12 +7558,10 @@ export class McpService extends BaseService {
             );
         }
 
-        const authType = account.authentication.type;
-
         if (trackAnalytics) {
             this.analytics.track<McpToolCallEvent>({
                 event: 'mcp_tool_call',
-                userId: user.userUuid,
+                userId: userUuid,
                 properties: {
                     organizationId: organizationUuid,
                     toolCallId: crypto.randomUUID(),
@@ -7547,7 +7593,7 @@ export class McpService extends BaseService {
 
         await this.mcpToolCallModel.createToolCall({
             organization_uuid: organizationUuid,
-            user_uuid: user.userUuid,
+            user_uuid: userUuid,
             project_uuid: projectUuid,
             agent_uuid: agentUuid,
             tool_name: toolName,

@@ -7,7 +7,9 @@ import {
 import {
     AnyType,
     CreateClickhouseCredentials,
+    createNullPrototypeRecord,
     DimensionType,
+    ensureCatalogTable,
     getErrorMessage,
     getWarehouseTableType,
     Metric,
@@ -173,7 +175,7 @@ export const convertDataTypeToDimensionType = (
 const catalogToSchema = (
     results: Record<string, unknown>[][],
 ): WarehouseCatalog => {
-    const warehouseCatalog: WarehouseCatalog = {};
+    const warehouseCatalog: WarehouseCatalog = createNullPrototypeRecord();
     results.forEach((result) => {
         result.forEach((row) => {
             // Map column names from snake_case to camelCase
@@ -186,20 +188,18 @@ const catalogToSchema = (
                 data_type: dataType,
             } = row as Record<string, string>;
 
-            warehouseCatalog[database] = warehouseCatalog[database] || {};
-            warehouseCatalog[database][tableSchema || 'default'] =
-                warehouseCatalog[database][tableSchema || 'default'] || {};
-            warehouseCatalog[database][tableSchema || 'default'][tableName] =
-                warehouseCatalog[database][tableSchema || 'default'][
-                    tableName
-                ] || {};
-            warehouseCatalog[database][tableSchema || 'default'][tableName][
-                columnName
-            ] = convertDataTypeToDimensionType(dataType);
+            const schema = tableSchema || 'default';
+            const columns = ensureCatalogTable(
+                warehouseCatalog,
+                database,
+                schema,
+                tableName,
+            );
+            columns[columnName] = convertDataTypeToDimensionType(dataType);
             setCatalogTimestampDomain(
                 warehouseCatalog,
                 database,
-                tableSchema || 'default',
+                schema,
                 tableName,
                 columnName,
                 getClickhouseTimestampDomain(dataType),

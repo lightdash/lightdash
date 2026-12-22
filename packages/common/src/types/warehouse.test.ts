@@ -1,13 +1,24 @@
 import { DimensionType } from './field';
 import {
     catalogHasTimestampDomains,
+    ensureCatalogTable,
     ensureCatalogTimestampDomainsKey,
+    getCatalogMissingEntries,
+    getCatalogNestedColumnShape,
+    getCatalogNestedColumnsUnavailableReason,
+    getCatalogTable,
+    getCatalogTableNativeTypes,
     getCatalogTimestampDomain,
     getUserAttributeQueryTags,
     getWarehouseTableType,
     isWarehouseTableType,
+    replaceCatalogTable,
     sanitizeQueryTagKey,
     sanitizeQueryTagValue,
+    setCatalogMissingEntries,
+    setCatalogNativeType,
+    setCatalogNestedColumnShape,
+    setCatalogNestedColumnsUnavailable,
     setCatalogTimestampDomain,
     WarehouseTableType,
     type WarehouseCatalog,
@@ -159,4 +170,166 @@ describe('isWarehouseTableType', () => {
         expect(isWarehouseTableType('VIEW')).toBe(false);
         expect(isWarehouseTableType(null)).toBe(false);
     });
+});
+
+describe('catalog sidecars with prototype-reserved identifiers', () => {
+    const reservedKeys = ['__proto__', 'constructor', 'toString'] as const;
+
+    afterEach(() => {
+        delete (Object.prototype as Record<string, unknown>).public;
+        delete (Object.prototype as Record<string, unknown>).orders;
+        delete (Object.prototype as Record<string, unknown>).created_at;
+        delete (Object as unknown as Record<string, unknown>).public;
+        delete (Object as unknown as Record<string, unknown>).orders;
+    });
+
+    test.each(reservedKeys)(
+        'stores and reads sidecar entries for %s without touching Object.prototype',
+        (key) => {
+            const catalog: WarehouseCatalog = {};
+
+            setCatalogTimestampDomain(
+                catalog,
+                key,
+                'public',
+                'orders',
+                'created_at',
+                'naive',
+            );
+            setCatalogTimestampDomain(
+                catalog,
+                'db',
+                key,
+                'orders',
+                key,
+                'aware',
+            );
+            setCatalogNestedColumnShape(catalog, key, 'public', 'orders', key, {
+                repeated: true,
+                record: false,
+            });
+            setCatalogNativeType(catalog, 'db', key, 'orders', key, 'DATETIME');
+            setCatalogNestedColumnsUnavailable(
+                catalog,
+                key,
+                'public',
+                'orders',
+                'unsupported',
+            );
+            setCatalogMissingEntries(catalog, [
+                {
+                    database: key,
+                    schema: 'public',
+                    table: 'orders',
+                    columns: null,
+                },
+            ]);
+
+            expect(Object.hasOwn(Object.prototype, 'public')).toBe(false);
+            expect(Object.hasOwn(Object.prototype, 'orders')).toBe(false);
+            expect(Object.hasOwn(Object.prototype, 'created_at')).toBe(false);
+            expect(Object.hasOwn(Object, 'public')).toBe(false);
+            expect(Object.hasOwn(Object, 'orders')).toBe(false);
+
+            expect(
+                getCatalogTimestampDomain(
+                    catalog,
+                    key,
+                    'public',
+                    'orders',
+                    'created_at',
+                ),
+            ).toBe('naive');
+            expect(
+                getCatalogTimestampDomain(catalog, 'db', key, 'orders', key),
+            ).toBe('aware');
+            expect(
+                getCatalogNestedColumnShape(
+                    catalog,
+                    key,
+                    'public',
+                    'orders',
+                    key,
+                ),
+            ).toEqual({ repeated: true, record: false });
+            expect(
+                getCatalogTableNativeTypes(catalog, 'db', key, 'orders')[key],
+            ).toBe('DATETIME');
+            expect(
+                getCatalogNestedColumnsUnavailableReason(
+                    catalog,
+                    key,
+                    'public',
+                    'orders',
+                ),
+            ).toBe('unsupported');
+            expect(getCatalogMissingEntries(catalog)).toEqual([
+                {
+                    database: key,
+                    schema: 'public',
+                    table: 'orders',
+                    columns: null,
+                },
+            ]);
+
+            const roundTripped = JSON.parse(
+                JSON.stringify(catalog),
+            ) as WarehouseCatalog;
+            expect(
+                getCatalogTimestampDomain(
+                    roundTripped,
+                    key,
+                    'public',
+                    'orders',
+                    'created_at',
+                ),
+            ).toBe('naive');
+            expect(
+                getCatalogTimestampDomain(
+                    roundTripped,
+                    'missing_db',
+                    'public',
+                    'orders',
+                    'created_at',
+                ),
+            ).toBeUndefined();
+            expect(
+                getCatalogNestedColumnShape(
+                    roundTripped,
+                    key,
+                    'public',
+                    'orders',
+                    key,
+                ),
+            ).toEqual({ repeated: true, record: false });
+            expect(
+                getCatalogTableNativeTypes(roundTripped, 'db', key, 'orders')[
+                    key
+                ],
+            ).toBe('DATETIME');
+            expect(
+                getCatalogNestedColumnsUnavailableReason(
+                    roundTripped,
+                    key,
+                    'public',
+                    'orders',
+                ),
+            ).toBe('unsupported');
+            expect(
+                getCatalogTable(roundTripped, 'missing_db', 'public', 'orders'),
+            ).toBeUndefined();
+
+            const ensured = ensureCatalogTable(catalog, key, key, key);
+            ensured[key] = DimensionType.STRING;
+            expect(getCatalogTable(catalog, key, key, key)?.[key]).toBe(
+                DimensionType.STRING,
+            );
+
+            const replaced = replaceCatalogTable(catalog, key, key, key);
+            replaced.fresh = DimensionType.NUMBER;
+            expect(getCatalogTable(catalog, key, key, key)).toEqual({
+                fresh: DimensionType.NUMBER,
+            });
+        },
+    );
 });

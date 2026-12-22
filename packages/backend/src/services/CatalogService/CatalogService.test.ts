@@ -1,8 +1,10 @@
 import { Ability } from '@casl/ability';
 import {
     CatalogType,
+    ExploreType,
     ForbiddenError,
     LightdashMode,
+    NotFoundError,
     OrganizationMemberRole,
     PossibleAbilities,
     SessionUser,
@@ -456,5 +458,27 @@ describe('CatalogService tree-lock ability checks', () => {
             ).rejects.toThrow(ForbiddenError);
             expect(catalogModel.deleteMetricsTree).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('CatalogService.getMetadata', () => {
+    it('hides a pre-aggregate explore that explore reads hide', async () => {
+        const missing = new NotFoundError('missing');
+        const { service } = buildService({
+            projectModel: {
+                getExploreFromCache: vi.fn(async () => {
+                    throw missing;
+                }),
+            },
+            catalogModel: {
+                getMetadata: vi.fn(async () => ({
+                    ...validExplore,
+                    type: ExploreType.PRE_AGGREGATE,
+                })),
+            },
+        });
+        await expect(
+            service.getMetadata(buildCatalogUser(true), PROJECT_UUID, 'a'),
+        ).rejects.toBe(missing);
     });
 });

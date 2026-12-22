@@ -5,12 +5,18 @@
 FROM duckdb/duckdb:1.5.2@sha256:5658472bf45cce867048a17201b9d38d4632507e7df4a69994f8236599f69d45 AS duckdb-extensions
 RUN ["/duckdb", "-c", "INSTALL httpfs; INSTALL aws;"]
 
-FROM ghcr.io/pnpm/pnpm:12.16.1@sha256:33081d3d2c96ba582d316cfd630f0f43961d9c60ff919b50edd1835a1462976b AS pnpm-cli
+FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm-cli
 
 # -----------------------------
 # Stage 0: pnpm setup base
 # -----------------------------
-FROM node:24.22.1-trixie-slim AS node-runtime
+FROM node:24.24.0-trixie-slim AS node-runtime
+
+# The runtime image runs node and the standalone pnpm binary only. npm, npx and
+# corepack are build tools: keep them in the build stages and out of this copy.
+FROM node-runtime AS node-runtime-no-npm
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 # Keep Python 3.11 for the older supported dbt adapters on Debian 13.
 FROM python:3.11-slim-trixie AS pnpm-base
@@ -64,6 +70,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3 -m venv /usr/local/dbt1.4 \
     && /usr/local/dbt1.4/bin/pip install \
+    "dbt-core==1.4.10" \
     "dbt-postgres~=1.4.0" \
     "dbt-redshift~=1.4.0" \
     "dbt-snowflake~=1.4.0" \
@@ -77,6 +84,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     ln -s /usr/local/dbt1.4/bin/dbt /usr/local/bin/dbt\
     && python3 -m venv /usr/local/dbt1.5 \
     && /usr/local/dbt1.5/bin/pip install \
+    "dbt-core==1.5.12" \
     "dbt-postgres~=1.5.0" \
     "dbt-redshift~=1.5.0" \
     "dbt-snowflake~=1.5.0" \
@@ -88,6 +96,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && ln -s /usr/local/dbt1.5/bin/dbt /usr/local/bin/dbt1.5\
     && python3 -m venv /usr/local/dbt1.6 \
     && /usr/local/dbt1.6/bin/pip install \
+    "dbt-core==1.6.19" \
     "dbt-postgres~=1.6.0" \
     "dbt-redshift~=1.6.0" \
     "dbt-snowflake~=1.6.0" \
@@ -99,6 +108,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && ln -s /usr/local/dbt1.6/bin/dbt /usr/local/bin/dbt1.6 \
     && python3 -m venv /usr/local/dbt1.7 \
     && /usr/local/dbt1.7/bin/pip install \
+    "dbt-core==1.7.20" \
     "dbt-postgres~=1.7.0" \
     "dbt-redshift~=1.7.0" \
     "dbt-snowflake~=1.7.0" \
@@ -111,7 +121,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && python3 -m venv /usr/local/dbt1.8 \
     && /usr/local/dbt1.8/bin/pip install \
     # from 1.8, dbt-core needs to be explicitly installed
-    "dbt-core~=1.8.0" \
+    "dbt-core==1.8.8" \
     "dbt-postgres~=1.8.0" \
     "dbt-redshift~=1.8.0" \
     "dbt-snowflake~=1.8.0" \
@@ -123,7 +133,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && ln -s /usr/local/dbt1.8/bin/dbt /usr/local/bin/dbt1.8 \
     && python3 -m venv /usr/local/dbt1.9 \
     && /usr/local/dbt1.9/bin/pip install \
-    "dbt-core~=1.9.0" \
+    "dbt-core==1.9.11" \
     "dbt-postgres~=1.9.0" \
     "dbt-redshift~=1.9.0" \
     "dbt-snowflake~=1.9.0" \
@@ -139,7 +149,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && ln -s /usr/local/dbt1.9/bin/dbt /usr/local/bin/dbt1.9 \
     && python3 -m venv /usr/local/dbt1.10 \
     && /usr/local/dbt1.10/bin/pip install \
-    "dbt-core~=1.10.0" \
+    "dbt-core==1.10.19" \
     "dbt-postgres~=1.10.0" \
     "dbt-redshift~=1.10.0" \
     "dbt-snowflake~=1.10.0" \
@@ -151,34 +161,42 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "dbt-duckdb~=1.10.0" \
     && /usr/local/dbt1.10/bin/pip install --no-deps "certifi>=2026.10.19" \
     && ln -s /usr/local/dbt1.10/bin/dbt /usr/local/bin/dbt1.10 \
+# dbt-core 1.11.16 stops package downloads writing outside dbt_packages; dbt-databricks allows it from 1.12.
     && python3 -m venv /usr/local/dbt1.11 \
     && /usr/local/dbt1.11/bin/pip install \
-    "dbt-core~=1.11.0" \
+    "dbt-core~=1.11.16" \
     "dbt-postgres~=1.10.0" \
     "dbt-redshift~=1.10.0" \
     "dbt-snowflake~=1.11.0" \
     "dbt-bigquery~=1.11.0" \
-    "dbt-databricks~=1.11.0" \
+    "dbt-databricks~=1.12.0" \
     "dbt-trino~=1.10.0" \
     "dbt-clickhouse~=1.9.0" \
     "dbt-athena~=1.10.0" \
     "dbt-duckdb~=1.10.0" \
     && /usr/local/dbt1.11/bin/pip install --no-deps "certifi>=2026.10.19" \
     && ln -s /usr/local/dbt1.11/bin/dbt /usr/local/bin/dbt1.11 \
+# Same fix in dbt-core 1.12.6, which dbt-databricks allows from 1.13.
     && python3 -m venv /usr/local/dbt1.12 \
     && /usr/local/dbt1.12/bin/pip install \
-    "dbt-core~=1.12.0" \
+    "dbt-core~=1.12.6" \
     "dbt-postgres~=1.10.0" \
     "dbt-redshift~=1.10.0" \
     "dbt-snowflake~=1.12.0" \
     "dbt-bigquery~=1.12.0" \
-    "dbt-databricks~=1.12.3" \
+    "dbt-databricks~=1.13.0" \
     "dbt-trino~=1.10.0" \
     "dbt-clickhouse~=1.9.0" \
     "dbt-athena~=1.10.0" \
     "dbt-duckdb~=1.10.0" \
     && /usr/local/dbt1.12/bin/pip install --no-deps "certifi>=2026.10.19" \
     && ln -s /usr/local/dbt1.12/bin/dbt /usr/local/bin/dbt1.12
+
+# dbt-core has no fix for path-like tarball package names before 1.11; the patch matches the pinned dbt-core.
+RUN --mount=type=bind,source=docker/dbt-tarball-names,target=/tmp/dbt-tarball-names \
+    for v in 1.4 1.5 1.6 1.7 1.8 1.9 1.10; do \
+        sh /tmp/dbt-tarball-names/apply.sh /usr/local/dbt$v || exit 1; \
+    done
 
 # -----------------------------
 # Stage 1: stop here for dev environment
@@ -231,10 +249,6 @@ ENV PATH="/usr/app/node_modules/.bin:$PATH"
 
 # Increase Node.js heap size for TypeScript compilation
 ENV NODE_OPTIONS="--max-old-space-size=4096"
-
-RUN if [ -n "${SENTRY_AUTH_TOKEN}" ] && [ -n "${SENTRY_ORG}" ] && [ -n "${SENTRY_RELEASE_VERSION}" ]; then \
-    npm install -g @sentry/cli@3.8.2; \
-    fi
 
 # -----------------------------
 # Stage 3: Build packages
@@ -324,12 +338,12 @@ ARG SENTRY_AUTH_TOKEN=""
 ARG SENTRY_ORG=""
 ARG SENTRY_RELEASE_VERSION=""
 
-# Build frontend with sourcemaps (Vite generates them by default)
+# Only Sentry builds need maps. Keep their URLs out of the browser bundles.
 RUN --mount=type=secret,id=TURBO_TOKEN \
     export TURBO_TOKEN=$(cat /run/secrets/TURBO_TOKEN 2>/dev/null || echo "") && \
     if [ -n "${SENTRY_AUTH_TOKEN}" ] && [ -n "${SENTRY_ORG}" ] && [ -n "${SENTRY_RELEASE_VERSION}" ]; then \
     echo "Building frontend with Sentry integration"; \
-    SENTRY_AUTH_TOKEN=${SENTRY_AUTH_TOKEN} SENTRY_RELEASE_VERSION=${SENTRY_RELEASE_VERSION} turbo build --filter=@lightdash/frontend; \
+    GENERATE_SENTRY_SOURCEMAPS=true turbo build --filter=@lightdash/frontend; \
     else \
     echo "Building frontend without Sentry integration"; \
     turbo build --filter=@lightdash/frontend; \
@@ -361,45 +375,22 @@ COPY --from=build-backend /usr/app/packages/backend/dist/ ./packages/backend/dis
 COPY --from=build-frontend /usr/app/packages/frontend/build/ ./packages/frontend/build/
 COPY --from=build-cli /usr/app/packages/cli/dist/ ./packages/cli/dist/
 
-# Install Sentry CLI and process sourcemaps if environment variables are set
+# Create the Sentry release and upload sourcemaps if the Sentry build args are set
 ARG SENTRY_AUTH_TOKEN=""
 ARG SENTRY_ORG=""
 ARG SENTRY_RELEASE_VERSION=""
 ARG SENTRY_FRONTEND_PROJECT=""
 ARG SENTRY_BACKEND_PROJECT=""
 ARG SENTRY_ENVIRONMENT=""
+ARG SENTRY_REPO=""
+ARG SENTRY_COMMIT=""
+ARG SENTRY_DRY_RUN=""
 
-RUN if [ -n "${SENTRY_AUTH_TOKEN}" ] && [ -n "${SENTRY_ORG}" ] && [ -n "${SENTRY_RELEASE_VERSION}" ] && [ -n "${SENTRY_FRONTEND_PROJECT}" ] && [ -n "${SENTRY_BACKEND_PROJECT}" ] && [ -n "${SENTRY_ENVIRONMENT}" ]; then \
-    npm install -g @sentry/cli@3.8.2; \
-    export PATH="$(npm prefix -g)/bin:${PATH}"; \
-    echo "Creating Sentry releases and processing sourcemaps"; \
-    # Create releases for both projects \
-    sentry-cli releases new "${SENTRY_RELEASE_VERSION}" --project "${SENTRY_FRONTEND_PROJECT}"; \
-    sentry-cli releases new "${SENTRY_RELEASE_VERSION}" --project "${SENTRY_BACKEND_PROJECT}"; \
-    # Set commits for the releases \
-    sentry-cli releases set-commits "${SENTRY_RELEASE_VERSION}" --auto || echo "Could not determine commits automatically"; \
-    # Inject debug IDs into frontend artifacts \
-    echo "Injecting debug IDs into frontend artifacts"; \
-    sentry-cli sourcemaps inject ./packages/frontend/build/assets/; \
-    # Inject rewrites the .js files, so regenerate the precompressed copies browsers are actually served \
-    find ./packages/frontend/build/assets -name '*.js.gzip' | while read -r f; do gzip -9 -n -c "${f%.gzip}" > "$f"; done; \
-    # Upload frontend sourcemaps \
-    echo "Uploading frontend sourcemaps"; \
-    sentry-cli sourcemaps upload --release "${SENTRY_RELEASE_VERSION}" \
-    --url-prefix "~/assets" ./packages/frontend/build/assets/ --project "${SENTRY_FRONTEND_PROJECT}"; \
-    # Inject debug IDs into backend artifacts \
-    echo "Injecting debug IDs into backend artifacts"; \
-    sentry-cli sourcemaps inject ./packages/backend/dist/; \
-    # Upload backend sourcemaps \
-    echo "Uploading backend sourcemaps"; \
-    sentry-cli sourcemaps upload --release "${SENTRY_RELEASE_VERSION}" \
-    --url-prefix "~/" ./packages/backend/dist/ --project "${SENTRY_BACKEND_PROJECT}"; \
-    # Finalize releases \
-    sentry-cli releases finalize "${SENTRY_RELEASE_VERSION}"; \
-    # Create deploys for both projects \
-    sentry-cli releases deploys "${SENTRY_RELEASE_VERSION}" new -e "${SENTRY_ENVIRONMENT}" --project "${SENTRY_FRONTEND_PROJECT}"; \
-    sentry-cli releases deploys "${SENTRY_RELEASE_VERSION}" new -e "${SENTRY_ENVIRONMENT}" --project "${SENTRY_BACKEND_PROJECT}"; \
-    fi
+RUN --mount=type=bind,source=scripts/ci/sentry-release.sh,target=/tmp/sentry-release.sh \
+    sh /tmp/sentry-release.sh
+
+# Strip frontend maps after Sentry processing, even when the upload was skipped.
+RUN find ./packages/frontend/build -type f \( -name '*.map' -o -name '*.map.gzip' -o -name '*.map.gz' -o -name '*.map.br' \) -delete
 
 # Cleanup development dependencies
 RUN rm -rf node_modules \
@@ -445,7 +436,33 @@ RUN find /usr/app ! -type l -perm -0002 -exec chmod o-w {} +
 # Everything here is invalidated only by this file: system packages, the dbt
 # virtualenvs and their symlinks. It is deliberately independent of the build
 # context so a release version bump never rebuilds it.
-FROM pnpm-base AS runtime-base
+# Same setup as pnpm-base, on the Node copy without npm. It is a separate stage
+# so the build stages keep npm and their cached layers stay valid.
+FROM python:3.11-slim-trixie AS runtime-pnpm-base
+COPY --from=node-runtime-no-npm /usr/local /usr/local
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME/bin:/opt/pnpm:$PATH"
+COPY --from=pnpm-cli /opt/pnpm /opt/pnpm
+COPY --from=pnpm-cli --chmod=755 /pnpm /pnpm
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 libstdc++6 \
+    && groupadd --gid 1000 node \
+    && useradd --uid 1000 --gid node --shell /bin/bash --create-home node \
+    && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node"]
+RUN pnpm config set store-dir /pnpm/store
+
+# Fail the build if npm returns to the runtime image, or node or pnpm stop working without it.
+RUN node --version && pnpm --version \
+    && for tool in npm npx corepack; do \
+        if command -v "$tool" >/dev/null 2>&1; then echo >&2 "$tool must not be in the runtime image"; exit 1; fi; \
+    done
+
+WORKDIR /usr/app
+
+FROM runtime-pnpm-base AS runtime-base
 
 ENV NODE_ENV production
 ENV PLAYGROUND_DATA_DIR=/usr/app/packages/backend/assets/playground

@@ -143,6 +143,55 @@ describe('attioIntegration listing', () => {
         });
     });
 
+    it('reads an attribute called web_url apart from the record link', async () => {
+        const deal = attioDeal('d1');
+        const { source } = connect(
+            page([
+                {
+                    ...deal,
+                    values: {
+                        ...deal.values,
+                        web_url: [{ value: 'https://acme.example' }],
+                    },
+                },
+            ]),
+        );
+
+        const result = await run(source, {
+            columns: ['web_url', 'web_url.value'],
+        });
+
+        expect(result.rows).toEqual([
+            {
+                web_url: 'https://app.attio.com/acme/deals/d1',
+                'web_url.value': 'https://acme.example',
+            },
+        ]);
+    });
+
+    it('types a column from all of its values, whichever row comes first', async () => {
+        const named = (recordId: string, name: unknown) => {
+            const deal = attioDeal(recordId);
+            return {
+                ...deal,
+                values: { ...deal.values, name: [{ value: name }] },
+            };
+        };
+        const typeOfName = async (...names: unknown[]) => {
+            const { source } = connect(
+                page(names.map((name, index) => named(`d${index}`, name))),
+            );
+            const { columns } = await run(source, { columns: ['name'] });
+            return columns[0].type;
+        };
+
+        // Text that starts with a date-like value stays text
+        expect(await typeOfName('2026-01-01', 'Acme renewal')).toBe('string');
+        expect(await typeOfName('Acme renewal', '2026-01-01')).toBe('string');
+        expect(await typeOfName('2026-01-01', '2026-02-01')).toBe('date');
+        expect(await typeOfName(null, 12, 7)).toBe('number');
+    });
+
     it("reads when the stage was entered, and the owner's name with one members call", async () => {
         const { source, send } = connectWithMembers(
             page([attioDeal('d1'), attioDeal('d2')]),

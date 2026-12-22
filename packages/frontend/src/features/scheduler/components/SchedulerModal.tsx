@@ -1,3 +1,4 @@
+import { subject } from '@casl/ability';
 import {
     type ApiError,
     type ApiSavedChartPaginatedSchedulersResponse,
@@ -6,9 +7,12 @@ import {
 } from '@lightdash/common';
 import { IconBell, IconSend } from '@tabler/icons-react';
 import { type UseInfiniteQueryResult } from '@tanstack/react-query';
-import React, { useCallback, useState, type FC } from 'react';
+import React, { useCallback, useEffect, useState, type FC } from 'react';
 import DocumentationHelpButton from '../../../components/DocumentationHelpButton';
 import { useActiveProjectUuid } from '../../../hooks/useActiveProject';
+import { useProjectUuid } from '../../../hooks/useProjectUuid';
+import useApp from '../../../providers/App/useApp';
+import { useScheduler } from '../hooks/useScheduler';
 import { States } from '../utils';
 import { SchedulerDialog } from './SchedulerForm/layout/SchedulerDialog';
 import { SchedulerList } from './SchedulerForm/layout/SchedulerList';
@@ -94,6 +98,39 @@ const SchedulersModal: FC<
         null,
     );
     const { activeProjectUuid } = useActiveProjectUuid();
+    const pageProjectUuid = useProjectUuid();
+    const { user } = useApp();
+    const deepLinkedScheduler = useScheduler(initialSchedulerUuid ?? null);
+    const deliveryProjectUuid =
+        deepLinkedScheduler.data?.projectUuid ?? pageProjectUuid;
+    // A deep link only opens the edit form for users who can manage the delivery.
+    const isBlockedDeepLinkEdit =
+        modalState === States.EDIT &&
+        schedulerUuidToEdit === initialSchedulerUuid &&
+        deepLinkedScheduler.data !== undefined &&
+        user.data !== undefined &&
+        !user.data.ability?.can(
+            'manage',
+            subject('ScheduledDeliveries', {
+                organizationUuid: user.data?.organizationUuid,
+                projectUuid: deliveryProjectUuid,
+                userUuid: deepLinkedScheduler.data.createdBy,
+            }),
+        );
+    // The list is for this page's resource and needs create access there.
+    const shouldCloseBlockedDeepLink =
+        isBlockedDeepLinkEdit &&
+        pageProjectUuid !== undefined &&
+        !user.data?.ability?.can(
+            'create',
+            subject('ScheduledDeliveries', {
+                organizationUuid: user.data?.organizationUuid,
+                projectUuid: pageProjectUuid,
+            }),
+        );
+    useEffect(() => {
+        if (shouldCloseBlockedDeepLink) onClose();
+    }, [shouldCloseBlockedDeepLink, onClose]);
     const handleViewHistory = useCallback((scheduler: SchedulerAndTargets) => {
         const ctx: HistoryContext | null = scheduler.dashboardUuid
             ? {
@@ -115,7 +152,9 @@ const SchedulersModal: FC<
         setModalState(States.VIEW_HISTORY);
     }, []);
 
-    if (modalState === States.LIST) {
+    if (shouldCloseBlockedDeepLink) return null;
+
+    if (modalState === States.LIST || isBlockedDeepLinkEdit) {
         return (
             <SchedulerDialog
                 opened={isOpen}

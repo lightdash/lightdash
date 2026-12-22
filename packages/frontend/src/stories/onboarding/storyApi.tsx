@@ -19,7 +19,6 @@ import {
     RouterProvider,
     useLocation,
 } from 'react-router';
-import { IntercomProvider } from 'react-use-intercom';
 import NavBar from '../../components/NavBar';
 import AbilityProvider from '../../providers/Ability/AbilityProvider';
 import ActiveJobProvider from '../../providers/ActiveJob/ActiveJobProvider';
@@ -324,19 +323,14 @@ export const OnboardingStory: FC<OnboardingStoryProps> = ({
                     element: (
                         <AppProvider>
                             <FullscreenProvider enabled={false}>
-                                <IntercomProvider
-                                    appId=""
-                                    shouldInitialize={false}
-                                >
-                                    <TrackingProvider enabled={false}>
-                                        <AbilityProvider>
-                                            <ActiveJobProvider>
-                                                {withNavBar && <NavBar />}
-                                                <Outlet />
-                                            </ActiveJobProvider>
-                                        </AbilityProvider>
-                                    </TrackingProvider>
-                                </IntercomProvider>
+                                <TrackingProvider enabled={false}>
+                                    <AbilityProvider>
+                                        <ActiveJobProvider>
+                                            {withNavBar && <NavBar />}
+                                            <Outlet />
+                                        </ActiveJobProvider>
+                                    </AbilityProvider>
+                                </TrackingProvider>
                             </FullscreenProvider>
                         </AppProvider>
                     ),

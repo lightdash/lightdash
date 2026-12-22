@@ -125,6 +125,98 @@ describe('SpaceModel project-scoped creation', () => {
     });
 });
 
+describe('SpaceModel group sharing', () => {
+    const database = knex({ client: MockClient, dialect: 'pg' });
+    const model = new SpaceModel({ database });
+    let tracker: Tracker;
+
+    beforeAll(() => {
+        tracker = getTracker();
+    });
+
+    beforeEach(() => {
+        tracker.on.select('pg_advisory_xact_lock').response({});
+    });
+
+    afterEach(() => {
+        tracker.reset();
+    });
+
+    it('upserts a group grant scoped to the space project organization', async () => {
+        tracker.on
+            .select(SpaceTableName)
+            .responseOnce([{ group_uuid: 'local-group-uuid' }]);
+        tracker.on.insert(SpaceGroupAccessTableName).responseOnce(1);
+
+        await model.addSpaceGroupAccess(
+            'space-uuid',
+            'local-group-uuid',
+            SpaceMemberRole.EDITOR,
+        );
+
+        const lookup = tracker.history.select.find(({ sql }) =>
+            sql.includes('from "spaces"'),
+        );
+        expect(lookup?.sql).toContain(
+            'inner join "projects" on "projects"."project_id" = "spaces"."project_id"',
+        );
+        expect(lookup?.sql).toContain(
+            'inner join "groups" on "groups"."organization_id" = "projects"."organization_id"',
+        );
+        expect(lookup?.bindings).toEqual(['space-uuid', 'local-group-uuid']);
+        expect(tracker.history.insert).toHaveLength(1);
+        expect(tracker.history.insert[0].sql).toContain(
+            'on conflict ("group_uuid", "space_uuid") do update',
+        );
+        expect(tracker.history.insert[0].bindings).toEqual(
+            expect.arrayContaining([
+                'space-uuid',
+                'local-group-uuid',
+                SpaceMemberRole.EDITOR,
+            ]),
+        );
+    });
+
+    it('rejects a group outside the space project organization before writing the grant', async () => {
+        tracker.on.select(SpaceTableName).responseOnce([]);
+
+        await expect(
+            model.addSpaceGroupAccess(
+                'space-uuid',
+                'foreign-group-uuid',
+                SpaceMemberRole.ADMIN,
+            ),
+        ).rejects.toThrow(NotFoundError);
+        expect(tracker.history.insert).toHaveLength(0);
+    });
+
+    it('rejects a copy with any out-of-organization group before updating permissions', async () => {
+        tracker.on
+            .select(SpaceTableName)
+            .responseOnce([{ group_uuid: 'local-group-uuid' }]);
+
+        await expect(
+            model.updateWithCopiedPermissions(
+                'space-uuid',
+                { inheritParentPermissions: false },
+                [{ userUuid: 'user-uuid', role: SpaceMemberRole.EDITOR }],
+                [
+                    {
+                        groupUuid: 'local-group-uuid',
+                        role: SpaceMemberRole.EDITOR,
+                    },
+                    {
+                        groupUuid: 'foreign-group-uuid',
+                        role: SpaceMemberRole.ADMIN,
+                    },
+                ],
+            ),
+        ).rejects.toThrow(NotFoundError);
+        expect(tracker.history.insert).toHaveLength(0);
+        expect(tracker.history.update).toHaveLength(0);
+    });
+});
+
 describe('SpaceModel restore', () => {
     const database = knex({ client: MockClient, dialect: 'pg' });
     const model = new SpaceModel({ database });
@@ -1210,6 +1302,12 @@ describe('SpaceModel space access as code', () => {
         expect(userCopy?.bindings).toContain('legacy-user-uuid');
         expect(groupCopy?.bindings).toContain('child-space-uuid');
         expect(groupCopy?.bindings).toContain('legacy-group-uuid');
+        const parentGroupQuery = tracker.history.select.find(({ sql }) =>
+            sql.includes(`from "${SpaceGroupAccessTableName}"`),
+        );
+        expect(parentGroupQuery?.sql).toContain(
+            'inner join "groups" on "groups"."group_uuid" = "space_group_access"."group_uuid" and "groups"."organization_id" = "projects"."organization_id"',
+        );
         const actorUserLocks = tracker.history.select.filter(
             ({ sql }) =>
                 sql.includes(`from "${UserTableName}"`) &&

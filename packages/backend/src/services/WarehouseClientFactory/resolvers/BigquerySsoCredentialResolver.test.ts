@@ -181,16 +181,20 @@ it('resolves old and new rows identically without grant lookup, validation or mu
     await expect(resolver.dispose()).resolves.toBeUndefined();
 });
 
-it('uses the runtime secret for dbt while the stored row stays secret-free', async () => {
+it('keeps the runtime secret out of dbt while the stored row stays secret-free', async () => {
     const { resolver } = fixture();
     const result = await resolver.resolve(selection);
     const profile = profileFromCredentials(
         result.clientCredentials,
         '/tmp/profiles',
     );
-    expect(profile.environment.LIGHTDASH_DBT_PROFILE_VAR_CLIENT_SECRET).toBe(
-        lightdashConfigWithGoogleOAuthMock.auth.google.oauth2ClientSecret,
-    );
+    const secret =
+        lightdashConfigWithGoogleOAuthMock.auth.google.oauth2ClientSecret;
+    expect(result.clientCredentials.keyfileContents).toMatchObject({
+        client_secret: secret,
+    });
+    expect(profile.profile).not.toContain(secret);
+    expect(Object.values(profile.environment)).not.toContain(secret);
     expect(stored.keyfileContents).not.toHaveProperty('client_secret');
 });
 

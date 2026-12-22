@@ -1,4 +1,4 @@
-FROM node:24.22.1
+FROM node:24.24.0-trixie-slim
 
 # Global tooling
 RUN npm install -g pnpm@11.17.0
@@ -49,6 +49,11 @@ COPY template/tailwind.config.js ./tailwind.config.js
 # Claude reads these directly. Codex mirrors them into its native project skill
 # directory at runtime, so both agents keep using this single source of truth.
 COPY template/.claude/ ./.claude/
+
+# npm, npx and corepack are only needed to build this image: the sandbox runs
+# pnpm. Remove them last, after every step above that uses them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /root/.npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 # E2B sandbox runs as 'user' — make /app writable
 RUN chown -R user:user /app

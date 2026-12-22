@@ -395,7 +395,7 @@ describe('EmbedDashboardFilterBar', () => {
             {
                 enabled: FilterInteractivityValues.some,
                 allowedFilters: ['saved'],
-                hidden: 'hidden',
+                hidden: 'hidden,metric',
             },
             {
                 enabled: FilterInteractivityValues.all,

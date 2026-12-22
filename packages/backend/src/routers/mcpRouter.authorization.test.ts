@@ -38,7 +38,10 @@ import mcpRouter, {
     extractMcpProjectUuid,
 } from './mcpRouter';
 
-vi.mock('../auth/operationAccess/accessLimit', () => ({
+vi.mock('../auth/operationAccess/accessLimit', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('../auth/operationAccess/accessLimit')
+    >()),
     getAccessLimit: vi.fn().mockReturnValue(null),
 }));
 
@@ -84,11 +87,15 @@ type TestAuthentication =
     | { type: 'service-account' }
     | { type: 'session' };
 
-const createAccount = (authentication: TestAuthentication): Account => {
+const createAccount = (
+    authentication: TestAuthentication,
+    isActive = true,
+): Account => {
     const user = {
         ...defaultSessionUser,
         userUuid: 'user-uuid',
         organizationUuid: 'organization-uuid',
+        isActive,
     };
     switch (authentication.type) {
         case 'oauth':
@@ -227,6 +234,7 @@ const sendHttpRequest = ({
 
 const requestMcp = async ({
     account,
+    userIsActive = true,
     agentIdentityEnabled = false,
     patAdmitted = false,
     configureService,
@@ -236,6 +244,7 @@ const requestMcp = async ({
     headers,
 }: {
     account: Account;
+    userIsActive?: boolean;
     agentIdentityEnabled?: boolean;
     patAdmitted?: boolean;
     configureService?: (service: McpService) => void;
@@ -261,7 +270,11 @@ const requestMcp = async ({
             email: 'test@lightdash.com',
             userUuid: 'user-uuid',
             organizationUuid: 'organization-uuid',
+            isActive: userIsActive,
         } as Express.User;
+        request.session = {
+            destroy: (done: (error?: unknown) => void) => done(),
+        } as never;
         request.services = {
             getMcpService: () => mcpService,
             getOauthService: () => ({ getSiteUrl: () => SITE_URL }),
@@ -301,6 +314,50 @@ afterEach(async () => {
                 }),
         ),
     );
+});
+
+describe('MCP deactivated users', () => {
+    it.each<TestAuthentication>([
+        { type: 'oauth', scopes: ['mcp:read'] },
+        { type: 'pat' },
+        { type: 'session' },
+    ])('refuses a deactivated user with $type', async (authentication) => {
+        const { response, mcpService } = await requestMcp({
+            account: createAccount(authentication, false),
+            userIsActive: false,
+            method: 'POST',
+            requestBody: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+        });
+
+        expect(response.status).toBe(403);
+        expect(mcpService.createServer).not.toHaveBeenCalled();
+    });
+
+    // Service accounts run on a user row that is inactive by design
+    it('still serves a service account', async () => {
+        transport.handleRequest.mockImplementation(
+            async (_request: unknown, response: ServerResponse) =>
+                response.end(),
+        );
+        const { response, mcpService } = await requestMcp({
+            account: createAccount({ type: 'service-account' }, false),
+            userIsActive: false,
+            method: 'POST',
+            requestBody: {
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'initialize',
+                params: {
+                    protocolVersion: '2025-03-26',
+                    capabilities: {},
+                    clientInfo: { name: 'test-client', version: '1' },
+                },
+            },
+        });
+
+        expect(response.status).toBe(200);
+        expect(mcpService.createServer).toHaveBeenCalled();
+    });
 });
 
 describe('MCP organization access', () => {

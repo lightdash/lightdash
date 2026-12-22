@@ -1760,11 +1760,6 @@ export class CatalogModel {
         return edges.map(parseMetricsTreeEdge);
     }
 
-    // Omiting the project_uuid from the input so the model decides whether to include it or not
-    async createMetricsTreeEdge(metricsTreeEdge: DbMetricsTreeEdgeIn) {
-        return this.database(MetricsTreeEdgesTableName).insert(metricsTreeEdge);
-    }
-
     async deleteMetricsTreeEdge(metricsTreeEdge: DbMetricsTreeEdgeDelete) {
         return this.database(MetricsTreeEdgesTableName)
             .where(metricsTreeEdge)

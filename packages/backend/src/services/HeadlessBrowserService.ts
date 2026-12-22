@@ -15,7 +15,7 @@ export class HeadlessBrowserService extends BaseService {
         this.headlessBrowserLoginGrantModel = headlessBrowserLoginGrantModel;
     }
 
-    async consumeLoginGrant(token: string): Promise<string | null> {
+    async consumeLoginGrant(token: string) {
         return this.headlessBrowserLoginGrantModel.consumeLoginGrant(token);
     }
 }

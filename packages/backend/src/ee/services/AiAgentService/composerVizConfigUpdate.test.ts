@@ -113,6 +113,10 @@ const buildService = (
         updateArtifactVersionChartConfig: vi.fn().mockResolvedValue(undefined),
     };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         groupsModel: { findUserInGroups: vi.fn().mockResolvedValue([]) },
         analytics: { track: vi.fn() },

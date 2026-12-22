@@ -128,7 +128,11 @@ const toCondition = ({
         });
     }
     if (type === DimensionType.BOOLEAN) {
-        return on({ $eq: String(values[0]) === 'true' });
+        // Both values picked match every record that has one
+        const picked = [
+            ...new Set(values.map((value) => String(value) === 'true')),
+        ];
+        return either(picked.map((value) => on({ $eq: value })));
     }
     if (type === DimensionType.NUMBER) {
         const label = `"${rule.target.fieldId}"`;

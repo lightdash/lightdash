@@ -44,6 +44,10 @@ const setup = () => {
     };
     const groupsModel = { findUserInGroups: vi.fn(async () => []) };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         lightdashConfig: lightdashConfigMock,
         aiAgentModel,
         groupsModel,

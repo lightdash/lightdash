@@ -72,6 +72,10 @@ export type Organization = {
 
 export type CreateOrganization = Pick<Organization, 'name'>;
 
+export type ApiCreateOrganizationRequest = CreateOrganization & {
+    recaptchaToken?: string;
+};
+
 export type UpdateOrganization = Partial<
     Omit<Organization, 'organizationUuid' | 'needsProject'>
 >;

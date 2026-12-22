@@ -3,6 +3,7 @@ import {
     DimensionType,
     TableCalculationType,
     type CompactOrAlias,
+    type CustomFormat,
 } from '../../types/field';
 import { type FilterOperator } from '../../types/filter';
 import { type PivotSortAnchor } from '../../types/metricQuery';
@@ -275,6 +276,8 @@ export type VizColumnConfig = {
     frozen: boolean;
     order?: number;
     aggregation?: VizAggregationOptions;
+    /** Number formatting applied to the column's cell values. */
+    formatOptions?: CustomFormat;
     displayStyle?: 'text' | 'bar';
     barConfig?: {
         min?: number; // Default: auto-calculate from column

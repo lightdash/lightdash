@@ -2,6 +2,7 @@ import { type Ability } from '@casl/ability';
 import {
     ForbiddenError,
     NotFoundError,
+    ProjectType,
     type ExternalConnection,
     type ExternalConnectionKind,
 } from '@lightdash/common';
@@ -83,3 +84,20 @@ export const connectionKindProperties = (
     connectionKind: connection.kind ?? 'data_app',
     integration: connection.apiSource?.connector ?? null,
 });
+
+/**
+ * Preview creators receive project-admin access, so reusing a stored secret in
+ * update or testConnection could widen policy on a copied upstream credential.
+ * Require re-entering the secret in preview projects.
+ */
+export const assertCanReuseStoredSecret = async (
+    model: Pick<ExternalConnectionModel, 'findProjectAbilityContext'>,
+    projectUuid: string,
+): Promise<void> => {
+    const project = await model.findProjectAbilityContext(projectUuid);
+    if (project?.projectType === ProjectType.PREVIEW) {
+        throw new ForbiddenError(
+            'Re-enter the secret to update or test a connection in a preview project',
+        );
+    }
+};

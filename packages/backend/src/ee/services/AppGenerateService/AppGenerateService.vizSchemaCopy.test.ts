@@ -1,6 +1,10 @@
 // Version metadata stored outside S3 must move with source snapshots so copied
 // versions preserve viz contracts and extracted data references.
-import { type AppVersionDependencies } from '@lightdash/common';
+import { Ability, AbilityBuilder } from '@casl/ability';
+import {
+    type AppVersionDependencies,
+    type MemberAbility,
+} from '@lightdash/common';
 import { buildAppThumbnailClientMock } from '../../clients/AppThumbnailClient.mock';
 import { AppGenerateService } from './AppGenerateService';
 
@@ -96,14 +100,27 @@ const sourceVersion = {
     data_references: DATA_REFERENCES,
 };
 
-const makeUser = () =>
-    ({
+const makeUser = () => {
+    const builder = new AbilityBuilder<MemberAbility>(Ability);
+    builder.can('manage', 'DataApp', {
+        organizationUuid: ORG_UUID,
+    });
+    builder.can('view', 'ExternalConnection', {
+        organizationUuid: ORG_UUID,
+        allowDataAppBuilderLinking: true,
+    });
+    return {
         userUuid: USER_UUID,
         organizationUuid: ORG_UUID,
-    }) as never;
+        ability: builder.build(),
+    } as never;
+};
 
 function buildService() {
     const appModel = {
+        runInTransaction: vi.fn((fn: (trx: unknown) => unknown) =>
+            fn(undefined),
+        ),
         getApp: vi.fn().mockResolvedValue(sourceApp),
         getLatestReadyVersion: vi.fn().mockResolvedValue(sourceVersion),
         getLatestVersion: vi.fn().mockResolvedValue({ version: 6 }),
@@ -133,6 +150,7 @@ function buildService() {
     };
 
     const externalConnectionModel = {
+        list: vi.fn().mockResolvedValue([]),
         listAppLinks: vi.fn().mockResolvedValue([]),
         copyConnectionsToProject: vi.fn().mockResolvedValue(new Map()),
         linkToApp: vi.fn().mockResolvedValue(undefined),
@@ -185,6 +203,21 @@ function buildService() {
                 admins: [],
                 directOnly: false,
             }),
+            resolveAccessBatch: vi
+                .fn()
+                .mockImplementation(
+                    async (_userUuid: string, targets: unknown[]) =>
+                        targets.map(() => ({
+                            context: {
+                                organizationUuid: ORG_UUID,
+                                projectUuid: PROJECT_UUID,
+                                inheritsFromOrgOrProject: false,
+                                access: [],
+                                admins: [],
+                                directOnly: false,
+                            },
+                        })),
+                ),
         } as never,
         coderService: {} as never,
         documentService: {} as never,
@@ -295,6 +328,9 @@ describe('version metadata propagation on app copy paths', () => {
             undefined, // no declared dependencies
             VIZ_SCHEMA,
             { vizPreview: PREVIEW },
+            null,
+            undefined,
+            undefined,
         );
     });
 
@@ -336,10 +372,13 @@ describe('version metadata propagation on app copy paths', () => {
             undefined, // no declared dependencies
             VIZ_SCHEMA,
             { vizPreview: PREVIEW },
+            null,
+            undefined,
         );
         expect(appModel.syncPromotedApp).toHaveBeenCalledWith(
             UPSTREAM_APP_UUID,
             expect.objectContaining({ icon: 'gauge' }),
+            undefined,
         );
     });
 
@@ -388,6 +427,10 @@ describe('version metadata propagation on app copy paths', () => {
                 slug === 'stripe-api'
                     ? {
                           externalConnectionUuid: 'upstream-conn-1',
+                          projectUuid: UPSTREAM_PROJECT_UUID,
+                          organizationUuid: ORG_UUID,
+                          allowDataAppBuilderLinking: true,
+                          kind: 'data_app',
                           slug: 'stripe-api',
                       }
                     : undefined,
@@ -405,6 +448,10 @@ describe('version metadata propagation on app copy paths', () => {
         expect(externalConnectionModel.replaceAppLinks).toHaveBeenCalledWith(
             UPSTREAM_APP_UUID,
             [{ externalConnectionUuid: 'upstream-conn-1', alias: 'stripe' }],
+            {
+                requireExistingConnectionUuids: new Set(),
+                trx: undefined,
+            },
         );
     });
 
@@ -445,6 +492,7 @@ describe('version metadata propagation on app copy paths', () => {
         const { service, appModel, composerChartService } = buildService();
 
         await service.duplicateAppsForPreview(
+            makeUser(),
             PROJECT_UUID,
             PREVIEW_PROJECT_UUID,
             [],

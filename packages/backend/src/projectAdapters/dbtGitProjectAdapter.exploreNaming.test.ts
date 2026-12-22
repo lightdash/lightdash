@@ -15,6 +15,11 @@ import { warehouseClientMock } from '../utils/QueryBuilder/MetricQueryBuilder.mo
 import { DbtBaseProjectAdapter } from './dbtBaseProjectAdapter';
 import { DbtGitProjectAdapter } from './dbtGitProjectAdapter';
 
+vi.mock('./projectFiles', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./projectFiles')>()),
+    removeEscapingSymlinks: vi.fn(async () => []),
+}));
+
 const PROJECT = '11111111-1111-1111-1111-111111111111';
 const SAVE = '22222222-2222-2222-2222-222222222222';
 

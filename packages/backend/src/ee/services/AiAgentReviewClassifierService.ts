@@ -367,14 +367,51 @@ export class AiAgentReviewClassifierService extends BaseService {
                 ...(decisions ? { supportingEvidenceLimit: 30 } : {}),
             });
         if (!decisions) return candidates;
+        // An org-wide batch can hold turns from a project or agent on its own keys.
+        const clientByScope = new Map<
+            string,
+            ReturnType<OrgAiCopilotConfigResolver['getDecisionClient']>
+        >();
+        const getCandidateClient = ({
+            projectUuid,
+            agentUuid,
+        }: AiAgentReviewClassifierTurnCandidate['subject']) => {
+            const scope = `${projectUuid}:${agentUuid}`;
+            const cached = clientByScope.get(scope);
+            if (cached) return cached;
+            const scoped = this.aiAgentModel
+                .findProviderCredentialUuid(agentUuid)
+                .then((agentCredentialUuid) => {
+                    if (agentCredentialUuid) return undefined;
+                    if (projectUuid === args.projectUuid) return decisions;
+                    return this.orgAiCopilotConfigResolver.getDecisionClient(
+                        args.organizationUuid,
+                        projectUuid,
+                    );
+                })
+                .catch(() => {
+                    // One unreadable credential must not stop the rest of the batch.
+                    Logger.warn(
+                        `[AiAgentReview] Skipping evidence ranking for project ${projectUuid}: its AI credential could not be resolved`,
+                    );
+                    return undefined;
+                });
+            clientByScope.set(scope, scoped);
+            return scoped;
+        };
         const limit = pLimit(4);
         return Promise.all(
             candidates.map((candidate) =>
                 limit(async () => {
-                    const supportingEvidence = await rankReviewEvidence(
-                        decisions,
-                        candidate,
+                    const candidateDecisions = await getCandidateClient(
+                        candidate.subject,
                     );
+                    const supportingEvidence = candidateDecisions
+                        ? await rankReviewEvidence(
+                              candidateDecisions,
+                              candidate,
+                          )
+                        : candidate.supportingEvidence.slice(0, 5);
                     const successfulWriteback =
                         AiAgentReviewClassifierService.getSuccessfulWritebackEvidence(
                             candidate,
@@ -590,9 +627,14 @@ export class AiAgentReviewClassifierService extends BaseService {
             return null;
         }
 
-        // One config per agent in the run — a multi-agent backfill must not
-        // apply the first agent's tags/knowledge/MCP to other agents' turns.
-        const agentConfigsByAgentUuid = new Map<
+        // One config per agent and project in the run — a backfill must not
+        // apply another agent's, or another project's, config to a turn.
+        const configKey = ({
+            projectUuid,
+            agentUuid,
+        }: AiAgentReviewClassifierTurnCandidate['subject']) =>
+            `${projectUuid}:${agentUuid}`;
+        const agentConfigsByKey = new Map<
             string,
             AiAgentReviewAgentConfigEvidence
         >();
@@ -600,24 +642,24 @@ export class AiAgentReviewClassifierService extends BaseService {
             [
                 ...new Map(
                     args.candidates.map((candidate) => [
-                        candidate.subject.agentUuid,
+                        configKey(candidate.subject),
                         candidate,
                     ]),
                 ).values(),
             ].map(async (candidate) => {
-                agentConfigsByAgentUuid.set(
-                    candidate.subject.agentUuid,
+                agentConfigsByKey.set(
+                    configKey(candidate.subject),
                     await this.captureAgentConfigSnapshot(candidate),
                 );
             }),
         );
         const getAgentConfig = (
-            agentUuid: string,
+            subject: AiAgentReviewClassifierTurnCandidate['subject'],
         ): AiAgentReviewAgentConfigEvidence =>
-            agentConfigsByAgentUuid.get(agentUuid) ??
+            agentConfigsByKey.get(configKey(subject)) ??
             AiAgentReviewClassifierService.emptyAgentConfigEvidence();
         const runAgentConfig = args.candidates[0]
-            ? getAgentConfig(args.candidates[0].subject.agentUuid)
+            ? getAgentConfig(args.candidates[0].subject)
             : AiAgentReviewClassifierService.emptyAgentConfigEvidence();
 
         const run = await this.aiAgentReviewClassifierModel.createRun({
@@ -670,9 +712,7 @@ export class AiAgentReviewClassifierService extends BaseService {
                                 classifiedTurn:
                                     await this.classifyTurnWithJudge(
                                         candidate,
-                                        getAgentConfig(
-                                            candidate.subject.agentUuid,
-                                        ),
+                                        getAgentConfig(candidate.subject),
                                         { projectContextEnabled: true },
                                     ),
                             };
@@ -1653,6 +1693,7 @@ export class AiAgentReviewClassifierService extends BaseService {
         // credential, keeping turn data inside the pinned region.
         const { model } = await resolveReviewJudgeModel({
             organizationUuid: candidate.subject.organizationUuid,
+            projectUuid: candidate.subject.projectUuid,
             credentialUuid: await this.aiAgentModel.findProviderCredentialUuid(
                 candidate.subject.agentUuid,
             ),

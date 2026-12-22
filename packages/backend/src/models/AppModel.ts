@@ -178,6 +178,12 @@ export class AppModel {
             args.boltSearchService ?? new BoltSearchService();
     }
 
+    async runInTransaction<T>(
+        fn: (trx: Knex.Transaction) => Promise<T>,
+    ): Promise<T> {
+        return this.database.transaction(fn);
+    }
+
     async createWithVersion(
         app: Pick<DbApp, 'project_uuid' | 'created_by_user_uuid'> &
             Partial<
@@ -216,8 +222,9 @@ export class AppModel {
         },
         agentIdentity: AgentIdentityClaim | null = null,
         onVersionCreated?: OnContentVersionCreated,
+        externalTrx?: Knex.Transaction,
     ): Promise<{ app: DbApp; version: DbAppVersion; thread: DbAppThread }> {
-        return this.database.transaction(async (trx) => {
+        const run = async (trx: Knex.Transaction) => {
             const appId = app.app_id ?? uuidv4();
             let slug: string;
             if (opts?.forceSlug && app.slug !== undefined) {
@@ -330,7 +337,9 @@ export class AppModel {
             });
 
             return { app: appRow, version: versionRow, thread };
-        });
+        };
+
+        return externalTrx ? run(externalTrx) : this.database.transaction(run);
     }
 
     private async lockApp(trx: Knex, appUuid: string): Promise<DbApp> {
@@ -468,9 +477,9 @@ export class AppModel {
     }
 
     // Callers must qualify version columns in `where` clauses.
-    private versionsWithThread(): Knex.QueryBuilder {
+    private versionsWithThread(trx?: Knex): Knex.QueryBuilder {
         return AppModel.joinVersionThreads(
-            this.database(AppVersionsTableName),
+            (trx ?? this.database)(AppVersionsTableName),
             `${AppVersionsTableName}.app_id`,
         );
     }
@@ -1082,9 +1091,10 @@ export class AppModel {
 
     async getLatestVersion(
         appId: string,
+        trx?: Knex,
     ): Promise<DbAppVersionWithThread | null> {
         return this.firstVersionWithThread(
-            this.versionsWithThread()
+            this.versionsWithThread(trx)
                 .where(`${AppVersionsTableName}.app_id`, appId)
                 .orderBy(`${AppVersionsTableName}.version`, 'desc'),
         );
@@ -1297,11 +1307,13 @@ export class AppModel {
             vizPreview?: DataAppVizPreview | null;
         },
         agentIdentity: AgentIdentityClaim | null = null,
+        trx?: Knex,
     ): Promise<DbAppVersion> {
+        const db = trx ?? this.database;
         const appThreadUuid =
             opts?.appThreadUuid ??
-            (await this.getCurrentThread(appId)).app_thread_uuid;
-        const [row] = await this.database(AppVersionsTableName)
+            (await this.getCurrentThread(appId, trx)).app_thread_uuid;
+        const [row] = await db(AppVersionsTableName)
             .insert({
                 ...version,
                 agent_identity: agentIdentity,
@@ -1598,8 +1610,10 @@ export class AppModel {
     async setUpstreamAppUuid(
         appId: string,
         upstreamAppUuid: string,
+        trx?: Knex,
     ): Promise<void> {
-        await this.database(AppsTableName)
+        const db = trx ?? this.database;
+        await db(AppsTableName)
             .where({ app_id: appId })
             .update({ upstream_app_uuid: upstreamAppUuid });
     }
@@ -2079,8 +2093,10 @@ export class AppModel {
             DbApp,
             'name' | 'description' | 'icon' | 'space_uuid' | 'design_uuid'
         >,
+        trx?: Knex,
     ): Promise<DbApp> {
-        const [row] = await this.database(AppsTableName)
+        const db = trx ?? this.database;
+        const [row] = await db(AppsTableName)
             .where({ app_id: appId })
             .whereNull('deleted_at')
             .update(update)
@@ -2093,6 +2109,7 @@ export class AppModel {
             projectUuid: row.project_uuid,
             items: [{ kind: 'data_app', uuid: appId }],
             source: 'AppModel.syncPromotedApp',
+            trx,
         });
 
         return row;

@@ -4,7 +4,6 @@ import {
     ApiCustomRoleAsCodeUpsertResponse,
     ApiDefaultRoleResponse,
     ApiErrorPayload,
-    ApiRemoveScopeFromRoleResponse,
     ApiRoleAssigneesResponse,
     ApiUnassignRoleFromUserResponse,
     CreateRole,
@@ -45,7 +44,6 @@ import { BaseController } from '../../controllers/baseController';
  * - PATCH /{roleUuid} - Update custom organization role
  * - DELETE /{roleUuid} - Delete custom organization role
  * - POST /{roleUuid}/scopes - Add scopes to custom organization role
- * - DELETE /{roleUuid}/scopes/{scopeName} - Remove scope from custom organization role
  *
  * For read-only operations (GET endpoints), see the OSS Organization Roles API
  */
@@ -187,6 +185,7 @@ export class CustomRolesController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use PATCH /api/v2/orgs/{orgUuid}/roles/{roleUuid} with scopes.add instead.',
         }),
@@ -205,44 +204,6 @@ export class CustomRolesController extends BaseController {
             req.account!,
             roleUuid,
             body,
-        );
-
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results: undefined,
-        };
-    }
-
-    /**
-     * Remove scope from role
-     * @summary Remove scope from role
-     *
-     * @deprecated Use PATCH /api/v2/orgs/{orgUuid}/roles/{roleUuid} with scopes.remove instead
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-        getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
-            suffixMessage:
-                'Use PATCH /api/v2/orgs/{orgUuid}/roles/{roleUuid} with scopes.remove instead.',
-        }),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Delete('/{roleUuid}/scopes/{scopeName}')
-    @OperationId('RemoveScopeFromRole')
-    @Deprecated()
-    async removeScopeFromRole(
-        @Request() req: express.Request,
-        @Path() orgUuid: string,
-        @Path() roleUuid: string,
-        @Path() scopeName: string,
-    ): Promise<ApiRemoveScopeFromRoleResponse> {
-        await this.getRolesService().removeScopeFromRole(
-            req.account!,
-            roleUuid,
-            scopeName,
         );
 
         this.setStatus(200);

@@ -1,4 +1,8 @@
-import { ContentReviewContentType, ContentType } from '@lightdash/common';
+import {
+    ContentReviewContentType,
+    ContentType,
+    resolveParametersInLabel,
+} from '@lightdash/common';
 import { ActionIcon, Badge, Button, Menu, Tooltip } from '@mantine/core';
 import {
     IconArrowBack,
@@ -37,6 +41,7 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
+import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { useSchedulerDeepLink } from '../../../features/scheduler/hooks/useSchedulerDeepLink';
 import { isLeavingTrainingCopy } from '../../../features/scopeTours/trainingCopy';
 import { useChartViewStats } from '../../../hooks/chart/useChartViewStats';
@@ -47,6 +52,7 @@ import { useFavoriteToggle } from '../../../hooks/favorites/useFavoriteToggle';
 import { useChartPermissions } from '../../../hooks/useChartPermissions';
 import { useExploreConnectionName } from '../../../hooks/useConnectionBadges';
 import { useContentAuthoringEnabled } from '../../../hooks/useContentAuthoringEnabled';
+import { useExplorerQuery } from '../../../hooks/useExplorerQuery';
 import { useProjectUrlIdentifier } from '../../../hooks/useProjectRoute';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import { useUpdateMutation } from '../../../hooks/useSavedQuery';
@@ -158,6 +164,15 @@ const deletedContentTourProps = {
         '[data-tour-nav="browse"] >> [data-tour-nav="all-charts"] >> [data-tour-anchor="chart-row"][data-tour-value="Orders over time"]',
     'data-tour-resultdocs':
         'explore/version-history.mdx#recently-deleted-charts-and-dashboards:li1',
+};
+
+const ParameterizedTitle: FC<{ template: string }> = ({ template }) => {
+    const { query } = useExplorerQuery();
+    const merge = useMergeSafe();
+    const values =
+        merge?.mergeResults?.usedParametersValues ??
+        query.data?.usedParametersValues;
+    return resolveParametersInLabel(template, values);
 };
 
 const SavedChartsHeader: FC = () => {
@@ -457,7 +472,13 @@ const SavedChartsHeader: FC = () => {
                                     data-tour-return="none"
                                     data-tour-resultdocs="explore/explore-view.mdx#saving-to-a-space:1"
                                 >
-                                    {savedChart.name}
+                                    {savedChart.name.includes('${') ? (
+                                        <ParameterizedTitle
+                                            template={savedChart.name}
+                                        />
+                                    ) : (
+                                        savedChart.name
+                                    )}
                                 </HeaderHeading>
                                 <ConnectionBadge name={connectionName} />
                                 {savedChart.hasUnpublishedChanges && (

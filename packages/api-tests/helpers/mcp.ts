@@ -56,18 +56,23 @@ export async function createMcpOAuthToken(client: ApiClient): Promise<string> {
     const { client_id: clientId, client_secret: clientSecret } =
         registered.body;
     const verifier = randomBytes(32).toString('base64url');
-    const authorized = await client.post<string>('/api/v1/oauth/authorize', {
-        response_type: 'code',
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        scope,
-        state: 'mcp-api-test',
-        code_challenge: createHash('sha256')
-            .update(verifier)
-            .digest('base64url'),
-        code_challenge_method: 'S256',
-        resource,
-    });
+    const authorized = await client.post<string>(
+        '/api/v1/oauth/authorize',
+        {
+            response_type: 'code',
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            scope,
+            state: 'mcp-api-test',
+            code_challenge: createHash('sha256')
+                .update(verifier)
+                .digest('base64url'),
+            code_challenge_method: 'S256',
+            resource,
+            approve: 'true',
+        },
+        { headers: { Origin: new URL(SITE_URL).origin } },
+    );
     const code = new URL(getRedirectLocation(authorized)).searchParams.get(
         'code',
     );

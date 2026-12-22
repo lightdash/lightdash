@@ -61,6 +61,10 @@ import {
     AppSlugMappingTable,
 } from '../database/entities/appSlugMappings';
 import {
+    AuthRateLimitEventsTable,
+    AuthRateLimitEventsTableName,
+} from '../database/entities/authRateLimitEvents';
+import {
     AwsWebIdentityAudiencesTable,
     AwsWebIdentityAudiencesTableName,
 } from '../database/entities/awsWebIdentityAudiences';
@@ -165,6 +169,10 @@ import {
     DbtSourceRefCatalogsTableName,
     type DbtSourceRefCatalogsTable,
 } from '../database/entities/dbtSourceRefCatalogs';
+import {
+    DeprecatedRouteUsageTableName,
+    type DeprecatedRouteUsageTable,
+} from '../database/entities/deprecatedRouteUsage';
 import {
     DocumentGroupAccessTable,
     DocumentGroupAccessTableName,
@@ -365,6 +373,10 @@ import {
     PasswordResetTable,
     PasswordResetTableName,
 } from '../database/entities/passwordResetLinks';
+import {
+    PendingSignupsTable,
+    PendingSignupsTableName,
+} from '../database/entities/pendingSignups';
 import {
     PersistentDownloadFileTable,
     PersistentDownloadFileTableName,
@@ -946,6 +958,8 @@ declare module 'knex/types/tables' {
         [OrganizationMembershipsTableName]: OrganizationMembershipsTable;
         [OrganizationMembershipCustomRolesTableName]: OrganizationMembershipCustomRolesTable;
         [PasswordResetTableName]: PasswordResetTable;
+        [PendingSignupsTableName]: PendingSignupsTable;
+        [AuthRateLimitEventsTableName]: AuthRateLimitEventsTable;
         [PasswordLoginTableName]: PasswordLoginTable;
         [CachedExploresTableName]: CachedExploresTable;
         [CachedExploreTableName]: CachedExploreTable;
@@ -1085,6 +1099,7 @@ declare module 'knex/types/tables' {
         [SlackChannelProjectMappingsTableName]: SlackChannelProjectMappingsTable;
         [WarehouseAvailableTablesTableName]: WarehouseAvailableTablesTable;
         [WarehouseConnectCodeTableName]: WarehouseConnectCodeTable;
+        [DeprecatedRouteUsageTableName]: DeprecatedRouteUsageTable;
         [MobileAppLinksTableName]: MobileAppLinksTable;
         [MobileAppLinkRateCountersTableName]: MobileAppLinkRateCountersTable;
         [AiUsageLedgerTableName]: AiUsageLedgerTable;

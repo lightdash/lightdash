@@ -297,6 +297,7 @@ const makeMcpService = () => {
         mcpContextModel,
         mcpToolCallModel,
         projectModel: {
+            getSummary: vi.fn().mockResolvedValue({ organizationUuid }),
             getAllByOrganizationUuid: vi
                 .fn()
                 .mockResolvedValue([{ projectUuid, name: 'Project' }]),

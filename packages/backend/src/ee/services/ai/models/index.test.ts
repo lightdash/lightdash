@@ -1000,7 +1000,8 @@ describe('Claude reasoning toggle', () => {
 
     it.each(
         [...MODEL_PRESETS.anthropic, ...MODEL_PRESETS.bedrock].filter(
-            (preset) => preset.supportsReasoning,
+            (preset) =>
+                preset.name.startsWith('claude-') && preset.supportsReasoning,
         ),
     )('reasons more when on than when off: $provider $name', async (preset) => {
         const off = await captureReasoning(preset, false);

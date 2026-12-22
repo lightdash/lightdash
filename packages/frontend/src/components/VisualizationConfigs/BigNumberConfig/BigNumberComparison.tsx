@@ -27,7 +27,7 @@ import { StyleOptions } from './common';
 type CompareTarget = 'previous_row' | 'another_field';
 
 export const Comparison: React.FC = () => {
-    const { itemsMap } = useVisualizationInputs();
+    const { itemsMap, parameters } = useVisualizationInputs();
     const bigNumberComparisonStyle = useVisualizationSelector(
         (state) => selectBigNumberEditor(state).bigNumberComparisonStyle,
     );
@@ -207,6 +207,7 @@ export const Comparison: React.FC = () => {
                                 placeholder="Add an optional label"
                                 onChange={setComparisonLabel}
                                 fields={granularityFields}
+                                parameters={parameters ?? {}}
                             />
                         </>
                     ) : null}

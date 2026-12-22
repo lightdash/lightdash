@@ -404,8 +404,8 @@ export const JAPAN_BEDROCK_REGIONS = [
  * gets the tightest residency its region supports. Wider entries are an
  * explicit admin opt-out for model availability.
  *
- * Every offered geography must have a profile for EVERY model we ship on
- * Bedrock, because validation is per-credential, not per-model. That excludes
+ * Every offered geography must have a profile for EVERY Claude model we ship on
+ * Bedrock (OpenAI models are checked by `isBedrockModelServedIn`). That excludes
  * `apac` for Japan: AWS documents US, EU, JP and Global profiles for the
  * current Claude generation (e.g. Sonnet 4.5), but no APAC profile — a Tokyo
  * credential widened to `apac` would fail at every prompt.
@@ -426,6 +426,17 @@ export const getDefaultBedrockInferenceGeography = (
     region: string,
 ): BedrockInferenceGeography =>
     getBedrockInferenceGeographiesForRegion(region)[0];
+
+/**
+ * OpenAI models on Bedrock only have `us` and `global` inference profiles.
+ * `geography` is a string because instances can configure any profile prefix.
+ * @ref https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-openai.html
+ */
+export const isBedrockModelServedIn = (
+    modelId: string,
+    geography: string,
+): boolean =>
+    !modelId.startsWith('openai.') || ['us', 'global'].includes(geography);
 
 export type OrgBedrockConfig = {
     region: string;

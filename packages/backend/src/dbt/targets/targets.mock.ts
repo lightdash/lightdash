@@ -25,9 +25,9 @@ export interface TargetCase {
 
 const ref = (name: string) =>
     `{{ env_var('LIGHTDASH_DBT_PROFILE_VAR_${name}') }}`;
+const placeholder = 'placeholder';
 const loginEnvironment = {
     LIGHTDASH_DBT_PROFILE_VAR_USER: 'warehouse-user',
-    LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
 };
 export const bigqueryAdc: CreateBigqueryCredentials = {
     type: WarehouseTypes.BIGQUERY,
@@ -95,7 +95,7 @@ const bigqueryKeyTarget = {
     keyfile_json: {
         type: ref('TYPE'),
         project_id: ref('PROJECT_ID'),
-        private_key: ref('PRIVATE_KEY'),
+        private_key: placeholder,
         client_email: ref('CLIENT_EMAIL'),
         token_uri: ref('TOKEN_URI'),
     },
@@ -103,7 +103,6 @@ const bigqueryKeyTarget = {
 const bigqueryKeyEnvironment = {
     LIGHTDASH_DBT_PROFILE_VAR_TYPE: 'service_account',
     LIGHTDASH_DBT_PROFILE_VAR_PROJECT_ID: 'key-project',
-    LIGHTDASH_DBT_PROFILE_VAR_PRIVATE_KEY: 'private-key',
     LIGHTDASH_DBT_PROFILE_VAR_CLIENT_EMAIL: 'robot@example.test',
     LIGHTDASH_DBT_PROFILE_VAR_TOKEN_URI: 'https://oauth2.googleapis.com/token',
 };
@@ -125,7 +124,7 @@ const postgresTarget = {
     dbname: 'warehouse',
     schema: 'analytics',
     user: ref('USER'),
-    password: ref('PASSWORD'),
+    password: placeholder,
     threads: 1,
     keepalives_idle: 15,
     sslmode: 'verify-full',
@@ -176,7 +175,7 @@ const snowflakeTarget = {
     type: 'snowflake',
     account: 'account',
     user: ref('USER'),
-    password: ref('PASSWORD'),
+    password: placeholder,
     database: 'warehouse',
     warehouse: 'compute',
     schema: 'analytics',
@@ -198,7 +197,7 @@ const databricksTarget = {
     schema: 'analytics',
     host: 'workspace.example.test',
     http_path: '/sql/endpoint',
-    token: ref('TOKEN'),
+    token: placeholder,
 };
 const athena = {
     type: WarehouseTypes.ATHENA as const,
@@ -258,15 +257,13 @@ export const warehouseTargetCases: TargetCase[] = [
             keyfile_json: {
                 type: ref('TYPE'),
                 client_id: ref('CLIENT_ID'),
-                client_secret: ref('CLIENT_SECRET'),
-                refresh_token: ref('REFRESH_TOKEN'),
+                client_secret: placeholder,
+                refresh_token: placeholder,
             },
         },
         environment: {
             LIGHTDASH_DBT_PROFILE_VAR_TYPE: 'authorized_user',
             LIGHTDASH_DBT_PROFILE_VAR_CLIENT_ID: 'client-id',
-            LIGHTDASH_DBT_PROFILE_VAR_CLIENT_SECRET: 'client-secret',
-            LIGHTDASH_DBT_PROFILE_VAR_REFRESH_TOKEN: 'refresh-token',
         },
         ambientMode: null,
     },
@@ -328,10 +325,7 @@ export const warehouseTargetCases: TargetCase[] = [
             secretAccessKey: 'aws-secret',
         },
         target: redshiftIamTarget,
-        environment: {
-            AWS_ACCESS_KEY_ID: 'aws-key',
-            AWS_SECRET_ACCESS_KEY: 'aws-secret',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -345,11 +339,7 @@ export const warehouseTargetCases: TargetCase[] = [
             assumeRoleArn: 'arn:aws:iam::123456789012:role/query',
         },
         target: redshiftIamTarget,
-        environment: {
-            AWS_ACCESS_KEY_ID: 'aws-key',
-            AWS_SECRET_ACCESS_KEY: 'aws-secret',
-            AWS_SESSION_TOKEN: 'aws-session',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -382,11 +372,7 @@ export const warehouseTargetCases: TargetCase[] = [
             sessionToken: 'aws-session',
         },
         target: redshiftIamTarget,
-        environment: {
-            AWS_ACCESS_KEY_ID: 'aws-key',
-            AWS_SECRET_ACCESS_KEY: 'aws-secret',
-            AWS_SESSION_TOKEN: 'aws-session',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -424,7 +410,7 @@ export const warehouseTargetCases: TargetCase[] = [
             method: 'ldap',
             http_scheme: 'https',
             user: ref('USER'),
-            password: ref('PASSWORD'),
+            password: placeholder,
         },
         environment: loginEnvironment,
         ambientMode: null,
@@ -450,17 +436,11 @@ export const warehouseTargetCases: TargetCase[] = [
         },
         target: {
             ...snowflakeTarget,
-            private_key: ref('PRIVATEKEY'),
-            ...(encrypted
-                ? { private_key_passphrase: ref('PRIVATEKEYPASS') }
-                : {}),
+            private_key: placeholder,
+            ...(encrypted ? { private_key_passphrase: placeholder } : {}),
         },
         environment: {
             LIGHTDASH_DBT_PROFILE_VAR_USER: 'warehouse-user',
-            LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEY: 'snowflake-key',
-            ...(encrypted
-                ? { LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEYPASS: 'passphrase' }
-                : {}),
         },
         ambientMode: null,
     })),
@@ -479,7 +459,7 @@ export const warehouseTargetCases: TargetCase[] = [
         name: 'Databricks PAT',
         credentials: { ...databricks, personalAccessToken: 'pat' },
         target: databricksTarget,
-        environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'pat' },
+        environment: {},
         ambientMode: null,
     },
     ...[
@@ -493,7 +473,7 @@ export const warehouseTargetCases: TargetCase[] = [
             token: 'oauth-token',
         },
         target: databricksTarget,
-        environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'oauth-token' },
+        environment: {},
         ambientMode: null,
     })),
     {
@@ -504,7 +484,7 @@ export const warehouseTargetCases: TargetCase[] = [
             token: 'oauth-token',
         },
         target: databricksTarget,
-        environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'pat' },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -524,7 +504,7 @@ export const warehouseTargetCases: TargetCase[] = [
             port: 8443,
             schema: 'analytics',
             user: ref('USER'),
-            password: ref('PASSWORD'),
+            password: placeholder,
             secure: true,
         },
         environment: loginEnvironment,
@@ -546,9 +526,9 @@ export const warehouseTargetCases: TargetCase[] = [
             schema: 'analytics',
             threads: 4,
             extensions: ['motherduck'],
-            settings: { motherduck_token: ref('TOKEN') },
+            settings: { motherduck_token: placeholder },
         },
-        environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'motherduck-token' },
+        environment: {},
         ambientMode: null,
     },
     ...[AthenaAuthenticationType.ACCESS_KEY, undefined].map(
@@ -564,13 +544,10 @@ export const warehouseTargetCases: TargetCase[] = [
                 ...athenaTarget,
                 aws_assume_role_arn: 'arn:aws:iam::123456789012:role/query',
                 aws_assume_role_external_id: 'external-id',
-                aws_access_key_id: ref('ACCESSKEYID'),
-                aws_secret_access_key: ref('SECRETACCESSKEY'),
+                aws_access_key_id: placeholder,
+                aws_secret_access_key: placeholder,
             },
-            environment: {
-                LIGHTDASH_DBT_PROFILE_VAR_ACCESSKEYID: 'athena-key',
-                LIGHTDASH_DBT_PROFILE_VAR_SECRETACCESSKEY: 'athena-secret',
-            },
+            environment: {},
             ambientMode: null,
         }),
     ),
@@ -642,14 +619,11 @@ const dataPaths: DataPathCase[] = [
                 endpoint: 's3.example.test',
                 url_style: 'path',
                 use_ssl: false,
-                key_id: ref('S3_KEY'),
-                secret: ref('S3_SECRET'),
+                key_id: placeholder,
+                secret: placeholder,
             },
         ],
-        environment: {
-            LIGHTDASH_DBT_PROFILE_VAR_S3_KEY: 's3-key',
-            LIGHTDASH_DBT_PROFILE_VAR_S3_SECRET: 's3-secret',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -690,14 +664,11 @@ const dataPaths: DataPathCase[] = [
                 name: 'ld_ducklake_data',
                 type: 'gcs',
                 scope: 'gs://lake/',
-                key_id: ref('GCS_KEY'),
-                secret: ref('GCS_SECRET'),
+                key_id: placeholder,
+                secret: placeholder,
             },
         ],
-        environment: {
-            LIGHTDASH_DBT_PROFILE_VAR_GCS_KEY: 'gcs-key',
-            LIGHTDASH_DBT_PROFILE_VAR_GCS_SECRET: 'gcs-secret',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -732,13 +703,10 @@ const dataPaths: DataPathCase[] = [
                 name: 'ld_ducklake_data',
                 type: 'azure',
                 scope: 'az://lake/',
-                connection_string: ref('AZURE_CONNECTION_STRING'),
+                connection_string: placeholder,
             },
         ],
-        environment: {
-            LIGHTDASH_DBT_PROFILE_VAR_AZURE_CONNECTION_STRING:
-                'azure-connection',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -757,12 +725,10 @@ const dataPaths: DataPathCase[] = [
                 type: 'azure',
                 scope: 'az://lake/',
                 account_name: 'azure-account',
-                account_key: ref('AZURE_ACCOUNT_KEY'),
+                account_key: placeholder,
             },
         ],
-        environment: {
-            LIGHTDASH_DBT_PROFILE_VAR_AZURE_ACCOUNT_KEY: 'azure-key',
-        },
+        environment: {},
         ambientMode: null,
     },
     {
@@ -825,12 +791,11 @@ const catalogs: CatalogCase[] = [
                 port: 5433,
                 database: 'metadata',
                 user: ref('CATALOG_USER'),
-                password: ref('CATALOG_PASSWORD'),
+                password: placeholder,
             },
         ],
         environment: {
             LIGHTDASH_DBT_PROFILE_VAR_CATALOG_USER: 'catalog-user',
-            LIGHTDASH_DBT_PROFILE_VAR_CATALOG_PASSWORD: 'catalog-password',
         },
     },
     {
@@ -913,3 +878,36 @@ export const ducklakeTargetCases: TargetCase[] = catalogs.flatMap((catalog) =>
     }),
 );
 export const targetCases = [...warehouseTargetCases, ...ducklakeTargetCases];
+
+const SECRET_CREDENTIAL_FIELDS = [
+    'password',
+    'privateKey',
+    'privateKeyPass',
+    'token',
+    'personalAccessToken',
+    'refreshToken',
+    'accessKeyId',
+    'secretAccessKey',
+    'sessionToken',
+    'hmacKeyId',
+    'hmacSecret',
+    'connectionString',
+    'accountKey',
+    'private_key',
+    'private_key_id',
+    'client_secret',
+    'refresh_token',
+];
+export const leafStrings = (value: unknown): string[] => {
+    if (typeof value === 'string') return [value];
+    if (typeof value !== 'object' || value === null) return [];
+    return Object.values(value).flatMap(leafStrings);
+};
+export const secretValues = (value: unknown): string[] => {
+    if (typeof value !== 'object' || value === null) return [];
+    return Object.entries(value).flatMap(([key, child]) =>
+        SECRET_CREDENTIAL_FIELDS.includes(key) && typeof child === 'string'
+            ? [child]
+            : secretValues(child),
+    );
+};

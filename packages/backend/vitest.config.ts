@@ -22,6 +22,7 @@ const alwaysIsolated = [
     'src/ee/services/EmbedService/EmbedService.aiAgentDashboardViewer.test.ts',
     'src/models/OrganizationModel.test.ts',
     'src/nats/natsConfig.test.ts',
+    'src/prometheus/otelHttpMetrics.test.ts',
 ];
 
 const isolatedFiles = fs

@@ -117,8 +117,6 @@ export type ApiDefaultRoleResponse = {
 
 export type ApiDeleteRoleResponse = ApiSuccessEmpty;
 
-export type ApiRemoveScopeFromRoleResponse = ApiSuccessEmpty;
-
 export type ApiUnassignRoleFromUserResponse = ApiSuccessEmpty;
 
 export type ApiGetProjectAccessResponse = {

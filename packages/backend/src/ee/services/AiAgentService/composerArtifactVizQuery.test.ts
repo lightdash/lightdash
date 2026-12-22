@@ -1,5 +1,6 @@
 import {
     ForbiddenError,
+    NotFoundError,
     QueryExecutionContext,
     QueryHistoryStatus,
     QuerySourceType,
@@ -55,6 +56,14 @@ const warehouseSqlNode: SourceQuery = {
     nodeId: 'targets',
     title: 'Targets',
     sql: 'select status, target from targets',
+} as SourceQuery;
+
+const nativeNode = {
+    sourceType: QuerySourceType.API,
+    nodeId: 'native',
+    connectionUuid: 'connection-uuid',
+    payload: { kind: 'query', query: 'SELECT 1' },
+    limit: 10,
 } as SourceQuery;
 
 const transformationNode: SourceQuery = {
@@ -288,6 +297,54 @@ describe('AiAgentService composer artifact visualization query', () => {
         );
     });
 
+    it('refuses a native integration outside the agent’s current tags', async () => {
+        const { service, querySourceService, aiAgentModel } = setup({
+            queries: [nativeNode],
+        });
+        aiAgentModel.getAgent.mockResolvedValue({
+            uuid: 'agent-uuid',
+            name: 'Agent',
+            projectUuid: 'project-uuid',
+            tags: ['some-other-source'],
+        });
+        Object.assign(service, {
+            aiAgentToolsService: {
+                getAvailableExplores: vi.fn().mockResolvedValue([]),
+            },
+        });
+
+        await expect(
+            service.getArtifactVizQuery(user, options),
+        ).rejects.toThrow(NotFoundError);
+        expect(querySourceService.submitQueries).not.toHaveBeenCalled();
+    });
+
+    it('runs a native integration exposed by the agent’s current tags', async () => {
+        const { service, querySourceService, aiAgentModel } = setup({
+            queries: [nativeNode],
+        });
+        aiAgentModel.getAgent.mockResolvedValue({
+            uuid: 'agent-uuid',
+            name: 'Agent',
+            projectUuid: 'project-uuid',
+            tags: ['allowed-source'],
+        });
+        Object.assign(service, {
+            aiAgentToolsService: {
+                getAvailableExplores: vi.fn().mockResolvedValue([
+                    {
+                        apiSource: { connectionUuid: 'connection-uuid' },
+                    },
+                ]),
+            },
+        });
+
+        await expect(
+            service.getArtifactVizQuery(user, options),
+        ).resolves.toMatchObject({ source: 'composer' });
+        expect(querySourceService.submitQueries).toHaveBeenCalledOnce();
+    });
+
     it('runs an embedded composer artifact with the embed user attributes', async () => {
         const { service, querySourceService } = setup({
             queries: [semanticNode, transformationNode],
@@ -296,6 +353,7 @@ describe('AiAgentService composer artifact visualization query', () => {
         const result = await service.getArtifactVizQuery(user, {
             ...options,
             runtimeOptions: {
+                queryOwnerAccountId: 'external::viewer',
                 userAttributeOverrides: { region: ['emea'] },
             } as never,
         });
@@ -310,6 +368,41 @@ describe('AiAgentService composer artifact visualization query', () => {
         expect(querySourceService.submitQueries).toHaveBeenCalledWith(
             expect.objectContaining({
                 userAttributeOverrides: { region: ['emea'] },
+                authority: {
+                    kind: 'request',
+                    embedViewerAccountId: 'external::viewer',
+                },
+            }),
+        );
+    });
+
+    it('passes the JWT viewer as the embedded rerun access account', async () => {
+        const { service, querySourceService } = setup({
+            queries: [semanticNode, transformationNode],
+        });
+        const viewer = { authentication: { type: 'jwt' } } as never;
+        const runtimeOptions = {
+            userAttributeOverrides: { tenant: ['viewer-tenant'] },
+            intrinsicUserAttributeOverrides: {},
+        } as never;
+        vi.spyOn(service, 'getEmbedAgent').mockResolvedValue({
+            user,
+            agent: {} as never,
+            runtimeOptions,
+        });
+
+        await service.getEmbedArtifactVizQuery(
+            viewer,
+            options.projectUuid,
+            options.agentUuid,
+            options.artifactUuid,
+            options.versionUuid,
+        );
+
+        expect(querySourceService.submitQueries).toHaveBeenCalledWith(
+            expect.objectContaining({
+                accessAccount: viewer,
+                userAttributeOverrides: { tenant: ['viewer-tenant'] },
             }),
         );
     });

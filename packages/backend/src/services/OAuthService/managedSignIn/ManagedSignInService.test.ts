@@ -222,6 +222,7 @@ describe('ManagedSignInService', () => {
                         tenantId: TENANT_ID,
                         organizationUuid: null,
                     },
+                    ssoOrganizationUuid: undefined,
                     deferSuccessAudit: true,
                 },
             );
@@ -439,6 +440,7 @@ describe('ManagedSignInService', () => {
                         tenantId: TENANT_ID,
                         organizationUuid: ORGANIZATION_UUID,
                     },
+                    ssoOrganizationUuid: ORGANIZATION_UUID,
                     deferSuccessAudit: true,
                 },
             );

@@ -15,6 +15,7 @@ import type { LightdashConfig } from '../../../config/parseConfig';
 import type { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE } from '../../../services/AsyncQueryService/ComposeEngineClient';
 import type { ProjectService } from '../../../services/ProjectService/ProjectService';
+import { withoutDocumentAuthority } from '../../../services/QuerySourceService/sources/withoutDocumentAuthority';
 import type {
     QuerySourceClient,
     ScanSchemaArgs,
@@ -147,6 +148,7 @@ export class ExternalQuerySource implements QuerySourceClient {
         parameters,
         invalidateCache,
         pivotConfiguration,
+        authority,
     }: SubmitSourceQueryArgs): Promise<{
         queryUuid: string;
         cacheHit: boolean;
@@ -169,6 +171,7 @@ export class ExternalQuerySource implements QuerySourceClient {
                 querySurface,
                 parameters,
                 invalidateCache,
+                authority: withoutDocumentAuthority(authority),
             });
 
         // External SQL always runs on the engine; nothing is served from cache

@@ -1,5 +1,9 @@
 import { SlackFeature } from '@lightdash/common';
-import { type Block, type WebClient } from '@slack/web-api';
+import { WebClient, type Block } from '@slack/web-api';
+import { createHmac } from 'crypto';
+import express from 'express';
+import { request, type Server } from 'http';
+import { type AddressInfo } from 'net';
 import { CommercialSlackClient } from '../../ee/clients/Slack/SlackClient';
 import Logger from '../../logging/logger';
 import { SlackClient } from './SlackClient';
@@ -641,5 +645,120 @@ describe('SlackClient.startAgentStream custom icon', () => {
         expect(result).toEqual({ ok: true, ts: '1.2' });
         expect(apiCallMock.mock.calls[1][1]).not.toHaveProperty('icon_url');
         expect(apiCallMock.mock.calls[1][1]).toMatchObject({ username: 'HAL' });
+    });
+});
+
+describe('SlackClient.start HTTP receiver', () => {
+    const DUMMY_SECRET = 'dummy-signing-secret';
+    let server: Server | undefined;
+    let client: SlackClient | undefined;
+
+    afterEach(async () => {
+        await client?.getApp()?.stop();
+        await new Promise((resolve) => {
+            if (server) server.close(resolve);
+            else resolve(undefined);
+        });
+        server = undefined;
+        client = undefined;
+    });
+
+    const startReceiver = async (signingSecret: string | undefined) => {
+        client = new SlackClient({
+            slackAuthenticationModel: {
+                getInstallationFromOrganizationUuid: vi
+                    .fn()
+                    .mockResolvedValue({ token: 'dummy-bot-token' }),
+            },
+            slackChannelCacheModel: {},
+            lightdashConfig: {
+                siteUrl: 'http://localhost',
+                logging: { level: 'error' },
+                slack: {
+                    clientId: 'dummy-client-id',
+                    clientSecret: 'dummy-client-secret',
+                    stateSecret: 'dummy-state-secret',
+                    signingSecret,
+                    socketMode: false,
+                },
+            },
+            analytics: {},
+            schedulerClient: {},
+        } as unknown as ConstructorParameters<typeof SlackClient>[0]);
+        const expressApp = express();
+        await client.start(expressApp);
+        expressApp.use((_req, res) => {
+            res.status(404).end();
+        });
+        server = expressApp.listen(0);
+        await new Promise((resolve) => {
+            server!.once('listening', resolve);
+        });
+        return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    };
+
+    // Global fetch is stubbed in unit tests, so talk to the receiver over node http.
+    const postSignedEvent = (baseUrl: string, key: string) => {
+        const body = JSON.stringify({
+            type: 'url_verification',
+            challenge: 'forged-challenge',
+        });
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const signature = `v0=${createHmac('sha256', key)
+            .update(`v0:${timestamp}:${body}`)
+            .digest('hex')}`;
+        return new Promise<{ status: number; text: string }>(
+            (resolve, reject) => {
+                const req = request(
+                    `${baseUrl}/slack/events`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'content-type': 'application/json',
+                            'x-slack-request-timestamp': timestamp,
+                            'x-slack-signature': signature,
+                        },
+                    },
+                    (res) => {
+                        let text = '';
+                        res.on('data', (chunk) => {
+                            text += chunk;
+                        });
+                        res.on('end', () =>
+                            resolve({ status: res.statusCode ?? 0, text }),
+                        );
+                    },
+                );
+                req.on('error', reject);
+                req.end(body);
+            },
+        );
+    };
+
+    it.each([undefined, ''])(
+        'does not accept events signed with an empty key when the signing secret is %j',
+        async (signingSecret) => {
+            const baseUrl = await startReceiver(signingSecret);
+
+            const response = await postSignedEvent(baseUrl, '');
+
+            expect(response.status).toBe(404);
+            expect(client?.getApp()).toBeUndefined();
+            // Outgoing messages use the stored installation token, not the receiver.
+            await expect(
+                client?.getWebClient('org-uuid'),
+            ).resolves.toBeInstanceOf(WebClient);
+        },
+    );
+
+    it('accepts correctly signed events and rejects empty-key ones when the signing secret is set', async () => {
+        const baseUrl = await startReceiver(DUMMY_SECRET);
+
+        const signed = await postSignedEvent(baseUrl, DUMMY_SECRET);
+        expect(signed.status).toBe(200);
+        expect(signed.text).toContain('forged-challenge');
+
+        const forged = await postSignedEvent(baseUrl, '');
+        expect(forged.status).toBe(401);
     });
 });

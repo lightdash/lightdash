@@ -325,6 +325,7 @@ const main = async () => {
             warehouseCatalog: undefined,
             onWarehouseCatalogChange: () => {},
         },
+        environment: {},
         environmentVariableAllowlist: [],
         dbtVersion: SupportedDbtVersions.V1_10,
         partialParseBaseline: null,

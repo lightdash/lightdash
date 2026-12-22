@@ -1042,9 +1042,6 @@ const BigQueryForm: FC<{
                                     {...form.getInputProps(
                                         'warehouse.maximumBytesBilled',
                                     )}
-                                    defaultValue={
-                                        BigQueryDefaultValues.maximumBytesBilled
-                                    }
                                     label="Maximum bytes billed"
                                     description={
                                         <p>

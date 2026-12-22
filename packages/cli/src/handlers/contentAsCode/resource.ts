@@ -10,7 +10,10 @@ import {
 import { promises as fs, type Dirent } from 'fs';
 import * as yaml from 'js-yaml';
 import * as path from 'path';
-import { allocateContentFileNames } from './fileNames';
+import { getAgentConnectionSelection } from '../../credentials';
+import GlobalState from '../../globalState';
+import * as styles from '../../styles';
+import { allocateContentFileNames, isSafePathSegment } from './fileNames';
 
 export type CodeResourceScope = 'project' | 'organization';
 
@@ -184,7 +187,7 @@ export const writeCodeResourceDocuments = async <Document>({
     basePath: string;
     documents: Document[];
     pruneOtherDocuments: boolean;
-}): Promise<void> => {
+}): Promise<Document[]> => {
     const sortedDocuments = definition.sort
         ? [...documents].sort(definition.sort)
         : documents;
@@ -217,8 +220,25 @@ export const writeCodeResourceDocuments = async <Document>({
                 return undefined;
         }
     };
+    // Identities used verbatim also name folders; skipped ones are still not pruned
+    const writableDocuments = sortedDocuments.filter((document) => {
+        if (
+            definition.fileName.strategy !== 'identity' ||
+            isSafePathSegment(definition.identity(document))
+        ) {
+            return true;
+        }
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? `Skipped one ${definition.displayLabel}: its ${definition.identityLabel} is not a safe file name.`
+                    : `Skipped ${definition.displayLabel} ${JSON.stringify(definition.identity(document))}: its ${definition.identityLabel} is not a safe file name.`,
+            ),
+        );
+        return false;
+    });
     const fileNames = allocateContentFileNames({
-        items: sortedDocuments.map((document) => ({
+        items: writableDocuments.map((document) => ({
             identity: definition.identity(document),
             displayName: definition.displayName(document),
             preferredFileName: preferredFileName(document),
@@ -230,7 +250,7 @@ export const writeCodeResourceDocuments = async <Document>({
     });
 
     await Promise.all(
-        sortedDocuments.map((document, index) =>
+        writableDocuments.map((document, index) =>
             fs.writeFile(
                 path.join(folder, fileNames[index]),
                 yaml.dump(definition.serialize?.(document) ?? document, {
@@ -263,6 +283,7 @@ export const writeCodeResourceDocuments = async <Document>({
                 .map(({ filePath }) => fs.unlink(filePath)),
         );
     }
+    return writableDocuments;
 };
 
 export const downloadCodeResource = async <Document>({
@@ -274,14 +295,13 @@ export const downloadCodeResource = async <Document>({
     basePath: string;
     list: () => Promise<Document[]>;
 }): Promise<number> => {
-    const documents = await list();
-    await writeCodeResourceDocuments({
+    const written = await writeCodeResourceDocuments({
         definition,
         basePath,
-        documents,
+        documents: await list(),
         pruneOtherDocuments: true,
     });
-    return documents.length;
+    return written.length;
 };
 
 const getActionCountKey = (

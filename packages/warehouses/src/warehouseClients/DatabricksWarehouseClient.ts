@@ -10,6 +10,7 @@ import {
     AnyType,
     assertUnreachable,
     CreateDatabricksCredentials,
+    createNullPrototypeRecord,
     DatabricksAuthenticationType,
     DimensionType,
     getDatabricksUnnestSql,
@@ -18,8 +19,10 @@ import {
     Metric,
     METRIC_VIEW_TABLE_TYPE,
     MetricType,
+    ParameterError,
     ParseError,
     parseMetricViewDefinition,
+    replaceCatalogTable,
     setCatalogNestedColumnShape,
     setCatalogNestedColumnsUnavailable,
     setCatalogTimestampDomain,
@@ -643,6 +646,8 @@ export class DatabricksWarehouseClient extends WarehouseBaseClient<CreateDatabri
                 ...(this.enableTimeouts && {
                     socketTimeout: DATABRICKS_SOCKET_TIMEOUT_MS,
                 }),
+                // The driver enables its own usage telemetry by default; keep it off
+                telemetryEnabled: false,
             };
         } else {
             // Default to personal access token authentication
@@ -660,6 +665,8 @@ export class DatabricksWarehouseClient extends WarehouseBaseClient<CreateDatabri
                 ...(this.enableTimeouts && {
                     socketTimeout: DATABRICKS_SOCKET_TIMEOUT_MS,
                 }),
+                // The driver enables its own usage telemetry by default; keep it off
+                telemetryEnabled: false,
             };
         }
     }
@@ -1028,13 +1035,20 @@ export class DatabricksWarehouseClient extends WarehouseBaseClient<CreateDatabri
         /* eslint-enable no-await-in-loop */
 
         const catalog = this.catalog || 'DEFAULT';
+        const initialCatalog =
+            createNullPrototypeRecord<WarehouseCatalog[string]>();
+        initialCatalog[catalog] = createNullPrototypeRecord();
         return requests.reduce<WarehouseCatalog>(
             (acc, { schema, table }, index) => {
-                acc[catalog][schema] = acc[catalog][schema] || {};
-                acc[catalog][schema][table] = {};
+                const columns = replaceCatalogTable(
+                    acc,
+                    catalog,
+                    schema,
+                    table,
+                );
                 const described = results.get(index);
                 described?.columns.forEach(({ path, typeName, shape }) => {
-                    acc[catalog][schema][table][path] = mapFieldType(typeName);
+                    columns[path] = mapFieldType(typeName);
                     setCatalogTimestampDomain(
                         acc,
                         catalog,
@@ -1064,7 +1078,7 @@ export class DatabricksWarehouseClient extends WarehouseBaseClient<CreateDatabri
 
                 return acc;
             },
-            { [catalog]: {} } as WarehouseCatalog,
+            initialCatalog,
         );
     }
 
@@ -1153,6 +1167,33 @@ export class DatabricksWarehouseClient extends WarehouseBaseClient<CreateDatabri
     }
 }
 
+const VALID_DATABRICKS_DOMAIN_SUFFIXES = [
+    '.cloud.databricks.com',
+    '.dev.databricks.com',
+    '.gcp.databricks.com',
+    '.azuredatabricks.net',
+    '.databricks.azure.cn',
+    '.databricks.azure.us',
+    '.cloud.databricks.us',
+    '.cloud.databricks.mil',
+];
+
+const DATABRICKS_HOSTNAME_PATTERN = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/;
+
+// Bare hostname only: a path, query, port or userinfo would send the token request elsewhere.
+export const assertValidDatabricksHost = (host: string): void => {
+    const isValid =
+        DATABRICKS_HOSTNAME_PATTERN.test(host) &&
+        VALID_DATABRICKS_DOMAIN_SUFFIXES.some((domainSuffix) =>
+            host.toLowerCase().endsWith(domainSuffix),
+        );
+    if (!isValid) {
+        throw new ParameterError(
+            'Databricks serverHostName must use a valid Databricks domain',
+        );
+    }
+};
+
 /**
  * Exchange Databricks OAuth M2M credentials for access and refresh tokens
  */
@@ -1162,6 +1203,7 @@ export const exchangeDatabricksOAuthCredentials = async (
     clientSecret: string,
     transport?: Pick<RequestInit, 'agent'>,
 ): Promise<{ accessToken: string; refreshToken?: string }> => {
+    assertValidDatabricksHost(host);
     const tokenUrl = `https://${host}/oidc/v1/token`;
 
     const response = await fetch(tokenUrl, {
@@ -1209,6 +1251,7 @@ export const refreshDatabricksOAuthToken = async (
     refreshToken: string;
     expiresIn: number;
 }> => {
+    assertValidDatabricksHost(host);
     const tokenUrl = `https://${host}/oidc/v1/token`;
 
     const params = new URLSearchParams({

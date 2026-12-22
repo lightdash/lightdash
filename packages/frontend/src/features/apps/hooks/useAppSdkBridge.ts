@@ -26,7 +26,7 @@ import {
     extractExploreBaseTable,
     DATA_APP_NEWER_VERSION_CODE,
     FEATURE_NOT_ENABLED_CODE,
-    isAllowedAppSdkRoute,
+    getAllowedAppSdkPath,
     parseAppSdkSpaceChartsRequest,
     resolveAppSdkSpaceUuid,
     isAppSdkScheduleDownloadRoute,
@@ -1623,10 +1623,13 @@ export function useAppSdkBridge({
                 return;
             }
 
-            if (!isAllowedAppSdkRoute(method, path)) {
+            const allowedPath = getAllowedAppSdkPath(method, path);
+            if (allowedPath === null) {
                 respond({ error: `Blocked: ${method} ${path}` });
                 return;
             }
+            // From here on, use the parsed path: it is the one that was checked.
+            path = allowedPath;
 
             const requestProjectUuid = extractAppSdkRouteProjectUuid(path);
             if (

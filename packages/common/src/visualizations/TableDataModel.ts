@@ -1,4 +1,6 @@
+import { mapValues, omit } from 'es-toolkit/compat';
 import { type AnyType } from '../types/any';
+import { DimensionType } from '../types/field';
 import { type RawResultRow } from '../types/results';
 import { type ChartKind } from '../types/savedCharts';
 import { type SqlRunnerQuery, type SqlRunnerSortBy } from '../types/sqlRunner';
@@ -21,10 +23,20 @@ export class TableDataModel {
         columnsConfig?: VizTableConfig['columns'] | undefined;
     }) {
         this.resultsRunner = args.resultsRunner;
-        this.columnsConfig =
-            args.columnsConfig && Object.keys(args.columnsConfig).length > 0
-                ? args.columnsConfig
-                : this.getResultOptions().defaultColumnConfig;
+        if (
+            !args.columnsConfig ||
+            Object.keys(args.columnsConfig).length === 0
+        ) {
+            this.columnsConfig = this.getResultOptions().defaultColumnConfig;
+            return;
+        }
+
+        const columnTypes = this.resultsRunner.getColumnTypes();
+        this.columnsConfig = mapValues(args.columnsConfig, (column, key) =>
+            column.formatOptions && columnTypes[key] !== DimensionType.NUMBER
+                ? omit(column, ['formatOptions'])
+                : column,
+        );
     }
 
     private getColumns() {
@@ -69,15 +81,19 @@ export class TableDataModel {
 
     public getResultOptions() {
         const columns = this.getColumns().reduce<VizTableConfig['columns']>(
-            (acc, key) => ({
-                ...acc,
-                [key]: {
-                    visible: this.columnsConfig?.[key]?.visible ?? true,
-                    reference: key,
-                    label: this.columnsConfig?.[key]?.label ?? key,
-                    frozen: this.columnsConfig?.[key]?.frozen ?? false,
-                },
-            }),
+            (acc, key) => {
+                const formatOptions = this.columnsConfig?.[key]?.formatOptions;
+                return {
+                    ...acc,
+                    [key]: {
+                        visible: this.columnsConfig?.[key]?.visible ?? true,
+                        reference: key,
+                        label: this.columnsConfig?.[key]?.label ?? key,
+                        frozen: this.columnsConfig?.[key]?.frozen ?? false,
+                        ...(formatOptions ? { formatOptions } : {}),
+                    },
+                };
+            },
             {},
         );
 

@@ -13,6 +13,13 @@ import type {
 import { VizAggregationOptions } from '../visualizations/types';
 import assertUnreachable from './assertUnreachable';
 
+// Snowflake's own domains, as listed by snowflake-sdk
+export const SNOWFLAKE_HOST_SUFFIXES: readonly string[] = [
+    '.snowflakecomputing.com',
+    '.snowflakecomputing.cn',
+    '.snowflakecomputing.mil',
+];
+
 export type ConnectionDefaults = {
     database: string | undefined;
     schema: string | undefined;
@@ -144,7 +151,7 @@ export const getFieldQuoteChar = (
 export const quoteFieldReference = (
     reference: string,
     fieldQuoteChar: string,
-    adapterType?: SupportedDbtAdapter,
+    adapterType?: SupportedDbtAdapter | WarehouseTypes,
 ): string => {
     if (
         fieldQuoteChar === '`' &&

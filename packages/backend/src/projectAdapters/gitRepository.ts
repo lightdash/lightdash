@@ -7,12 +7,17 @@ import {
 } from '@lightdash/common';
 import execa from 'execa';
 import * as fspromises from 'fs-extra';
+import os from 'os';
 import { GitError, type SimpleGit } from 'simple-git';
 import Logger from '../logging/logger';
 import { awaitDetachedProcess } from '../utils/detachedProcess';
+import { removeEscapingSymlinks } from './projectFiles';
 
 // simple-git blocks every GIT_* variable passed via .env() unless the instance allows it
-export const GIT_REPOSITORY_ENVIRONMENT = ['GIT_TERMINAL_PROMPT'];
+export const GIT_REPOSITORY_ENVIRONMENT = [
+    'GIT_TERMINAL_PROMPT',
+    'GIT_CONFIG_GLOBAL',
+];
 
 const stripTokensFromUrls = (raw: string) => {
     const pattern = /\/\/(.*)@/g;
@@ -59,6 +64,14 @@ export class GitRepository {
         private readonly branch: string,
         private readonly signalEnvironment: Record<string, string> = {},
     ) {}
+
+    // git reads this file in place of ~/.gitconfig and ~/.config/git/config,
+    // whose settings can name programs for git to run. simple-git hands git the
+    // backend's own HOME, so the file is always named.
+    private get gitConfigGlobalPath(): string {
+        return this.signalEnvironment.GIT_CONFIG_GLOBAL ?? os.devNull;
+    }
+
     private async _cleanLocal() {
         try {
             Logger.debug(`Clean ${this.localRepositoryDir}`);
@@ -84,6 +97,7 @@ export class GitRepository {
             Logger.debug(`Git clone to ${this.localRepositoryDir}`);
             await this.git
                 .env('GIT_TERMINAL_PROMPT', '0')
+                .env('GIT_CONFIG_GLOBAL', this.gitConfigGlobalPath)
                 .clone(
                     this.remoteRepositoryUrl,
                     this.localRepositoryDir,
@@ -102,6 +116,7 @@ export class GitRepository {
             await fspromises.access(this.localRepositoryDir);
             await this.git
                 .env('GIT_TERMINAL_PROMPT', '0')
+                .env('GIT_CONFIG_GLOBAL', this.gitConfigGlobalPath)
                 .cwd(this.localRepositoryDir)
                 .pull(this.remoteRepositoryUrl, this.branch, {
                     '--ff-only': null,
@@ -124,6 +139,7 @@ export class GitRepository {
                     extendEnv: false,
                     env: {
                         ...this.signalEnvironment,
+                        GIT_CONFIG_GLOBAL: this.gitConfigGlobalPath,
                         GIT_TERMINAL_PROMPT: '0',
                     },
                     ...(process.platform === 'linux' ? { detached: true } : {}),
@@ -174,7 +190,12 @@ export class GitRepository {
     }
 
     public async refresh(signal?: AbortSignal) {
-        if (signal) return this.refreshWithSignal(signal);
+        if (signal) await this.refreshWithSignal(signal);
+        else await this.refreshWithoutSignal();
+        await removeEscapingSymlinks(this.localRepositoryDir);
+    }
+
+    private async refreshWithoutSignal() {
         const startTime = Date.now();
         try {
             await this._pull();

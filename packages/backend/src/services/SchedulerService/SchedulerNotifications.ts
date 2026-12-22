@@ -71,7 +71,7 @@ async function notificationRecipient(
         emailModel,
         serviceAccountModel,
     }: Dependencies,
-    { organizationUuid, ownerUuid }: SchedulerNotification,
+    { organizationUuid, ownerUuid, event }: SchedulerNotification,
 ): Promise<{ userUuid: string; email: string } | null> {
     const verifiedAddress = async (member: OrganizationMemberProfile) => {
         if (!member.isActive || member.isPending) return null;
@@ -82,6 +82,21 @@ async function notificationRecipient(
             ? { userUuid: member.userUuid, email: email.email }
             : null;
     };
+    const requestedUuid =
+        event.type === 'deliveryPaused'
+            ? (event.recipientUserUuid ?? null)
+            : null;
+    if (requestedUuid) {
+        const requested = await findOrNull(
+            organizationMemberProfileModel.getOrganizationMemberByUuid(
+                organizationUuid,
+                requestedUuid,
+            ),
+        );
+        const requestedAddress =
+            requested && (await verifiedAddress(requested));
+        if (requestedAddress) return requestedAddress;
+    }
     // Membership lookups exclude service accounts and use the delivery's organization.
     const owner = await findOrNull(
         organizationMemberProfileModel.getOrganizationMemberByUuid(
@@ -200,7 +215,8 @@ export async function notifySchedulerFailure(
                   }),
             message:
                 event.type === 'deliveryPaused'
-                    ? `${event.reason} Add a destination and resume the delivery.`
+                    ? (event.inAppMessage ??
+                      `${event.reason} Add a destination and resume the delivery.`)
                     : event.reason,
             path: deliveryUrl,
         });

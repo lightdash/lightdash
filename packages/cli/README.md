@@ -31,7 +31,7 @@ The personal session ends eight hours after login. Refresh does not extend it.
 Run `lightdash logout` to revoke the tokens and remove the saved login.
 Personal CLI logins follow PAT admission on REST. OAuth scopes, role checks
 and human-only admin guards still apply. They cannot call MCP because browser
-login does not request MCP scopes. See [admission by surface](../../docs/agent-identity/agent-permissions.md#personal-cli-admission-by-surface).
+login does not request MCP scopes.
 
 A browser login cannot start `lightdash agent connect` or use `agent revoke
 --human`. First run `lightdash login <url> --token <personal access token>`.
@@ -69,13 +69,13 @@ or exposure; it does not isolate those programs from your account or files.
 `agent connect --connection` (or a connection option such as `--name`) requests
 an agent connection. Approval is review-only today: it creates no connection,
 code or token. The CLI's issuer contract is exercised against a test double;
-[real issuer evidence is still needed](../../docs/agent-identity/issuer-contract.md#evidence-still-needed-from-the-real-issuer).
+real issuer evidence is still needed.
 
 For a saved connection, `--agent-connection <slot>` or
 `LIGHTDASH_AGENT_CONNECTION` selects its credential. Selected requests do not
 fall back to the personal API key if the connection is missing or invalid.
 `agent status --name <slot>` reports that connection;
-[CLI revocation and recovery](../../docs/agent-identity/revocation.md#cli-revocation-and-recovery)
+CLI revocation and recovery
 use `agent revoke --name <slot>` and its `--human` option.
 
 When a connection is selected, the CLI removes exactly one variable from a
@@ -126,7 +126,8 @@ and evaluation suites. Evaluation suites are upserted by title; suites omitted
 from YAML remain unchanged, and evaluation run history is never downloaded.
 The YAML `version` identifies the as-code schema, while `agentVersion` preserves
 the AI agent runtime version.
-Access lists, Slack integrations, MCP servers, documents, conversations, and
+Agent YAML version 2 also supports who can use the agent.
+Slack integrations, MCP servers, conversations, and
 other runtime state stay managed in the target environment.
 
 ## Data apps as code

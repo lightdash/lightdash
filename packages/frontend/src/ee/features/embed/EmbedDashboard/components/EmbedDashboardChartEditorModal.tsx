@@ -89,7 +89,6 @@ const EmbedDashboardChartEditorModal: FC<Props> = ({
                             ? undefined
                             : () => setPickedExploreId(undefined)
                     }
-                    fitContainerHeight
                     emitsContentState={false}
                 />
             </EmbedProviderContext.Provider>

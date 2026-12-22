@@ -27,6 +27,7 @@ import {
     ParameterError,
     ParseError,
     SentryConfig,
+    SignupMode,
     SNOWFLAKE_AI_CALLBACK_PATH,
     SupportedDbtVersions,
     WarehouseTypes,
@@ -497,6 +498,26 @@ const getMobileMinimumVersionFromEnvironmentVariable = (
     }
 
     return value;
+};
+
+const parseSignupMode = (): SignupMode => {
+    const value = process.env.SIGNUP_MODE;
+    if (value) {
+        const mode = Object.values(SignupMode).find((m) => m === value);
+        if (mode === undefined) {
+            throw new ParseError(
+                `Signup mode set by environment variable SIGNUP_MODE=${value} is invalid. Must be one of ${Object.values(
+                    SignupMode,
+                ).join(', ')}`,
+                {},
+            );
+        }
+        return mode;
+    }
+    return process.env.LIGHTDASH_CLOUD_INSTANCE ||
+        process.env.LIGHTDASH_MODE === LightdashMode.CLOUD_BETA
+        ? SignupMode.CLOSED
+        : SignupMode.OPEN;
 };
 
 // WeekDay is a numeric enum, so a generic Object.values check would accept the
@@ -1686,6 +1707,13 @@ const parseDecisionTimeoutMs = (envVar: string): number =>
         Math.min(2_000, getIntegerFromEnvironmentVariable(envVar) || 900),
     );
 
+/** `log` scores callers and records bans; only `block` refuses requests. */
+export type CreditGreylistMode = 'off' | 'log' | 'block';
+
+const parseCreditGreylistMode = (
+    value: string | undefined,
+): CreditGreylistMode => (value === 'log' || value === 'block' ? value : 'off');
+
 export type LightdashConfig = {
     /** Always equals `lightdashSecrets.active`; kept for compatibility */
     lightdashSecret: string;
@@ -1711,6 +1739,9 @@ export type LightdashConfig = {
         crossOriginResourceSharingPolicy: {
             enabled: boolean;
             allowedDomains: string[];
+        };
+        creditGreylist: {
+            mode: CreditGreylistMode;
         };
     };
     cookiesMaxAgeHours?: number;
@@ -1742,7 +1773,6 @@ export type LightdashConfig = {
     };
     sentry: SentryConfig;
     auth: AuthConfig;
-    intercom: IntercomConfig;
     pylon: PylonConfig;
     headway: HeadwayConfig;
     carto: {
@@ -1793,6 +1823,12 @@ export type LightdashConfig = {
         slowTransactionThresholdMs: number | null;
     };
     allowMultiOrgs: boolean;
+    signupMode: SignupMode;
+    // Sign-ups that may start per hour; 0 turns a limit off
+    signupRateLimits: {
+        maxPerDomainPerHour: number;
+        maxPerInstancePerHour: number;
+    };
     maxPayloadSize: string;
     httpServer: {
         keepAliveTimeoutMs: number;
@@ -2116,6 +2152,10 @@ export type LightdashConfig = {
         allowDucklakeServerFiles: boolean;
         /** DuckLake storage without stored keys may use this server's cloud identity. */
         allowDucklakeAmbientCredentials: boolean;
+        allowRedshiftAmbientCredentials: boolean;
+        allowedBigqueryApiEndpointHosts: string[];
+        /** Exact origins a Snowflake connection may use as its custom URL. */
+        allowedSnowflakeAccessUrlOrigins: string[];
         releaseSshTunnelOnScopeExit: boolean;
         resolveCompileCredentials: boolean;
         resolveDbtCloudPreviewCredentials: boolean;
@@ -2509,11 +2549,6 @@ export type DataAppOtelAuthConfig =
     | { type: 'none' }
     | { type: 'gcp'; quotaProjectId: string | null };
 
-export type IntercomConfig = {
-    appId: string;
-    apiBase: string;
-};
-
 type PylonConfig = {
     appId: string;
     identityVerificationSecret?: string;
@@ -2668,6 +2703,29 @@ const parseSnowflakeAiTestAccountUrlOrigin = (): string | null => {
     }
 };
 
+const parseSnowflakeAllowedAccessUrlOrigins = (
+    testAccountUrlOrigin: string | null,
+): string[] => [
+    ...getArrayFromCommaSeparatedList('SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS').map(
+        (value) => {
+            const host = value.toLowerCase();
+            try {
+                if (
+                    !host.includes('*') &&
+                    new URL(`https://${host}`).hostname === host
+                )
+                    return `https://${host}`;
+            } catch {
+                // Reported below
+            }
+            throw new ParseError(
+                'SNOWFLAKE_ALLOWED_ACCESS_URL_HOSTS must be a comma-separated list of host names with no scheme, port, path, credentials or wildcard.',
+            );
+        },
+    ),
+    ...(testAccountUrlOrigin === null ? [] : [testAccountUrlOrigin]),
+];
+
 type AuthSnowflakeAiConfig = {
     loginPath: string;
     callbackPath: string;
@@ -2685,6 +2743,11 @@ type AuthDatabricksConfig = {
 
 export type AuthConfig = {
     disablePasswordAuthentication: boolean;
+    recaptcha?: {
+        siteKey: string;
+        projectId: string;
+        enabled: boolean;
+    };
     firstAdminEmail: string | undefined;
     mobileLogin: {
         enabled: boolean;
@@ -3244,6 +3307,38 @@ const parseMobilePushCredential = (
         : { keyId, privateKey };
 };
 
+const parseRecaptchaConfig = (): AuthConfig['recaptcha'] => {
+    const sharedSiteKey = process.env.RECAPTCHA_SITE_KEY?.trim();
+    const sharedProjectId = process.env.RECAPTCHA_PROJECT_ID?.trim();
+    const legacySiteKey =
+        process.env.AUTH_PASSWORD_RESET_RECAPTCHA_SITE_KEY?.trim();
+    const legacyProjectId =
+        process.env.AUTH_PASSWORD_RESET_RECAPTCHA_PROJECT_ID?.trim();
+    const useLegacyConfig = !sharedSiteKey && !sharedProjectId;
+    const siteKey = useLegacyConfig ? legacySiteKey : sharedSiteKey;
+    const projectId = useLegacyConfig ? legacyProjectId : sharedProjectId;
+
+    const enabledSetting = process.env.RECAPTCHA_ENABLED?.trim() || undefined;
+    if (
+        enabledSetting !== undefined &&
+        enabledSetting !== 'true' &&
+        enabledSetting !== 'false'
+    ) {
+        throw new Error('RECAPTCHA_ENABLED must be true or false');
+    }
+    const enabled =
+        enabledSetting === 'true' ||
+        (enabledSetting === undefined && !!legacySiteKey && !!legacyProjectId);
+
+    if (!siteKey && !projectId && !enabled) {
+        return undefined;
+    }
+    if (!siteKey || !projectId) {
+        throw new Error('Set both RECAPTCHA_SITE_KEY and RECAPTCHA_PROJECT_ID');
+    }
+    return { siteKey, projectId, enabled };
+};
+
 export const parseConfig = (): LightdashConfig => {
     if (process.env.MANAGED_AGENT_RUNTIME) {
         console.warn(
@@ -3546,6 +3641,11 @@ export const parseConfig = (): LightdashConfig => {
                 enabled: corsEnabled,
                 allowedDomains: corsEnabled ? corsAllowedDomains : [],
             },
+            creditGreylist: {
+                mode: parseCreditGreylistMode(
+                    process.env.LIGHTDASH_CREDIT_GREYLIST_MODE,
+                ),
+            },
         },
         smtp: process.env.EMAIL_SMTP_HOST
             ? {
@@ -3664,6 +3764,7 @@ export const parseConfig = (): LightdashConfig => {
             },
             disablePasswordAuthentication:
                 process.env.AUTH_DISABLE_PASSWORD_AUTHENTICATION === 'true',
+            recaptcha: parseRecaptchaConfig(),
             firstAdminEmail:
                 process.env.AUTH_FIRST_ADMIN_EMAIL?.trim().toLowerCase() ||
                 undefined,
@@ -3798,11 +3899,6 @@ export const parseConfig = (): LightdashConfig => {
                 ),
             },
         },
-        intercom: {
-            appId: process.env.INTERCOM_APP_ID || '',
-            apiBase:
-                process.env.INTERCOM_APP_BASE || 'https://api-iam.intercom.io',
-        },
         pylon: {
             appId: process.env.PYLON_APP_ID || '',
             identityVerificationSecret:
@@ -3885,6 +3981,17 @@ export const parseConfig = (): LightdashConfig => {
             ),
         },
         allowMultiOrgs: process.env.ALLOW_MULTIPLE_ORGS === 'true',
+        signupMode: parseSignupMode(),
+        signupRateLimits: {
+            maxPerDomainPerHour: getNonNegativeIntegerFromEnvironmentVariable(
+                'SIGNUP_MAX_PER_DOMAIN_PER_HOUR',
+                20,
+            ),
+            maxPerInstancePerHour: getNonNegativeIntegerFromEnvironmentVariable(
+                'SIGNUP_MAX_PER_INSTANCE_PER_HOUR',
+                200,
+            ),
+        },
         maxPayloadSize: process.env.LIGHTDASH_MAX_PAYLOAD || '5mb',
         httpServer: {
             keepAliveTimeoutMs:
@@ -4012,7 +4119,8 @@ export const parseConfig = (): LightdashConfig => {
             queueTimeoutMs: natsWorkerQueueTimeoutMs,
         },
         slack: {
-            signingSecret: process.env.SLACK_SIGNING_SECRET,
+            signingSecret:
+                process.env.SLACK_SIGNING_SECRET?.trim() || undefined,
             clientId: process.env.SLACK_CLIENT_ID,
             clientSecret: process.env.SLACK_CLIENT_SECRET,
             stateSecret: process.env.SLACK_STATE_SECRET || lightdashSecret,
@@ -4433,6 +4541,15 @@ export const parseConfig = (): LightdashConfig => {
                 process.env.DUCKLAKE_SERVER_FILES_ENABLED === 'true',
             allowDucklakeAmbientCredentials:
                 process.env.DUCKLAKE_AMBIENT_CREDENTIALS_ENABLED === 'true',
+            allowRedshiftAmbientCredentials:
+                process.env.REDSHIFT_AMBIENT_CREDENTIALS_ENABLED === 'true',
+            allowedBigqueryApiEndpointHosts: getArrayFromCommaSeparatedList(
+                'BIGQUERY_ALLOWED_API_ENDPOINT_HOSTS',
+            ),
+            allowedSnowflakeAccessUrlOrigins:
+                parseSnowflakeAllowedAccessUrlOrigins(
+                    snowflakeAiTestAccountUrlOrigin,
+                ),
             releaseSshTunnelOnScopeExit:
                 process.env.SSH_TUNNEL_SCOPED_RELEASE_ENABLED !== 'false',
             resolveCompileCredentials:

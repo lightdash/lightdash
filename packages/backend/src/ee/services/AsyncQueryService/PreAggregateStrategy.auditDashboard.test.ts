@@ -109,6 +109,7 @@ const makeDeps = () => {
                     exploreName: string,
                 ) => Promise<Explore>
             >(),
+        usesPersonalWarehouseCredentials: vi.fn(async () => false),
     };
     return { dashboardModel, savedChartModel, projectService };
 };
@@ -462,4 +463,65 @@ describe('PreAggregateStrategy.auditDashboard', () => {
         );
         auditTileSpy.mockRestore();
     });
+
+    it.each([
+        {
+            personal: true,
+            tile: {
+                status: 'miss',
+                miss: { reason: PreAggregateMissReason.PERSONAL_CREDENTIALS },
+            },
+        },
+        {
+            personal: false,
+            tile: { status: 'hit', preAggregateName: 'orders_daily' },
+        },
+    ])(
+        'reports managed pre-aggregates the way the viewer query uses them (personal: $personal)',
+        async ({ personal, tile }) => {
+            const findMatchSpy = vi.spyOn(preAggregateUtils, 'findMatch');
+            findMatchSpy.mockReturnValue({
+                hit: true,
+                preAggregateName: 'orders_daily',
+                miss: null,
+            });
+            try {
+                const deps = makeDeps();
+                deps.savedChartModel.get.mockResolvedValue({
+                    uuid: 'c-1',
+                    name: 'Chart',
+                    tableName: 'orders',
+                    metricQuery: emptyMetricQuery,
+                } as SavedChart);
+                deps.projectService.getExplore.mockResolvedValue({
+                    ...makeExplore(true),
+                    baseTable: 'orders',
+                });
+                deps.projectService.usesPersonalWarehouseCredentials.mockResolvedValue(
+                    personal,
+                );
+
+                const result = await makeStrategy(deps).auditDashboard({
+                    account,
+                    projectUuid,
+                    dashboard: makeDashboard({
+                        tiles: [
+                            makeTile({ uuid: 't-1' }),
+                            makeTile({ uuid: 't-2' }),
+                        ],
+                    }),
+                });
+
+                expect(result.tabs[0].tiles).toEqual([
+                    expect.objectContaining(tile),
+                    expect.objectContaining(tile),
+                ]);
+                expect(
+                    deps.projectService.usesPersonalWarehouseCredentials,
+                ).toHaveBeenCalledTimes(1);
+            } finally {
+                findMatchSpy.mockRestore();
+            }
+        },
+    );
 });

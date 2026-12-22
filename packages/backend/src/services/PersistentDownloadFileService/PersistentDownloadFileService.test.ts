@@ -16,11 +16,15 @@ import { type FileStorageClient } from '../../clients/FileStorage/FileStorageCli
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { LightdashConfig } from '../../config/parseConfig';
 import type { DbPersistentDownloadFile } from '../../database/entities/persistentDownloadFile';
+import { hashAuditDestination } from '../../logging/hashAuditDestination';
+import { winstonLogger } from '../../logging/winston';
 import { PersistentDownloadFileModel } from '../../models/PersistentDownloadFileModel';
 import { PersistentDownloadFileService } from './PersistentDownloadFileService';
 
 const mockS3GetFileUrl = vi.fn();
 const mockS3GetFileStream = vi.fn();
+const mockGetObjectLocation = vi.fn();
+const mockGetStoredObjectMetadata = vi.fn();
 const mockS3UploadImage = vi.fn();
 const mockS3DeleteFile = vi.fn();
 const mockUploadsGetFileStream = vi.fn();
@@ -74,6 +78,8 @@ const createService = (
         fileStorageClient: {
             getFileUrl: mockS3GetFileUrl,
             getFileStream: mockS3GetFileStream,
+            getObjectLocation: mockGetObjectLocation,
+            getStoredObjectMetadata: mockGetStoredObjectMetadata,
             uploadImage: mockS3UploadImage,
             deleteFile: mockS3DeleteFile,
         } as unknown as FileStorageClient,
@@ -469,6 +475,64 @@ describe('PersistentDownloadFileService', () => {
     });
 
     describe('createPersistentUrl', () => {
+        it('attributes an existing object to the new link without logging its token', async () => {
+            const location = {
+                bucket: 'exports-bucket',
+                objectKey: baseData.s3Key,
+            };
+            mockGetObjectLocation.mockReturnValue(location);
+            mockGetStoredObjectMetadata.mockResolvedValue({
+                ...location,
+                contentType: 'text/csv',
+                sizeBytes: 12,
+            });
+            const enabled = vi
+                .spyOn(winstonLogger, 'isLevelEnabled')
+                .mockReturnValue(true);
+            const log = vi
+                .spyOn(winstonLogger, 'log')
+                .mockReturnValue(winstonLogger);
+            try {
+                const url = new URL(
+                    await createService().createPersistentUrl({
+                        ...baseData,
+                        accessMode: PersistentDownloadFileAccessMode.SIGNED,
+                        expirationSeconds: 600,
+                    }),
+                );
+                const token = url.searchParams.get('downloadToken');
+                expect(token).toBeTruthy();
+                await vi.waitFor(() =>
+                    expect(log).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            event: 'storage.delivery_object_stored',
+                            purpose: 'persistent_download',
+                            organizationUuid: baseData.organizationUuid,
+                            projectUuid: baseData.projectUuid,
+                            userUuid: baseData.createdByUserUuid,
+                            ...location,
+                            sizeBytes: 12,
+                            contentType: 'text/csv',
+                            signedLinkLifetimeSeconds: 600,
+                            persistentDownloadIdHash: hashAuditDestination(
+                                'persistent_download',
+                                url.pathname.split('/').at(-1) ?? '',
+                            ),
+                        }),
+                    ),
+                );
+                expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+                expect(JSON.stringify(log.mock.calls)).not.toContain(
+                    url.pathname.split('/').at(-1),
+                );
+            } finally {
+                log.mockRestore();
+                enabled.mockRestore();
+                mockGetObjectLocation.mockReset();
+                mockGetStoredObjectMetadata.mockReset();
+            }
+        });
+
         it('records the link as an export', async () => {
             await createService().createPersistentUrl(baseData);
 
@@ -575,7 +639,7 @@ describe('PersistentDownloadFileService', () => {
             vi.restoreAllMocks();
         });
 
-        it('keeps signed tokens out of service logs', async () => {
+        it('keeps download IDs and signed tokens out of service logs', async () => {
             const service = createService();
             const logger = {
                 debug: vi.fn(),
@@ -605,7 +669,10 @@ describe('PersistentDownloadFileService', () => {
             const serializedLogs = JSON.stringify(
                 Object.values(logger).flatMap((method) => method.mock.calls),
             );
-            expect(serializedLogs).toContain(fileId);
+            expect(serializedLogs).toContain(
+                hashAuditDestination('persistent_download', fileId),
+            );
+            expect(serializedLogs).not.toContain(fileId);
             expect(serializedLogs).not.toContain(downloadToken);
         });
     });
@@ -639,6 +706,10 @@ describe('PersistentDownloadFileService', () => {
     });
 
     describe('getFileStream', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
         it('streams an upload from the exports bucket after the uploads bucket is removed', async () => {
             mockModelGet.mockResolvedValue(uploadRow());
 
@@ -851,6 +922,115 @@ describe('PersistentDownloadFileService', () => {
                     ),
                 ),
             ).rejects.toThrow(NotFoundError);
+        });
+
+        it('records an anonymous signed-link file serve without the link secrets', async () => {
+            vi.spyOn(winstonLogger, 'isLevelEnabled').mockReturnValue(true);
+            const log = vi
+                .spyOn(winstonLogger, 'log')
+                .mockReturnValue(winstonLogger);
+            mockS3GetFileStream.mockResolvedValue({
+                stream: Readable.from(['hello,world\n']),
+                contentDisposition: null,
+                sizeBytes: 12,
+            });
+            const service = createService();
+            const signedUrl = new URL(
+                await service.createPersistentUrl({
+                    ...baseData,
+                    accessMode: PersistentDownloadFileAccessMode.SIGNED,
+                }),
+            );
+            const fileId = signedUrl.pathname.split('/').at(-1)!;
+            const downloadToken = signedUrl.searchParams.get('downloadToken')!;
+            mockModelGet.mockResolvedValue(
+                fileRow(PersistentDownloadFileAccessMode.SIGNED, {
+                    nanoid: fileId,
+                }),
+            );
+            log.mockClear();
+
+            await service.getFileStream(
+                fileId,
+                requestContext(undefined, downloadToken),
+            );
+
+            const served = log.mock.calls
+                .map(([entry]) => entry as unknown as Record<string, unknown>)
+                .filter(
+                    (entry) =>
+                        (entry.resource as { metadata?: { event?: string } })
+                            ?.metadata?.event === 'storage.file_served',
+                );
+            expect(served).toEqual([
+                expect.objectContaining({
+                    level: 'audit',
+                    action: 'view',
+                    actor: {
+                        type: 'anonymous',
+                        uuid: 'anonymous-link',
+                        organizationUuid: 'test-org-uuid',
+                    },
+                    context: {
+                        ip: '127.0.0.1',
+                        userAgent: 'test-agent',
+                        requestId: undefined,
+                    },
+                    resource: {
+                        type: 'File',
+                        organizationUuid: 'test-org-uuid',
+                        projectUuid: 'test-project-uuid',
+                        metadata: expect.objectContaining({
+                            requester: 'anonymous_link',
+                            fileType: 'csv',
+                            sizeBytes: 12,
+                            accessMode: PersistentDownloadFileAccessMode.SIGNED,
+                            linkIdHash: hashAuditDestination(
+                                'persistent_download',
+                                fileId,
+                            ),
+                        }),
+                    },
+                }),
+            ]);
+            const payload = JSON.stringify(log.mock.calls);
+            expect(payload).not.toContain(fileId);
+            expect(payload).not.toContain(downloadToken);
+            expect(payload).not.toContain(signedUrl.href);
+        });
+
+        it('records the account that opened a file', async () => {
+            vi.spyOn(winstonLogger, 'isLevelEnabled').mockReturnValue(true);
+            const log = vi
+                .spyOn(winstonLogger, 'log')
+                .mockReturnValue(winstonLogger);
+            mockModelGet.mockResolvedValue(
+                fileRow(PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR),
+            );
+
+            await createService().getFileStream(
+                'test-nanoid-123456789',
+                requestContext(accountWith()),
+            );
+
+            expect(log).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    actor: expect.objectContaining({
+                        type: 'session',
+                        uuid: 'test-user-uuid',
+                    }),
+                    resource: expect.objectContaining({
+                        metadata: expect.objectContaining({
+                            event: 'storage.file_served',
+                            requester: 'account',
+                            sizeBytes: null,
+                        }),
+                    }),
+                }),
+            );
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                'test-nanoid-123456789',
+            );
         });
 
         it('allows a valid signed token without authentication', async () => {

@@ -30,7 +30,8 @@ const dockerfile = fs.readFileSync('e2b.Dockerfile', 'utf-8');
 async function main() {
     try {
         const template = Template({
-            fileContextPath: path.resolve('.'),
+            // Repo root, so COPY can read docker/dbt-tarball-names; only COPY sources are uploaded.
+            fileContextPath: path.resolve('../..'),
         }).fromDockerfile(dockerfile);
 
         const templateName =

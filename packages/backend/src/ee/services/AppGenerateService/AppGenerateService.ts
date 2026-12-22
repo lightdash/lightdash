@@ -192,7 +192,7 @@ import {
     type DataAppUploadRejectedEvent,
 } from '../../../analytics/LightdashAnalytics';
 import { fromSession, toSessionUser } from '../../../auth/account';
-import { createObjectUrlSigner } from '../../../clients/Aws/ObjectUrlSigner';
+import { destroyS3Body } from '../../../clients/Aws/s3Streams';
 import {
     AppRuntimeConfigErrors,
     getDataAppAzureSandboxGroup,
@@ -212,6 +212,7 @@ import {
 } from '../../../database/entities/apps';
 import { isUniqueConstraintViolation } from '../../../database/errors';
 import { type CaslAuditWrapper } from '../../../logging/caslAuditWrapper';
+import { logStoredFileServed } from '../../../logging/dataAccessAudit';
 import { setQueryAppVersion } from '../../../logging/winston';
 import { type AgentActionLogModel } from '../../../models/AgentActionLogModel';
 import { AnalyticsModel } from '../../../models/AnalyticsModel';
@@ -334,6 +335,7 @@ import {
     ClaudeGenerationError,
 } from './claudeCliFailure';
 import {
+    buildBedrockModelPinEnv,
     buildClaudeCodeEnv,
     CLAUDE_CODE_SECRET_ENV_KEYS,
     claudeCodeAllowedHosts,
@@ -420,7 +422,9 @@ import { resolveOtelExportHeaders } from './gcpOtelAuth';
 import { readDesignForDownload } from './readDesignForDownload';
 import {
     createAppRuntimeS3,
+    openAppRuntimeObject,
     readS3ObjectAsBuffer,
+    type AppImage,
     type AppRuntimeS3,
 } from './s3Utils';
 import { redactSandboxEnvSecrets } from './sandboxOutputRedaction';
@@ -1248,11 +1252,13 @@ export class AppGenerateService extends BaseService {
         appUuid,
         projectUuid,
         organizationUuid,
+        trx,
     }: {
         user: SessionUser;
         appUuid: string;
         projectUuid: string;
         organizationUuid: string;
+        trx?: Knex;
     }): Promise<void> {
         await assertCanMutateVerifiedContent(
             {
@@ -1265,6 +1271,7 @@ export class AppGenerateService extends BaseService {
                 contentUuid: appUuid,
                 projectUuid,
                 organizationUuid,
+                trx,
             },
         );
     }
@@ -1275,12 +1282,14 @@ export class AppGenerateService extends BaseService {
         projectUuid,
         organizationUuid,
         preserveVerification,
+        trx,
     }: {
         user: SessionUser;
         appUuid: string;
         projectUuid: string;
         organizationUuid: string;
         preserveVerification?: boolean;
+        trx?: Knex;
     }): Promise<ContentVerificationInfo | null> {
         return getVerificationAfterUpdate(
             {
@@ -1294,6 +1303,7 @@ export class AppGenerateService extends BaseService {
                 projectUuid,
                 organizationUuid,
                 preserveVerification,
+                trx,
             },
         );
     }
@@ -1528,9 +1538,19 @@ export class AppGenerateService extends BaseService {
     private static getClaudeCodeEnv(
         copilot: CodingAgentConfig,
     ): Record<string, string> {
-        return buildClaudeCodeEnv(copilot, () =>
+        const env = buildClaudeCodeEnv(copilot, () =>
             AppGenerateService.getAnthropicApiKey(copilot),
         );
+        const { bedrock } = copilot.providers;
+        // Instance Bedrock keeps the CLI's alias defaults unless BEDROCK_AVAILABLE_MODELS lists models.
+        const pinModels =
+            bedrock &&
+            (copilot.byoProviders.includes('bedrock') ||
+                (copilot.defaultProvider === 'bedrock' &&
+                    (bedrock.availableModels?.length ?? 0) > 0));
+        return pinModels
+            ? { ...env, ...buildBedrockModelPinEnv(bedrock) }
+            : env;
     }
 
     private get dataAppCodingAgent(): DataAppCodingAgent {
@@ -1563,6 +1583,25 @@ export class AppGenerateService extends BaseService {
             },
             isEmbedViewer: false,
         });
+    }
+
+    private async projectHasOwnAiCredential(
+        projectUuid: string,
+    ): Promise<boolean> {
+        return this.orgAiCopilotConfigResolver.anyProjectHasOwnCredential([
+            projectUuid,
+        ]);
+    }
+
+    /** The coding agent resolves its key per organization, so it cannot honor a project's own AI credential. */
+    private async assertProjectCanRunCodingAgent(
+        projectUuid: string,
+    ): Promise<void> {
+        if (await this.projectHasOwnAiCredential(projectUuid)) {
+            throw new ForbiddenError(
+                'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+            );
+        }
     }
 
     private async getCodingAgentConfig(
@@ -2684,7 +2723,25 @@ export class AppGenerateService extends BaseService {
                 `Audio too large: ${contentLength} bytes. Maximum: ${maxSize} bytes`,
             );
         }
-        const { openai } = this.lightdashConfig.ai.copilot.providers;
+        const { organizationUuid } = user;
+        const copilot = await this.orgAiCopilotConfigResolver.getCopilotConfig({
+            organizationUuid,
+            projectUuid,
+            credentialUuid: null,
+        });
+        // Audio never goes to the instance key for a project on its own keys.
+        if (
+            !copilot.byoProviders.includes('openai') &&
+            (await this.orgAiCopilotConfigResolver.isOrgOnOwnProviderKeys(
+                organizationUuid,
+                projectUuid,
+            ))
+        ) {
+            throw new MissingConfigError(
+                'Voice transcription needs an OpenAI API key, and this project runs on its own AI provider keys without one.',
+            );
+        }
+        const { openai } = copilot.providers;
         if (!openai) {
             throw new MissingConfigError(
                 'Capture transcription needs an OpenAI API key',
@@ -2857,12 +2914,82 @@ export class AppGenerateService extends BaseService {
         };
     }
 
+    private appApiUrl(
+        app: { project_uuid: string; app_id: string },
+        path: string,
+    ) {
+        return `${this.lightdashConfig.siteUrl}/api/v1/ee/projects/${app.project_uuid}/apps/${app.app_id}/${path}`;
+    }
+
+    private static auditImageServed(
+        user: SessionUser,
+        app: { organization_uuid: string; project_uuid: string },
+        image: AppImage,
+        served: { kind: 'data_app_image' | 'data_app_thumbnail'; id: string },
+    ) {
+        logStoredFileServed({
+            requester: user,
+            requestContext: user.requestContext,
+            organizationUuid: app.organization_uuid,
+            projectUuid: app.project_uuid,
+            fileType: image.contentType,
+            sizeBytes: image.sizeBytes,
+            link: served,
+        });
+    }
+
     async getImageUrl(
         user: SessionUser,
         projectUuid: string,
         appUuid: string,
         imageId: string,
     ): Promise<{ imageUrl: string }> {
+        const app = await this.assertCanOpenImage(
+            user,
+            projectUuid,
+            appUuid,
+            imageId,
+        );
+        return { imageUrl: this.appApiUrl(app, `images/${imageId}/content`) };
+    }
+
+    async getImage(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        imageId: string,
+    ): Promise<AppImage> {
+        const app = await this.assertCanOpenImage(
+            user,
+            projectUuid,
+            appUuid,
+            imageId,
+        );
+        const stored = await openAppRuntimeObject(
+            this.getS3Client(),
+            AppGenerateService.fileStagingKey(appUuid, imageId),
+        );
+        if (!stored) throw new NotFoundError(`Image not found: ${imageId}`);
+        // Stored bytes are user-supplied: only serve them as a raster image.
+        const contentType = stored.contentType?.toLowerCase() ?? '';
+        if (!AppGenerateService.RASTER_IMAGE_TYPES.includes(contentType)) {
+            destroyS3Body(stored.body);
+            throw new NotFoundError(`Image not found: ${imageId}`);
+        }
+        const image = { ...stored, contentType };
+        AppGenerateService.auditImageServed(user, app, image, {
+            kind: 'data_app_image',
+            id: imageId,
+        });
+        return image;
+    }
+
+    private async assertCanOpenImage(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        imageId: string,
+    ) {
         if (!isValidUuid(imageId)) {
             throw new ParameterError('Invalid imageId: must be a valid UUID');
         }
@@ -2888,16 +3015,7 @@ export class AppGenerateService extends BaseService {
         if (!belongsToApp) {
             throw new NotFoundError(`Image not found: ${imageId}`);
         }
-
-        const { client: s3Client, bucket } = this.getS3Client();
-        const s3Key = AppGenerateService.fileStagingKey(appUuid, imageId);
-
-        const imageUrl = await createObjectUrlSigner(
-            s3Client,
-            this.lightdashConfig.appRuntime.s3 ?? {},
-        ).getSignedDownloadUrl(bucket, s3Key, 900);
-
-        return { imageUrl };
+        return app;
     }
 
     // Viewing a thumbnail is a read: anyone who can view the app can see it,
@@ -2996,20 +3114,94 @@ export class AppGenerateService extends BaseService {
         projectUuid: string,
         appUuid: string,
     ): Promise<{ thumbnailUrl: string }> {
+        return this.thumbnailUrl(user, projectUuid, appUuid, null);
+    }
+
+    async getVersionThumbnailUrl(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        version: number,
+    ): Promise<{ thumbnailUrl: string }> {
+        return this.thumbnailUrl(user, projectUuid, appUuid, version);
+    }
+
+    private async thumbnailUrl(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        version: number | null,
+    ): Promise<{ thumbnailUrl: string }> {
+        const { app, thumbnail } = await this.findThumbnail(
+            user,
+            projectUuid,
+            appUuid,
+            version,
+        );
+        const path = version === null ? '' : `versions/${version}/`;
+        return {
+            thumbnailUrl: this.appApiUrl(
+                app,
+                `${path}thumbnail/content?v=${encodeURIComponent(thumbnail.revision)}`,
+            ),
+        };
+    }
+
+    /** `version: null` is the app's thumbnail: its latest ready version's. */
+    async getThumbnail(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        version: number | null,
+    ): Promise<AppImage> {
+        const { app, thumbnail } = await this.findThumbnail(
+            user,
+            projectUuid,
+            appUuid,
+            version,
+        );
+        const stored = await this.appThumbnailClient.openThumbnail(thumbnail);
+        if (!stored) throw new NotFoundError('App thumbnail not found');
+        // Thumbnails are only ever stored as PNG.
+        const image = { ...stored, contentType: 'image/png' };
+        AppGenerateService.auditImageServed(user, app, image, {
+            kind: 'data_app_thumbnail',
+            id: `${appUuid}/${version ?? 'latest'}`,
+        });
+        return image;
+    }
+
+    private async findThumbnail(
+        user: SessionUser,
+        projectUuid: string,
+        appUuid: string,
+        version: number | null,
+    ) {
         const app = await this.assertCanViewAppThumbnail(
             user,
             projectUuid,
             appUuid,
         );
         await this.assertThumbnailsVisible(app.organization_uuid);
-        const thumbnailUrl = await this.appThumbnailClient.getAppThumbnailUrl({
-            projectUuid,
-            appUuid,
-        });
-        if (thumbnailUrl === null) {
-            throw new NotFoundError('App thumbnail not found');
+        const thumbnail =
+            version === null
+                ? await this.appThumbnailClient.getAppThumbnail({
+                      projectUuid,
+                      appUuid,
+                  })
+                : await this.appThumbnailClient.getVersionThumbnail({
+                      projectUuid,
+                      appUuid,
+                      version,
+                  });
+        if (thumbnail === null) {
+            throw new NotFoundError(
+                version === null
+                    ? 'App thumbnail not found'
+                    : 'App version thumbnail not found',
+            );
         }
-        return { thumbnailUrl };
+        return { app, thumbnail };
     }
 
     /**
@@ -3034,30 +3226,6 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
             'App thumbnail not found',
         );
-    }
-
-    async getVersionThumbnailUrl(
-        user: SessionUser,
-        projectUuid: string,
-        appUuid: string,
-        version: number,
-    ): Promise<{ thumbnailUrl: string }> {
-        const app = await this.assertCanViewAppThumbnail(
-            user,
-            projectUuid,
-            appUuid,
-        );
-        await this.assertThumbnailsVisible(app.organization_uuid);
-        const thumbnailUrl =
-            await this.appThumbnailClient.getVersionThumbnailUrl({
-                projectUuid,
-                appUuid,
-                version,
-            });
-        if (thumbnailUrl === null) {
-            throw new NotFoundError('App version thumbnail not found');
-        }
-        return { thumbnailUrl };
     }
 
     /**
@@ -6117,6 +6285,7 @@ export class AppGenerateService extends BaseService {
         let s3Client: S3Client;
         let bucket: string;
         try {
+            await this.assertProjectCanRunCodingAgent(projectUuid);
             copilot = await this.getCodingAgentConfig(payload.organizationUuid);
             codingAgentEnv = this.getCodingAgentEnv(copilot);
             if (this.dataAppCodingAgent === 'codex') {
@@ -6135,7 +6304,8 @@ export class AppGenerateService extends BaseService {
             // misconfigured instead of a generic "something went wrong". Other
             // errors stay generic.
             const userMessage =
-                error instanceof MissingConfigError
+                error instanceof MissingConfigError ||
+                error instanceof ForbiddenError
                     ? error.message
                     : 'Something went wrong. Please try again.';
             const marked = await this.markError(
@@ -7958,6 +8128,7 @@ export class AppGenerateService extends BaseService {
                 spaceContext,
             );
         }
+        await this.assertProjectCanRunCodingAgent(projectUuid);
 
         AppGenerateService.validateFileIds(fileIds);
         const permittedFileIds = await this.permittedFileIds(
@@ -8234,6 +8405,7 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
         });
         AppGenerateService.assertNotRegistryManaged(app, 'edited');
+        await this.assertProjectCanRunCodingAgent(projectUuid);
         await this.assertDataAppCreditsAvailable(user);
         const permittedFileIds = await this.permittedFileIds(
             organizationUuid,
@@ -8687,6 +8859,7 @@ export class AppGenerateService extends BaseService {
             organizationUuid,
         });
         AppGenerateService.assertNotRegistryManaged(app, 'upgraded here');
+        await this.assertProjectCanRunCodingAgent(projectUuid);
 
         const latestVersion = await this.appModel.getLatestVersion(appUuid);
         if (
@@ -8905,9 +9078,13 @@ export class AppGenerateService extends BaseService {
                             appUuid,
                         },
                     });
+                // The breadcrumb is a model turn: skip it when the project has its own credential, or that cannot be checked.
                 if (
                     this.dataAppCodingAgent === 'claude' &&
-                    sessionStart.kind !== 'new'
+                    sessionStart.kind !== 'new' &&
+                    !(await this.projectHasOwnAiCredential(projectUuid).catch(
+                        () => true,
+                    ))
                 ) {
                     await this.notifyClaudeOfRestore(
                         sandbox,
@@ -9082,10 +9259,11 @@ export class AppGenerateService extends BaseService {
         bucket: string,
         source: { appUuid: string; version: number },
         target: { appUuid: string; version: number },
+        copiedKeysOut?: string[],
     ): Promise<string[]> {
         const sourcePrefix = versionPrefix(source.appUuid, source.version);
         const destinationPrefix = versionPrefix(target.appUuid, target.version);
-        const copiedKeys: string[] = [];
+        const copiedKeys: string[] = copiedKeysOut ?? [];
 
         let continuationToken: string | undefined;
         /* eslint-disable no-await-in-loop */
@@ -9102,7 +9280,7 @@ export class AppGenerateService extends BaseService {
                 .map((obj) => obj.Key)
                 .filter((key): key is string => typeof key === 'string');
 
-            const pageCopies = await Promise.all(
+            const copyResults = await Promise.allSettled(
                 sourceKeys.map(async (sourceKey) => {
                     const relativePath = sourceKey.slice(sourcePrefix.length);
                     const destinationKey = `${destinationPrefix}${relativePath}`;
@@ -9113,10 +9291,16 @@ export class AppGenerateService extends BaseService {
                             Key: destinationKey,
                         }),
                     );
-                    return destinationKey;
+                    copiedKeys.push(destinationKey);
                 }),
             );
-            copiedKeys.push(...pageCopies);
+            const firstRejection = copyResults.find(
+                (result): result is PromiseRejectedResult =>
+                    result.status === 'rejected',
+            );
+            if (firstRejection) {
+                throw firstRejection.reason;
+            }
 
             continuationToken = listResponse.IsTruncated
                 ? listResponse.NextContinuationToken
@@ -9324,7 +9508,7 @@ export class AppGenerateService extends BaseService {
             for (let i = 0; i < keys.length; i += 1000) {
                 chunks.push(keys.slice(i, i + 1000).map((Key) => ({ Key })));
             }
-            await Promise.all(
+            const deleteResults = await Promise.allSettled(
                 chunks.map((chunk) =>
                     s3Client.send(
                         new DeleteObjectsCommand({
@@ -9334,6 +9518,13 @@ export class AppGenerateService extends BaseService {
                     ),
                 ),
             );
+            const firstDeleteFailure = deleteResults.find(
+                (result): result is PromiseRejectedResult =>
+                    result.status === 'rejected',
+            );
+            if (firstDeleteFailure) {
+                throw firstDeleteFailure.reason;
+            }
         } catch (cleanupError) {
             this.logger.warn(
                 `App ${appUuid}: failed to clean up ${keys.length} orphaned restore object(s): ${getErrorMessage(cleanupError)}`,
@@ -9416,6 +9607,113 @@ export class AppGenerateService extends BaseService {
         return upstreamApp;
     }
 
+    private async authorizePromotionSpaceAndLinks(
+        user: SessionUser,
+        sourceApp: DbApp,
+        sourceAuthorization: AppViewAuthorizationContext,
+        upstreamApp: (DbApp & { organization_uuid: string }) | undefined,
+        upstreamProjectUuid: string,
+        upstreamOrganizationUuid: string,
+    ): Promise<{
+        upstreamLinks: AppExternalConnectionReference[];
+        exemptUpstreamConnectionUuids: Set<string>;
+    }> {
+        // Authorize placement into an existing upstream space before creating
+        // or renaming spaces or copying S3 artifacts.
+        if (!sourceAuthorization.directOnly && sourceApp.space_uuid) {
+            const sourceSpace = await this.spaceModel.getSpaceSummary(
+                sourceApp.space_uuid,
+            );
+            const existingUpstreamSpaces = await this.spaceModel.find({
+                path: sourceSpace.path,
+                projectUuid: upstreamProjectUuid,
+            });
+            if (existingUpstreamSpaces.length === 1) {
+                const spaceContext =
+                    await this.spacePermissionService.resolveAccess(
+                        user.userUuid,
+                        {
+                            type: 'space',
+                            spaceUuid: existingUpstreamSpaces[0].uuid,
+                        },
+                    );
+                await this.assertDataAppAbility(
+                    user,
+                    'manage',
+                    upstreamProjectUuid,
+                    'Insufficient permissions to promote a data app into this space',
+                    spaceContext,
+                );
+            }
+            await this.promoteService.assertCanGetOrCreateUpstreamSpace(
+                user,
+                sourceApp.space_uuid,
+                upstreamProjectUuid,
+            );
+        }
+
+        const sourceLinks = await this.externalConnectionModel.listAppLinks(
+            sourceApp.app_id,
+        );
+        const existingUpstreamConnectionUuids = new Set(
+            upstreamApp
+                ? (
+                      await this.externalConnectionModel.listAppLinks(
+                          upstreamApp.app_id,
+                      )
+                  ).map((link) => link.connection.externalConnectionUuid)
+                : [],
+        );
+        const auditedAbility = this.createAuditedAbility(user);
+        const upstreamLinks: AppExternalConnectionReference[] = [];
+        const exemptUpstreamConnectionUuids = new Set<string>();
+        for (const link of sourceLinks) {
+            const upstreamConnection =
+                // eslint-disable-next-line no-await-in-loop
+                await this.externalConnectionModel.findBySlug(
+                    upstreamProjectUuid,
+                    upstreamOrganizationUuid,
+                    link.connection.slug,
+                );
+            if (!upstreamConnection) {
+                this.logger.warn(
+                    `App ${upstreamApp?.app_id ?? sourceApp.app_id}: skipping external connection link "${link.alias}" — no connection with slug "${link.connection.slug}" in upstream project ${upstreamProjectUuid}`,
+                );
+                // eslint-disable-next-line no-continue
+                continue;
+            }
+            if (getConnectionKind(upstreamConnection) === 'live_source') {
+                throw new ParameterError(
+                    'Live sources cannot be linked to data apps',
+                );
+            }
+            const canViewUpstreamConnection = auditedAbility.can(
+                'view',
+                getExternalConnectionSubject(upstreamConnection),
+            );
+            if (!canViewUpstreamConnection) {
+                if (
+                    !existingUpstreamConnectionUuids.has(
+                        upstreamConnection.externalConnectionUuid,
+                    )
+                ) {
+                    throw new ForbiddenError(
+                        'You do not have permission to link this external connection',
+                    );
+                }
+                exemptUpstreamConnectionUuids.add(
+                    upstreamConnection.externalConnectionUuid,
+                );
+            }
+            upstreamLinks.push({
+                externalConnectionUuid:
+                    upstreamConnection.externalConnectionUuid,
+                alias: link.alias,
+            });
+        }
+        return { upstreamLinks, exemptUpstreamConnectionUuids };
+    }
+
     /**
      * Preview what promoting a data app into its upstream project will do —
      * whether it creates a new production app or updates an existing one, and
@@ -9434,13 +9732,36 @@ export class AppGenerateService extends BaseService {
             'Insufficient permissions to promote this data app',
         );
 
-        const { upstreamProjectUuid, upstreamProjectName } =
-            await this.getUpstreamProjectForPromotion(projectUuid);
+        const {
+            upstreamProjectUuid,
+            upstreamProjectName,
+            upstreamOrganizationUuid,
+        } = await this.getUpstreamProjectForPromotion(projectUuid);
+
+        await this.assertDataAppAbility(
+            user,
+            'create',
+            upstreamProjectUuid,
+            'Insufficient permissions to promote into the upstream project',
+        );
 
         const upstreamApp = await this.findLinkedUpstreamApp(
             sourceApp,
             upstreamProjectUuid,
         );
+        if (upstreamApp) {
+            await this.assertCanManageApp(
+                user,
+                upstreamApp,
+                'Insufficient permissions to promote onto this data app',
+            );
+            await this.assertCanMutateVerifiedApp({
+                user,
+                appUuid: upstreamApp.app_id,
+                projectUuid: upstreamProjectUuid,
+                organizationUuid: upstreamOrganizationUuid,
+            });
+        }
         const space =
             !sourceAuthorization.directOnly && sourceApp.space_uuid
                 ? await this.spaceModel.getSpaceSummary(sourceApp.space_uuid)
@@ -9509,6 +9830,17 @@ export class AppGenerateService extends BaseService {
             upstreamProjectUuid,
         );
         if (upstreamApp) {
+            await this.assertCanManageApp(
+                user,
+                upstreamApp,
+                'Insufficient permissions to promote onto this data app',
+            );
+            await this.assertCanMutateVerifiedApp({
+                user,
+                appUuid: upstreamApp.app_id,
+                projectUuid: upstreamProjectUuid,
+                organizationUuid: upstreamOrganizationUuid,
+            });
             AppGenerateService.assertNotRegistryManaged(
                 upstreamApp,
                 'promoted onto',
@@ -9523,6 +9855,16 @@ export class AppGenerateService extends BaseService {
                 'Cannot promote an app that has no successful version',
             );
         }
+
+        const { upstreamLinks, exemptUpstreamConnectionUuids } =
+            await this.authorizePromotionSpaceAndLinks(
+                user,
+                sourceApp,
+                sourceAuthorization,
+                upstreamApp,
+                upstreamProjectUuid,
+                upstreamOrganizationUuid,
+            );
         // Resolve the upstream space (creating it + ancestors if missing) so
         // the production app mirrors the preview app's placement. Spaceless
         // apps land at the project root.
@@ -9579,114 +9921,185 @@ export class AppGenerateService extends BaseService {
 
         const action: PromoteAppAction = upstreamApp ? 'update' : 'create';
         const targetAppUuid = upstreamApp?.app_id ?? uuidv4();
-        const targetVersion = upstreamApp
-            ? ((await this.appModel.getLatestVersion(targetAppUuid))?.version ??
-                  0) + 1
-            : 1;
+        let targetVersion = 1;
+        let copiedKeys: string[] = [];
 
-        const copiedKeys = await AppGenerateService.copyVersionS3Prefix(
-            s3Client,
-            bucket,
-            { appUuid: sourceApp.app_id, version: sourceVersion.version },
-            { appUuid: targetAppUuid, version: targetVersion },
-        );
-
-        try {
-            if (upstreamApp) {
-                await this.appModel.createVersion(
+        if (upstreamApp) {
+            await this.appModel.runInTransaction(async (trx) => {
+                // Acquires FOR UPDATE on apps(targetAppUuid), serializing
+                // concurrent promotes, unlinks, and verification changes.
+                await this.externalConnectionModel.replaceAppLinks(
                     targetAppUuid,
-                    { version: targetVersion, prompt },
-                    'ready',
-                    user.userUuid,
-                    resources,
-                    undefined,
-                    sourceVersion.viz_schema ?? undefined,
-                    { vizPreview: sourceVersion.viz_preview },
-                );
-                await this.appModel.syncPromotedApp(targetAppUuid, metadata);
-            } else {
-                await this.appModel.createWithVersion(
+                    upstreamLinks,
                     {
-                        app_id: targetAppUuid,
-                        project_uuid: upstreamProjectUuid,
-                        created_by_user_uuid: user.userUuid,
-                        template: sourceApp.template,
-                        ...metadata,
+                        requireExistingConnectionUuids:
+                            exemptUpstreamConnectionUuids,
+                        trx,
                     },
-                    { version: targetVersion, prompt },
-                    'ready',
-                    resources,
-                    undefined,
-                    sourceVersion.viz_schema ?? undefined,
-                    { vizPreview: sourceVersion.viz_preview },
                 );
-                await this.appModel.setUpstreamAppUuid(
-                    sourceApp.app_id,
-                    targetAppUuid,
+                await this.assertCanMutateVerifiedApp({
+                    user,
+                    appUuid: targetAppUuid,
+                    projectUuid: upstreamProjectUuid,
+                    organizationUuid: upstreamOrganizationUuid,
+                    trx,
+                });
+                const shouldUnverifyUpstream =
+                    (await this.getVerificationAfterAppUpdate({
+                        user,
+                        appUuid: targetAppUuid,
+                        projectUuid: upstreamProjectUuid,
+                        organizationUuid: upstreamOrganizationUuid,
+                        trx,
+                    })) === null;
+                targetVersion =
+                    ((await this.appModel.getLatestVersion(targetAppUuid, trx))
+                        ?.version ?? 0) + 1;
+                const attemptKeys: string[] = [];
+                try {
+                    copiedKeys = await AppGenerateService.copyVersionS3Prefix(
+                        s3Client,
+                        bucket,
+                        {
+                            appUuid: sourceApp.app_id,
+                            version: sourceVersion.version,
+                        },
+                        { appUuid: targetAppUuid, version: targetVersion },
+                        attemptKeys,
+                    );
+                    await this.appModel.createVersion(
+                        targetAppUuid,
+                        { version: targetVersion, prompt },
+                        'ready',
+                        user.userUuid,
+                        resources,
+                        undefined,
+                        sourceVersion.viz_schema ?? undefined,
+                        { vizPreview: sourceVersion.viz_preview },
+                        null,
+                        trx,
+                    );
+                    await this.appModel.syncPromotedApp(
+                        targetAppUuid,
+                        metadata,
+                        trx,
+                    );
+                    if (shouldUnverifyUpstream) {
+                        const removed =
+                            await this.contentVerificationModel.unverify(
+                                ContentType.DATA_APP,
+                                targetAppUuid,
+                                trx,
+                            );
+                        if (removed) {
+                            await logAgentContentWrite({
+                                trx,
+                                model: this.agentActionLogModel,
+                                agentIdentity: getContentWriteAgentIdentity({
+                                    userUuid: user.userUuid,
+                                    organizationUuid: upstreamOrganizationUuid,
+                                }),
+                                projectUuid: upstreamProjectUuid,
+                                objectType: 'data_app',
+                                objectUuid: targetAppUuid,
+                                versionUuid: null,
+                                action: 'unverify',
+                            });
+                        }
+                    }
+                } catch (error) {
+                    // Clean up S3 keys while still holding the app row lock so
+                    // no waiting promotion can reuse targetVersion concurrently.
+                    if (attemptKeys.length > 0) {
+                        await this.cleanupRestoredS3Keys(
+                            s3Client,
+                            bucket,
+                            targetAppUuid,
+                            attemptKeys,
+                        );
+                    }
+                    throw error;
+                }
+            });
+        } else {
+            const attemptKeys: string[] = [];
+            try {
+                copiedKeys = await AppGenerateService.copyVersionS3Prefix(
+                    s3Client,
+                    bucket,
+                    {
+                        appUuid: sourceApp.app_id,
+                        version: sourceVersion.version,
+                    },
+                    { appUuid: targetAppUuid, version: targetVersion },
+                    attemptKeys,
                 );
+                await this.appModel.runInTransaction(async (trx) => {
+                    await this.appModel.createWithVersion(
+                        {
+                            app_id: targetAppUuid,
+                            project_uuid: upstreamProjectUuid,
+                            created_by_user_uuid: user.userUuid,
+                            template: sourceApp.template,
+                            ...metadata,
+                        },
+                        { version: targetVersion, prompt },
+                        'ready',
+                        resources,
+                        undefined,
+                        sourceVersion.viz_schema ?? undefined,
+                        { vizPreview: sourceVersion.viz_preview },
+                        null,
+                        undefined,
+                        trx,
+                    );
+                    await this.appModel.setUpstreamAppUuid(
+                        sourceApp.app_id,
+                        targetAppUuid,
+                        trx,
+                    );
+                    await this.externalConnectionModel.replaceAppLinks(
+                        targetAppUuid,
+                        upstreamLinks,
+                        { trx },
+                    );
+                });
+            } catch (error) {
+                if (attemptKeys.length > 0) {
+                    await this.cleanupRestoredS3Keys(
+                        s3Client,
+                        bucket,
+                        targetAppUuid,
+                        attemptKeys,
+                    );
+                }
+                throw error;
             }
-            await this.persistVersionDataReferences(
-                targetAppUuid,
-                targetVersion,
-                sourceVersion.data_references,
-            );
-            await this.freezeConsumerDataReferences(
-                targetAppUuid,
-                targetVersion,
-                sourceVersion.consumer_data_references,
-            );
+        }
+
+        await this.persistVersionDataReferences(
+            targetAppUuid,
+            targetVersion,
+            sourceVersion.data_references,
+        );
+        await this.freezeConsumerDataReferences(
+            targetAppUuid,
+            targetVersion,
+            sourceVersion.consumer_data_references,
+        );
+        try {
             await this.appModel.updateStatusMessage(
                 targetAppUuid,
                 targetVersion,
                 `Promoted to ${upstreamProjectName}`,
             );
         } catch (error) {
-            // DB write failed — drop the orphaned S3 copy. On the update path
-            // the copy targets a new (unreferenced) version prefix, so it is
-            // always safe to delete. Cleanup failures are logged and swallowed.
-            await this.cleanupRestoredS3Keys(
-                s3Client,
-                bucket,
-                targetAppUuid,
-                copiedKeys,
+            this.logger.warn(
+                `App ${targetAppUuid} v${targetVersion}: failed to update post-promotion status message: ${getErrorMessage(
+                    error,
+                )}`,
             );
-            throw error;
         }
-
-        // Re-establish external-connection links on the production app by
-        // slug: preview connections are clones that keep the upstream slug,
-        // so each source link maps back to the same-slug upstream connection.
-        // Links to connections that exist only in the preview are skipped —
-        // there is nothing in production to point them at.
-        const sourceLinks = await this.externalConnectionModel.listAppLinks(
-            sourceApp.app_id,
-        );
-        const upstreamLinks: AppExternalConnectionReference[] = [];
-        for (const link of sourceLinks) {
-            const upstreamConnection =
-                // eslint-disable-next-line no-await-in-loop
-                await this.externalConnectionModel.findBySlug(
-                    upstreamProjectUuid,
-                    upstreamOrganizationUuid,
-                    link.connection.slug,
-                );
-            if (!upstreamConnection) {
-                this.logger.warn(
-                    `App ${targetAppUuid}: skipping external connection link "${link.alias}" — no connection with slug "${link.connection.slug}" in upstream project ${upstreamProjectUuid}`,
-                );
-                // eslint-disable-next-line no-continue
-                continue;
-            }
-            upstreamLinks.push({
-                externalConnectionUuid:
-                    upstreamConnection.externalConnectionUuid,
-                alias: link.alias,
-            });
-        }
-        await this.externalConnectionModel.replaceAppLinks(
-            targetAppUuid,
-            upstreamLinks,
-        );
 
         if (upstreamApp?.sandbox_id) {
             await this.destroySandboxAndClearReference(
@@ -9765,10 +10178,52 @@ export class AppGenerateService extends BaseService {
             )
         ).filter((app): app is NonNullable<typeof app> => app !== undefined);
         // Gate every app before promoting any, so a refused one leaves nothing half-promoted.
+        const { upstreamProjectUuid, upstreamOrganizationUuid } =
+            await this.getUpstreamProjectForPromotion(projectUuid);
+        await this.assertDataAppAbility(
+            user,
+            'create',
+            upstreamProjectUuid,
+            'Insufficient permissions to promote into the upstream project',
+        );
         await Promise.all(
-            sourceApps.map((sourceApp) =>
-                this.assertAppsEnabled(user, sourceApp.template),
-            ),
+            sourceApps.map(async (sourceApp) => {
+                await this.assertAppsEnabled(user, sourceApp.template);
+                const sourceAuthorization = await this.assertCanManageApp(
+                    user,
+                    sourceApp,
+                    'Insufficient permissions to promote this data app',
+                );
+                const upstreamApp = await this.findLinkedUpstreamApp(
+                    sourceApp,
+                    upstreamProjectUuid,
+                );
+                if (upstreamApp) {
+                    await this.assertCanManageApp(
+                        user,
+                        upstreamApp,
+                        'Insufficient permissions to promote onto this data app',
+                    );
+                    await this.assertCanMutateVerifiedApp({
+                        user,
+                        appUuid: upstreamApp.app_id,
+                        projectUuid: upstreamProjectUuid,
+                        organizationUuid: upstreamOrganizationUuid,
+                    });
+                    AppGenerateService.assertNotRegistryManaged(
+                        upstreamApp,
+                        'promoted onto',
+                    );
+                }
+                await this.authorizePromotionSpaceAndLinks(
+                    user,
+                    sourceApp,
+                    sourceAuthorization,
+                    upstreamApp,
+                    upstreamProjectUuid,
+                    upstreamOrganizationUuid,
+                );
+            }),
         );
 
         const results: {
@@ -9807,8 +10262,15 @@ export class AppGenerateService extends BaseService {
             return [];
         }
 
-        const { upstreamProjectUuid } =
+        const { upstreamProjectUuid, upstreamOrganizationUuid } =
             await this.getUpstreamProjectForPromotion(projectUuid);
+
+        await this.assertDataAppAbility(
+            user,
+            'create',
+            upstreamProjectUuid,
+            'Insufficient permissions to promote into the upstream project',
+        );
 
         const changes = await Promise.all(
             appUuids.map(async (appUuid) => {
@@ -9829,6 +10291,19 @@ export class AppGenerateService extends BaseService {
                     sourceApp,
                     upstreamProjectUuid,
                 );
+                if (upstreamApp) {
+                    await this.assertCanManageApp(
+                        user,
+                        upstreamApp,
+                        'Insufficient permissions to promote onto this data app',
+                    );
+                    await this.assertCanMutateVerifiedApp({
+                        user,
+                        appUuid: upstreamApp.app_id,
+                        projectUuid: upstreamProjectUuid,
+                        organizationUuid: upstreamOrganizationUuid,
+                    });
+                }
                 return {
                     uuid: sourceApp.app_id,
                     name: sourceApp.name,
@@ -10018,30 +10493,12 @@ export class AppGenerateService extends BaseService {
     }
 
     /**
-     * Duplicate every data app from an upstream project into a freshly created
-     * preview project, then repoint the preview's data-app dashboard tiles onto
-     * the duplicated apps. Called once, system-initiated, during preview
-     * creation (`ProjectService.copyContentOnPreview`) right after the rest of
-     * the project content has been copied.
-     *
-     * Each app is copied like a standalone duplicate (latest ready version's S3
-     * artifacts server-side copied into a new v1, no sandbox) with two
-     * differences:
-     *  - it lands in the preview's mirror of the source app's space (or as a
-     *    personal app for spaceless source apps), using the source→preview
-     *    space map produced by `ProjectModel.duplicateContent`; and
-     *  - its `upstream_app_uuid` is set back to the source app, so iterating in
-     *    the preview and then promoting *updates* the original upstream app
-     *    rather than creating a duplicate — the round trip that pairs with
-     *    `promoteApp`.
-     *
-     * Best-effort and non-fatal: a per-app failure is logged and skipped so it
-     * cannot block preview creation; tiles for a skipped app keep their
-     * original upstream reference (rendered read-through, as before this
-     * feature). No per-app permission checks — this is a privileged copy of the
-     * whole project, exactly like `ProjectModel.duplicateContent`.
+     * Duplicate the upstream data apps and external connections the initiating
+     * user is authorized to access in `sourceProjectUuid` into the preview,
+     * then repoint copied dashboard tiles and chart viz bindings onto them.
      */
     async duplicateAppsForPreview(
+        user: SessionUser,
         sourceProjectUuid: string,
         previewProjectUuid: string,
         spaceMapping: { sourceSpaceUuid: string; previewSpaceUuid: string }[],
@@ -10052,20 +10509,109 @@ export class AppGenerateService extends BaseService {
             return;
         }
 
-        const previewProject =
-            await this.projectModel.getSummary(previewProjectUuid);
-        const previewSpaceBySource = new Map(
-            spaceMapping.map((s) => [s.sourceSpaceUuid, s.previewSpaceUuid]),
+        const [sourceProject, previewProject] = await Promise.all([
+            this.projectModel.getSummary(sourceProjectUuid),
+            this.projectModel.getSummary(previewProjectUuid),
+        ]);
+
+        const auditedAbility = this.createAuditedAbility(user);
+        const viewableApps = await this.filterAppsUserCanView(
+            user,
+            sourceProject.organizationUuid,
+            sourceProjectUuid,
+            sourceApps.map((app) => ({
+                ...app,
+                uuid: app.app_id,
+                spaceUuid: app.space_uuid,
+                createdBy: { userUuid: app.created_by_user_uuid },
+            })),
         );
-        const { client: s3Client, bucket } = this.getS3Client();
+        const viewableAppIds = new Set(viewableApps.map((app) => app.app_id));
+        const authorizedApps = sourceApps.filter((app) =>
+            viewableAppIds.has(app.app_id),
+        );
+
+        const readyAppsToCopy: Array<{
+            sourceApp: DbApp;
+            sourceVersion: DbAppVersion;
+            sourceLinks: Array<{
+                alias: string;
+                connection: ExternalConnection;
+            }>;
+        }> = [];
+        const linkedConnectionUuids = new Set<string>();
+
+        /* eslint-disable no-await-in-loop */
+        for (const sourceApp of authorizedApps) {
+            try {
+                const sourceVersion = await this.appModel.getLatestReadyVersion(
+                    sourceApp.app_id,
+                );
+                if (!sourceVersion) {
+                    // eslint-disable-next-line no-continue
+                    continue;
+                }
+                const sourceLinks =
+                    await this.externalConnectionModel.listAppLinks(
+                        sourceApp.app_id,
+                    );
+                for (const link of sourceLinks) {
+                    linkedConnectionUuids.add(
+                        link.connection.externalConnectionUuid,
+                    );
+                }
+                readyAppsToCopy.push({
+                    sourceApp,
+                    sourceVersion,
+                    sourceLinks,
+                });
+            } catch (error) {
+                this.logger.error(
+                    `Preview duplication: failed to inspect app ${sourceApp.app_id} for preview ${previewProjectUuid}: ${getErrorMessage(
+                        error,
+                    )}`,
+                );
+            }
+        }
+        /* eslint-enable no-await-in-loop */
 
         let connectionUuidMap = new Map<string, string>();
         try {
-            connectionUuidMap =
-                await this.externalConnectionModel.copyConnectionsToProject(
-                    sourceProjectUuid,
-                    previewProjectUuid,
-                );
+            const sourceConnections = await this.externalConnectionModel.list(
+                sourceProjectUuid,
+                sourceProject.organizationUuid,
+                { kind: 'data_app' },
+            );
+            const allowedConnectionUuids: string[] = [];
+            const copySamplesForUuids = new Set<string>();
+
+            for (const connection of sourceConnections) {
+                const connectionSubject =
+                    getExternalConnectionSubject(connection);
+                if (auditedAbility.can('manage', connectionSubject)) {
+                    allowedConnectionUuids.push(
+                        connection.externalConnectionUuid,
+                    );
+                    copySamplesForUuids.add(connection.externalConnectionUuid);
+                } else if (
+                    auditedAbility.can('view', connectionSubject) ||
+                    linkedConnectionUuids.has(connection.externalConnectionUuid)
+                ) {
+                    allowedConnectionUuids.push(
+                        connection.externalConnectionUuid,
+                    );
+                }
+            }
+
+            if (allowedConnectionUuids.length > 0) {
+                connectionUuidMap =
+                    await this.externalConnectionModel.copyConnectionsToProject(
+                        sourceProjectUuid,
+                        previewProjectUuid,
+                        allowedConnectionUuids,
+                        copySamplesForUuids,
+                    );
+            }
         } catch (error) {
             this.logger.error(
                 `Preview duplication: failed to copy external connections from ${sourceProjectUuid} into preview ${previewProjectUuid}: ${getErrorMessage(
@@ -10074,12 +10620,20 @@ export class AppGenerateService extends BaseService {
             );
         }
 
+        if (readyAppsToCopy.length === 0) {
+            return;
+        }
+
+        const previewSpaceBySource = new Map(
+            spaceMapping.map((s) => [s.sourceSpaceUuid, s.previewSpaceUuid]),
+        );
+        const { client: s3Client, bucket } = this.getS3Client();
         const mappings: PreviewChartVizBindingMapping[] = [];
 
         /* eslint-disable no-await-in-loop */
-        for (const sourceApp of sourceApps) {
+        for (const readyApp of readyAppsToCopy) {
             const previewApp = await this.copyAppForPreview(
-                sourceApp,
+                readyApp,
                 sourceProjectUuid,
                 previewProjectUuid,
                 previewProject.organizationUuid,
@@ -10090,7 +10644,7 @@ export class AppGenerateService extends BaseService {
             );
             if (previewApp) {
                 mappings.push({
-                    sourceAppUuid: sourceApp.app_id,
+                    sourceAppUuid: readyApp.sourceApp.app_id,
                     previewAppUuid: previewApp.appUuid,
                     previewAppVersion: previewApp.version,
                 });
@@ -10098,15 +10652,10 @@ export class AppGenerateService extends BaseService {
         }
         /* eslint-enable no-await-in-loop */
 
-        // Repoint the preview's dashboard tiles (copied still pointing at the
-        // upstream apps) onto the duplicated apps.
         await this.appModel.remapPreviewDashboardTileApps(
             previewProjectUuid,
             mappings,
         );
-        // Same for charts on a custom chart type — their copied chart_config
-        // still references the upstream viz uuid, which is invisible to the
-        // preview's project-scoped viz render endpoints.
         await this.appModel.remapPreviewChartVizBindings(
             previewProjectUuid,
             mappings,
@@ -10117,18 +10666,27 @@ export class AppGenerateService extends BaseService {
         );
 
         this.logger.info(
-            `Preview duplication: copied ${mappings.length}/${sourceApps.length} data app(s) from project ${sourceProjectUuid} into preview ${previewProjectUuid}`,
+            `Preview duplication: copied ${mappings.length}/${readyAppsToCopy.length} ready authorized data app(s) (${sourceApps.length} total) from project ${sourceProjectUuid} into preview ${previewProjectUuid}`,
         );
     }
 
     /**
-     * Copy a single upstream app into the preview project, returning the new
-     * app's uuid — or null when there is nothing to copy (no ready version) or
-     * the copy failed (logged, S3 cleaned up). Failures are non-fatal so one
-     * bad app can't abort the whole preview duplication.
+     * Copy a single authorized upstream app into the preview project, returning
+     * its uuid and version — or null if the copy fails (logged, S3 cleaned up).
      */
     private async copyAppForPreview(
-        sourceApp: DbApp,
+        {
+            sourceApp,
+            sourceVersion,
+            sourceLinks,
+        }: {
+            sourceApp: DbApp;
+            sourceVersion: DbAppVersion;
+            sourceLinks: Array<{
+                alias: string;
+                connection: ExternalConnection;
+            }>;
+        },
         sourceProjectUuid: string,
         previewProjectUuid: string,
         previewOrganizationUuid: string,
@@ -10137,33 +10695,24 @@ export class AppGenerateService extends BaseService {
         s3Client: S3Client,
         bucket: string,
     ): Promise<{ appUuid: string; version: number } | null> {
-        const sourceVersion = await this.appModel.getLatestReadyVersion(
-            sourceApp.app_id,
-        );
-        if (!sourceVersion) {
-            // No successful build to copy — nothing to render in the preview.
-            // The tile (if any) keeps its read-through reference.
-            return null;
-        }
-
-        const sourceLinks = await this.externalConnectionModel.listAppLinks(
-            sourceApp.app_id,
-        );
         const externalConnectionResources: AppVersionExternalConnectionResource[] =
-            sourceLinks.flatMap((link) => {
-                const previewConnectionUuid = connectionUuidMap.get(
-                    link.connection.externalConnectionUuid,
+            [];
+        for (const link of sourceLinks) {
+            const previewConnectionUuid = connectionUuidMap.get(
+                link.connection.externalConnectionUuid,
+            );
+            if (!previewConnectionUuid) {
+                this.logger.warn(
+                    `Preview duplication: skipping app ${sourceApp.app_id} because required external connection ${link.connection.externalConnectionUuid} could not be copied into preview ${previewProjectUuid}`,
                 );
-                return previewConnectionUuid
-                    ? [
-                          {
-                              externalConnectionUuid: previewConnectionUuid,
-                              name: link.connection.name,
-                              alias: link.alias,
-                          },
-                      ]
-                    : [];
+                return null;
+            }
+            externalConnectionResources.push({
+                externalConnectionUuid: previewConnectionUuid,
+                name: link.connection.name,
+                alias: link.alias,
             });
+        }
 
         // Place the copy in the preview's mirror of the source space. Spaceless
         // (personal) apps stay personal. A source space missing from the map

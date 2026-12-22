@@ -10,6 +10,7 @@ import { type AppThumbnailClientArgs } from '../../clients/AppThumbnailClient';
 import {
     buildAppThumbnailClientMock,
     createInMemoryAppThumbnailStorage,
+    download,
 } from '../../clients/AppThumbnailClient.mock';
 import { AppGenerateService } from './AppGenerateService';
 
@@ -128,7 +129,7 @@ const buildScenario = () => {
         },
     };
 
-    const { storage, download } = createInMemoryAppThumbnailStorage();
+    const { storage } = createInMemoryAppThumbnailStorage();
 
     const service = new AppGenerateService({
         agentActionLogModel: { insert: vi.fn().mockResolvedValue(undefined) },
@@ -197,12 +198,9 @@ const buildScenario = () => {
 
     const thumbnailAs = async (user: SessionUser, appUuid = APP_UUID) => {
         try {
-            const { thumbnailUrl } = await service.getThumbnailUrl(
-                user,
-                PROJECT_UUID,
-                appUuid,
+            return await download(
+                await service.getThumbnail(user, PROJECT_UUID, appUuid, null),
             );
-            return download(thumbnailUrl);
         } catch (error) {
             if (error instanceof NotFoundError) return null;
             throw error;

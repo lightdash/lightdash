@@ -1,5 +1,6 @@
 import {
     DbtError,
+    ParameterError,
     SupportedDbtVersions,
     type DbtRawModelNode,
     type WarehouseClient,
@@ -9,6 +10,7 @@ import * as fs from 'fs/promises';
 import path from 'path';
 import { DbtBaseProjectAdapter } from '../projectAdapters/dbtBaseProjectAdapter';
 import { DbtGitProjectAdapter } from '../projectAdapters/dbtGitProjectAdapter';
+import { assertDbtProjectPathsAreContained } from '../projectAdapters/projectFiles';
 import { DbtCliClient } from './dbtCliClient';
 import {
     cliArgs as cliArgsWithoutVersion,
@@ -36,6 +38,10 @@ vi.mock('fs/promises', () => ({
     stat: vi.fn(),
 }));
 vi.mock('execa');
+vi.mock('../projectAdapters/projectFiles', () => ({
+    assertDbtProjectPathsAreContained: vi.fn(async () => undefined),
+    removeEscapingSymlinks: vi.fn(async () => []),
+}));
 
 Object.values(SupportedDbtVersions).map((dbtVersion) => {
     const cliArgs = {
@@ -70,6 +76,16 @@ Object.values(SupportedDbtVersions).map((dbtVersion) => {
             const client = new DbtCliClient(cliArgs);
 
             await expect(client.installDeps()).rejects.toThrowError(DbtError);
+        });
+        it('should not start dbt when the packages install path is refused', async () => {
+            vi.mocked(assertDbtProjectPathsAreContained).mockRejectedValueOnce(
+                new ParameterError('refused'),
+            );
+
+            await expect(
+                new DbtCliClient(cliArgs).installDeps(),
+            ).rejects.toThrowError(ParameterError);
+            expect(execaMock).not.toHaveBeenCalled();
         });
         it('should get manifest with success', async () => {
             execaMock.mockImplementationOnce(cliMockImplementation.success);
@@ -209,12 +225,12 @@ describe('DbtCliClient environment', () => {
             ...cliArgs,
             explicitCredentials: true,
             environmentVariableAllowlist: ['GOOGLE_APPLICATION_CREDENTIALS'],
-            environment: {
+            environment: { PROJECT_SETTING: 'explicit' },
+            profileEnvironment: {
                 AWS_ACCESS_KEY_ID: 'target-key',
                 AWS_SECRET_ACCESS_KEY: 'target-secret',
-                PROJECT_SETTING: 'explicit',
             },
-        }).installDeps();
+        }).test(async () => {});
         const [, , options] = execaMock.mock.calls[0];
         const { env } = options as { env: Record<string, string> };
         expect(env).toMatchObject({
@@ -226,6 +242,48 @@ describe('DbtCliClient environment', () => {
         expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(
             '/host/adc.json',
         );
+    });
+
+    it('does not hand warehouse or host cloud credentials to dbt deps', async () => {
+        vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'host-secret');
+        vi.stubEnv('AZURE_CLIENT_SECRET', 'host-azure-secret');
+        vi.stubEnv('UTILS_PII_SALT', 'machine-owned-salt');
+        const client = new DbtCliClient({
+            ...cliArgs,
+            explicitCredentials: false,
+            environmentVariableAllowlist: [
+                'UTILS_PII_SALT',
+                'AWS_SECRET_ACCESS_KEY',
+            ],
+            environment: { DBT_ENV_SECRET_GIT_TOKEN: 'project-git-token' },
+            profileEnvironment: {
+                LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
+            },
+        });
+
+        await client.test();
+        const [[, depsArgs, depsOptions], [, parseArgs, parseOptions]] =
+            execaMock.mock.calls;
+        const depsEnv = (depsOptions as { env: Record<string, string> }).env;
+        const parseEnv = (parseOptions as { env: Record<string, string> }).env;
+
+        expect(depsArgs).toContain('deps');
+        expect(Object.values(depsEnv)).not.toContain('warehouse-password');
+        expect(Object.values(depsEnv)).not.toContain('host-secret');
+        expect(Object.values(depsEnv)).not.toContain('host-azure-secret');
+        expect(depsEnv).toMatchObject({
+            DBT_ENV_SECRET_GIT_TOKEN: 'project-git-token',
+            UTILS_PII_SALT: 'machine-owned-salt',
+        });
+
+        expect(parseArgs).toContain('parse');
+        expect(parseEnv).toMatchObject({
+            LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'warehouse-password',
+            AWS_SECRET_ACCESS_KEY: 'host-secret',
+            DBT_ENV_SECRET_GIT_TOKEN: 'project-git-token',
+        });
+        // Not allowlisted, so not even parse inherits it.
+        expect(Object.values(parseEnv)).not.toContain('host-azure-secret');
     });
 
     it('passes the scoped git config to dbt without exposing a token', async () => {

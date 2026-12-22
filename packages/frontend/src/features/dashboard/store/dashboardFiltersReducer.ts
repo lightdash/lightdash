@@ -7,6 +7,7 @@ import {
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual } from 'es-toolkit/compat';
 import { hasSavedFilterValueChanged } from '../../dashboardFilters/FilterConfiguration/utils';
+import { hydrateDashboard } from './dashboardHydration';
 import {
     addSavedFilterOverride,
     emptySavedFilterOverrides,
@@ -117,6 +118,12 @@ export const dashboardFiltersReducer = (
     state: DashboardFiltersState = initialDashboardFiltersState,
     action: UnknownAction,
 ): DashboardFiltersState => {
+    if (hydrateDashboard.match(action)) {
+        const { filters } = action.payload;
+        return filters === null || isEqual(state.dashboardFilters, filters)
+            ? state
+            : { ...state, dashboardFilters: filters, haveFiltersChanged: true };
+    }
     if (dashboardFiltersActions.setDashboardFilters.match(action)) {
         return state.dashboardFilters === action.payload
             ? state

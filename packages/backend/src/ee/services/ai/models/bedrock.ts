@@ -3,6 +3,7 @@ import {
     createAmazonBedrock,
 } from '@ai-sdk/amazon-bedrock';
 import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
+import { wrapLanguageModel } from 'ai';
 import { LightdashConfig } from '../../../../config/parseConfig';
 import {
     BEDROCK_MAX_OUTPUT_TOKENS,
@@ -71,6 +72,25 @@ export const getBedrockProvider = (
     });
 };
 
+// Converse has no explicit prompt caching for OpenAI models; they cache implicitly.
+const withoutSystemCachePoints = (
+    model: Parameters<typeof wrapLanguageModel>[0]['model'],
+) =>
+    wrapLanguageModel({
+        model,
+        middleware: {
+            specificationVersion: 'v4',
+            transformParams: async ({ params }) => ({
+                ...params,
+                prompt: params.prompt.map((message) =>
+                    message.role === 'system'
+                        ? { ...message, providerOptions: undefined }
+                        : message,
+                ),
+            }),
+        },
+    });
+
 export const getBedrockModel = (
     config: NonNullable<
         LightdashConfig['ai']['copilot']['providers']['bedrock']
@@ -91,6 +111,31 @@ export const getBedrockModel = (
 
     const reasoningEnabled =
         options?.enableReasoning && preset.supportsReasoning;
+
+    if (preset.modelId.startsWith('openai.')) {
+        return {
+            model: withoutSystemCachePoints(model),
+            callOptions: {
+                ...preset.callOptions,
+                maxOutputTokens:
+                    config.maxOutputTokens ?? BEDROCK_MAX_OUTPUT_TOKENS,
+            },
+            providerOptions: {
+                [PROVIDER]: {
+                    reasoningConfig: {
+                        maxReasoningEffort:
+                            options?.reasoningEffort ??
+                            (reasoningEnabled ? 'medium' : 'low'),
+                    },
+                    ...(reasoningEnabled && {
+                        additionalModelRequestFields: {
+                            reasoning: { summary: 'auto' },
+                        },
+                    }),
+                },
+            },
+        };
+    }
 
     const acceptsEffort =
         preset.supportsReasoning && preset.reasoningStyle === 'adaptive';

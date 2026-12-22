@@ -4,7 +4,7 @@ import { type Storage } from '@google-cloud/storage';
 import { type S3ConnectionConfig } from './S3BaseClient';
 
 /** The expiry that `@aws-sdk/s3-request-presigner` applies when a caller gives none. */
-const DEFAULT_EXPIRES_IN_SECONDS = 900;
+export const DEFAULT_EXPIRES_IN_SECONDS = 900;
 
 /**
  * Creates a URL that grants time-limited access to an object in a bucket.

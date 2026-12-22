@@ -51,6 +51,7 @@ import { getAxisTypeFromField } from '../../../../hooks/echarts/useEchartsCartes
 import { BarChartIcon } from '../../../common/ContentIcons';
 import MantineIcon from '../../../common/MantineIcon';
 import { NumberInput } from '../../../common/NumberInput';
+import { useVisualizationInputs } from '../../../LightdashVisualization/useVisualizationContext';
 import { Config } from '../../common/Config';
 import { LabelEditor } from '../../common/LabelEditor';
 import classes from './AxesLabelSections.module.css';
@@ -116,6 +117,7 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
         selectCartesianDirtyChartType,
     );
 
+    const { parameters } = useVisualizationInputs();
     const granularityFields = Object.keys(getGranularityMapFromItems(itemsMap));
 
     const {
@@ -236,10 +238,12 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
         <>
             <Config>
                 <Config.Section>
-                    <Config.Heading>{`${
-                        dirtyLayout?.flipAxes ? 'Y' : 'X'
-                    }-axis label`}</Config.Heading>
                     <LabelEditor
+                        heading={
+                            <Config.Heading>{`${
+                                dirtyLayout?.flipAxes ? 'Y' : 'X'
+                            }-axis label`}</Config.Heading>
+                        }
                         value={xAxes?.[0]?.name ?? ''}
                         placeholder={
                             (xAxisField &&
@@ -251,6 +255,7 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
                             'Enter axis label'
                         }
                         fields={granularityFields}
+                        parameters={parameters ?? {}}
                         onChange={(value) => setXAxisName(value)}
                     />
 
@@ -421,11 +426,12 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
 
             <Config>
                 <Config.Section>
-                    <Config.Heading>{`${dirtyLayout?.flipAxes ? 'X' : 'Y'}-axis label (${
-                        dirtyLayout?.flipAxes ? 'bottom' : 'left'
-                    })`}</Config.Heading>
-
                     <LabelEditor
+                        heading={
+                            <Config.Heading>{`${dirtyLayout?.flipAxes ? 'X' : 'Y'}-axis label (${
+                                dirtyLayout?.flipAxes ? 'bottom' : 'left'
+                            })`}</Config.Heading>
+                        }
                         value={yAxes?.[0]?.name ?? ''}
                         placeholder={
                             getAxisName({
@@ -438,6 +444,7 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
                             }) || 'Enter axis label'
                         }
                         fields={granularityFields}
+                        parameters={parameters ?? {}}
                         onChange={(value) => setYAxisName(0, value)}
                     />
                     <AxisNumberFormat
@@ -477,11 +484,12 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
 
             <Config>
                 <Config.Section>
-                    <Config.Heading>{`${dirtyLayout?.flipAxes ? 'X' : 'Y'}-axis label (${
-                        dirtyLayout?.flipAxes ? 'top' : 'right'
-                    })`}</Config.Heading>
-
                     <LabelEditor
+                        heading={
+                            <Config.Heading>{`${dirtyLayout?.flipAxes ? 'X' : 'Y'}-axis label (${
+                                dirtyLayout?.flipAxes ? 'top' : 'right'
+                            })`}</Config.Heading>
+                        }
                         value={yAxes?.[1]?.name ?? ''}
                         placeholder={
                             getAxisName({
@@ -494,6 +502,7 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
                             }) || 'Enter axis label'
                         }
                         fields={granularityFields}
+                        parameters={parameters ?? {}}
                         onChange={(value) => setYAxisName(1, value)}
                     />
 

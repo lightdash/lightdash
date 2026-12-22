@@ -118,7 +118,6 @@ type MockRolesModel = {
     getRolesWithScopesByOrganizationUuid: MockFn;
     updateRole: MockFn;
     deleteRole: MockFn;
-    removeScopeFromRole: MockFn;
     removeScopesFromRole: MockFn;
     getOrganizationRoleAssignments: MockFn;
     getOrganizationAdmins: MockFn;
@@ -153,7 +152,6 @@ export const mockRolesModel: MockRolesModel = {
     getRolesWithScopesByOrganizationUuid: vi.fn(),
     updateRole: vi.fn(),
     deleteRole: vi.fn(),
-    removeScopeFromRole: vi.fn(),
     removeScopesFromRole: vi.fn(),
     getOrganizationRoleAssignments: vi.fn(),
     getOrganizationAdmins: vi.fn(),
@@ -204,6 +202,7 @@ export const mockUserModel: Record<string, MockFn> = {
     getScopesHeldAnywhere: vi.fn().mockResolvedValue([]),
     createPendingUser: vi.fn(),
     joinOrg: vi.fn(),
+    deleteUnclaimedUser: vi.fn().mockResolvedValue(false),
     updateUser: vi.fn(),
     getUserDetailsByUuid: vi.fn().mockResolvedValue({
         firstName: 'Test',

@@ -23,7 +23,9 @@ You don't need to be a trusted contributor to participate in the Lightdash commu
 
 **Clear bug reports, thoughtful feature requests and real-world context are some of the most valuable contributions you can make** (often more valuable to us than the implementation itself).
 
-For security vulnerabilities, please use GitHub’s private vulnerability-reporting functionality or email security@lightdash.com.
+Issues, pull requests, comments and commits are public. Never include secrets or customer data, including in logs, screenshots or attachments. Use synthetic data for examples.
+
+Report suspected vulnerabilities privately using the [security policy](../SECURITY.md#reporting-a-vulnerability).
 
 ## Becoming a trusted contributor
 
@@ -40,7 +42,7 @@ If a Lightdash maintainer has invited you to contribute or approved your propose
 
 1. Confirm the scope and intended approach with the maintainer before you begin.
 2. Make sure the agreement is recorded on the relevant issue or pull request.
-3. Read the repository-level guidance and any instruction or context files relevant to the area you are changing, including `AGENTS.md` and `CONTEXT-MAP.md`.
+3. Read the guidance relevant to the area you are changing, such as the package READMEs.
 4. Keep the pull request focused on the agreed scope.
 5. Run the relevant tests and checks before requesting review.
 
@@ -110,8 +112,7 @@ git push -u origin HEAD
 
 8. Go to [the repository](https://github.com/lightdash/lightdash/pulls) and make a Pull Request.
 
-The core team is monitoring for Pull Requests. We will review your Pull Request and either merge it, request changes to
-it, or close it with an explanation.
+Maintainers may request changes, adapt the contribution or close the pull request. Approval to work on a change does not guarantee a merge or release.
 
 #### Risk Assessment
 
@@ -140,20 +141,14 @@ docs: add page about metrics
 style: add more space
 ```
 
-Note that **feat** and **fix** are typically used for changes that will provide value to the end-user
-so they trigger a release (version update). If you are making a change to docs, styles, or some
-other part of the system, please use the appropriate tag to avoid the extra overhead.
+Use **feat** for new features and **fix** for bug fixes. Choose the appropriate type for other changes, such as **docs** for documentation.
 
 You can see all the [supported types here](https://github.com/commitizen/conventional-commit-types/blob/v3.0.0/index.json).
 
 This format is enforced in two places:
 
 - Locally, the `commit-msg` hook (`.husky/commit-msg`) rejects non-conventional commit messages at commit time.
-- On GitHub, the `Validate PR Title` check validates the PR title (and, for single-commit PRs, the commit message) as soon as the PR is opened or the title is edited. The PR title matters because we squash & merge: it becomes the commit on `main` that semantic-release reads.
-
-#### Merge Strategy
-
-We use `squash & merge` to keep the main branch history clean.
+- On GitHub, the `Validate PR Title` check validates the PR title (and, for single-commit PRs, the commit message) as soon as the PR is opened or the title is edited.
 
 #### Styleguides
 
@@ -408,7 +403,7 @@ To setup Development Environment without Docker you need following pre-requisite
 
 - Node.js 24.18.1 (managed by pnpm; pinned in `package.json` under `devEngines.runtime`)
 - python >= 3.8
-- pnpm 12.16.1 (pinned in `package.json`)
+- pnpm 12.28.0 (pinned in `package.json`)
 - postgres >= 12
 - dbt 1.7.x aliased to `dbt1.7`
 
@@ -436,7 +431,7 @@ For example, on macOS:
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
 # 2 Install the pinned pnpm version, then reopen your terminal so pnpm is on PATH
-curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.16.1 sh -
+curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.28.0 sh -
 
 # 3 Install Node through pnpm; this also creates its project-aware node command
 pnpm runtime set node 24.18.1 --global
@@ -551,7 +546,7 @@ pnpm e2e-run
 
 Note:
 
-- Set `PLAYWRIGHT_BASE_URL` if you're running Lightdash somewhere other than `http://localhost:3000` (see `packages/e2e/AGENTS.md`)
+- Set `PLAYWRIGHT_BASE_URL` if you're running Lightdash somewhere other than `http://localhost:3000`
 
 #### How to check code quality
 
@@ -592,7 +587,7 @@ If you are running lightdash without docker, you will have to run headless brows
 to your lightdash endpoint in localhost. You can achieve this on Linux by doing:
 
 ```shell
-docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token --name=lightdash-headless --network 'host' -it --rm ghcr.io/browserless/chromium:v2.24.3
+docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token --name=lightdash-headless --network 'host' -it --rm ghcr.io/browserless/chromium:v2.66.0
 ```
 
 Then make sure to configure the following ENV variables:
@@ -610,7 +605,7 @@ If you are running Lightdash without docker on Mac, you will have to run docker 
 lightdash because it can't use localhost.
 
 ```shell
-docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token -p 3001:3001 --name=lightdash-headless --add-host=lightdash-dev:host-gateway -it --rm ghcr.io/browserless/chromium:v2.24.3
+docker run -e PORT=3001 -e TOKEN=dev-headless-browser-token -p 3001:3001 --name=lightdash-headless --add-host=lightdash-dev:host-gateway -it --rm ghcr.io/browserless/chromium:v2.66.0
 ```
 
 Make sure to add the following line to your `/etc/hosts` file:

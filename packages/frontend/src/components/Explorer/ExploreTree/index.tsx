@@ -71,7 +71,7 @@ type ExploreTreeProps = {
     selection?: ExploreTreeSelection;
     selectedFieldsOverride?: SelectedField[];
     hideSelectedFields?: boolean;
-    /** Merge source that owns custom metrics created from this tree. */
+    /** Merge source that owns custom fields created from this tree. */
     customMetricSourceId?: string;
     /** Merge source that the tree's filter actions add filters to. */
     filterTarget?: FieldFilterTarget;

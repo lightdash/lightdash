@@ -8,6 +8,7 @@ import {
     type ApiCompiledMergeQueryResults,
     type ApiError,
     type ApiExecuteAsyncMetricQueryResults,
+    type CustomDimension,
     type MergeQuery,
     type MergeTableCalculation,
     type Filters,
@@ -463,6 +464,30 @@ export const MergeProvider: FC<
         [],
     );
 
+    const addSourceCustomDimension = useCallback(
+        (sourceId: string, customDimension: CustomDimension) => {
+            const dimensionId = getItemId(customDimension);
+            setAdditionalSources((current) =>
+                current.map((source) => {
+                    if (source.id !== sourceId) return source;
+                    const customDimensions = source.customDimensions ?? [];
+                    return {
+                        ...source,
+                        customDimensions: customDimensions.some(
+                            (candidate) => getItemId(candidate) === dimensionId,
+                        )
+                            ? customDimensions
+                            : [...customDimensions, customDimension],
+                        dimensions: source.dimensions.includes(dimensionId)
+                            ? source.dimensions
+                            : [...source.dimensions, dimensionId],
+                    };
+                }),
+            );
+        },
+        [],
+    );
+
     const addTableCalculation = useCallback(
         (calculation: MergeTableCalculation) => {
             setTableCalculations((current) => [...current, calculation]);
@@ -782,6 +807,7 @@ export const MergeProvider: FC<
             setRepeatValues,
             setSourceFilters,
             addSourceAdditionalMetric,
+            addSourceCustomDimension,
             addTableCalculation,
             updateTableCalculation,
             removeTableCalculation,
@@ -821,6 +847,7 @@ export const MergeProvider: FC<
             setRepeatValues,
             setSourceFilters,
             addSourceAdditionalMetric,
+            addSourceCustomDimension,
             addTableCalculation,
             updateTableCalculation,
             removeTableCalculation,

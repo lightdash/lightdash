@@ -387,9 +387,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'AiAgentController.setUserDefaultAgent': [AgentCapability.ReadDiscover],
-    'AiAgentController.startMcpOAuthConnection': [
-        AgentCapability.Administration,
-    ],
     'AiAgentController.streamAgentThreadResponse': [
         AgentCapability.ReadDiscover,
     ],
@@ -577,10 +574,15 @@ export const REST_OPERATION_CAPABILITIES = {
     'AppGenerateController.generateApp': [AgentCapability.ContentWrite],
     'AppGenerateController.getApp': [AgentCapability.ReadDiscover],
     'AppGenerateController.getAppCode': [AgentCapability.ReadDiscover],
+    'AppGenerateController.getAppImage': [AgentCapability.ReadDiscover],
     'AppGenerateController.getAppImageUrl': [AgentCapability.ReadDiscover],
     'AppGenerateController.getAppPromoteDiff': [AgentCapability.ReadDiscover],
     'AppGenerateController.getAppSchedulers': [AgentCapability.ReadDiscover],
+    'AppGenerateController.getAppThumbnail': [AgentCapability.ReadDiscover],
     'AppGenerateController.getAppThumbnailUrl': [AgentCapability.ReadDiscover],
+    'AppGenerateController.getAppVersionThumbnail': [
+        AgentCapability.ReadDiscover,
+    ],
     'AppGenerateController.getAppVersionThumbnailUrl': [
         AgentCapability.ReadDiscover,
     ],
@@ -647,7 +649,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'AppGenerateController.updateApp': [AgentCapability.ContentWrite],
     'AppGenerateController.upgradeApp': [AgentCapability.ContentWrite],
     'AppGenerateController.uploadFile': [AgentCapability.DeployUpload],
-    'AppGenerateController.uploadImage': [AgentCapability.DeployUpload],
     'AppGenerateController.uploadThumbnail': [AgentCapability.DeployUpload],
     'AppGenerateController.verifyDataApp': [AgentCapability.Publish],
     'BigqueryController.getBigQueryDatasetsFromKeyfile': [
@@ -666,7 +667,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ContentWrite,
     ],
     'CatalogController.createMetricsTree': [AgentCapability.ContentWrite],
-    'CatalogController.createMetricsTreeEdge': [AgentCapability.ContentWrite],
     'CatalogController.deleteMetricsTree': [AgentCapability.Delete],
     'CatalogController.deleteMetricsTreeEdge': [AgentCapability.Delete],
     'CatalogController.getAllMetricsTreeEdges': [AgentCapability.ReadDiscover],
@@ -679,7 +679,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'CatalogController.getMetricOwners': [AgentCapability.ReadDiscover],
     'CatalogController.getMetricTables': [AgentCapability.ReadDiscover],
     'CatalogController.getMetricsCatalog': [AgentCapability.ReadDiscover],
-    'CatalogController.getMetricsTree': [AgentCapability.ReadDiscover],
     'CatalogController.getMetricsTreeDetails': [AgentCapability.ReadDiscover],
     'CatalogController.getMetricsTreeLegacy': [AgentCapability.ReadDiscover],
     'CatalogController.getMetricsTrees': [AgentCapability.ReadDiscover],
@@ -724,9 +723,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'ContentReviewRequestController.compareSimilar': [
         AgentCapability.ReadDiscover,
     ],
-    'ContentReviewRequestController.findSimilar': [
-        AgentCapability.ReadDiscover,
-    ],
     'ContentReviewRequestController.get': [AgentCapability.ReadDiscover],
     'ContentReviewRequestController.getPendingForContent': [
         AgentCapability.ReadDiscover,
@@ -751,9 +747,6 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'CustomRolesController.getOrganizationRoleAssignees': [
         AgentCapability.ReadDiscover,
-    ],
-    'CustomRolesController.removeScopeFromRole': [
-        AgentCapability.Administration,
     ],
     'CustomRolesController.updateOrganizationRole': [
         AgentCapability.Administration,
@@ -879,10 +872,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Publish,
         AgentCapability.Administration,
     ],
-    'EmbedController.updateEmbeddedDashboards': [
-        AgentCapability.Publish,
-        AgentCapability.Administration,
-    ],
     'ExploreController.CheckPreAggregate': [AgentCapability.Query],
     'ExploreController.CompileQuery': [AgentCapability.Query],
     'ExploreController.GetExplore': [AgentCapability.ReadDiscover],
@@ -910,27 +899,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.getExternalConnection': [
         AgentCapability.ReadDiscover,
     ],
-    'ExternalConnectionController.getExternalConnectionApiUsage': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getExternalConnectionRateLimitUsage': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getExternalConnectionSchema': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ExternalConnectionController.getLiveSourceAccess': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceContentUsage': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceFields': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceModels': [
-        AgentCapability.Administration,
-    ],
     'ExternalConnectionController.linkAppExternalConnection': [
         AgentCapability.Administration,
     ],
@@ -946,37 +914,13 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.listExternalConnections': [
         AgentCapability.ReadDiscover,
     ],
-    'ExternalConnectionController.listLiveSourceReattachCandidates': [
-        AgentCapability.Administration,
-    ],
     'ExternalConnectionController.proposeExternalConnectionConfig': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.purgeLiveSourceCache': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.reattachLiveSource': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceModelHistory': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.getLiveSourceRefreshes': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.resetLiveSourceModel': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.refreshExternalConnectionExplores': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.rotateExternalConnectionSecret': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.saveExternalConnectionSample': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.saveLiveSourceModel': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.testExternalConnection': [
@@ -989,18 +933,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.updateExternalConnection': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceCache': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceAccess': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceFields': [
-        AgentCapability.Administration,
-    ],
-    'ExternalConnectionController.updateLiveSourceRateLimits': [
         AgentCapability.Administration,
     ],
     'ExternalSourceController.commitUpload': [
@@ -1085,10 +1017,6 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'GroupsController.removeUserFromGroup': [AgentCapability.Administration],
     'GroupsController.updateGroup': [AgentCapability.Administration],
-    'GroupsController.updateProjectAccessForGroup': [
-        AgentCapability.Publish,
-        AgentCapability.Administration,
-    ],
     'HomepageRecommendedActionSkipsController.list': [
         AgentCapability.ReadDiscover,
     ],
@@ -1330,24 +1258,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationCoderController.getUsersAsCode': [
         AgentCapability.ReadDiscover,
     ],
-    'OrganizationCoderController.legacyGetCustomRolesAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
-    'OrganizationCoderController.legacyGetGroupsAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
-    'OrganizationCoderController.legacyGetUsersAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
-    'OrganizationCoderController.legacyUpsertCustomRoleAsCode': [
-        AgentCapability.Administration,
-    ],
-    'OrganizationCoderController.legacyUpsertGroupAsCode': [
-        AgentCapability.Administration,
-    ],
-    'OrganizationCoderController.legacyUpsertUserAsCode': [
-        AgentCapability.Administration,
-    ],
     'OrganizationCoderController.upsertCustomRoleAsCode': [
         AgentCapability.Administration,
     ],
@@ -1397,6 +1307,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'OrganizationBrandController.getOrganizationBrandLogo': [
+        AgentCapability.ReadDiscover,
+    ],
+    'OrganizationBrandController.getOrganizationBrandFavicon': [
         AgentCapability.ReadDiscover,
     ],
     'OrganizationController.getOrganizationMemberByEmail': [
@@ -1639,7 +1552,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'ProjectCoderController.getScheduledDeliveriesAsCode': [
         AgentCapability.ReadDiscover,
     ],
-    'ProjectCoderController.getSpacesAsCode': [AgentCapability.ReadDiscover],
     'ProjectCoderController.getComposerChartsAsCode': [
         AgentCapability.ReadDiscover,
     ],
@@ -1650,16 +1562,10 @@ export const REST_OPERATION_CAPABILITIES = {
     'ProjectCoderController.legacyGetAiAgentsAsCode': [
         AgentCapability.ReadDiscover,
     ],
-    'ProjectCoderController.legacyGetAlertsAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
     'ProjectCoderController.legacyGetChartsAsCode': [
         AgentCapability.ReadDiscover,
     ],
     'ProjectCoderController.legacyGetDashboardsAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ProjectCoderController.legacyGetGoogleSheetsSyncsAsCode': [
         AgentCapability.ReadDiscover,
     ],
     'ProjectCoderController.legacyGetScheduledDeliveriesAsCode': [
@@ -1668,35 +1574,13 @@ export const REST_OPERATION_CAPABILITIES = {
     'ProjectCoderController.legacyGetSqlChartsAsCode': [
         AgentCapability.ReadDiscover,
     ],
-    'ProjectCoderController.legacyGetVirtualViewsAsCode': [
-        AgentCapability.ReadDiscover,
-    ],
-    'ProjectCoderController.legacyUpsertAiAgentsAsCode': [
-        AgentCapability.Administration,
-    ],
-    'ProjectCoderController.legacyUpsertAlertAsCode': [
-        AgentCapability.ContentWrite,
-        AgentCapability.Publish,
-    ],
     'ProjectCoderController.legacyUpsertChartAsCode': [
         AgentCapability.ContentWrite,
     ],
     'ProjectCoderController.legacyUpsertDashboardAsCode': [
         AgentCapability.ContentWrite,
     ],
-    'ProjectCoderController.legacyUpsertGoogleSheetsSyncAsCode': [
-        AgentCapability.ContentWrite,
-        AgentCapability.Publish,
-    ],
-    'ProjectCoderController.legacyUpsertScheduledDeliveryAsCode': [
-        AgentCapability.ContentWrite,
-        AgentCapability.Publish,
-    ],
     'ProjectCoderController.legacyUpsertSqlChartAsCode': [
-        AgentCapability.RawSql,
-        AgentCapability.ContentWrite,
-    ],
-    'ProjectCoderController.legacyUpsertVirtualViewAsCode': [
         AgentCapability.RawSql,
         AgentCapability.ContentWrite,
     ],
@@ -1762,7 +1646,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ContentWrite,
         AgentCapability.Publish,
     ],
-    'ProjectCoderController.upsertSpaceAsCode': [AgentCapability.ContentWrite],
     'ProjectCoderController.upsertComposerChartAsCode': [
         AgentCapability.ContentWrite,
     ],
@@ -2058,7 +1941,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'SavedChartController.exportSavedChartImage': [AgentCapability.Export],
     'SavedChartController.getChartHistory': [AgentCapability.ReadDiscover],
     'SavedChartController.getChartVersion': [AgentCapability.ReadDiscover],
-    'SavedChartController.getChartVersionResults': [AgentCapability.Query],
     'SavedChartController.getSavedChartSchedulers': [
         AgentCapability.ReadDiscover,
     ],
@@ -2243,7 +2125,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'SqlRunnerController.promoteSqlChartDiff': [AgentCapability.ReadDiscover],
     'SqlRunnerController.refreshSqlRunnerCatalog': [AgentCapability.RawSql],
     'SqlRunnerController.runSql': [AgentCapability.RawSql],
-    'SqlRunnerController.runSqlPivotQuery': [AgentCapability.RawSql],
     'SqlRunnerController.updateSqlChart': [
         AgentCapability.RawSql,
         AgentCapability.ContentWrite,

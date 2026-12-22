@@ -26,7 +26,12 @@ type DbGitlabAppInstallationIn = Pick<
 
 type DbGitlabAppInstallationUpdate = Pick<
     DbGitlabAppInstallation,
-    'encrypted_installation_id' | 'updated_by_user_uuid' | 'updated_at'
+    | 'encrypted_installation_id'
+    | 'updated_by_user_uuid'
+    | 'updated_at'
+    | 'auth_token'
+    | 'refresh_token'
+    | 'gitlab_instance_url'
 >;
 
 type DbGitlabAppTokenUpdate = Pick<

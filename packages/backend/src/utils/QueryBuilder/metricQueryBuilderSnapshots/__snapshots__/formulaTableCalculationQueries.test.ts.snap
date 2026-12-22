@@ -1,0 +1,248 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formula table calculation query snapshots > ignores total() and row_total() text inside formula literals 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'total("table1_metric1") row_total("unknown_col")' AS "tc_total_text"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves formula literals in interdependent table calculation CTEs 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+),
+tc_tc_base AS (
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc_base --, 0)' AS "tc_base"
+FROM metrics
+),
+tc_tc_dep AS (
+SELECT
+  *,
+  ("tc_base" || ':suffix') AS "tc_dep"
+FROM tc_tc_base
+)
+SELECT
+  *
+FROM tc_tc_dep
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on athena 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on bigquery 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS \`table1_dim1\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS \`formula_tc\`
+FROM metrics
+ORDER BY \`table1_dim1\`
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on clickhouse 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on databricks 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS \`table1_dim1\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS \`formula_tc\`
+FROM metrics
+ORDER BY \`table1_dim1\`
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on duckdb 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on postgres 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on redshift 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on snowflake 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on spark 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS \`table1_dim1\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS \`formula_tc\`
+FROM metrics
+ORDER BY \`table1_dim1\`
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on trino 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;
+
+exports[`formula table calculation query snapshots > rewrites row(), offset() and total() for SQL table calculations 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY 1
+),
+column_totals AS (
+SELECT
+  MAX("table1".number_column) AS "table1_metric1__total"
+FROM "db"."schema"."table1" AS "table1"
+
+),
+with_totals AS (
+SELECT
+  metrics.*,
+  column_totals."table1_metric1__total"
+FROM metrics
+CROSS JOIN column_totals
+)
+SELECT
+  *,
+  ROW_NUMBER() OVER (ORDER BY "table1_dim1") AS "sql_row",
+  LAG("table1_metric1", 1) OVER (ORDER BY "table1_dim1") AS "sql_offset",
+  "table1_metric1__total" AS "sql_total"
+FROM with_totals
+ORDER BY "table1_dim1"
+LIMIT 5"
+`;

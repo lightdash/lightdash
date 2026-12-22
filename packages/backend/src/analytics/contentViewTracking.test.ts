@@ -189,9 +189,8 @@ describe('Embedded dashboard view tracking', () => {
                 event_id: expect.any(String),
             }),
         );
-        expect(rudder.mock.calls[0][0].properties).toEqual(
-            embedPayload.properties,
-        );
+        const { externalId, ...forwarded } = embedPayload.properties;
+        expect(rudder.mock.calls[0][0].properties).toEqual(forwarded);
     });
 
     it('does not invent external viewers from fallback account identities', () => {

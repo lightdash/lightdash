@@ -1032,9 +1032,19 @@ export class ExternalSourceModel {
         projectUuid: string,
     ): Promise<DbExternalSourceTable[]> {
         return this.database(ExternalSourceTablesTableName)
-            .where('project_uuid', projectUuid)
-            .whereNotNull('locator')
-            .whereNotNull('columns')
-            .orderBy('name');
+            .innerJoin(
+                ExternalSourcesTableName,
+                `${ExternalSourcesTableName}.external_source_uuid`,
+                `${ExternalSourceTablesTableName}.external_source_uuid`,
+            )
+            .where(`${ExternalSourceTablesTableName}.project_uuid`, projectUuid)
+            .andWhere(
+                `${ExternalSourcesTableName}.status`,
+                ExternalSourceStatus.READY,
+            )
+            .whereNotNull(`${ExternalSourceTablesTableName}.locator`)
+            .whereNotNull(`${ExternalSourceTablesTableName}.columns`)
+            .select(`${ExternalSourceTablesTableName}.*`)
+            .orderBy(`${ExternalSourceTablesTableName}.name`);
     }
 }

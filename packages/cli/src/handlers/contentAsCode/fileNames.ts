@@ -117,6 +117,21 @@ export const allocateContentFileNames = ({
     });
 };
 
+// Names from the server must stay inside the download folder; Windows also
+// strips trailing dots and spaces, so "..." or ". ." count as "..".
+// eslint-disable-next-line no-control-regex
+const UNSAFE_PATH_SEGMENT = /^[. ]*$|[/\\\x00-\x1f\x7f]/;
+
+export const isSafePathSegment = (name: string): boolean =>
+    !UNSAFE_PATH_SEGMENT.test(name);
+
+// path.join drops empty segments, so "a//b" or a leading "/" stays inside
+export const isSafeRelativePath = (value: string): boolean =>
+    value
+        .split('/')
+        .filter((segment) => segment !== '')
+        .every(isSafePathSegment);
+
 export const assertSafeContentFilePath = (relativePath: string): void => {
     if (
         relativePath.length === 0 ||

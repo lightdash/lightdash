@@ -217,7 +217,9 @@ it.each(['lightdash-cli', 'other-client'])(
             agent_connection_grant_uuid: null,
             session_expires_at: null,
         });
-        tracker.on.select('users').response({ user_uuid: 'user' });
+        tracker.on
+            .select('users')
+            .response({ user_uuid: 'user', is_active: true });
         tracker.on.insert('oauth2_access_tokens').response([]);
         tracker.on.insert('oauth2_refresh_tokens').response([]);
         tracker.on.delete('oauth2_authorization_codes').response(1);
@@ -343,7 +345,9 @@ it('returns the granted scope, not the requested one, from the token endpoint', 
         scopes: ['read', 'write'],
         organizationUuid: null,
     };
-    getTracker().on.select('users').response({ user_uuid: 'user' });
+    getTracker()
+        .on.select('users')
+        .response({ user_uuid: 'user', is_active: true });
     vi.spyOn(model, 'getClient').mockResolvedValue(client);
     vi.spyOn(model, 'assertMobileAppAccess').mockResolvedValue(undefined);
     vi.spyOn(model, 'getRefreshToken').mockResolvedValue({

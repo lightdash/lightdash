@@ -57,10 +57,7 @@ import {
     type TraceTaskBase,
     type ValidateProjectPayload,
 } from './scheduler';
-import {
-    type SqlRunnerPayload,
-    type SqlRunnerPivotQueryPayload,
-} from './sqlRunner';
+import { type SqlRunnerPayload } from './sqlRunner';
 
 export type AppGeneratePipelineJobPayload = TraceTaskBase & {
     appUuid: string;
@@ -249,7 +246,14 @@ export const EE_SCHEDULER_TASKS = {
 
 export type SchedulerPauseNotice = {
     schedulerUuid: string;
-    event: { type: 'deliveryPaused'; notificationId: string; reason: string };
+    event: {
+        type: 'deliveryPaused';
+        notificationId: string;
+        reason: string;
+        // Optional: jobs queued by an older release carry neither.
+        recipientUserUuid?: string | null;
+        inAppMessage?: string;
+    };
 };
 
 export type SheetsFailureNotice = {
@@ -290,7 +294,6 @@ export const SCHEDULER_TASKS = {
     CREATE_PROJECT_WITH_COMPILE: 'createProjectWithCompile',
     TEST_AND_COMPILE_PROJECT: 'testAndCompileProject',
     SQL_RUNNER: 'sqlRunner',
-    SQL_RUNNER_PIVOT_QUERY: 'sqlRunnerPivotQuery',
     REPLACE_CUSTOM_FIELDS: 'replaceCustomFields',
     INDEX_CATALOG: 'indexCatalog',
     GENERATE_DAILY_JOBS: 'generateDailyJobs',
@@ -314,6 +317,7 @@ export const SCHEDULER_TASKS = {
     POLL_EMAIL_WHITELABEL: 'pollEmailWhitelabelVerification',
     CLEAN_MOBILE_APP_LINKS: 'cleanMobileAppLinks',
     CLEAN_WAREHOUSE_CONNECT_CODES: 'cleanWarehouseConnectCodes',
+    CLEAN_DEPRECATED_ROUTE_USAGE: 'cleanDeprecatedRouteUsage',
     CLEAR_DUE_RESULTS_CACHES: 'clearDueResultsCaches',
     CLEAN_AGENT_CONNECTION_APPROVAL_REQUESTS:
         'cleanAgentConnectionApprovalRequests',
@@ -358,7 +362,6 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.CREATE_PROJECT_WITH_COMPILE]: SchedulerCreateProjectWithCompilePayload;
     [SCHEDULER_TASKS.TEST_AND_COMPILE_PROJECT]: CompileProjectPayload;
     [SCHEDULER_TASKS.SQL_RUNNER]: SqlRunnerPayload;
-    [SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY]: SqlRunnerPivotQueryPayload;
     [SCHEDULER_TASKS.REPLACE_CUSTOM_FIELDS]: ReplaceCustomFieldsPayload;
     [SCHEDULER_TASKS.INDEX_CATALOG]: SchedulerIndexCatalogJobPayload;
     [SCHEDULER_TASKS.GENERATE_DAILY_JOBS]: TraceTaskBase;
@@ -385,6 +388,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.POLL_EMAIL_WHITELABEL]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_WAREHOUSE_CONNECT_CODES]: TraceTaskBase;
+    [SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAR_DUE_RESULTS_CACHES]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_AGENT_CONNECTION_APPROVAL_REQUESTS]: TraceTaskBase;
     [SCHEDULER_TASKS.RECONCILE_PLAYGROUND_BUNDLES]: TraceTaskBase;

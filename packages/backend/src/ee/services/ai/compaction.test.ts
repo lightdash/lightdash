@@ -363,6 +363,32 @@ describe('AI context compaction helpers', () => {
         );
     });
 
+    it('serializes a pinned conversation without its name', () => {
+        const serialized = Compaction.serializeConversation([
+            {
+                role: 'user',
+                uuid: 'prompt-1',
+                threadUuid: 'thread-1',
+                message: 'Check this against the earlier answer.',
+                createdAt: new Date().toISOString(),
+                user: { uuid: 'user-1', name: 'Test User' },
+                context: [
+                    {
+                        type: 'thread',
+                        threadUuid: 'thread-2',
+                        promptUuid: null,
+                        displayName: 'What was churn for our largest account?',
+                    },
+                ],
+                steers: [],
+                hidden: false,
+            },
+        ]);
+
+        expect(serialized).toContain('conversation thread-2');
+        expect(serialized).not.toContain('largest account');
+    });
+
     it('serializes a pinned SQL chart so the summary keeps its slug', () => {
         const serialized = Compaction.serializeConversation([
             {

@@ -286,11 +286,11 @@ describe('filters the embed token hides', () => {
         enabled: FilterInteractivityValues.some,
         allowedFilters: ['b'],
     };
-    // What `some` leaves in the store: the allowed rule, every metric and calc
+    // What `some` leaves in the store: only the allowed rules
     const storeWith = (dimensions: DashboardFilterRule[]) => ({
         dimensions,
-        metrics: loadedFilters.metrics,
-        tableCalculations: loadedFilters.tableCalculations,
+        metrics: [],
+        tableCalculations: [],
     });
     const emptyStore = { dimensions: [], metrics: [], tableCalculations: [] };
 
@@ -336,13 +336,14 @@ describe('filters the embed token hides', () => {
                     filters: storeWith([editedB]),
                     filtersInteractivity: some,
                 }),
-            ).toEqual(
-                storeWith([
+            ).toEqual({
+                ...loadedFilters,
+                dimensions: [
                     rule('a', { sectionId: 'a' }),
                     editedB,
                     rule('c', { label: 'Status' }),
-                ]),
-            );
+                ],
+            });
         });
 
         it("keeps the rules 'some' hides when the editor removes the allowed one", () => {
@@ -407,7 +408,7 @@ describe('filters the embed token hides', () => {
             ]);
         });
 
-        it("saves the editor's metric and calculation rules under 'some'", () => {
+        it("keeps the metric and calculation rules 'some' hides", () => {
             expect(
                 save({
                     filters: {
@@ -417,7 +418,27 @@ describe('filters the embed token hides', () => {
                     },
                     filtersInteractivity: some,
                 }),
-            ).toMatchObject({ metrics: [], tableCalculations: [rule('t2')] });
+            ).toMatchObject({
+                metrics: [rule('m')],
+                tableCalculations: [rule('t'), rule('t2')],
+            });
+        });
+
+        it("saves the editor's allowed metric rule under 'some'", () => {
+            const editedM = rule('m', { values: ['edited'] });
+            expect(
+                save({
+                    filters: {
+                        dimensions: [editedB],
+                        metrics: [editedM],
+                        tableCalculations: [],
+                    },
+                    filtersInteractivity: {
+                        ...some,
+                        allowedFilters: ['b', 'm'],
+                    },
+                })?.metrics,
+            ).toEqual([editedM]);
         });
 
         it.each([

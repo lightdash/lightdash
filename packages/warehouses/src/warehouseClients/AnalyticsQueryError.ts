@@ -2,7 +2,7 @@ import { WarehouseQueryError } from '@lightdash/common';
 
 export class AnalyticsQueryCancelledError extends Error {
     constructor() {
-        super('Analytics query was cancelled while waiting for capacity.');
+        super('Analytics query was cancelled.');
     }
 }
 

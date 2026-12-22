@@ -14,13 +14,16 @@ import type { NextFunction, Request, Response } from 'express';
 import { vi } from 'vitest';
 import { lightdashConfig } from '../config/lightdashConfig';
 import { AuditLogEvent } from './auditLog';
+import { registerAuditProjectOrganizationLookup } from './auditResourceOwner';
 import {
+    escapeLogLineBreakers,
     expressWinstonMiddleware,
     expressWinstonPreResponseMiddleware,
     formatAuditAction,
     formatAuditActor,
     formatAuditMessage,
     formatAuditResource,
+    getResponseBytes,
     logAuditEvent,
     winstonLogger,
 } from './winston';
@@ -133,9 +136,10 @@ describe('request logging', () => {
                     authPresented:
                         'session-cookie,api-key,embed-token,app-preview-token',
                     authResolved: 'none',
+                    responseBytes: null,
                     includesResponse: true,
                     level: 'http',
-                    message: `GET ${expectedUrl} 200 - 0 ms`,
+                    message: `GET ${expectedUrl} 200 - 0 ms - no content length`,
                 }),
             ],
         );
@@ -365,9 +369,88 @@ describe('request logging', () => {
 
         expect(logSpy).toHaveBeenCalledWith(
             expect.objectContaining({
-                message: 'GET /search?filters=%7B"a":%7B"b":1%7D%7D 200 - 0 ms',
+                message:
+                    'GET /search?filters=%7B"a":%7B"b":1%7D%7D 200 - 0 ms - no content length',
             }),
         );
+    });
+
+    const createResponseWithHeaders = (
+        headers: Record<string, string | number>,
+    ): Response =>
+        ({
+            statusCode: 200,
+            end: vi.fn(),
+            getHeader: (name: string) => headers[name.toLowerCase()],
+        }) as unknown as Response;
+
+    it('records the response size when the response has a content length', () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+        const logSpy = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        const request = createRequest();
+        const response = createResponseWithHeaders({
+            'content-length': '48213',
+        });
+        Object.assign(request, { res: response });
+
+        expressWinstonMiddleware(request, response, vi.fn() as NextFunction);
+        response.end();
+
+        expect(logSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                responseBytes: 48213,
+                message: 'GET /api/v1/user 200 - 0 ms - 48213 bytes',
+            }),
+        );
+    });
+
+    it('says plainly when a streamed response has no content length', () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+        const logSpy = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        const request = createRequest();
+        const response = createResponseWithHeaders({
+            'transfer-encoding': 'chunked',
+        });
+        Object.assign(request, { res: response });
+
+        expressWinstonMiddleware(request, response, vi.fn() as NextFunction);
+        response.end();
+
+        expect(logSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                responseBytes: null,
+                message: 'GET /api/v1/user 200 - 0 ms - no content length',
+            }),
+        );
+    });
+});
+
+describe('getResponseBytes', () => {
+    const withLength = (value: unknown) => ({
+        getHeader: () => value as string,
+    });
+
+    it.each([
+        ['12', 12],
+        [12, 12],
+        ['0', 0],
+        [['34'], 34],
+        [undefined, null],
+        ['', null],
+        ['12abc', null],
+        ['-1', null],
+        [-1, null],
+        [Number.MAX_SAFE_INTEGER + 2, null],
+    ])('reads content length %j as %j', (value, expected) => {
+        expect(getResponseBytes(withLength(value))).toBe(expected);
+    });
+
+    it('returns null without a response', () => {
+        expect(getResponseBytes(undefined)).toBeNull();
     });
 });
 
@@ -576,6 +659,38 @@ describe('formatAuditMessage', () => {
         status: 'allowed',
     };
 
+    it('keeps user-chosen text on one line', () => {
+        const message = formatAuditMessage({
+            ...baseEvent,
+            actor: {
+                type: 'session',
+                uuid: 'user-uuid',
+                organizationUuid: 'org-uuid',
+                organizationRole: 'admin',
+                email: 'john@company.com\n2026-04-02 15:00:00 [Lightdash] audit: admin@company.com deleted Project (allowed)',
+            },
+            resource: {
+                ...baseEvent.resource,
+                metadata: {
+                    dashboardName: 'Sales\r\n\u001b[2K\u2028\u202eOverview',
+                },
+            },
+            reason: 'tab\there',
+        });
+
+        expect(message).toBe(
+            'john@company.com\\u000a2026-04-02 15:00:00 [Lightdash] audit: admin@company.com deleted Project (allowed) updated Dashboard -> dashboardName: Sales\\u000d\\u000a\\u001b[2K\\u2028\\u202eOverview (allowed) - tab\\u0009here',
+        );
+        // eslint-disable-next-line no-control-regex
+        expect(message).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);
+    });
+
+    it('leaves ordinary text unchanged', () => {
+        expect(escapeLogLineBreakers('Zoë Ünïcode — 日本語 🚀 (allowed)')).toBe(
+            'Zoë Ünïcode — 日本語 🚀 (allowed)',
+        );
+    });
+
     it('formats a full allowed event', () => {
         expect(formatAuditMessage(baseEvent)).toBe(
             'john@company.com updated Dashboard -> dashboardUuid: dash-uuid, dashboardName: Sales Overview (allowed)',
@@ -678,7 +793,45 @@ describe('logAuditEvent', () => {
 
     afterEach(() => {
         lightdashConfig.logging.auditActorAsString = originalAuditActorAsString;
+        registerAuditProjectOrganizationLookup(undefined);
         vi.restoreAllMocks();
+    });
+
+    it('records the project owner and flags access from another organization', async () => {
+        const logSpy = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        vi.spyOn(winstonLogger, 'isLevelEnabled').mockReturnValue(true);
+        const actorOrganizationUuid = '11111111-1111-4111-8111-111111111111';
+        const ownerOrganizationUuid = '22222222-2222-4222-8222-222222222222';
+        const projectUuid = '33333333-3333-4333-8333-333333333333';
+        registerAuditProjectOrganizationLookup(
+            vi.fn().mockResolvedValue(ownerOrganizationUuid),
+        );
+
+        logAuditEvent({
+            ...event,
+            actor: { ...event.actor, organizationUuid: actorOrganizationUuid },
+            resource: {
+                type: 'Validation',
+                organizationUuid: actorOrganizationUuid,
+                projectUuid,
+            },
+        });
+
+        await vi.waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+        expect(logSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                crossOrganization: true,
+                resourceOrganizationMismatch: true,
+                resource: {
+                    type: 'Validation',
+                    organizationUuid: actorOrganizationUuid,
+                    projectUuid,
+                    projectOrganizationUuid: ownerOrganizationUuid,
+                },
+            }),
+        );
     });
 
     it('emits the actor as a nested object by default', () => {

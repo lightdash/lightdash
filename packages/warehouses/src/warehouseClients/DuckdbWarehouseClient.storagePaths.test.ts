@@ -50,6 +50,44 @@ describe('object-storage paths', () => {
         });
     });
 
+    it('keeps trusted storage reads valid around escaped and tagged strings', async () => {
+        const client = DuckdbWarehouseClient.createForPreAggregate(
+            {
+                type: 'duckdb_s3',
+                s3Config: {
+                    endpoint: `127.0.0.1:${(server.address() as AddressInfo).port}`,
+                    region: 'us-east-1',
+                    forcePathStyle: true,
+                    useSsl: false,
+                    accessKey: 'key',
+                    secretKey: 'secret',
+                    scope: ['s3://bucket/first.jsonl'],
+                },
+            },
+            { objectStorageOnly: true },
+        );
+        try {
+            const cases = [
+                { literal: "'trusted'", marker: 'trusted' },
+                { literal: String.raw`E'x\'--'`, marker: "x'--" },
+                { literal: '$tag$--$tag$', marker: '--' },
+                { literal: '$tag$/*$tag$', marker: '/*' },
+            ];
+            for (const { literal, marker } of cases) {
+                // eslint-disable-next-line no-await-in-loop
+                const { rows } = await client.runQuery(
+                    `SELECT ${literal} AS marker, n FROM read_json('s3://bucket/first.jsonl', columns={"n": 'INTEGER'}, format='newline_delimited') ORDER BY n`,
+                );
+                expect(rows).toEqual([
+                    { marker, n: 1 },
+                    { marker, n: 2 },
+                ]);
+            }
+        } finally {
+            await client.close();
+        }
+    });
+
     it.each(['default', 'gcp_oauth'] as const)(
         'takes storage settings from the session, not the path (%s)',
         async (authMode) => {

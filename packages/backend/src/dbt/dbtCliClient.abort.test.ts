@@ -17,6 +17,7 @@ it.skipIf(process.platform !== 'linux')(
             dbtProjectDirectory: directory,
             dbtProfilesDirectory: directory,
             environment: {},
+            profileEnvironment: {},
             environmentVariableAllowlist: [],
             explicitCredentials: false,
             dbtVersion: SupportedDbtVersions.V1_12,

@@ -33,6 +33,27 @@ import {
     shutdownOtelTracing,
 } from './tracing';
 
+// @opentelemetry/api 1.9.1 saves the console methods when the module loads, so
+// a console spy never sees DiagConsoleLogger output. Look the method up on each
+// call here so the tests can observe what the redacting logger writes.
+vi.mock('@opentelemetry/api', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@opentelemetry/api')>();
+    /* eslint-disable no-console */
+    class DiagConsoleLogger {
+        error = (...args: unknown[]) => console.error(...args);
+
+        warn = (...args: unknown[]) => console.warn(...args);
+
+        info = (...args: unknown[]) => console.info(...args);
+
+        debug = (...args: unknown[]) => console.debug(...args);
+
+        verbose = (...args: unknown[]) => console.trace(...args);
+    }
+    /* eslint-enable no-console */
+    return { ...actual, DiagConsoleLogger };
+});
+
 const TRACE_ID = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SPAN_ID = 'bbbbbbbbbbbbbbbb';
 

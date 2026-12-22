@@ -7874,6 +7874,10 @@
                         "type": "string",
                         "enum": ["text", "bar"]
                     },
+                    "formatOptions": {
+                        "$ref": "#/components/schemas/CustomFormat",
+                        "description": "Number formatting applied to the column's cell values."
+                    },
                     "aggregation": {
                         "$ref": "#/components/schemas/VizAggregationOptions"
                     },
@@ -10037,6 +10041,55 @@
                 "required": ["modelProvider", "modelName"],
                 "type": "object"
             },
+            "AgentAsCodeAccess": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "mode": {
+                                "type": "string",
+                                "enum": ["everyone"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["mode"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "mode": {
+                                "type": "string",
+                                "enum": ["admins"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["mode"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "groups": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "users": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "mode": {
+                                "type": "string",
+                                "enum": ["specific"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["mode"],
+                        "type": "object"
+                    }
+                ]
+            },
             "AgentAsCodeEvaluationPrompt": {
                 "properties": {
                     "expectedResponse": {
@@ -10119,6 +10172,9 @@
                             "type": "string"
                         },
                         "type": "array"
+                    },
+                    "access": {
+                        "$ref": "#/components/schemas/AgentAsCodeAccess"
                     },
                     "modelConfig": {
                         "allOf": [
@@ -21404,11 +21460,19 @@
                     }
                 ]
             },
+            "EmbedAiAgentActivity": {
+                "type": "string",
+                "enum": ["full", "summary", "hidden"]
+            },
             "EmbedJwtContentAiAgent": {
                 "properties": {
                     "threadOwnershipIdentifier": {
                         "type": "string",
                         "description": "Owns the threads started with this token instead of user.externalId. Tokens that share it share those threads."
+                    },
+                    "agentActivity": {
+                        "$ref": "#/components/schemas/EmbedAiAgentActivity",
+                        "description": "Defaults to full. Hidden turns save the final reply. Tool and reasoning data still reach the browser."
                     },
                     "canViewDebugInfo": {
                         "type": "boolean",
@@ -24918,6 +24982,10 @@
                 "enum": ["no_active_materialization"],
                 "type": "string"
             },
+            "PreAggregateMissReason.PERSONAL_CREDENTIALS": {
+                "enum": ["personal_credentials"],
+                "type": "string"
+            },
             "PreAggregateMatchMiss": {
                 "anyOf": [
                     {
@@ -25149,6 +25217,15 @@
                         "properties": {
                             "reason": {
                                 "$ref": "#/components/schemas/PreAggregateMissReason.NO_ACTIVE_MATERIALIZATION"
+                            }
+                        },
+                        "required": ["reason"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "reason": {
+                                "$ref": "#/components/schemas/PreAggregateMissReason.PERSONAL_CREDENTIALS"
                             }
                         },
                         "required": ["reason"],
@@ -25864,32 +25941,6 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "ApiCalculateSubtotalsResponse": {
-                "properties": {
-                    "results": {
-                        "properties": {},
-                        "additionalProperties": {
-                            "items": {
-                                "properties": {},
-                                "additionalProperties": {
-                                    "type": "number",
-                                    "format": "double"
-                                },
-                                "type": "object"
-                            },
-                            "type": "array"
-                        },
-                        "type": "object"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
             "MetricQueryRequest": {
                 "properties": {
                     "dimensionOverrides": {
@@ -26008,6 +26059,32 @@
                     }
                 },
                 "required": ["explore", "metricQuery"],
+                "type": "object"
+            },
+            "ApiCalculateSubtotalsResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {},
+                        "additionalProperties": {
+                            "items": {
+                                "properties": {},
+                                "additionalProperties": {
+                                    "type": "number",
+                                    "format": "double"
+                                },
+                                "type": "object"
+                            },
+                            "type": "array"
+                        },
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
                 "type": "object"
             },
             "CalculateSubtotalsFromQuery": {
@@ -33660,6 +33737,9 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "summary": {
+                        "$ref": "#/components/schemas/AiAgentDocumentStructuredSummary"
+                    },
                     "originalFilename": {
                         "type": "string"
                     },
@@ -33672,9 +33752,6 @@
                     },
                     "alwaysIncludeInContext": {
                         "type": "boolean"
-                    },
-                    "summary": {
-                        "$ref": "#/components/schemas/AiAgentDocumentStructuredSummary"
                     },
                     "agentAccess": {
                         "items": {
@@ -33692,11 +33769,11 @@
                     "createdAt",
                     "createdByUserUuid",
                     "updatedByUserUuid",
+                    "summary",
                     "originalFilename",
                     "mimeType",
                     "contentSizeBytes",
                     "alwaysIncludeInContext",
-                    "summary",
                     "agentAccess"
                 ],
                 "type": "object",
@@ -33737,6 +33814,9 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "summary": {
+                        "$ref": "#/components/schemas/AiAgentDocumentStructuredSummary"
+                    },
                     "originalFilename": {
                         "type": "string"
                     },
@@ -33749,9 +33829,6 @@
                     },
                     "alwaysIncludeInContext": {
                         "type": "boolean"
-                    },
-                    "summary": {
-                        "$ref": "#/components/schemas/AiAgentDocumentStructuredSummary"
                     },
                     "agentAccess": {
                         "items": {
@@ -33772,11 +33849,11 @@
                     "createdAt",
                     "createdByUserUuid",
                     "updatedByUserUuid",
+                    "summary",
                     "originalFilename",
                     "mimeType",
                     "contentSizeBytes",
                     "alwaysIncludeInContext",
-                    "summary",
                     "agentAccess",
                     "managedByContentAsCode"
                 ],
@@ -49720,9 +49797,6 @@
                 "required": ["scopeNames"],
                 "type": "object"
             },
-            "ApiRemoveScopeFromRoleResponse": {
-                "$ref": "#/components/schemas/ApiSuccessEmpty"
-            },
             "ContentReviewSettings": {
                 "properties": {
                     "slackChannelId": {
@@ -60534,6 +60608,9 @@
             },
             "CreateUserArgs": {
                 "properties": {
+                    "recaptchaToken": {
+                        "type": "string"
+                    },
                     "password": {
                         "type": "string"
                     },
@@ -60552,6 +60629,9 @@
             },
             "CreateEmailOnlyUserArgs": {
                 "properties": {
+                    "recaptchaToken": {
+                        "type": "string"
+                    },
                     "email": {
                         "$ref": "#/components/schemas/Email"
                     }
@@ -60571,6 +60651,59 @@
                         "$ref": "#/components/schemas/CreateEmailOnlyUserArgs"
                     }
                 ]
+            },
+            "PendingSignup": {
+                "properties": {
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "pendingSignupUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": ["expiresAt", "email", "pendingSignupUuid"],
+                "type": "object"
+            },
+            "ApiCreatePendingSignupResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/PendingSignup"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiVerifyPendingSignupResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LightdashUser"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiVerifyPendingSignupRequest": {
+                "properties": {
+                    "passcode": {
+                        "type": "string"
+                    }
+                },
+                "required": ["passcode"],
+                "type": "object"
             },
             "EmailStatus": {
                 "properties": {
@@ -61413,6 +61546,10 @@
                     "ssoPresentation": {
                         "$ref": "#/components/schemas/MobileLoginSsoPresentation"
                     },
+                    "needsVerification": {
+                        "type": "boolean",
+                        "description": "The options come from the email's domain because the caller did not\npass the CAPTCHA. The page can check again to get the account's options."
+                    },
                     "redirectUri": {
                         "type": "string"
                     },
@@ -61456,6 +61593,9 @@
             },
             "ApiLoginEmailOtpRequest": {
                 "properties": {
+                    "recaptchaToken": {
+                        "type": "string"
+                    },
                     "email": {
                         "type": "string"
                     }
@@ -62476,31 +62616,6 @@
                 },
                 "required": ["sql"],
                 "type": "object"
-            },
-            "ApiSqlRunnerPivotQueryPayload": {
-                "allOf": [
-                    {
-                        "$ref": "#/components/schemas/PivotConfiguration"
-                    },
-                    {
-                        "properties": {
-                            "savedSqlUuid": {
-                                "type": "string"
-                            }
-                        },
-                        "type": "object"
-                    }
-                ]
-            },
-            "SqlRunnerPivotQueryBody": {
-                "allOf": [
-                    {
-                        "$ref": "#/components/schemas/SqlRunnerBody"
-                    },
-                    {
-                        "$ref": "#/components/schemas/ApiSqlRunnerPivotQueryPayload"
-                    }
-                ]
             },
             "ApiCreateSqlChart": {
                 "properties": {
@@ -64371,7 +64486,6 @@
                     "createProjectWithCompile",
                     "testAndCompileProject",
                     "sqlRunner",
-                    "sqlRunnerPivotQuery",
                     "replaceCustomFields",
                     "indexCatalog",
                     "generateDailyJobs",
@@ -64395,6 +64509,7 @@
                     "pollEmailWhitelabelVerification",
                     "cleanMobileAppLinks",
                     "cleanWarehouseConnectCodes",
+                    "cleanDeprecatedRouteUsage",
                     "clearDueResultsCaches",
                     "cleanAgentConnectionApprovalRequests",
                     "reconcilePlaygroundBundles",
@@ -71223,6 +71338,21 @@
             "CreateOrganization": {
                 "$ref": "#/components/schemas/Pick_Organization.name_"
             },
+            "ApiCreateOrganizationRequest": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/CreateOrganization"
+                    },
+                    {
+                        "properties": {
+                            "recaptchaToken": {
+                                "type": "string"
+                            }
+                        },
+                        "type": "object"
+                    }
+                ]
+            },
             "Partial_Omit_Organization.organizationUuid-or-needsProject__": {
                 "properties": {
                     "name": {
@@ -73993,33 +74123,6 @@
                 "required": ["role"],
                 "type": "object",
                 "description": "From T, pick a set of properties whose keys are in the union K"
-            },
-            "ApiUpdateProjectGroupAccess": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/ProjectGroupAccess"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "UpdateDBProjectGroupAccess": {
-                "properties": {
-                    "role_uuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "role": {
-                        "$ref": "#/components/schemas/ProjectMemberRole"
-                    }
-                },
-                "required": ["role"],
-                "type": "object"
             },
             "ApiGdriveAccessTokenResponse": {
                 "properties": {
@@ -77141,33 +77244,6 @@
                     }
                 },
                 "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiGetMetricsTreePayload": {
-                "properties": {
-                    "metricUuids": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["metricUuids"],
-                "type": "object"
-            },
-            "ApiMetricsTreeEdgePayload": {
-                "properties": {
-                    "targetCatalogSearchUuid": {
-                        "type": "string"
-                    },
-                    "sourceCatalogSearchUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "targetCatalogSearchUuid",
-                    "sourceCatalogSearchUuid"
-                ],
                 "type": "object"
             },
             "BigqueryWorkloadIdentity": {
@@ -84304,7 +84380,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.553.9",
+        "version": "3.554.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -85918,114 +85994,6 @@
                 }
             }
         },
-        "/api/v1/projects/{projectUuid}/spaces/code": {
-            "get": {
-                "operationId": "getSpacesAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiSpaceAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List spaces as code (deprecated)",
-                "tags": ["Spaces"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            },
-            "post": {
-                "operationId": "upsertSpaceAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiSpaceAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert space as code (deprecated)",
-                "tags": ["Spaces"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "skipSpaceCreate",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "publicSpaceCreate",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/SpaceAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/api/v1/projects/{projectUuid}/code/aiAgents": {
             "get": {
                 "operationId": "getCodeAiAgents",
@@ -87163,6 +87131,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use GET /api/v1/projects/{projectUuid}/code/charts instead.",
                 "summary": "List charts as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -87232,6 +87201,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use GET /api/v1/projects/{projectUuid}/code/dashboards instead.",
                 "summary": "List dashboards as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -87301,6 +87271,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use GET /api/v1/projects/{projectUuid}/code/sqlCharts instead.",
                 "summary": "List SQL charts as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -87337,58 +87308,6 @@
                 ]
             }
         },
-        "/api/v1/projects/{projectUuid}/virtualViews/code": {
-            "get": {
-                "operationId": "getVirtualViewsAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiVirtualViewAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List virtual views as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "slugs",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                ]
-            }
-        },
         "/api/v1/projects/{projectUuid}/scheduledDeliveries/code": {
             "get": {
                 "operationId": "getScheduledDeliveriesAsCode",
@@ -87414,111 +87333,8 @@
                         }
                     }
                 },
+                "description": "Deprecated — use GET /api/v1/projects/{projectUuid}/code/scheduledDeliveries instead.",
                 "summary": "List scheduled deliveries as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "slugs",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/alerts/code": {
-            "get": {
-                "operationId": "getAlertsAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAlertAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List alerts as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "slugs",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/googleSheets/code": {
-            "get": {
-                "operationId": "getGoogleSheetsSyncsAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiGoogleSheetsSyncAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List Google Sheets syncs as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
                 "security": [],
@@ -87570,6 +87386,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use GET /api/v1/projects/{projectUuid}/code/aiAgents instead.",
                 "summary": "List AI agents as code (deprecated)",
                 "deprecated": true,
                 "security": [],
@@ -87603,343 +87420,6 @@
                         }
                     }
                 ]
-            },
-            "post": {
-                "operationId": "upsertAiAgentsAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAgentAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert AI agents as code (deprecated)",
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "force",
-                        "required": false,
-                        "schema": {
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "properties": {
-                                    "agents": {
-                                        "items": {
-                                            "$ref": "#/components/schemas/AgentAsCode"
-                                        },
-                                        "type": "array"
-                                    }
-                                },
-                                "required": ["agents"],
-                                "type": "object"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/virtualViews/{slug}/code": {
-            "post": {
-                "operationId": "upsertVirtualViewAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiVirtualViewAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert virtual view as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "force",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/VirtualViewAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/scheduledDeliveries/{slug}/code": {
-            "post": {
-                "operationId": "upsertScheduledDeliveryAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiScheduledDeliveryAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert scheduled delivery as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "force",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ScheduledDeliveryAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/alerts/{slug}/code": {
-            "post": {
-                "operationId": "upsertAlertAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAlertAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert alert as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "force",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/AlertAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/googleSheets/{slug}/code": {
-            "post": {
-                "operationId": "upsertGoogleSheetsSyncAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiGoogleSheetsSyncAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert Google Sheets sync as code (deprecated)",
-                "tags": ["Projects"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "force",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/GoogleSheetsSyncAsCode"
-                            }
-                        }
-                    }
-                }
             }
         },
         "/api/v1/projects/{projectUuid}/charts/{slug}/code": {
@@ -87967,6 +87447,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use POST /api/v1/projects/{projectUuid}/code/charts/{slug} instead.",
                 "summary": "Upsert chart as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -88055,6 +87536,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use POST /api/v1/projects/{projectUuid}/code/sqlCharts/{slug} instead.",
                 "summary": "Upsert SQL chart as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -88143,6 +87625,7 @@
                         }
                     }
                 },
+                "description": "Deprecated — use POST /api/v1/projects/{projectUuid}/code/dashboards/{slug} instead.",
                 "summary": "Upsert dashboard as code (deprecated)",
                 "tags": ["Projects"],
                 "deprecated": true,
@@ -102608,285 +102091,6 @@
                 }
             }
         },
-        "/api/v2/orgs/{orgUuid}/roles/code": {
-            "get": {
-                "operationId": "GetCustomRolesAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiCustomRoleAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List custom roles as code (deprecated)",
-                "tags": ["v2", "Custom Roles"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            },
-            "post": {
-                "operationId": "UpsertCustomRoleAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiCustomRoleAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert custom role as code (deprecated)",
-                "tags": ["v2", "Custom Roles"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/CustomRoleAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v2/orgs/{orgUuid}/users/code": {
-            "get": {
-                "operationId": "GetOrganizationUsersAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiUserAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List organization users as code (deprecated)",
-                "tags": ["v2", "Organizations"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            },
-            "post": {
-                "operationId": "UpsertOrganizationUserAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiUserAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert organization user as code (deprecated)",
-                "tags": ["v2", "Organizations"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "sendInvite",
-                        "required": false,
-                        "schema": {
-                            "default": false,
-                            "type": "boolean"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UserAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v2/orgs/{orgUuid}/groups/code": {
-            "get": {
-                "operationId": "GetOrganizationGroupsAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiGroupAsCodeListResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "List organization groups as code (deprecated)",
-                "tags": ["v2", "Organizations"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            },
-            "post": {
-                "operationId": "UpsertOrganizationGroupAsCode",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiGroupAsCodeUpsertResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "summary": "Upsert organization group as code (deprecated)",
-                "tags": ["v2", "Organizations"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/GroupAsCode"
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/api/v1/ee/homepage/recommended-action-skips": {
             "get": {
                 "operationId": "listHomepageRecommendedActionSkips",
@@ -103395,64 +102599,6 @@
                 }
             }
         },
-        "/api/v2/orgs/{orgUuid}/roles/{roleUuid}/scopes/{scopeName}": {
-            "delete": {
-                "operationId": "RemoveScopeFromRole",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiRemoveScopeFromRoleResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Remove scope from role",
-                "summary": "Remove scope from role",
-                "tags": ["v2", "Custom Roles"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "orgUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "roleUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "scopeName",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            }
-        },
         "/api/v1/projects/{projectUuid}/review-requests/settings": {
             "get": {
                 "operationId": "getContentReviewSettings",
@@ -103543,73 +102689,6 @@
             }
         },
         "/api/v1/projects/{projectUuid}/review-requests/similar": {
-            "get": {
-                "operationId": "findSimilarContentForReview",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiContentReviewSimilarContentResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Deprecated — use POST /similar for AI-powered chart comparison instead.\nPreserves name matching until 14 December 2026. The replacement requires Ambient AI and a saved chart UUID or metric query context.",
-                "summary": "Find similar content",
-                "tags": ["Content Review Requests"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "contentType",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/ContentReviewContentType"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "name",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "excludeContentUuid",
-                        "required": false,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ],
-                "x-mint": {
-                    "content": "<Warning>This endpoint is deprecated and scheduled for removal after 14 December 2026. Migrate to POST /api/v1/projects/{projectUuid}/review-requests/similar with contentType, name, excludeContentUuid, and chart query context when comparing unsaved charts. The replacement requires Ambient AI; it does not support name-only, SQL chart, or dashboard comparisons.</Warning>"
-                }
-            },
             "post": {
                 "operationId": "compareSimilarContentForReview",
                 "responses": {
@@ -107196,6 +106275,104 @@
                 }
             }
         },
+        "/api/v1/user/signup": {
+            "post": {
+                "operationId": "CreatePendingSignup",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiCreatePendingSignupResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Start signing up with an email address. No user is created yet: a\none-time passcode is emailed and the account is created once it is\nverified. Requires an email server.",
+                "summary": "Start sign-up",
+                "tags": ["My Account"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "description": "the email address to sign up with",
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateEmailOnlyUserArgs",
+                                "description": "the email address to sign up with"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/user/signup/{pendingSignupUuid}/verify": {
+            "post": {
+                "operationId": "VerifyPendingSignup",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiVerifyPendingSignupResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Verify the one-time passcode of a sign-up. Creates the user with a\nverified email and starts their session.",
+                "summary": "Verify sign-up",
+                "tags": ["My Account"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "the sign-up returned by \"Start sign-up\"",
+                        "in": "path",
+                        "name": "pendingSignupUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "description": "the one-time passcode sent to the email address",
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiVerifyPendingSignupRequest",
+                                "description": "the one-time passcode sent to the email address"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/user/me/email/otp": {
             "put": {
                 "operationId": "CreateEmailOneTimePasscode",
@@ -107605,6 +106782,38 @@
                 },
                 "description": "Remove the current user from their organization. Fails if the caller is\nthe only admin remaining. The user record is preserved so they can join\nanother organization later.",
                 "summary": "Leave organization",
+                "tags": ["My Account"],
+                "security": [],
+                "parameters": []
+            }
+        },
+        "/api/v1/user/me/sign-out-everywhere": {
+            "post": {
+                "operationId": "SignOutEverywhere",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Sign the current user out of all browser sessions, including this\none. Personal access tokens keep working.",
+                "summary": "Sign out everywhere",
                 "tags": ["My Account"],
                 "security": [],
                 "parameters": []
@@ -108949,58 +108158,6 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/SqlRunnerBody"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/sqlRunner/runPivotQuery": {
-            "post": {
-                "operationId": "runSqlPivotQuery",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiJobScheduledResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Run a SQL pivot query",
-                "summary": "Run SQL pivot query",
-                "tags": ["SQL runner"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/SqlRunnerPivotQueryBody"
                             }
                         }
                     }
@@ -111088,45 +110245,12 @@
                 "parameters": []
             }
         },
-        "/api/v1/slack/image/{nanoId}": {
-            "get": {
-                "operationId": "getSlackImage",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "string",
-                                    "format": "byte"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Get a Slack image by nanoId",
-                "summary": "Get Slack image",
-                "tags": ["Integrations"],
-                "security": [],
-                "parameters": []
-            }
-        },
         "/api/v1/slack/preview/{id}": {
             "get": {
                 "operationId": "getSlackPreview",
                 "responses": {
-                    "302": {
-                        "description": "Redirect"
+                    "200": {
+                        "description": "Success"
                     },
                     "default": {
                         "description": "Error",
@@ -111139,7 +110263,7 @@
                         }
                     }
                 },
-                "description": "Get a Slack unfurl preview image via redirect to a fresh signed URL.\nFalls back to a placeholder image if the preview is not found.",
+                "description": "Get a Slack unfurl preview image. The response body is the image, or a\nplaceholder image if the preview is not found.\n\nThis endpoint requires no authentication because Slack's unfurl bot\nfetches preview images without user credentials.",
                 "summary": "Get Slack preview",
                 "tags": ["Integrations"],
                 "security": [],
@@ -112459,7 +111583,7 @@
                         }
                     }
                 },
-                "description": "Deprecated — use the v2 Execute underlying data endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute underlying data, then Get results.",
+                "description": "Deprecated — use the v2 Execute underlying data endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute underlying data, then Get results.",
                 "summary": "Run underlying data query",
                 "tags": ["Exploring"],
                 "deprecated": true,
@@ -112497,7 +111621,7 @@
                     }
                 },
                 "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute underlying data](https://docs.lightdash.com/api-reference/v2/execute-underlying-data) (`POST /api/v2/projects/{projectUuid}/query/underlying-data`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
+                    "content": "<Warning>\n**This endpoint is deprecated and will sunset on 15 January 2027.**\n\nMigrate to the v2 async query flow: [Execute underlying data](https://docs.lightdash.com/api-reference/v2/execute-underlying-data) (`POST /api/v2/projects/{projectUuid}/query/underlying-data`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
                 }
             }
         },
@@ -112526,7 +111650,7 @@
                         }
                     }
                 },
-                "description": "Deprecated — use the v2 Execute metric query endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute metric query, then Get results.",
+                "description": "Deprecated — use the v2 Execute metric query endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute metric query, then Get results.",
                 "summary": "Run metric query",
                 "tags": ["Exploring"],
                 "deprecated": true,
@@ -112564,7 +111688,7 @@
                     }
                 },
                 "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute metric query](https://docs.lightdash.com/api-reference/v2/execute-metric-query) (`POST /api/v2/projects/{projectUuid}/query/metric-query`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
+                    "content": "<Warning>\n**This endpoint is deprecated and will sunset on 15 January 2027.**\n\nMigrate to the v2 async query flow: [Execute metric query](https://docs.lightdash.com/api-reference/v2/execute-metric-query) (`POST /api/v2/projects/{projectUuid}/query/metric-query`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
                 }
             }
         },
@@ -112593,7 +111717,7 @@
                         }
                     }
                 },
-                "description": "Deprecated — use the v2 Execute saved chart endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute saved chart, then Get results.",
+                "description": "Deprecated — use the v2 Execute saved chart endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute saved chart, then Get results.",
                 "summary": "Run chart query",
                 "tags": ["Charts"],
                 "deprecated": true,
@@ -112625,7 +111749,7 @@
                     }
                 },
                 "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash.com/api-reference/v2/execute-saved-chart) (`POST /api/v2/projects/{projectUuid}/query/chart`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
+                    "content": "<Warning>\n**This endpoint is deprecated and will sunset on 15 January 2027.**\n\nMigrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash.com/api-reference/v2/execute-saved-chart) (`POST /api/v2/projects/{projectUuid}/query/chart`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
                 }
             }
         },
@@ -112654,7 +111778,7 @@
                         }
                     }
                 },
-                "description": "Deprecated — use the v2 Execute dashboard chart endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and is past its sunset date (20 June 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute dashboard chart, then Get results.",
+                "description": "Deprecated — use the v2 Execute dashboard chart endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute dashboard chart, then Get results.",
                 "summary": "Get chart and results",
                 "tags": ["Charts"],
                 "deprecated": true,
@@ -112708,7 +111832,7 @@
                     }
                 },
                 "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (20 June 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute dashboard chart](https://docs.lightdash.com/api-reference/v2/execute-dashboard-chart) (`POST /api/v2/projects/{projectUuid}/query/dashboard-chart`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
+                    "content": "<Warning>\n**This endpoint is deprecated and will sunset on 15 January 2027.**\n\nMigrate to the v2 async query flow: [Execute dashboard chart](https://docs.lightdash.com/api-reference/v2/execute-dashboard-chart) (`POST /api/v2/projects/{projectUuid}/query/dashboard-chart`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
                 }
             }
         },
@@ -112803,61 +111927,6 @@
                         }
                     }
                 ]
-            }
-        },
-        "/api/v1/saved/{chartUuid}/version/{versionUuid}/results": {
-            "post": {
-                "operationId": "getChartVersionResults",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiRunQueryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Deprecated — use the v2 Execute saved chart endpoint instead.\n\nThis endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute saved chart, then Get results.",
-                "summary": "Get chart version results",
-                "tags": ["Charts"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "description": "chartUuid for the chart to run",
-                        "in": "path",
-                        "name": "chartUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "description": "versionUuid for the chart version",
-                        "in": "path",
-                        "name": "versionUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash.com/api-reference/v2/execute-saved-chart) (`POST /api/v2/projects/{projectUuid}/query/chart`) to run the chart's latest version, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. Running a query for a specific chart version has no v2 equivalent.\n</Warning>"
-                }
             }
         },
         "/api/v1/saved/{chartUuid}/rollback/{versionUuid}": {
@@ -113175,7 +112244,7 @@
                         }
                     }
                 },
-                "description": "Export a saved chart as a PNG image",
+                "description": "Export a saved chart as a PNG image.\n`results` is a file link on this server. Only the user who started the\nexport can open `results`. Send the same credentials when you download\nthe file.",
                 "summary": "Export chart image",
                 "tags": ["Charts"],
                 "security": [],
@@ -114613,7 +113682,7 @@
                         }
                     }
                 },
-                "description": "Deprecated — use the v2 Execute SQL query endpoint instead.\n\nThis endpoint was deprecated on 17 February 2025 and is past its sunset date (17 May 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute SQL query, then Get results.",
+                "description": "Deprecated — use the v2 Execute SQL query endpoint instead.\n\nThis endpoint was deprecated on 17 February 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute SQL query, then Get results.",
                 "summary": "Run SQL query",
                 "tags": ["Exploring", "Projects"],
                 "deprecated": true,
@@ -114648,7 +113717,7 @@
                     }
                 },
                 "x-mint": {
-                    "content": "<Warning>\n**This endpoint is deprecated and past its sunset date (17 May 2025) — it may be removed at any time.**\n\nMigrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.com/api-reference/v2/execute-sql-query) (`POST /api/v2/projects/{projectUuid}/query/sql`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
+                    "content": "<Warning>\n**This endpoint is deprecated and will sunset on 15 January 2027.**\n\nMigrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.com/api-reference/v2/execute-sql-query) (`POST /api/v2/projects/{projectUuid}/query/sql`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).\n</Warning>"
                 }
             }
         },
@@ -118185,7 +117254,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/CreateOrganization",
+                                "$ref": "#/components/schemas/ApiCreateOrganizationRequest",
                                 "description": "the new organization settings"
                             }
                         }
@@ -118633,6 +117702,80 @@
                         }
                     }
                 ]
+            }
+        },
+        "/api/v1/org/users/{userUuid}/sign-out": {
+            "post": {
+                "operationId": "SignOutOrganizationMember",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Signs a member of the current user's organization out of all browser\nsessions. Their personal access tokens keep working.",
+                "summary": "Sign out organization member",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "the uuid of the member to sign out",
+                        "in": "path",
+                        "name": "userUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/org/users/sign-out": {
+            "post": {
+                "operationId": "SignOutAllOrganizationMembers",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Signs every member of the current user's organization out of all\nbrowser sessions, including the current user. Personal access tokens\nkeep working.",
+                "summary": "Sign out all organization members",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": []
             }
         },
         "/api/v1/org/user/{userUuid}/schedulers-summary": {
@@ -121507,64 +120650,6 @@
                     }
                 }
             },
-            "patch": {
-                "operationId": "updateProjectAccessForGroup",
-                "responses": {
-                    "200": {
-                        "description": "Ok",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiUpdateProjectGroupAccess"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Update project access for a group",
-                "summary": "Update project access for group",
-                "tags": ["User Groups"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "groupUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateDBProjectGroupAccess"
-                            }
-                        }
-                    }
-                }
-            },
             "delete": {
                 "operationId": "removeProjectAccessFromGroup",
                 "responses": {
@@ -121782,17 +120867,7 @@
                 "description": "Initiate GitLab OAuth integration",
                 "summary": "Install GitLab integration",
                 "security": [],
-                "parameters": [
-                    {
-                        "description": "Custom GitLab instance URL (optional, defaults to gitlab.com)",
-                        "in": "query",
-                        "name": "gitlab_instance_url",
-                        "required": false,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
+                "parameters": []
             }
         },
         "/api/v1/gitlab/oauth/callback": {
@@ -121820,15 +120895,6 @@
                         "description": "OAuth state parameter for CSRF protection",
                         "in": "query",
                         "name": "state",
-                        "required": false,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "description": "GitLab instance URL (for self-hosted instances)",
-                        "in": "query",
-                        "name": "gitlab_instance_url",
                         "required": false,
                         "schema": {
                             "type": "string"
@@ -122941,7 +122007,7 @@
                         }
                     }
                 },
-                "description": "Get a persistent file download. Streams the file body through the\nbackend so self-hosted deployments don't need to expose their internal\nS3-compatible storage endpoint to browsers.",
+                "description": "Download a file from its link, such as the `url` of a finished export.\n\nIf the link has a `downloadToken`, anyone with the link can open it until\nit expires. Otherwise, send the same credentials you used to create the\nexport.\n\nReturns 404 if the file is missing or expired, or if your credentials\ncan't open it.",
                 "summary": "Get file",
                 "tags": ["Files"],
                 "security": [],
@@ -125485,56 +124551,6 @@
                         }
                     }
                 ]
-            },
-            "post": {
-                "operationId": "createMetricsTreeEdge",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Create an edge in the metrics tree",
-                "summary": "Create metrics tree edge",
-                "tags": ["Catalog"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ApiMetricsTreeEdgePayload"
-                            }
-                        }
-                    }
-                }
             }
         },
         "/api/v1/projects/{projectUuid}/dataCatalog/metrics/{tableName}/{metricName}": {
@@ -125949,7 +124965,7 @@
                         }
                     }
                 },
-                "description": "Get the metrics tree structure (deprecated, use POST instead)",
+                "description": "Get the metrics tree structure (deprecated, use saved metrics trees instead)",
                 "summary": "Get metrics tree",
                 "tags": ["Catalog"],
                 "deprecated": true,
@@ -125975,56 +124991,6 @@
                         }
                     }
                 ]
-            },
-            "post": {
-                "operationId": "getMetricsTree",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiGetMetricsTree"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Get the metrics tree structure",
-                "summary": "Get metrics tree",
-                "tags": ["Catalog"],
-                "deprecated": true,
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ApiGetMetricsTreePayload"
-                            }
-                        }
-                    }
-                }
             }
         },
         "/api/v1/projects/{projectUuid}/dataCatalog/metrics/tree/edges/{sourceCatalogSearchUuid}/{targetCatalogSearchUuid}": {
@@ -127949,7 +126915,7 @@
                         }
                     }
                 },
-                "description": "Export the Document as a paginated PDF, rendered with your access.\nPoll `GET /api/v1/schedulers/job/{jobId}/status`; the completed job's\ndetails hold the file `url` and `numFailures` (charts that failed to load).",
+                "description": "Export the Document as a paginated PDF, rendered with your access.\nPoll `GET /api/v1/schedulers/job/{jobId}/status`; the completed job's\ndetails hold the file `url` and `numFailures` (charts that failed to load).\nOnly the user who started the export can open `url`. Send the same\ncredentials when you download the file.",
                 "summary": "Export document as PDF",
                 "tags": ["Documents"],
                 "security": [],
@@ -131476,7 +130442,7 @@
                         }
                     }
                 },
-                "description": "Export dashboard content as an image, PDF, CSV or XLSX. Schedules a job;\npoll `GET /api/v1/schedulers/job/{jobId}/status` until it is `completed`,\nthen download the file from `details.url`.\n\nEmbed tokens can call this with the `Lightdash-Embed-Token` header and a\n`projectUuid` query param. The export uses the viewer's access, filters,\nparameters, date zoom and tabs. Each format needs an embed permission:\n- `image`: `canExportImages` or `view:EmbedImageExport`\n- `pdf`: `canExportPagePdf` or `view:EmbedPagePdfExport`\n- `csv` / `xlsx`: `canExportDashboardCsv` or `view:EmbedDashboardCsvExport`\n\nPoll the job status with the same token. The file URL is a signed link\nthat expires.",
+                "description": "Export dashboard content as an image, PDF, CSV or XLSX. Schedules a job;\npoll `GET /api/v1/schedulers/job/{jobId}/status` until it is `completed`,\nthen download the file from `details.url`.\n\nEmbed tokens can call this with the `Lightdash-Embed-Token` header and a\n`projectUuid` query param. The export uses the viewer's access, filters,\nparameters, date zoom and tabs. Each format needs an embed permission:\n- `image`: `canExportImages` or `view:EmbedImageExport`\n- `pdf`: `canExportPagePdf` or `view:EmbedPagePdfExport`\n- `csv` / `xlsx`: `canExportDashboardCsv` or `view:EmbedDashboardCsvExport`\n\nPoll the job status with the same token.\n\n`details.url` is a file link on this server. Only the user who started\nthe export can open `details.url`. Send the same credentials when you\ndownload the file. For embed exports, anyone with `details.url` can open\nit until it expires.",
                 "summary": "Export dashboard content",
                 "tags": ["v2", "Dashboards"],
                 "security": [],

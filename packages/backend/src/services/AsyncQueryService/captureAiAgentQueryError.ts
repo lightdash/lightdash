@@ -1,10 +1,15 @@
-import { QueryExecutionContext, type RunQueryTags } from '@lightdash/common';
+import {
+    getErrorMessage,
+    QueryExecutionContext,
+    type RunQueryTags,
+} from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import {
     getAiAgentSentryContext,
     isAgentRecoverableError,
     isAlreadyReported,
 } from '../../sentry/aiAgentErrors';
+import { sanitizeDuckdbError } from '../../utils/duckdb/sanitizeDuckdbError';
 import { PythonExecutionError } from './python/PythonSandboxRunner';
 
 /** The agent only sees a failed query's stored message, so its expected error goes to Sentry where it is thrown. */
@@ -33,7 +38,12 @@ export const captureAiAgentQueryError = ({
             ? { organizationUuid: queryTags.organization_uuid }
             : {}),
     };
-    Sentry.captureException(error, {
+    const sanitizedMessage = sanitizeDuckdbError(error);
+    const reportedError =
+        sanitizedMessage === getErrorMessage(error)
+            ? error
+            : new Error(sanitizedMessage);
+    Sentry.captureException(reportedError, {
         level: 'warning',
         tags: { ...queryIds, ...tags, querySource },
         contexts: {

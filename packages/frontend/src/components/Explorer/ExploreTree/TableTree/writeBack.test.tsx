@@ -223,3 +223,69 @@ describe('merge-source custom metrics', () => {
         );
     });
 });
+
+describe('merge-source custom dimensions', () => {
+    beforeEach(() => {
+        permissionMocks.canManageCustomFields.mockReturnValue(true);
+    });
+
+    it('keeps the source identity when adding a SQL dimension from the section header', async () => {
+        const user = userEvent.setup();
+        const store = createExplorerStore();
+        renderWithProviders(
+            <Provider store={store}>
+                <CustomMetricSourceContext.Provider value="combined">
+                    <VirtualSectionHeader
+                        item={{
+                            id: 'payments-dimensions',
+                            type: 'section-header',
+                            estimatedHeight: ITEM_HEIGHTS.SECTION_HEADER,
+                            data: {
+                                tableName: 'payments',
+                                treeSection: TreeSection.Dimensions,
+                                label: 'Dimensions',
+                                color: 'blue.9',
+                            },
+                        }}
+                    />
+                </CustomMetricSourceContext.Provider>
+            </Provider>,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Add custom dimension' }),
+        );
+
+        expect(store.getState().explorer.modals.customDimension).toMatchObject({
+            isOpen: true,
+            table: 'payments',
+            mergeSourceId: 'combined',
+        });
+    });
+
+    it('keeps the source identity when binning a dimension', async () => {
+        const user = userEvent.setup();
+        const store = renderNodeActions(
+            {
+                fieldType: FieldType.DIMENSION,
+                type: DimensionType.NUMBER,
+                name: 'amount',
+                label: 'Amount',
+                table: 'payments',
+                tableLabel: 'Payments',
+                sql: '${TABLE}.amount',
+                hidden: false,
+            },
+            'combined',
+        );
+
+        await user.click(
+            screen.getByRole('menuitem', { name: 'Add custom dimensions' }),
+        );
+
+        expect(store.getState().explorer.modals.customDimension).toMatchObject({
+            isOpen: true,
+            mergeSourceId: 'combined',
+        });
+    });
+});

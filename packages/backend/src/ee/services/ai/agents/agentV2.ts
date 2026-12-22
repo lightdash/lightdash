@@ -3553,10 +3553,12 @@ export const generateAgentResponse = (
     withAgentModelScope(params.args, () => runGenerateAgentResponse(params));
 
 const runStreamAgentResponse = async ({
+    finalReplyOnly = false,
     args,
     dependencies,
     mcpToolSetup,
 }: {
+    finalReplyOnly?: boolean;
     args: AiStreamAgentResponseArgs;
     dependencies: AiAgentDependencies;
     mcpToolSetup: AgentMcpToolSetup;
@@ -4006,8 +4008,15 @@ const runStreamAgentResponse = async ({
                     `Stream finished. Updating prompt with response. finishReason: ${finishReason}, steps: ${steps.length}`,
                 );
 
-                // Extract complete response from all steps instead of just the last text
-                const modelResponse = steps
+                // Text before the last tool is narration. Keep all steps for fast replies and questions.
+                const replySteps = finalReplyOnly
+                    ? steps.slice(
+                          steps.findLastIndex(
+                              (step) => step.toolCalls.length > 0,
+                          ) + 1,
+                      )
+                    : steps;
+                const modelResponse = replySteps
                     .map((step) => step.text ?? '')
                     .join('\n');
                 const responseText = withAskUserQuestions(

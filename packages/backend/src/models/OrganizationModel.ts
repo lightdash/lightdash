@@ -365,7 +365,10 @@ export class OrganizationModel {
         const rows = await this.database(
             OrganizationAllowedEmailDomainsTableName,
         )
-            .whereRaw('? = ANY(email_domains)', domain)
+            .whereRaw(
+                'EXISTS (SELECT 1 FROM unnest(email_domains) AS d WHERE lower(d) = ?)',
+                [domain.toLowerCase()],
+            )
             .select('organization_uuid');
 
         if (rows.length === 0) {

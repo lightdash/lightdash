@@ -7,6 +7,7 @@ import {
     getPreAggregateMetricColumnName,
     getPreAggregateMetricComponentColumnName,
     getReferencedDimension,
+    hasLightdashUserContextVariableReference,
     lightdashVariablePattern,
     MetricType,
     PRE_AGGREGATE_MATERIALIZED_TABLE_PLACEHOLDER,
@@ -16,6 +17,7 @@ import {
     SupportedDbtAdapter,
     timeFrameConfigs,
     type CompiledDimension,
+    type CompiledExploreJoin,
     type CompiledMetric,
     type CompiledTable,
     type DimensionType,
@@ -439,6 +441,20 @@ const rewriteSqlWhereForPreAggregate = ({
     );
 };
 
+// Materializations are built once, so table SQL and join conditions can't depend on user attributes.
+export const exploreUsesUserAttributesInTableSql = (explore: {
+    tables: Record<string, Pick<CompiledTable, 'sqlTable'>>;
+    joinedTables: Pick<CompiledExploreJoin, 'sqlOn' | 'compiledSqlOn'>[];
+}): boolean =>
+    Object.values(explore.tables).some((table) =>
+        hasLightdashUserContextVariableReference(table.sqlTable),
+    ) ||
+    explore.joinedTables.some(
+        (join) =>
+            hasLightdashUserContextVariableReference(join.sqlOn) ||
+            hasLightdashUserContextVariableReference(join.compiledSqlOn),
+    );
+
 const getEmptyTable = (
     sourceTable: CompiledTable,
     sqlTable: string,
@@ -454,6 +470,12 @@ export const buildPreAggregateExplore = (
     preAggregateDef: PreAggregateDef,
     startOfWeek: WeekDay | null,
 ): Explore => {
+    if (exploreUsesUserAttributesInTableSql(sourceExplore)) {
+        throw new Error(
+            `Pre-aggregate "${preAggregateDef.name}" cannot be used: pre-aggregates don't support user attributes in table SQL or join conditions`,
+        );
+    }
+
     // Managed pre-aggregates serve via DuckDB; external ones serve from the
     // customer table on the project warehouse, so SQL is compiled in its dialect.
     const servingAdapter = preAggregateDef.table

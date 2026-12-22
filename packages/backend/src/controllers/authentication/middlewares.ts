@@ -36,17 +36,20 @@ import {
 import { type OAuthTokenBinding } from '../../auth/oauthScopes/oauthTokenBinding';
 import { OAuthBearerRefusalError } from '../../auth/oauthScopes/security';
 import { AccessLimitPolicy } from '../../auth/operationAccess/accessLimit';
+import { restoreCaptureSession } from '../../auth/operationAccess/captureSession';
 import {
     assertOperationAccess,
     GUARDED_OPERATIONS,
 } from '../../auth/operationAccess/guardedOperations';
 import {
     getRouteResource,
+    getRouteTemplate,
     resolveRouteOperation,
 } from '../../auth/operationAccess/routeOperation';
 import { lightdashConfig } from '../../config/lightdashConfig';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import Logger from '../../logging/logger';
+import { isCrossSiteRequest } from '../../middlewares/crossSiteWriteGuard/crossSiteWriteGuard';
 import {
     agentExecutionContext,
     createAgentExecutionContext,
@@ -102,16 +105,15 @@ const hasWrongOAuthAudience = (
 
 const getOAuthAccessLimitPolicy = (req: Request): AccessLimitPolicy => ({
     mode: 'enforce',
-    getRequest: () => {
-        const route = req.route as { path: unknown } | undefined;
-        return {
-            method: req.method,
-            routeTemplate:
-                !req.baseUrl.endsWith('/mcp') && typeof route?.path === 'string'
-                    ? route.path
-                    : null,
-        };
-    },
+    getRequest: () => ({
+        method: req.method,
+        routeTemplate: isMcpRequest(req)
+            ? null
+            : getRouteTemplate(
+                  req.baseUrl,
+                  req.route as { path?: unknown } | undefined,
+              ),
+    }),
 });
 
 const assertOAuthAgentOperation = async (req: Request): Promise<void> => {
@@ -323,6 +325,49 @@ export const unauthorisedWhileImpersonating: RequestHandler = (
     next();
 };
 
+/**
+ * Refuses a request that a browser sent from another site, signed in or not.
+ * Every signed-in write already gets this check from the cross-site write
+ * guard; add this to a route that changes a credential so the route stays
+ * closed on its own.
+ */
+export const sameOriginOnly: RequestHandler = (req, res, next) => {
+    if (
+        isCrossSiteRequest(req, {
+            siteUrl: lightdashConfig.siteUrl,
+            internalLightdashHost:
+                lightdashConfig.headlessBrowser.internalLightdashHost,
+        })
+    ) {
+        throw new ForbiddenError('Action not available from another site');
+    }
+    next();
+};
+
+/**
+ * For actions a person takes themselves in the web app. Refuses a capture
+ * session, which acts as a user without that user present, and a request
+ * a browser sent from another site.
+ */
+export const interactiveBrowserSessionOnly: RequestHandler = (
+    req,
+    res,
+    next,
+) => {
+    if (
+        req.session?.captureExpiresAt !== undefined ||
+        req.session?.headlessServiceAccount !== undefined ||
+        isCrossSiteRequest(req, {
+            siteUrl: lightdashConfig.siteUrl,
+            internalLightdashHost:
+                lightdashConfig.headlessBrowser.internalLightdashHost,
+        })
+    ) {
+        throw new ForbiddenError('Use the web app for this action');
+    }
+    next();
+};
+
 /** Debug routes that exist only on a local development server. */
 export const devModeOnly: RequestHandler = (req, res, next) => {
     if (lightdashConfig.mode !== LightdashMode.DEV) {
@@ -357,6 +402,7 @@ Used for endpoints that intentionally exclude PAT auth, e.g. creating a PAT.
 For most endpoints, use allowApiKeyAuthentication which includes OAuth + all other auth methods.
 */
 export const allowOauthAuthentication: RequestHandler = (req, res, next) => {
+    restoreCaptureSession(req);
     if (req.isAuthenticated() && !hasSessionAndBearer(req)) {
         next();
         return;
@@ -463,6 +509,7 @@ We first try OAuth (bearer header), then service accounts (bearer header),
 then Personal access tokens (ApiKey header), which can throw an error if the token is invalid.
 */
 export const allowApiKeyAuthentication: RequestHandler = (req, res, next) => {
+    restoreCaptureSession(req);
     if (req.isAuthenticated() && !hasSessionAndBearer(req)) {
         next();
         return;
@@ -624,6 +671,7 @@ export const allowApiKeyAuthenticationIfPresent: RequestHandler = (
     res,
     next,
 ) => {
+    restoreCaptureSession(req);
     if (!req.headers.authorization) {
         next();
         return;

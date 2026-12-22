@@ -532,6 +532,7 @@ const TreeSingleNodeActions: FC<Props> = ({
                                     explorerActions.toggleCustomDimensionModal({
                                         item,
                                         isEditing: false,
+                                        mergeSourceId: customMetricSourceId,
                                     }),
                                 );
                             }}

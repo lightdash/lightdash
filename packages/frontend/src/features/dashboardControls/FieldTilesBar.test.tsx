@@ -571,6 +571,51 @@ describe('FieldTilesBar', () => {
             });
         });
 
+        it('clears the tab in view on a single-field filter while other tabs remain filtered', () => {
+            setEditor(rule('orders_status'));
+            renderWithProviders(<TabbedDashboard />);
+
+            const clear = button('Clear 2');
+            expect(clear).toBeEnabled();
+            fireEvent.click(clear);
+
+            expect(getAppliedRule().tileTargets).toEqual({
+                'tile-1': false,
+                'tile-2': false,
+            });
+            expect(appliedUndo()).toMatchObject({
+                kind: 'clear',
+                tileCount: 2,
+                acrossTabs: false,
+            });
+        });
+
+        it('switches Clear off on a single-field filter when clearing would leave no filtered tiles', async () => {
+            setEditor(rule('orders_status', { 'tile-3': false }));
+            renderWithProviders(<TabbedDashboard />);
+
+            expect(clearButton()).toHaveTextContent(/^Clear$/);
+            expect(clearButton()).toBeDisabled();
+            await userEvent.hover(clearButton().parentElement!);
+            expect(
+                await screen.findByText("This is the filter's only field"),
+            ).toBeInTheDocument();
+        });
+
+        it('switches Clear off for other tabs on a single-field filter when the tab in view is already clear', async () => {
+            setEditor(
+                rule('orders_status', { 'tile-1': false, 'tile-2': false }),
+            );
+            renderWithProviders(<TabbedDashboard />);
+
+            expect(clearButton()).toHaveTextContent(/^Clear$/);
+            expect(clearButton()).toBeDisabled();
+            await userEvent.hover(clearButton().parentElement!);
+            expect(
+                await screen.findByText("This is the filter's only field"),
+            ).toBeInTheDocument();
+        });
+
         it('fills the other tabs once the tab in view is done', () => {
             setEditor(rule('orders_status', { 'tile-3': false }));
             renderWithProviders(<TabbedDashboard />);

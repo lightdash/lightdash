@@ -125,28 +125,42 @@ export class ContentVerificationModel {
             verified_by_user_uuid: userUuid,
         };
 
-        await this.database(ContentVerificationTableName)
-            .insert(data)
-            .onConflict(['content_type', 'content_uuid'])
-            .merge({
-                verified_by_user_uuid: userUuid,
-                verified_at: this.database.fn.now(),
-            });
+        await this.database.transaction(async (trx) => {
+            if (contentType === ContentType.DATA_APP) {
+                await trx(AppsTableName)
+                    .where('app_id', contentUuid)
+                    .forUpdate()
+                    .first('app_id');
+            }
+            await trx(ContentVerificationTableName)
+                .insert(data)
+                .onConflict(['content_type', 'content_uuid'])
+                .merge({
+                    verified_by_user_uuid: userUuid,
+                    verified_at: trx.fn.now(),
+                });
 
-        await this.boltSearchService.index({
-            projectUuid,
-            items: [
-                { kind: contentType as `${ContentType}`, uuid: contentUuid },
-            ],
-            source: 'ContentVerificationModel.verify',
+            await this.boltSearchService.index({
+                projectUuid,
+                items: [
+                    {
+                        kind: contentType as `${ContentType}`,
+                        uuid: contentUuid,
+                    },
+                ],
+                source: 'ContentVerificationModel.verify',
+                trx,
+            });
         });
     }
 
     async unverify(
         contentType: ContentType,
         contentUuid: string,
+        trx?: Knex,
     ): Promise<boolean> {
-        const deleted = await this.database(ContentVerificationTableName)
+        const db = trx ?? this.database;
+        const deleted = await db(ContentVerificationTableName)
             .where({
                 content_type: contentType,
                 content_uuid: contentUuid,
@@ -160,6 +174,7 @@ export class ContentVerificationModel {
                 { kind: contentType as `${ContentType}`, uuid: contentUuid },
             ],
             source: 'ContentVerificationModel.unverify',
+            trx,
         });
 
         return true;

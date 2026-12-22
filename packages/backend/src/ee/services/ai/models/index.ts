@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    isBedrockModelServedIn,
     isByoAiProvider,
     ParameterError,
     type AiAgentModelConfig,
@@ -18,7 +19,7 @@ import { LightdashConfig } from '../../../../config/parseConfig';
 import Logger from '../../../../logging/logger';
 import { getAnthropicModel } from './anthropic-claude';
 import { getAzureGpt41Model } from './azure-openai-gpt-4.1';
-import { getBedrockModel } from './bedrock';
+import { getBedrockModel, getBedrockModelPrefix } from './bedrock';
 import { getGoogleGeminiModel } from './google-gemini';
 import { getGoogleVertexModel } from './google-vertex';
 import { getOpenaiGptmodel } from './openai-gpt';
@@ -159,6 +160,17 @@ export const getDefaultModel = (
     }
 };
 
+const isServedByBedrockConfig = (
+    config: NonNullable<
+        LightdashConfig['ai']['copilot']['providers']['bedrock']
+    >,
+    preset: ModelPreset<SelectableModelProvider>,
+): boolean =>
+    isBedrockModelServedIn(
+        preset.modelId,
+        getBedrockModelPrefix(config.region, config.inferenceProfilePrefix),
+    );
+
 export const getAvailableModels = (
     config: LightdashConfig['ai']['copilot'],
 ): ModelPreset<SelectableModelProvider>[] => {
@@ -200,7 +212,13 @@ export const getAvailableModels = (
 
             const { availableModels, modelName } = providerConfig;
 
-            const providerPresets = MODEL_PRESETS[provider];
+            const { bedrock } = providers;
+            const providerPresets =
+                provider === 'bedrock' && bedrock
+                    ? MODEL_PRESETS.bedrock.filter((preset) =>
+                          isServedByBedrockConfig(bedrock, preset),
+                      )
+                    : MODEL_PRESETS[provider];
 
             const allowCustomModels =
                 provider === 'openai' && !!providers.openai?.baseUrl;
@@ -670,6 +688,24 @@ export const getModel = (
                           requestedBedrockModel.endsWith(`.${preset.modelId}`),
                   )?.modelId ?? requestedBedrockModel)
                 : undefined;
+            // Fail rather than fall back to a different model or widen where
+            // the request may be processed.
+            const bedrockProvider = config.providers.bedrock;
+            const selectedPreset = MODEL_PRESETS.bedrock.find((preset) =>
+                matchesPreset(
+                    preset,
+                    bedrockModelName ?? bedrockProvider?.modelName ?? '',
+                ),
+            );
+            if (
+                bedrockProvider &&
+                selectedPreset &&
+                !isServedByBedrockConfig(bedrockProvider, selectedPreset)
+            ) {
+                throw new ParameterError(
+                    `${selectedPreset.displayName} on Amazon Bedrock requires the "us" or "global" inference geography. Change the credential's inference geography or BEDROCK_INFERENCE_PROFILE_PREFIX, or pick another model.`,
+                );
+            }
             const { config: bedrockConfig, preset } = getModelPreset(
                 'bedrock',
                 config,

@@ -167,7 +167,12 @@ test('AI settings administrators can disable and restore MCP through the existin
             resource: {
                 type: 'OrganizationSettings',
                 organizationUuid: first.organization_uuid,
-                metadata: { mcpEnabled: false },
+                metadata: {
+                    mcpEnabled: false,
+                    requestedFields: ['mcpEnabled'],
+                    unknownFieldCount: 0,
+                    changes: { mcpEnabled: { from: true, to: false } },
+                },
             },
             status: 'allowed',
             timestamp: expect.any(String),
@@ -183,13 +188,21 @@ test('AI settings administrators can disable and restore MCP through the existin
             resource: {
                 type: 'OrganizationSettings',
                 organizationUuid: first.organization_uuid,
-                metadata: { mcpEnabled: true },
+                metadata: {
+                    mcpEnabled: true,
+                    requestedFields: ['mcpEnabled'],
+                    unknownFieldCount: 0,
+                    changes: { mcpEnabled: { from: false, to: true } },
+                },
             },
         }),
     );
     const countMcpUpdates = () =>
         audit.mock.calls.filter(
-            ([event]) => event.resource.type === 'OrganizationSettings',
+            ([event]) =>
+                event.resource.type === 'OrganizationSettings' &&
+                event.status === 'allowed' &&
+                event.resource.metadata?.mcpEnabled !== undefined,
         ).length;
     expect(countMcpUpdates()).toBe(2);
     await service.upsertSettings(admin, { aiAgentsVisible: false });
@@ -332,11 +345,20 @@ test.each([false, true])(
         expect(
             await model.findMcpEnabled(organization.organization_uuid),
         ).toBeNull();
-        expect(
-            audit.mock.calls.filter(
-                ([event]) => event.resource.type === 'OrganizationSettings',
-            ),
-        ).toHaveLength(0);
+        const attempts = audit.mock.calls
+            .map(([event]) => event)
+            .filter((event) => event.resource.type === 'OrganizationSettings');
+        expect(attempts).toHaveLength(2);
+        for (const attempt of attempts) {
+            expect(attempt).toMatchObject({
+                action: 'update',
+                status: 'denied',
+                resource: {
+                    organizationUuid: organization.organization_uuid,
+                    metadata: { requestedFields: ['mcpEnabled'] },
+                },
+            });
+        }
     },
 );
 

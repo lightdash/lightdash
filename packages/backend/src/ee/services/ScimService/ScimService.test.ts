@@ -11,6 +11,7 @@ import {
     ScimUserRole,
 } from '@lightdash/common';
 import { ScimPatch } from 'scim-patch';
+import * as winston from '../../../logging/winston';
 import { GroupsModel } from '../../../models/GroupsModel';
 import { ScimService } from './ScimService';
 import {
@@ -42,6 +43,72 @@ describe('ScimService', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    describe('audit events for account changes', () => {
+        const auditLogSpy = vi
+            .spyOn(winston, 'logAuditEvent')
+            .mockImplementation(() => {});
+        const eventsFor = (action: string) =>
+            auditLogSpy.mock.calls
+                .map(([event]) => event)
+                .filter((event) => event.action === action);
+        const account = Object.assign(
+            Object.create(Object.getPrototypeOf(mockScimAccount)),
+            mockScimAccount,
+            { requestContext: { ip: '203.0.113.7' } },
+        );
+
+        test('records the user a SCIM client creates', async () => {
+            await service.createUser({
+                account,
+                user: {
+                    schemas: [ScimSchemaType.USER],
+                    userName: 'New-User@example.com',
+                    active: true,
+                },
+                organizationUuid: mockUser.organizationUuid,
+            });
+
+            expect(eventsFor('user_created')).toEqual([
+                expect.objectContaining({
+                    actor: expect.objectContaining({ type: 'service-account' }),
+                    context: expect.objectContaining({ ip: '203.0.113.7' }),
+                    resource: expect.objectContaining({
+                        metadata: {
+                            email: 'new-user@example.com',
+                            basis: 'scim',
+                            userUuid: mockUser.userUuid,
+                        },
+                    }),
+                }),
+            ]);
+        });
+
+        test.each([
+            { userName: 'renamed@example.com', changes: 1 },
+            { userName: mockUser.email.toUpperCase(), changes: 0 },
+        ])(
+            'records $changes email change(s) when SCIM sends $userName',
+            async ({ userName, changes }) => {
+                await service.updateUser({
+                    account,
+                    user: { schemas: [ScimSchemaType.USER], userName },
+                    userUuid: mockUser.userUuid,
+                    organizationUuid: mockUser.organizationUuid,
+                });
+
+                const events = eventsFor('email_change');
+                expect(events).toHaveLength(changes);
+                events.forEach((event) =>
+                    expect(event.resource.metadata).toEqual({
+                        email: 'renamed@example.com',
+                        previousEmail: mockUser.email.toLowerCase(),
+                        userUuid: mockUser.userUuid,
+                    }),
+                );
+            },
+        );
     });
 
     describe('convertLightdashUserToScimUser', () => {
@@ -506,6 +573,44 @@ describe('ScimService', () => {
             ).toHaveBeenCalledWith({
                 organizationUuid: 'org-uuid',
                 userUuid: 'orphan-uuid',
+                role: OrganizationMemberRole.MEMBER,
+            });
+        });
+
+        test('should replace, not adopt, an orphan user with an unverified email', async () => {
+            const { userModel, organizationMemberProfileModel } =
+                ScimServiceArgumentsMock;
+            vi.mocked(userModel.findUserByEmail).mockResolvedValueOnce({
+                ...mockUser,
+                userUuid: 'pre-registered-uuid',
+                email: 'orphan@example.com',
+                organizationUuid: undefined,
+            } as unknown as LightdashUser);
+            vi.mocked(userModel.deleteUnclaimedUser).mockResolvedValueOnce(
+                true,
+            );
+
+            await service.createUser({
+                account: mockScimAccount,
+                user: {
+                    schemas: [ScimSchemaType.USER],
+                    userName: 'orphan@example.com',
+                    name: { givenName: 'Orphan', familyName: 'User' },
+                    active: true,
+                    emails: [{ value: 'orphan@example.com', primary: true }],
+                },
+                organizationUuid: 'org-uuid',
+            });
+
+            expect(userModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                'pre-registered-uuid',
+            );
+            expect(userModel.createUser).toHaveBeenCalledOnce();
+            expect(
+                organizationMemberProfileModel.createOrganizationMembershipByUuid,
+            ).toHaveBeenCalledWith({
+                organizationUuid: 'org-uuid',
+                userUuid: mockUser.userUuid,
                 role: OrganizationMemberRole.MEMBER,
             });
         });

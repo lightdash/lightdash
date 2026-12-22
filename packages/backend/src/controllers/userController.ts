@@ -1,5 +1,6 @@
 import {
     ApiCompleteUserOnboardingTourRequest,
+    ApiCreatePendingSignupResponse,
     ApiEmailStatusResponse,
     ApiErrorPayload,
     ApiGetAccountResponse,
@@ -14,7 +15,10 @@ import {
     ApiUserAllowedOrganizationsResponse,
     ApiVerifyLoginEmailOtpRequest,
     ApiVerifyLoginEmailOtpResponse,
+    ApiVerifyPendingSignupRequest,
+    ApiVerifyPendingSignupResponse,
     assertRegisteredAccount,
+    CreateEmailOnlyUserArgs,
     CreatePersonalAccessToken,
     getEmailSchema,
     getRequestMethod,
@@ -39,6 +43,7 @@ import {
     WarehouseTypes,
     type MobileLoginOptions,
     type UserWarehouseCredentialsWithAgentStatus,
+    type UUID,
 } from '@lightdash/common';
 import {
     Body,
@@ -69,6 +74,7 @@ import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     allowOauthAuthentication,
+    interactiveBrowserSessionOnly,
     isAuthenticated,
     unauthorisedInDemo,
     unauthorisedWhileImpersonating,
@@ -151,11 +157,82 @@ export class UserController extends BaseController {
         }
         const sessionUser = await this.services
             .getUserService()
-            .registerOrActivateUser(body);
+            .registerOrActivateUser(body, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         return new Promise((resolve, reject) => {
             req.login(sessionUser, (err) => {
                 if (err) {
                     reject(err);
+                }
+                this.setStatus(200);
+                resolve({
+                    status: 'ok',
+                    results: sessionUser,
+                });
+            });
+        });
+    }
+
+    /**
+     * Start signing up with an email address. No user is created yet: a
+     * one-time passcode is emailed and the account is created once it is
+     * verified. Requires an email server.
+     * @summary Start sign-up
+     * @param req express request
+     * @param body the email address to sign up with
+     */
+    @Middlewares([unauthorisedInDemo])
+    @Post('/signup')
+    @OperationId('CreatePendingSignup')
+    async createPendingSignup(
+        @Request() req: express.Request,
+        @Body() body: CreateEmailOnlyUserArgs,
+    ): Promise<ApiCreatePendingSignupResponse> {
+        if (!getEmailSchema().safeParse(body.email).success) {
+            throw new ParameterError('Invalid email address');
+        }
+        const results = await this.services
+            .getUserService()
+            .createPendingSignup(body.email, body.recaptchaToken, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+        this.setStatus(200);
+        return { status: 'ok', results };
+    }
+
+    /**
+     * Verify the one-time passcode of a sign-up. Creates the user with a
+     * verified email and starts their session.
+     * @summary Verify sign-up
+     * @param req express request
+     * @param pendingSignupUuid the sign-up returned by "Start sign-up"
+     * @param body the one-time passcode sent to the email address
+     */
+    @Middlewares([unauthorisedInDemo])
+    @Post('/signup/{pendingSignupUuid}/verify')
+    @OperationId('VerifyPendingSignup')
+    async verifyPendingSignup(
+        @Request() req: express.Request,
+        @Path() pendingSignupUuid: UUID,
+        @Body() body: ApiVerifyPendingSignupRequest,
+    ): Promise<ApiVerifyPendingSignupResponse> {
+        if (!/^\d{6}$/.test(body.passcode)) {
+            throw new ParameterError('Invalid passcode format');
+        }
+        const sessionUser = await this.services
+            .getUserService()
+            .verifyPendingSignup(pendingSignupUuid, body.passcode, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+        return new Promise((resolve, reject) => {
+            req.login(sessionUser, (error) => {
+                if (error) {
+                    reject(error);
+                    return;
                 }
                 this.setStatus(200);
                 resolve({
@@ -508,6 +585,50 @@ export class UserController extends BaseController {
     }
 
     /**
+     * Sign the current user out of all browser sessions, including this
+     * one. Personal access tokens keep working.
+     * @summary Sign out everywhere
+     * @param req express request
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
+    ])
+    @Post('/me/sign-out-everywhere')
+    @OperationId('SignOutEverywhere')
+    async signOutEverywhere(
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutEverywhere(toSessionUser(req.account), {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+
+        // The sessions have ended above, so a failure here must not hide that
+        await new Promise<void>((resolve) => {
+            req.session.destroy((err) => {
+                if (err) {
+                    Logger.error(
+                        'Failed to destroy session after signing out everywhere',
+                        { error: err },
+                    );
+                }
+                resolve();
+            });
+        });
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
      * Delete user
      * @summary Delete user
      * @param req express request
@@ -811,11 +932,18 @@ export class UserController extends BaseController {
         const platform = isMobilePlatform(mobilePlatform)
             ? mobilePlatform
             : undefined;
+        const useAccount =
+            email === undefined ||
+            (await userService.canLoginOptionsUseAccount(
+                req.get('x-recaptcha-token'),
+            ));
         const [loginOptions, mobileLoginPresentation, managedSignIn] =
             await Promise.all([
-                userService.getLoginOptions(email, mobileLoginIntent),
+                userService.getLoginOptions(email, mobileLoginIntent, {
+                    useAccount,
+                }),
                 userService.getMobileLoginPresentation(),
-                userService.getManagedSignIn(platform, email),
+                userService.getManagedSignIn(platform, email, { useAccount }),
             ]);
         const results: MobileLoginOptions = {
             ...loginOptions,
@@ -832,12 +960,18 @@ export class UserController extends BaseController {
     @Post('/login-email-otp')
     @OperationId('LoginEmailOtp')
     async requestEmailOtpLogin(
+        @Request() req: express.Request,
         @Body() body: ApiLoginEmailOtpRequest,
     ): Promise<ApiLoginEmailOtpResponse> {
         if (!getEmailSchema().safeParse(body.email).success) {
             throw new ParameterError('Invalid email address');
         }
-        await this.services.getUserService().requestEmailOtpLogin(body.email);
+        await this.services
+            .getUserService()
+            .requestEmailOtpLogin(body.email, body.recaptchaToken, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         this.setStatus(200);
         return { status: 'ok' };
     }

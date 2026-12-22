@@ -1,3 +1,4 @@
+import { resolveParametersInLabel } from '../../compiler/parameters';
 import {
     CustomFormatType,
     FieldType,
@@ -10,6 +11,7 @@ import { type ParametersValuesMap } from '../../types/parameters';
 import { VizAggregationOptions, type EChartsSeries } from '../types';
 import {
     buildCartesianTooltipFormatter,
+    buildSqlRunnerCartesianTooltipFormatter,
     createStack100TooltipFormatter,
     findPivotColumnFromSeriesRef,
     transformToPercentageStacking,
@@ -62,6 +64,34 @@ describe('buildCartesianTooltipFormatter with a table calculation x-axis', () =>
             axisValueLabel: '1',
         },
     ];
+
+    it.each([
+        ['Cartesian', buildCartesianTooltipFormatter],
+        ['SQL Runner', buildSqlRunnerCartesianTooltipFormatter],
+    ] as const)(
+        'renders a parameterized %s series name as text',
+        (_, build) => {
+            const options = {
+                itemsMap,
+                stackValue: undefined,
+                flipAxes: false,
+                xFieldId: 'row_num',
+            };
+            const seriesName = resolveParametersInLabel(
+                'Total ${ld.parameters.metric}',
+                {
+                    metric: '<b>Sales & tax</b>',
+                },
+            );
+            const html = build(options)(
+                [{ ...params[0], seriesName }],
+                '',
+                () => {},
+            );
+            expect(html).toContain('Total &lt;b&gt;Sales &amp; tax&lt;/b&gt;');
+            expect(html).not.toContain(seriesName);
+        },
+    );
 
     it.each([undefined, '- Total orders: ${orders_total_amount}'])(
         'preserves the header and metric rows with template %s',
@@ -655,6 +685,25 @@ describe('createStack100TooltipFormatter', () => {
             },
         },
     ];
+
+    test('renders stack series labels as text alongside formatted values', () => {
+        const formatter = createStack100TooltipFormatter(
+            new Map([
+                [
+                    'completed',
+                    new Map([['orders_total_order_amount', 1125.25]]),
+                ],
+            ]),
+            () => 'orders_total_order_amount',
+            'orders_status',
+            itemsMap,
+        );
+        const html = formatter([
+            { ...params[0], seriesName: 'Sales <target> & fees' },
+        ]);
+        expect(html).toContain('Sales &lt;target&gt; &amp; fees');
+        expect(html).toContain('46.9% ($1,125.25)');
+    });
 
     test('formats the count with the field format for 100% stacked charts', () => {
         const originalValues = new Map([

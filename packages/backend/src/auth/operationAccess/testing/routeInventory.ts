@@ -7,6 +7,13 @@ const authenticationNames = new Set([
     'allowApiKeyAuthenticationIfPresent',
     'allowOauthAuthentication',
 ]);
+// Middleware that refuses a caller who has not logged in or sent a credential.
+const loginNames = new Set([
+    'isAuthenticated',
+    'isScimAuthenticated',
+    'authenticateAgentConnectionApproval',
+    'authenticateApprovalReview',
+]);
 const httpMethods = new Set([
     'get',
     'post',
@@ -25,6 +32,12 @@ export type OAuthRoute = {
     invalidOrder: boolean;
     handler: ts.Node;
     authentication: ts.Node;
+};
+
+export type InventoryRoute = {
+    id: string;
+    file: string;
+    login: boolean;
 };
 
 export const sourceFiles = (directory: string): string[] =>
@@ -272,7 +285,11 @@ const createCollector = (sources: ts.SourceFile[]) => {
             );
         if (ts.isSpreadElement(node))
             return expand(node.expression, nextSeen, true);
-        if (authenticationNames.has(nameOf(node))) return [node];
+        if (
+            authenticationNames.has(nameOf(node)) ||
+            loginNames.has(nameOf(node))
+        )
+            return [node];
         if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
             const resolved = resolve(node);
             if (
@@ -553,16 +570,30 @@ const createCollector = (sources: ts.SourceFile[]) => {
                     nameOf(call) === 'RegisterRoutes' && call.arguments[0],
             ),
     );
-    const collect = (source: ts.SourceFile): OAuthRoute[] => {
+    const collect = (source: ts.SourceFile) => {
         const routes: OAuthRoute[] = [];
+        const inventory = new Map<string, InventoryRoute>();
         const add = (
             id: string,
             middlewareNodes: ts.Node[],
             handler: ts.Node,
         ) => {
-            const middlewares = middlewareNodes.flatMap((node) =>
-                expand(node, new Set(), false, node === handler),
-            );
+            const expanded = middlewareNodes.map((node) => ({
+                node,
+                nodes: expand(node, new Set(), false, node === handler),
+            }));
+            const middlewares = expanded.flatMap(({ nodes }) => nodes);
+            const login = expanded
+                .filter(({ node }) => node !== handler)
+                .some(({ nodes }) =>
+                    nodes.some((node) => loginNames.has(nameOf(node))),
+                );
+            // One id per mount path: login only if every path requires it.
+            inventory.set(id, {
+                id,
+                file: source.fileName,
+                login: login && (inventory.get(id)?.login ?? true),
+            });
             const authenticationIndex =
                 middlewares.findLastIndex(isAuthentication);
             if (authenticationIndex < 0) return;
@@ -712,16 +743,15 @@ const createCollector = (sources: ts.SourceFile[]) => {
                         !ts.isStringLiteral(route)
                     )
                         unresolved(route);
-                    if (ts.isStringLiteral(route))
-                        add(
-                            `${router} ${node.expression.name.text.toUpperCase()} ${route.text}`,
-                            middlewares,
-                            handlers[handlers.length - 1],
-                        );
+                    add(
+                        `${router} ${node.expression.name.text.toUpperCase()} ${ts.isStringLiteral(route) ? route.text : route.getText(source)}`,
+                        [...inherited, ...handlers],
+                        handler,
+                    );
                 }
             }
         });
-        return routes;
+        return { routes, inventory: [...inventory.values()] };
     };
     return { collect, sources: () => [...files.values()] };
 };
@@ -729,11 +759,22 @@ const createCollector = (sources: ts.SourceFile[]) => {
 export const collectOAuthRoutes = (
     source: ts.SourceFile,
     sources: ts.SourceFile[] = [source],
-): OAuthRoute[] => createCollector(sources).collect(source);
+): OAuthRoute[] => createCollector(sources).collect(source).routes;
+
+export const collectRouteInventory = (sources: ts.SourceFile[]) => {
+    const collector = createCollector(sources);
+    const collected = collector.sources().map(collector.collect);
+    return {
+        oauthRoutes: collected.flatMap(({ routes }) => routes),
+        allRoutes: collected.flatMap(({ inventory }) => inventory),
+    };
+};
 
 export const collectOAuthRoutesFromSources = (
     sources: ts.SourceFile[],
-): OAuthRoute[] => {
-    const collector = createCollector(sources);
-    return collector.sources().flatMap(collector.collect);
-};
+): OAuthRoute[] => collectRouteInventory(sources).oauthRoutes;
+
+export const collectRoutes = (
+    source: ts.SourceFile,
+    sources: ts.SourceFile[] = [source],
+): InventoryRoute[] => createCollector(sources).collect(source).inventory;

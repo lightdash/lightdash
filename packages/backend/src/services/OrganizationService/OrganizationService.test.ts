@@ -5,15 +5,19 @@ import {
     LightdashMode,
     OrganizationMemberRole,
     ProjectMemberRole,
+    SignupMode,
     type PossibleAbilities,
     type SessionUser,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
+import { fromSession } from '../../auth/account';
+import { fromApiKey } from '../../auth/account/account';
 import { buildAccount } from '../../auth/account/account.mock';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { type LightdashConfig } from '../../config/parseConfig';
 import Logger from '../../logging/logger';
+import * as winston from '../../logging/winston';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from '../../models/GroupsModel';
 import { OnboardingModel } from '../../models/OnboardingModel/OnboardingModel';
@@ -24,6 +28,7 @@ import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../../models/RolesModel';
 import { UserModel } from '../../models/UserModel';
 import { projectSummary } from '../ProjectService/ProjectService.mock';
+import { SIGNUP_CLOSED_ORGANIZATION_MESSAGE } from '../signupBasis';
 import {
     OrganizationService,
     type OrganizationServiceArguments,
@@ -61,6 +66,9 @@ const userModel = {
         UserModel['findSessionUserAndOrgByUuid']
     >(async () => user),
 };
+const groupsModel = {
+    createGroup: vi.fn<GroupsModel['createGroup']>(),
+};
 const isAnalyticsProjectEnabled = vi.fn(() => true);
 const featureFlagModel = {
     get: vi.fn<FeatureFlagModel['get']>(async ({ featureFlagId }) => ({
@@ -70,6 +78,9 @@ const featureFlagModel = {
 };
 vi.spyOn(analyticsMock, 'track');
 vi.spyOn(analyticsMock, 'group');
+const auditLogSpy = vi
+    .spyOn(winston, 'logAuditEvent')
+    .mockImplementation(() => {});
 const organizationMemberProfileModel = {
     getOrganizationMembersAndGroups: vi.fn(),
     getOrganizationAdmins: vi.fn(),
@@ -103,7 +114,7 @@ describe('organization service', () => {
             userModel: userModel as unknown as UserModel,
             organizationAllowedEmailDomainsModel:
                 organizationAllowedEmailDomainsModel as unknown as OrganizationAllowedEmailDomainsModel,
-            groupsModel: {} as GroupsModel,
+            groupsModel: groupsModel as unknown as GroupsModel,
             featureFlagModel: featureFlagModel as unknown as FeatureFlagModel,
             isAnalyticsProjectEnabled,
             rolesModel: rolesModel as unknown as RolesModel,
@@ -263,6 +274,61 @@ describe('organization service', () => {
         process.env = {
             LIGHTDASH_INSTALL_TYPE: LightdashInstallType.UNKNOWN,
         };
+    });
+
+    describe('organization creation CAPTCHA', () => {
+        const newUser = { ...user, organizationUuid: undefined };
+        const config = {
+            ...lightdashConfigMock,
+            auth: {
+                ...lightdashConfigMock.auth,
+                recaptcha: {
+                    enabled: true,
+                    siteKey: 'test-key',
+                    projectId: 'test-project',
+                },
+            },
+        };
+
+        it('rejects a browser session without a token before creating an organization', async () => {
+            await expect(
+                buildOrganizationService(
+                    undefined,
+                    config,
+                ).createAndJoinOrgForAccount(fromSession(newUser), {
+                    name: 'Organization',
+                }),
+            ).rejects.toThrow('Verification failed. Please try again.');
+
+            expect(organizationModel.create).not.toHaveBeenCalled();
+        });
+
+        it('allows a browser session without a token when CAPTCHA is off', async () => {
+            await organizationService.createAndJoinOrgForAccount(
+                fromSession(newUser),
+                { name: 'Organization' },
+            );
+
+            expect(organizationModel.create).toHaveBeenCalledWith({
+                name: 'Organization',
+            });
+        });
+
+        it('keeps token-authenticated and internal organization creation working when CAPTCHA is enabled', async () => {
+            const service = buildOrganizationService(undefined, config);
+            await service.createAndJoinOrgForAccount(
+                fromApiKey(newUser, 'test-token'),
+                { name: 'API organization' },
+            );
+            await service.createAndJoinOrg(newUser, {
+                name: 'Provisioned organization',
+            });
+
+            expect(organizationModel.create.mock.calls).toEqual([
+                [{ name: 'API organization' }],
+                [{ name: 'Provisioned organization' }],
+            ]);
+        });
     });
 
     it('tracks the onboarding flow when creating an organization', async () => {
@@ -547,6 +613,48 @@ describe('organization service', () => {
         });
     });
 
+    describe('addGroupToOrganization', () => {
+        it("creates the group in the caller's organization, ignoring one in the body", async () => {
+            groupsModel.createGroup.mockResolvedValue({
+                uuid: 'groupUuid',
+                name: 'Group',
+                organizationUuid: 'organizationUuid',
+                memberUuids: [],
+                members: [],
+                createdAt: new Date(),
+                createdByUserUuid: user.userUuid,
+                updatedAt: new Date(),
+                updatedByUserUuid: null,
+            });
+            const body = {
+                name: 'Group',
+                organizationUuid: 'otherOrganizationUuid',
+            };
+
+            await organizationService.addGroupToOrganization(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        {
+                            action: 'create',
+                            subject: 'Group',
+                            conditions: {
+                                organizationUuid: user.organizationUuid,
+                            },
+                        },
+                    ]),
+                },
+                body,
+            );
+
+            expect(groupsModel.createGroup).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    organizationUuid: 'organizationUuid',
+                }),
+            );
+        });
+    });
+
     describe('getImpersonationEnabled', () => {
         const orgCondition = { organizationUuid: user.organizationUuid };
 
@@ -686,6 +794,199 @@ describe('organization service', () => {
                 }),
             ).rejects.toBeInstanceOf(ForbiddenError);
             expect(organizationModel.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('createAndJoinOrg when signup is closed', () => {
+        const closedConfig = (
+            overrides: Partial<LightdashConfig> = {},
+        ): LightdashConfig => ({
+            ...lightdashConfigMock,
+            signupMode: SignupMode.CLOSED,
+            ...overrides,
+        });
+        const orgLessUser = { ...user, organizationUuid: undefined };
+
+        const expectNothingWritten = () => {
+            expect(organizationModel.create).not.toHaveBeenCalled();
+            expect(userModel.joinOrg).not.toHaveBeenCalled();
+        };
+
+        afterEach(() => {
+            vi.clearAllMocks();
+        });
+
+        it('closed: refuses a second organization even when multiple orgs are allowed', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            );
+
+            await expect(
+                service.createAndJoinOrg(orgLessUser, { name: 'Acme' }),
+            ).rejects.toThrow(SIGNUP_CLOSED_ORGANIZATION_MESSAGE);
+            expectNothingWritten();
+        });
+
+        it('closed: a refusal records signup_denied with the mode', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            );
+
+            await expect(
+                service.createAndJoinOrg(
+                    orgLessUser,
+                    { name: 'Acme' },
+                    {
+                        ip: '203.0.113.7',
+                    },
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_ORGANIZATION_MESSAGE);
+
+            expect(auditLogSpy).toHaveBeenCalledTimes(1);
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'signup_denied',
+                    status: 'denied',
+                    context: expect.objectContaining({ ip: '203.0.113.7' }),
+                    resource: expect.objectContaining({
+                        type: 'Organization',
+                        metadata: {
+                            email: orgLessUser.email,
+                            signupMode: SignupMode.CLOSED,
+                        },
+                    }),
+                }),
+            );
+        });
+
+        it.each([
+            ['first_organization', false, SignupMode.CLOSED, 'self'],
+            ['open', true, SignupMode.OPEN, 'self'],
+            ['trusted_provisioner', true, SignupMode.CLOSED, 'provisioner'],
+        ] as const)(
+            'records organization_created with the %s basis',
+            async (basis, hasOrgs, signupMode, entry) => {
+                organizationModel.hasOrgs.mockResolvedValueOnce(hasOrgs);
+                const service = buildOrganizationService(
+                    undefined,
+                    closedConfig({ allowMultiOrgs: true, signupMode }),
+                );
+
+                if (entry === 'self') {
+                    await service.createAndJoinOrg(orgLessUser, {
+                        name: 'Acme',
+                    });
+                } else {
+                    await service.createAndJoinOrgForTrustedProvisioner(
+                        orgLessUser,
+                        { name: 'Acme' },
+                    );
+                }
+
+                expect(auditLogSpy).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        action: 'organization_created',
+                        status: 'allowed',
+                        resource: expect.objectContaining({
+                            type: 'Organization',
+                            organizationUuid: organization.organizationUuid,
+                            metadata: {
+                                email: orgLessUser.email,
+                                basis,
+                                signupMode,
+                                organizationUuid: organization.organizationUuid,
+                            },
+                        }),
+                    }),
+                );
+            },
+        );
+
+        it('closed: a refused organization creation never logs the organization name', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            await buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            )
+                .createAndJoinOrg(orgLessUser, { name: 'Secret Name' })
+                .catch(() => undefined);
+            expect(JSON.stringify(auditLogSpy.mock.calls)).not.toContain(
+                'Secret Name',
+            );
+        });
+
+        it('closed: createAndJoinOrgForAccount refuses an API-key account', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            );
+
+            await expect(
+                service.createAndJoinOrgForAccount(
+                    fromApiKey(orgLessUser, 'test-token'),
+                    { name: 'API organization' },
+                ),
+            ).rejects.toThrow(SIGNUP_CLOSED_ORGANIZATION_MESSAGE);
+            expectNothingWritten();
+        });
+
+        it('closed: the instance admin can still create the first organization', async () => {
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({
+                    auth: {
+                        ...lightdashConfigMock.auth,
+                        firstAdminEmail: 'admin@acme.com',
+                    },
+                    smtp: {} as LightdashConfig['smtp'],
+                }),
+            );
+
+            await service.createAndJoinOrg(
+                {
+                    ...orgLessUser,
+                    email: 'admin@acme.com',
+                    isEmailVerified: true,
+                },
+                { name: 'Acme' },
+            );
+
+            expect(organizationModel.create).toHaveBeenCalledTimes(1);
+        });
+
+        it('closed: the trusted provisioner entry point still creates an organization', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            );
+
+            await service.createAndJoinOrgForTrustedProvisioner(orgLessUser, {
+                name: 'Acme',
+            });
+
+            expect(organizationModel.create).toHaveBeenCalledTimes(1);
+            expect(userModel.joinOrg).toHaveBeenCalledTimes(1);
+        });
+
+        it('closed: the trusted provisioner entry point still refuses a user who already has an organization', async () => {
+            organizationModel.hasOrgs.mockResolvedValueOnce(true);
+            const service = buildOrganizationService(
+                undefined,
+                closedConfig({ allowMultiOrgs: true }),
+            );
+
+            await expect(
+                service.createAndJoinOrgForTrustedProvisioner(user, {
+                    name: 'Acme',
+                }),
+            ).rejects.toThrow('User already has an organization');
+            expectNothingWritten();
         });
     });
 });

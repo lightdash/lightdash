@@ -154,6 +154,7 @@ describe('implicit agent unverification with persisted rows', () => {
                 }),
             },
             orgAiCopilotConfigResolver: {
+                anyProjectHasOwnCredential: async () => false,
                 getDataAppModelVisibility: async () => null,
             },
             schedulerClient: { appGeneratePipeline: vi.fn() },

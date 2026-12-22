@@ -1,5 +1,6 @@
 import { ForbiddenError } from '@lightdash/common';
 import type { RequestHandler } from 'express';
+import { getRequestPathAndQuery } from '../../utils/requestPathAndQuery';
 
 type RestrictUnverifiedSessionOptions = {
     hasEmailClient: boolean;
@@ -53,7 +54,7 @@ export const createRestrictUnverifiedSessionMiddleware =
         }
         if (req.method === 'GET' && req.accepts(['json', 'html']) === 'html') {
             res.redirect(
-                `/verify-email?redirect=${encodeURIComponent(req.originalUrl)}`,
+                `/verify-email?redirect=${encodeURIComponent(getRequestPathAndQuery(req))}`,
             );
             return;
         }

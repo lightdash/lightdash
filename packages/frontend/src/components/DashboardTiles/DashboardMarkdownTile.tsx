@@ -1,7 +1,7 @@
 import {
     EMBED_MINIMAL_SEARCH_PARAM,
+    getMarkdownTileRenderRules,
     HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES,
-    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
     MARKDOWN_TILE_CLASS,
     sanitizeHtml,
     type DashboardMarkdownTile,
@@ -12,6 +12,7 @@ import MarkdownPreview from '@uiw/react-markdown-preview';
 import React, { useCallback, useMemo, useState, type FC } from 'react';
 import rehypeExternalLinks from 'rehype-external-links';
 import { v4 as uuid4 } from 'uuid';
+import useEmbed from '../../ee/providers/Embed/useEmbed';
 import { DashboardTileComments } from '../../features/comments';
 import {
     selectDashboardTiles,
@@ -21,6 +22,7 @@ import { appendNewTilesToBottom } from '../../hooks/dashboard/useDashboard';
 import useDashboardStorage from '../../hooks/dashboard/useDashboardStorage';
 import { isCaptureRender } from '../../hooks/resultsFirstPage';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
+import { markdownUrlTransform } from '../../utils/markdownUtils';
 import MantineIcon from '../common/MantineIcon';
 import styles from './DashboardMarkdownTile.module.css';
 import TileBase from './TileBase/index';
@@ -43,6 +45,8 @@ const MarkdownTile: FC<Props> = (props) => {
         isEditMode,
         minimal,
     } = props;
+    // With the SDK the tile is on another site's page, where no path is known to be the app
+    const isAppPage = useEmbed().mode !== 'sdk';
     const isExport =
         minimal === true ||
         isCaptureRender() ||
@@ -55,9 +59,12 @@ const MarkdownTile: FC<Props> = (props) => {
                 content,
                 isExport
                     ? HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES
-                    : HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                    : getMarkdownTileRenderRules({
+                          pageUrl: window.location.href,
+                          isAppPage,
+                      }),
             ),
-        [content, isExport],
+        [content, isExport, isAppPage],
     );
 
     const [isCommentsMenuOpen, setIsCommentsMenuOpen] = useState(false);
@@ -137,6 +144,7 @@ const MarkdownTile: FC<Props> = (props) => {
             <Box className={`non-draggable ${styles.markdownContainer}`}>
                 <div data-color-mode={colorScheme}>
                     <MarkdownPreview
+                        urlTransform={markdownUrlTransform}
                         className={MARKDOWN_TILE_CLASS}
                         source={sanitizedContent}
                         rehypePlugins={[

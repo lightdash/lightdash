@@ -1,0 +1,22 @@
+--- a/dbt/deps/tarball.py
++++ b/dbt/deps/tarball.py
+@@ -33,2 +33,9 @@
+         self.package = package
++        *parents, leaf = package.split("/")
++        if package.startswith("/") or leaf in ("", ".", "..") or any(p not in ("", ".") for p in parents):
++            from dbt.exceptions import DependencyError
++
++            raise DependencyError(
++                f"The tarball package name '{package}' is invalid. Use a plain name without path separators."
++            )
+         self.version = "tarball"
+@@ -101,2 +108,9 @@
+         self.package = package
++        *parents, leaf = package.split("/")
++        if package.startswith("/") or leaf in ("", ".", "..") or any(p not in ("", ".") for p in parents):
++            from dbt.exceptions import DependencyError
++
++            raise DependencyError(
++                f"The tarball package name '{package}' is invalid. Use a plain name without path separators."
++            )
+         self.version = "tarball"

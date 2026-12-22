@@ -16,7 +16,10 @@ it.skipIf(process.platform !== 'linux')(
         const reason = new Error('leaf_a interrupted');
         let pids: number[] = [];
         const repository = new GitRepository(
-            simpleGit({ allowEnvironment: GIT_REPOSITORY_ENVIRONMENT }),
+            simpleGit({
+                allowEnvironment: GIT_REPOSITORY_ENVIRONMENT,
+                unsafe: { allowUnsafeConfigPaths: true },
+            }),
             path.join(directory, 'checkout'),
             'https://example.test/leaf_a.git',
             'leaf_a',

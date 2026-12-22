@@ -1,6 +1,6 @@
 {
   "name": "@lightdash/warehouses",
-  "version": "3.553.9",
+  "version": "3.554.0",
   "description": "Warehouse connectors for Lightdash",
   "license": "MIT",
   "repository": {
@@ -32,7 +32,7 @@
     "@aws-sdk/client-redshift-serverless": "3.1000.0",
     "@aws-sdk/credential-providers": "3.995.0",
     "@clickhouse/client": "1.12.1",
-    "@databricks/sql": "1.13.0",
+    "@databricks/sql": "3.2.0",
     "@duckdb/node-api": "1.5.2-r.2",
     "@google-cloud/bigquery": "8.3.1",
     "@lightdash/common": "workspace:*",
@@ -40,7 +40,7 @@
     "pg": "8.13.1",
     "pg-cursor": "2.10.0",
     "pg-protocol": "1.10.3",
-    "snowflake-sdk": "3.3.0",
+    "snowflake-sdk": "3.4.1",
     "ssh2": "1.14.0",
     "trino-client": "0.2.9"
   },

@@ -317,6 +317,7 @@ type ResultReadOptions = {
         node: QueryHistory,
     ) => Promise<ResultEntitlementFingerprintForms>;
     internalLookup?: boolean;
+    validateCurrentAccessWhenIdentityDisabled?: boolean;
 };
 
 export type AgentResultReadDecision =
@@ -2013,6 +2014,7 @@ export class AiAccessService extends BaseService {
             refreshAccount,
             entitlementFingerprint,
             internalLookup = false,
+            validateCurrentAccessWhenIdentityDisabled = false,
         }: ResultReadOptions = {},
     ): Promise<Map<string, AiExecutionPlan | null>> {
         const uniqueRoots = [
@@ -2054,7 +2056,9 @@ export class AiAccessService extends BaseService {
                     userUuid: account.user.id,
                     organizationUuid,
                 })));
-        if (!enabled) return new Map();
+        if (!enabled && !validateCurrentAccessWhenIdentityDisabled) {
+            return new Map();
+        }
         const currentAccount = refreshAccount
             ? await refreshAccount()
             : account;
@@ -2070,6 +2074,9 @@ export class AiAccessService extends BaseService {
             reader: QueryResultReader;
             decision: AgentResultReadDecision | null;
         }> => {
+            if (!enabled) {
+                return { reader, decision: null };
+            }
             const claim =
                 node.requestParameters?.resultProducer?.agentIdentity ?? null;
             if (reader.kind !== 'person' || claim === null)
@@ -2336,15 +2343,25 @@ export class AiAccessService extends BaseService {
                 if (node.status === QueryHistoryStatus.READY) {
                     if (entitlementFingerprint)
                         currentEntitlement = await entitlementFingerprint(node);
+                    // With identity off a shared cache hit keeps the first
+                    // requester's producer, so the row's own stamp is compared
+                    const storedEntitlement =
+                        (enabled
+                            ? null
+                            : node.requestParameters
+                                  ?.resultEntitlementFingerprint) ??
+                        storedProducer?.entitlementFingerprint ??
+                        null;
                     if (
                         currentEntitlement !== null &&
                         !matchesResultEntitlementFingerprint(
-                            storedProducer?.entitlementFingerprint ?? null,
+                            storedEntitlement,
                             currentEntitlement,
                         )
                     )
                         throw refuse(uuid, 'entitlement_mismatch');
                     if (
+                        enabled &&
                         checksEnabled &&
                         (storedProducer?.credentialOwner.kind === 'derived' ||
                             storedProducer?.credentialOwner.kind ===
@@ -2362,6 +2379,9 @@ export class AiAccessService extends BaseService {
                                 decision,
                             ),
                         );
+                }
+                if (!enabled) {
+                    return;
                 }
                 if (
                     storedProducer?.version === 1 &&
@@ -2590,6 +2610,9 @@ export class AiAccessService extends BaseService {
             },
             Promise.resolve(),
         );
+        if (!enabled) {
+            return new Map();
+        }
         for (const uuid of ordered) {
             const { queryHistory: node, sources } = nodes.get(uuid)!;
             const nodeReader = nodeReaders.get(uuid)!;

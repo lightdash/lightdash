@@ -46,7 +46,7 @@ export const getQueryResultNodeKind = (
     return 'semantic';
 };
 
-/** Reading a sql or derived result needs raw SQL; a semantic or api one does not, as submitting it does not. */
+/** Reading a sql, derived, or api result needs raw SQL; a semantic one does not, as submitting it does not. */
 export const queryResultNodeRequiresRawSql = (
     parameters: QueryHistory['requestParameters'] | undefined,
 ): boolean => {
@@ -54,9 +54,9 @@ export const queryResultNodeRequiresRawSql = (
     switch (kind) {
         case 'sql':
         case 'derived':
+        case 'api':
             return true;
         case 'semantic':
-        case 'api':
             return false;
         default:
             return assertUnreachable(kind, 'Unknown result node kind');

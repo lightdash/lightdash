@@ -118,6 +118,8 @@ describe('ApiQuerySource', () => {
             projectUuid,
             connectionUuid,
             QueryExecutionContext.AI,
+            {},
+            account,
         );
         expect(result).toEqual({
             queryUuid: 'api-query-uuid',
@@ -134,7 +136,35 @@ describe('ApiQuerySource', () => {
             invalidateCache: false,
             context: QueryExecutionContext.AI,
             querySurface: undefined,
+            authority: { kind: 'request' },
         });
+    });
+
+    it('checks the viewer while executing as the embed writer', async () => {
+        const { source, executeAsyncApiQuery, getLiveSource } = createSource();
+        const viewer = {
+            ...buildAccount(),
+            user: { ...account.user, id: 'embed-viewer' },
+        };
+        const userAttributeOverrides = { tenant: ['viewer-tenant'] };
+
+        await source.submitQuery({
+            ...submitArgs(apiQuery),
+            accessAccount: viewer,
+            userAttributeOverrides,
+        });
+
+        expect(getLiveSource).toHaveBeenCalledExactlyOnceWith(
+            account,
+            projectUuid,
+            connectionUuid,
+            QueryExecutionContext.AI,
+            userAttributeOverrides,
+            viewer,
+        );
+        expect(executeAsyncApiQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ account }),
+        );
     });
 
     it('does not run when the connection is refused', async () => {

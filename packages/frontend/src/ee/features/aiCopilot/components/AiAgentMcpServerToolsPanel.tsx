@@ -23,6 +23,7 @@ import MantineModal from '../../../../components/common/MantineModal';
 import TruncatedText from '../../../../components/common/TruncatedText';
 import {
     markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
     rehypeRemoveHeaderLinks,
 } from '../../../../utils/markdownUtils';
 import {
@@ -104,6 +105,7 @@ const ToolDescriptionModal = ({
                     </Text>
                     <Box data-color-mode={colorScheme}>
                         <MarkdownPreview
+                            urlTransform={markdownUrlTransform}
                             source={source}
                             rehypePlugins={markdownSanitizeRehypePlugins}
                             rehypeRewrite={rehypeRemoveHeaderLinks}

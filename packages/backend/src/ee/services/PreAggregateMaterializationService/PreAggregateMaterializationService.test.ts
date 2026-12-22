@@ -1,10 +1,14 @@
 import {
     Account,
+    defineUserAbility,
     ForbiddenError,
+    OrganizationMemberRole,
     QueryExecutionContext,
     QueryHistoryStatus,
 } from '@lightdash/common';
 import { analyticsMock } from '../../../analytics/LightdashAnalytics.mock';
+import { fromSession } from '../../../auth/account/account';
+import { defaultSessionUser } from '../../../auth/account/account.mock';
 import type { S3ResultsFileStorageClient } from '../../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import type { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
@@ -30,6 +34,7 @@ describe('PreAggregateMaterializationService', () => {
         markFailed: vi.fn(),
         promoteToActive: vi.fn(),
         getActiveMaterialization: vi.fn(),
+        getDefinitionsWithLatestMaterialization: vi.fn(),
     };
 
     const projectModel = {
@@ -67,6 +72,61 @@ describe('PreAggregateMaterializationService', () => {
         );
         preAggregateModel.insertInProgress.mockResolvedValue({
             materializationUuid: 'mat-1',
+        });
+    });
+
+    describe('getMaterializations', () => {
+        const projectUuid = 'test-project';
+        const organizationUuid = 'test-org';
+        const account = fromSession({
+            ...defaultSessionUser,
+            organizationUuid,
+            role: OrganizationMemberRole.ADMIN,
+            ability: defineUserAbility(
+                {
+                    organizationUuid,
+                    userUuid: defaultSessionUser.userUuid,
+                    role: OrganizationMemberRole.ADMIN,
+                },
+                [],
+            ),
+        });
+
+        test('refuses another organization before reading definitions', async () => {
+            projectModel.getSummary.mockResolvedValueOnce({
+                organizationUuid: 'test-other-org',
+            });
+
+            await expect(
+                service.getMaterializations(account, projectUuid),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(projectModel.getSummary).toHaveBeenCalledWith(projectUuid);
+            expect(
+                preAggregateModel.getDefinitionsWithLatestMaterialization,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('returns paginated results for an authorized caller', async () => {
+            const paginateArgs = { page: 1, pageSize: 10 };
+            const results = {
+                data: { materializations: [] },
+                pagination: {
+                    ...paginateArgs,
+                    totalPageCount: 0,
+                    totalResults: 0,
+                },
+            };
+            projectModel.getSummary.mockResolvedValueOnce({ organizationUuid });
+            preAggregateModel.getDefinitionsWithLatestMaterialization.mockResolvedValueOnce(
+                results,
+            );
+
+            await expect(
+                service.getMaterializations(account, projectUuid, paginateArgs),
+            ).resolves.toEqual(results);
+            expect(
+                preAggregateModel.getDefinitionsWithLatestMaterialization,
+            ).toHaveBeenCalledWith(projectUuid, paginateArgs);
         });
     });
 

@@ -1,9 +1,13 @@
 import {
+    findUnsafeMarkdownTileMarkup,
+    getMarkdownTileRenderRules,
+    getSafeMarkdownUrl,
+    hasMarkdownSyntaxScriptUrl,
     HTML_SANITIZE_DEFAULT_RULES,
     HTML_SANITIZE_MARKDOWN_TILE_EXPORT_RULES,
-    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
     HTML_SANITIZE_MARKDOWN_TILE_RULES,
     sanitizeHtml,
+    sanitizeMarkdownTileContent,
 } from './sanitizeHtml';
 
 describe('sanitizeHtml', () => {
@@ -334,6 +338,11 @@ describe('sanitizeHtml', () => {
     describe('markdown tile display rules', () => {
         const sandbox =
             'sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"';
+        const isolatedSandbox =
+            'sandbox="allow-scripts allow-forms allow-popups"';
+        const pageUrl = 'https://app.example.com/projects/abc/dashboards/def';
+        const HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES =
+            getMarkdownTileRenderRules({ pageUrl, isAppPage: true });
 
         test('frames are sandboxed and keep src, dimensions and name', () => {
             expect(
@@ -363,7 +372,86 @@ describe('sanitizeHtml', () => {
                     '<iframe src="javascript:alert(1)" srcdoc="<p>x</p>" onload="alert(1)"></iframe>',
                     HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
                 ),
-            ).toEqual(`<iframe ${sandbox}></iframe>`);
+            ).toEqual(`<iframe ${isolatedSandbox}></iframe>`);
+        });
+
+        test.each([
+            '/api/v1/file/abc',
+            '/api/apps/abc/versions/1/t/token/',
+            '/API/v1/file/abc',
+            '/',
+            '/login',
+            '/embed',
+            '/projects/../api/v1/file/abc',
+            '/projects/%2e%2e/api/v1/file/abc',
+            '/projects/..%2fapi/v1/file/abc',
+            '/projects/abc%2f..%2f..%2fapi',
+            '/projects\\..\\api/v1/file/abc',
+            '/projects/abc;x=1/dashboards',
+            'https://app.example.com/api/v1/file/abc',
+            '//app.example.com/api/v1/file/abc',
+            'https://user@app.example.com/api/v1/file/abc',
+            ' https://app.example.com/api/v1/file/abc',
+            'https://app.exa\tmple.com/api/v1/file/abc',
+            'https://app.example.com:99999/projects/abc',
+        ])(
+            'a frame of the page origin that is not an app page cannot act as that origin: %j',
+            (src) => {
+                const output = sanitizeHtml(
+                    `<iframe src="${src}"></iframe>`,
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                );
+
+                expect(output).toContain(isolatedSandbox);
+                expect(output).not.toContain('allow-same-origin');
+            },
+        );
+
+        test.each([
+            '/projects/abc/dashboards/def',
+            '/projects/abc/saved/my-chart_1/view',
+            '/minimal/projects/abc/dashboards/def?tab=2',
+            '/embed/abc#token.with.dots',
+            '/share/abc123',
+            '?tab=2',
+            'other-dashboard',
+            'https://app.example.com/embed/abc',
+            'HTTPS://APP.EXAMPLE.COM/embed/abc',
+            'https://app.example.com:443/embed/abc',
+            '//app.example.com/embed/abc',
+        ])('a frame of an app page keeps the page origin: %j', (src) => {
+            expect(
+                sanitizeHtml(
+                    `<iframe src="${src}"></iframe>`,
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                ),
+            ).toEqual(`<iframe src="${src}" ${sandbox}></iframe>`);
+        });
+
+        test('no path of the page origin is an app page when the page is another site', () => {
+            const output = sanitizeHtml(
+                '<iframe src="/embed/abc"></iframe><iframe src="https://example.com/embed"></iframe>',
+                getMarkdownTileRenderRules({ pageUrl, isAppPage: false }),
+            );
+
+            expect(output).toEqual(
+                `<iframe src="/embed/abc" ${isolatedSandbox}></iframe><iframe src="https://example.com/embed" ${sandbox}></iframe>`,
+            );
+        });
+
+        test.each([
+            'https://example.com/embed',
+            'https://sub.app.example.com/embed',
+            'http://app.example.com/embed',
+            'https://app.example.com:8443/embed',
+            '//www.youtube.com/embed/abc123',
+        ])('a frame of another origin keeps its own origin: %s', (src) => {
+            expect(
+                sanitizeHtml(
+                    `<iframe src="${src}"></iframe>`,
+                    HTML_SANITIZE_MARKDOWN_TILE_RENDER_RULES,
+                ),
+            ).toEqual(`<iframe src="${src}" ${sandbox}></iframe>`);
         });
 
         test('stored content is not given a sandbox attribute', () => {
@@ -382,6 +470,159 @@ describe('sanitizeHtml', () => {
             ).toEqual(
                 '<p>Keep this</p><img src="https://example.com/logo.png" />',
             );
+        });
+    });
+});
+
+describe('markdown tile content', () => {
+    test('frames only load web addresses', () => {
+        expect(
+            sanitizeMarkdownTileContent(
+                '<iframe src="ftp://example.com/file"></iframe><iframe src="mailto:a@example.com"></iframe>',
+            ),
+        ).toEqual('<iframe></iframe><iframe></iframe>');
+        expect(
+            sanitizeMarkdownTileContent(
+                '<iframe src="http://example.com/embed"></iframe>',
+            ),
+        ).toEqual('<iframe src="http://example.com/embed"></iframe>');
+    });
+
+    test('cleaning content twice gives the same content', () => {
+        const content = [
+            '# Notes & numbers > 5',
+            '<script>alert(1)</script><div style="color:red" onclick="alert(1)">Banner</div>',
+            '<iframe src="https://example.com/embed" width=320></iframe>',
+            '[link](https://example.com) "quoted"',
+        ].join('\n\n');
+        const cleaned = sanitizeMarkdownTileContent(content);
+
+        expect(cleaned).not.toContain('script');
+        expect(cleaned).not.toContain('onclick');
+        expect(sanitizeMarkdownTileContent(cleaned)).toEqual(cleaned);
+    });
+
+    test('names the script-capable markup in content', () => {
+        expect(
+            findUnsafeMarkdownTileMarkup(
+                [
+                    '<script>alert(1)</script>',
+                    '<img src="x" onerror="alert(1)" />',
+                    '<a href="java\tscript:alert(1)">link</a>',
+                    '<iframe srcdoc="<p>hi</p>"></iframe>',
+                    '<svg><circle /></svg>',
+                ].join(''),
+            ),
+        ).toEqual([
+            '<script>',
+            'onerror attribute',
+            'href URL',
+            'srcdoc attribute',
+            '<svg>',
+        ]);
+    });
+
+    test('names nothing in content the rules keep or only tidy', () => {
+        expect(
+            findUnsafeMarkdownTileMarkup(
+                [
+                    '# Notes & numbers > 5',
+                    '<div style="color:red;position:fixed" data-note="x">Banner</div>',
+                    '<center>Old markup</center>',
+                    '<iframe src="https://example.com/embed" width=320></iframe>',
+                    '<img src="https://example.com/logo.png" alt="logo" />',
+                    '<img src="https://example.com/a.png" alt="Data: 2026 report" />',
+                    '<iframe src="https://example.com/embed" name="data:frame"></iframe>',
+                    '[link](https://example.com)',
+                ].join('\n\n'),
+            ),
+        ).toEqual([]);
+    });
+
+    describe('script URLs written in markdown syntax, in cleaned content', () => {
+        test.each([
+            '[x](javascript:alert(1))',
+            '[x](JaVaScRiPt:alert(1))',
+            '[x](&#106;avascript&colon;alert(1))',
+            '[x](javascript\\:alert(1))',
+            '[x](\n  javascript:alert(1))',
+            '[x](vbscript:msgbox(1))',
+            '[x](data:text/html;base64,PHNjcmlwdD4=)',
+            '![x](javascript:alert(1))',
+            '[x][r]\n\n[r]: javascript:alert(1)',
+            '<p>[x](javascript:alert(1))</p>',
+        ])('are reported: %j', (content) => {
+            const cleaned = sanitizeMarkdownTileContent(content);
+
+            expect(findUnsafeMarkdownTileMarkup(content)).toEqual([]);
+            expect(hasMarkdownSyntaxScriptUrl(cleaned)).toBe(true);
+        });
+
+        test.each([
+            '# Notes & numbers > 5',
+            '[docs](https://example.com/docs) and [email](mailto:someone@example.com)',
+            '[dashboard](/projects/abc/dashboards/def?tab=2#top)',
+            '[app](slack://channel?team=T1)',
+            '![logo](data:image/png;base64,iVBORw0KGgo=)',
+            '![logo][l]\n\n[l]: data:image/svg+xml;base64,PHN2Zz4=',
+            '[Source]: Data: internal figures',
+            'The javascript: scheme is dropped from links',
+            '<a href="https://example.com">javascript:alert(1)</a>',
+        ])('are not reported: %j', (content) => {
+            expect(
+                hasMarkdownSyntaxScriptUrl(
+                    sanitizeMarkdownTileContent(content),
+                ),
+            ).toBe(false);
+        });
+
+        test('stay in cleaned content for renderers to drop', () => {
+            const url = `${'javascript'}:alert(1)`;
+            const content = `[x](${url})`;
+
+            expect(sanitizeMarkdownTileContent(content)).toEqual(content);
+            expect(getSafeMarkdownUrl(url, 'link')).toEqual('');
+        });
+    });
+
+    describe('URLs written in markdown syntax', () => {
+        test.each([
+            'https://example.com/a?b=c#d',
+            'http://example.com',
+            'mailto:someone@example.com',
+            'tel:+351123456789',
+            '/projects/abc/dashboards/def',
+            '#section',
+            '?tab=2',
+            '//example.com/path',
+            'docs/page:1',
+        ])('keeps %s', (url) => {
+            expect(getSafeMarkdownUrl(url, 'link')).toEqual(url);
+            expect(getSafeMarkdownUrl(url, 'image')).toEqual(url);
+        });
+
+        const scriptUrl = (scheme: string) => `${scheme}:alert(1)`;
+
+        test.each([
+            scriptUrl('javascript'),
+            scriptUrl('JaVaScRiPt'),
+            ' javascript:alert(1)',
+            'java\tscript:alert(1)',
+            'vbscript:msgbox(1)',
+            'data:text/html,<script>alert(1)</script>',
+            'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+            'blob:https://example.com/1234',
+            'file:///etc/passwd',
+        ])('drops %j', (url) => {
+            expect(getSafeMarkdownUrl(url, 'link')).toEqual('');
+            expect(getSafeMarkdownUrl(url, 'image')).toEqual('');
+        });
+
+        test('keeps an inline image only where an image is shown', () => {
+            const image = 'data:image/png;base64,iVBORw0KGgo=';
+
+            expect(getSafeMarkdownUrl(image, 'image')).toEqual(image);
+            expect(getSafeMarkdownUrl(image, 'link')).toEqual('');
         });
     });
 });

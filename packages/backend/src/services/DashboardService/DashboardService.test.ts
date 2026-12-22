@@ -82,6 +82,8 @@ const dashboardModel = {
 
     getByIdOrSlug: vi.fn(async () => dashboard),
 
+    moveToSpace: vi.fn(async () => undefined),
+
     create: vi.fn(async () => dashboard),
 
     update: vi.fn(async () => dashboard),
@@ -621,6 +623,60 @@ describe('DashboardService', () => {
         await expect(
             service.getByIdOrSlug(outsider, dashboard.uuid),
         ).rejects.toThrow(ForbiddenError);
+    });
+
+    describe('dashboard access uses the dashboard organization', () => {
+        const orgManager: SessionUser = {
+            ...user,
+            ability: new Ability<PossibleAbilities>([
+                {
+                    subject: 'Dashboard',
+                    action: ['update'],
+                    conditions: { organizationUuid: user.organizationUuid },
+                },
+            ]),
+        };
+
+        test('rejects an organization manager for a dashboard of another organization', async () => {
+            dashboardModel.getByIdOrSlug.mockResolvedValueOnce({
+                ...dashboard,
+                organizationUuid: 'another-org-uuid',
+            });
+
+            await expect(
+                service.hasAccess(
+                    'update',
+                    { user: orgManager, projectUuid: dashboard.projectUuid },
+                    { dashboardUuid: dashboard.uuid },
+                ),
+            ).rejects.toThrow(ForbiddenError);
+        });
+
+        test('does not move a dashboard of another organization', async () => {
+            dashboardModel.getByIdOrSlug.mockResolvedValueOnce({
+                ...dashboard,
+                organizationUuid: 'another-org-uuid',
+            });
+
+            await expect(
+                service.moveToSpace(orgManager, {
+                    projectUuid: dashboard.projectUuid,
+                    itemUuid: dashboard.uuid,
+                    targetSpaceUuid: publicSpace.uuid,
+                }),
+            ).rejects.toThrow(ForbiddenError);
+            expect(dashboardModel.moveToSpace).not.toHaveBeenCalled();
+        });
+
+        test('allows an organization manager for a dashboard of their own organization', async () => {
+            await expect(
+                service.hasAccess(
+                    'update',
+                    { user: orgManager, projectUuid: dashboard.projectUuid },
+                    { dashboardUuid: dashboard.uuid },
+                ),
+            ).resolves.toBeUndefined();
+        });
     });
 
     test.each([SchedulerFormat.IMAGE, SchedulerFormat.PDF] as const)(
@@ -2293,7 +2349,9 @@ describe('DashboardService', () => {
                     const result = service[method](editor, dashboardUuid);
 
                     if (allowed) {
-                        await expect(result).resolves.toBeUndefined();
+                        await expect(result).resolves.toBe(
+                            method === 'delete' ? dashboardUuid : undefined,
+                        );
                     } else {
                         await expect(result).rejects.toThrow(ForbiddenError);
                         expect(
@@ -3216,7 +3274,10 @@ describe('DashboardService', () => {
 
             expect(
                 dashboardModel.getDashboardsSummaryByOwner,
-            ).toHaveBeenCalledWith('target-user-uuid');
+            ).toHaveBeenCalledWith(
+                managerUser.organizationUuid,
+                'target-user-uuid',
+            );
             expect(summary).toEqual({
                 totalCount: 2,
                 byProject: [
@@ -3256,6 +3317,7 @@ describe('DashboardService', () => {
             );
 
             expect(dashboardModel.updateOwnerByUser).toHaveBeenCalledWith(
+                managerUser.organizationUuid,
                 'target-user-uuid',
                 'new-owner-uuid',
                 ['projectUuid'],

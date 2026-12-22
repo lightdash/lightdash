@@ -18,6 +18,7 @@ import {
 import { type KnexPaginatedData } from './knex-paginate';
 import { type ParametersValuesMap, type ParameterValue } from './parameters';
 import { type PersistentDownloadFileAccessMode } from './persistentDownloadFile';
+import { type PersonalAccessTokenReference } from './personalAccessToken';
 import { type PivotConfig } from './pivot';
 import type { CompilationSource } from './projectCompileLogs';
 import { SchedulerResourceType } from './schedulerLog';
@@ -1085,6 +1086,7 @@ export type ExportDocumentPdfPayload = TraceTaskBase & {
 };
 
 export type DownloadAsyncQueryResultsPayload = TraceTaskBase & {
+    personalAccessToken?: PersonalAccessTokenReference;
     queryUuid: string;
     type?: DownloadFileType;
     onlyRaw?: boolean;

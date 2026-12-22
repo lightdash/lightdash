@@ -4,6 +4,7 @@ import {
     UnexpectedServerError,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { GITLAB_OAUTH_INSTANCE_URL } from '../../clients/gitlab/Gitlab';
 import { GitlabAppInstallationTableName } from '../../database/entities/gitlabAppInstallation';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
 
@@ -64,7 +65,6 @@ export class GitlabAppInstallationsModel {
         installationId: string,
         token: string,
         refreshToken: string,
-        gitlabInstanceUrl: string = 'https://gitlab.com',
     ) {
         await this.database(GitlabAppInstallationTableName).insert({
             organization_uuid: user.organizationUuid,
@@ -74,13 +74,15 @@ export class GitlabAppInstallationsModel {
             updated_by_user_uuid: user.userUuid,
             auth_token: token,
             refresh_token: refreshToken,
-            gitlab_instance_url: gitlabInstanceUrl,
+            gitlab_instance_url: GITLAB_OAUTH_INSTANCE_URL,
         });
     }
 
     async updateInstallation(
         user: LightdashUserWithOrg,
         installationId: string,
+        token: string,
+        refreshToken: string,
     ) {
         await this.database(GitlabAppInstallationTableName)
             .where({ organization_uuid: user.organizationUuid })
@@ -89,6 +91,9 @@ export class GitlabAppInstallationsModel {
                     this.encryptionUtil.encrypt(installationId),
                 updated_by_user_uuid: user.userUuid,
                 updated_at: new Date(),
+                auth_token: token,
+                refresh_token: refreshToken,
+                gitlab_instance_url: GITLAB_OAUTH_INSTANCE_URL,
             });
     }
 
@@ -102,6 +107,12 @@ export class GitlabAppInstallationsModel {
             throw new NotFoundError(
                 `Unable to find GitLab authentication for organization ${organizationUuid}`,
             );
+        // Rows saved before the instance URL was pinned may point at any host.
+        if (auth.gitlab_instance_url !== GITLAB_OAUTH_INSTANCE_URL) {
+            throw new NotFoundError(
+                `GitLab installation for organization ${organizationUuid} uses an unsupported instance URL. Reconnect the GitLab integration.`,
+            );
+        }
         return {
             token: auth.auth_token,
             refreshToken: auth.refresh_token,

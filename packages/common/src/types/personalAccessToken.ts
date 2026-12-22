@@ -7,6 +7,20 @@ export type PersonalAccessToken = {
     description: string;
 };
 
+/** Identifies the authenticated token generation without retaining its secret. */
+export type PersonalAccessTokenReference = {
+    uuid: string;
+    rotatedAt: string | null;
+};
+
+export type PersonalAccessTokenContext = {
+    /** The token was created through the old CLI browser-login exception. */
+    cliOAuthPatCompat: boolean;
+    reference?: PersonalAccessTokenReference;
+    /** The label the token was created with, set together with `reference`. */
+    description?: string;
+};
+
 export type PersonalAccessTokenWithToken = PersonalAccessToken & {
     token: string;
 };

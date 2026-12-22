@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import {
     AlreadyExistsError,
     createExternalSourceExplore,
+    EXTERNAL_SOURCE_NOT_READY_MESSAGE,
     ExternalSourceScope,
     ExternalSourceStatus,
     ExternalSourceType,
@@ -9,6 +10,7 @@ import {
     ForbiddenError,
     friendlyName,
     getErrorMessage,
+    isExternalSourceReady,
     MissingConfigError,
     NotFoundError,
     OpenIdIdentityIssuerType,
@@ -1107,6 +1109,9 @@ export class ExternalSourceService extends BaseService {
             source.scope,
             source.createdByUserUuid,
         );
+        if (!isExternalSourceReady(source.status)) {
+            throw new ParameterError(EXTERNAL_SOURCE_NOT_READY_MESSAGE);
+        }
         const table = await this.externalSourceModel.findTableByUuid(
             projectUuid,
             tableUuid,
@@ -1167,13 +1172,12 @@ export class ExternalSourceService extends BaseService {
     }
 
     async markIngestError(attemptUuid: UUID, error: unknown): Promise<void> {
-        const rawMessage = getErrorMessage(error);
         const message = sanitizeDuckdbError(error).slice(
             0,
             ERROR_MESSAGE_MAX_LENGTH,
         );
         this.logger.error(
-            `External source ingest attempt ${attemptUuid} failed: ${rawMessage}`,
+            `External source ingest attempt ${attemptUuid} failed: ${message}`,
         );
         await this.externalSourceModel.failIngestAttempt(
             attemptUuid,

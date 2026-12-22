@@ -332,6 +332,9 @@ const makeService = ({
     };
     const user = { userUuid, organizationUuid, ability };
     const service = new McpService({
+        projectModel: {
+            getSummary: vi.fn().mockResolvedValue({ organizationUuid }),
+        },
         agentActionLogModel: { insert: vi.fn().mockResolvedValue(undefined) },
         aiAgentModel: composerSessions.model,
         aiAgentToolsService: {

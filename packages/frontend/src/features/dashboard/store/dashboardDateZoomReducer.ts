@@ -4,6 +4,7 @@ import {
 } from '@lightdash/common';
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual } from 'es-toolkit/compat';
+import { hydrateDashboard } from './dashboardHydration';
 import { keepTiles } from './dashboardParametersReducer';
 
 export type DashboardDateZoomState = {
@@ -74,6 +75,13 @@ export const dashboardDateZoomReducer = (
     state: DashboardDateZoomState = initialDashboardDateZoomState,
     action: UnknownAction,
 ): DashboardDateZoomState => {
+    if (hydrateDashboard.match(action)) {
+        const { dateZoomGranularity } = action.payload;
+        return dateZoomGranularity === null ||
+            dateZoomGranularity === state.granularity
+            ? state
+            : { ...state, granularity: dateZoomGranularity };
+    }
     if (dashboardDateZoomActions.setGranularity.match(action)) {
         return state.granularity === action.payload
             ? state

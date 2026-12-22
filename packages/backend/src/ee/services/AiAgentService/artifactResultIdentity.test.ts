@@ -251,6 +251,10 @@ const setup = ({ personReadAccess = false } = {}) => {
         >(),
     };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         lightdashConfig: config,
         featureFlagService: { get: async () => flags },
         aiAgentModel: {

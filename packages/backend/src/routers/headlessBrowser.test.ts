@@ -18,6 +18,8 @@ import { Passport } from 'passport';
 import { lightdashConfig } from '../config/lightdashConfig';
 import { isAuthenticated } from '../controllers/authentication/middlewares';
 import { authenticateServiceAccount } from '../ee/authentication/middlewares';
+import { ScreenshotContext } from '../logging/captureAudit';
+import { winstonLogger } from '../logging/winston';
 import { sessionAccountMiddleware } from '../middlewares/accountMiddleware';
 import { captureSessionExpiryMiddleware } from '../middlewares/captureSessionExpiry';
 import { createRestrictUnverifiedSessionMiddleware } from '../middlewares/restrictUnverifiedSession/restrictUnverifiedSession';
@@ -142,7 +144,16 @@ const buildFixture = () => {
             consumeLoginGrant: async (token: string) => {
                 const userUuid = grants.get(token) ?? null;
                 grants.delete(token);
-                return userUuid;
+                return userUuid
+                    ? {
+                          userUuid,
+                          capturePurpose: {
+                              purpose: ScreenshotContext.SCHEDULED_DELIVERY,
+                              schedulerUuid: 'scheduler-uuid',
+                              jobId: 'job-id',
+                          },
+                      }
+                    : null;
             },
         }),
         getUserService: () => userService,
@@ -472,6 +483,39 @@ describe('POST /api/v1/headless-browser/login', () => {
             cookie,
         });
         expect(expired.status).toBe(401);
+    });
+
+    it('attributes a redeemed grant once and omits its token', async () => {
+        vi.spyOn(winstonLogger, 'isLevelEnabled').mockReturnValue(true);
+        const log = vi.spyOn(winstonLogger, 'log');
+        const token = fixture.grantLogin(HUMAN_UUID);
+        const redeem = () =>
+            send(origin, 'POST', '/api/v1/headless-browser/login', {
+                body: { token },
+            });
+        expect((await redeem()).status).toBe(200);
+        expect((await redeem()).status).toBe(403);
+        const records = log.mock.calls
+            .map(([record]): unknown => record)
+            .filter(
+                (record) =>
+                    typeof record === 'object' &&
+                    record !== null &&
+                    'message' in record &&
+                    record.message === 'headless_browser.login_grant_redeemed',
+            );
+        expect(records).toEqual([
+            expect.objectContaining({
+                event: 'headless_browser.login_grant_redeemed',
+                level: 'audit',
+                userUuid: HUMAN_UUID,
+                organizationUuid: ORG_UUID,
+                purpose: 'scheduled_delivery',
+                schedulerUuid: 'scheduler-uuid',
+                jobId: 'job-id',
+            }),
+        ]);
+        expect(JSON.stringify(records)).not.toContain(token);
     });
 
     it('refuses to sign the browser in without a browser token', async () => {

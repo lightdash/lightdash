@@ -51,6 +51,7 @@ import {
     countCustomDimensionsInMetricQuery,
     countTotalFilterRules,
     CreateJob,
+    createNullPrototypeRecord,
     CreateProject,
     CreateProjectMember,
     CreateProjectOptionalCredentials,
@@ -107,6 +108,7 @@ import {
     getAvailableCustomDimensionFilters,
     getAvailableParametersFromTables,
     getBigqueryKeyfileCredentials,
+    getCatalogTable,
     getCatalogTableNativeTypes,
     getColumnTimezone,
     getCompiledModels,
@@ -136,6 +138,7 @@ import {
     getModelsFromManifest,
     getNewHandWrittenAdditionalMetrics,
     getNextResultsCacheClearAt,
+    getOwnProperty,
     getParameterReferences,
     getPersonSignIn,
     getPreAggregateExploreName,
@@ -208,7 +211,6 @@ import {
     MIN_RESULTS_CACHE_TTL_SECONDS,
     MissingWarehouseCredentialsError,
     MostPopularAndRecentlyUpdated,
-    normalizeIndexColumns,
     normalizeWarehouseCredentials,
     NotFoundError,
     omitDisallowedParameterValues,
@@ -217,9 +219,7 @@ import {
     parseResultsCacheClearCron,
     parseTableCalculationFunctions,
     PersonSignInProvider,
-    PivotChartData,
     PivotConfiguration,
-    PivotValuesColumn,
     placeMergeSortNulls,
     PlaygroundProjectTrigger,
     PreAggregateCheckResult,
@@ -267,7 +267,6 @@ import {
     SpaceQuery,
     SpaceSummary,
     SqlRunnerPayload,
-    SqlRunnerPivotQueryPayload,
     SqlRunnerWarehouseConnection,
     SshTunnelError,
     stripExternalDbtNodes,
@@ -401,6 +400,7 @@ import type { AppGenerateService } from '../../ee/services/AppGenerateService/Ap
 import { seedTrainingCopyDocuments } from '../../ee/services/ProjectService/seedPlaygroundDocuments';
 import { seedMissingTrainingCopyMetricsTrees } from '../../ee/services/ProjectService/seedPlaygroundMetricsTrees';
 import { errorHandler } from '../../errors';
+import { logStoredFileServed } from '../../logging/dataAccessAudit';
 import {
     newExploreCacheReadContext,
     summarizeExploreCacheRead,
@@ -527,7 +527,6 @@ import { inheritUpstreamSshTunnelPrivateKey } from '../../utils/inheritUpstreamS
 import { createComposeMergeQueryBuilder } from '../../utils/QueryBuilder/composeMergeSql';
 import { updateExploreWithDateZoom } from '../../utils/QueryBuilder/dateZoom';
 import { applyMergeTerminalWrapper } from '../../utils/QueryBuilder/MergeQueryBuilder';
-import { PivotQueryBuilder } from '../../utils/QueryBuilder/PivotQueryBuilder';
 import { QueryComposer } from '../../utils/QueryBuilder/QueryComposer';
 import { applyLimitToSqlQuery } from '../../utils/QueryBuilder/utils';
 import {
@@ -648,6 +647,7 @@ import {
     createAnalyticsClient,
 } from './analyticsProject/analyticsProjectClient';
 import { createAnalyticsExplores } from './analyticsProject/createAnalyticsExplores';
+import { keepSavedBytesBilledLimits } from './bytesBilledLimits';
 import { classifyConnectionTestError } from './classifyConnectionTestError';
 import { saveCompiledDbtManifest } from './compiledDbtManifest';
 import {
@@ -1751,6 +1751,9 @@ export class ProjectService
         user: SessionUser,
         data: Pick<CreateProject, 'type' | 'upstreamProjectUuid'>,
         internalProvisioning?: InternalProvisioning,
+        // The organization the preview lives in. A new project is created in
+        // the user's organization; relinking passes the existing preview's.
+        destinationOrganizationUuid: string | undefined = user.organizationUuid,
     ) {
         if (!data.type) {
             throw new ParameterError('Project type must be provided');
@@ -1802,6 +1805,18 @@ export class ProjectService
                     upstreamProject = await this.projectModel.get(
                         data.upstreamProjectUuid,
                     );
+                    // A preview takes its upstream's warehouse connection and
+                    // content, so the upstream must be in the preview's own
+                    // organization. Checked before anything about the
+                    // upstream is used or named.
+                    if (
+                        upstreamProject.organizationUuid !==
+                        destinationOrganizationUuid
+                    ) {
+                        throw new ForbiddenError(
+                            'The upstream project must belong to the same organization as the preview',
+                        );
+                    }
                     if (
                         auditedAbility.cannot(
                             'view',
@@ -4997,6 +5012,33 @@ export class ProjectService
         }
     }
 
+    // Org admins can read managed analytics, so callers can skip the project lookup.
+    hasOrganizationAnalyticsAccess(
+        account: Account | SessionUser,
+        organizationUuid: string,
+    ): boolean {
+        return this.createAuditedAbility(account).can(
+            'manage',
+            subject('Organization', { organizationUuid }),
+        );
+    }
+
+    async canAccessAnalyticsProject(
+        account: Account | SessionUser,
+        project: Pick<
+            Project,
+            'provisioningSource' | 'organizationUuid' | 'projectUuid'
+        >,
+    ): Promise<boolean> {
+        try {
+            await this.assertAnalyticsProjectAccess(account, project);
+            return true;
+        } catch (error) {
+            if (error instanceof ForbiddenError) return false;
+            throw error;
+        }
+    }
+
     // Reading analytics does not grant provisioning, content sync or deletion.
     async assertAnalyticsProjectAdministration(
         user: SessionUser,
@@ -5716,11 +5758,21 @@ export class ProjectService
 
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
         ProjectService.validateDbtEnvironmentVariables(data.dbtConnection);
+        const dbtConnection = await this.resolveGithubInstallationForSave(
+            data.dbtConnection,
+            user.organizationUuid,
+        );
 
         let encryptedData: string;
         try {
             encryptedData = this.encryptionUtil
-                .encrypt(JSON.stringify({ ...data, warehouseConnection }))
+                .encrypt(
+                    JSON.stringify({
+                        ...data,
+                        dbtConnection,
+                        warehouseConnection,
+                    }),
+                )
                 .toString('base64');
         } catch {
             throw new UnexpectedServerError('Failed to load project data');
@@ -6031,6 +6083,12 @@ export class ProjectService
                 jobUuid,
                 JobStepType.TESTING_ADAPTOR,
                 async () => {
+                    // Re-resolve for the org the project is created in.
+                    createProject.dbtConnection =
+                        await this.resolveGithubInstallationForSave(
+                            createProject.dbtConnection,
+                            user.organizationUuid,
+                        );
                     const tested = await this.testProjectAdapter(
                         {
                             ...createProject,
@@ -6801,10 +6859,12 @@ export class ProjectService
 
         let updateData = data;
         let upstreamCredentials: CreateWarehouseCredentials | undefined;
+        const isCliUpdate =
+            method === RequestMethod.CLI || method === RequestMethod.CLI_CI;
         if (
             savedProject.type === ProjectType.PREVIEW &&
             savedProject.upstreamProjectUuid &&
-            (method === RequestMethod.CLI || method === RequestMethod.CLI_CI) &&
+            isCliUpdate &&
             data.warehouseConnection
         ) {
             upstreamCredentials = await this.projectModel
@@ -6841,6 +6901,14 @@ export class ProjectService
                 savedProject,
                 updateData,
             );
+        } else if (isCliUpdate && data.warehouseConnection) {
+            updateData = {
+                ...data,
+                warehouseConnection: keepSavedBytesBilledLimits(
+                    data.warehouseConnection,
+                    savedProject.warehouseConnection,
+                ),
+            };
         }
 
         const job: CreateJob = {
@@ -6962,16 +7030,12 @@ export class ProjectService
         details: UpdateProjectDetails,
     ): Promise<ProjectSummary> {
         assertIsAccountWithOrg(account);
-        const updatedDetails = { ...details };
-        if (details.name !== undefined) {
-            const trimmedName = details.name.trim();
-            if (trimmedName.length === 0) {
-                throw new ParameterError('Project name cannot be empty');
-            }
-            updatedDetails.name = trimmedName;
-        }
-        if (Object.keys(updatedDetails).length === 0) {
+        if (details.name === undefined) {
             throw new ParameterError('No project details to update');
+        }
+        const name = details.name.trim();
+        if (name.length === 0) {
+            throw new ParameterError('Project name cannot be empty');
         }
 
         const project = await this.projectModel.getSummary(projectUuid);
@@ -6984,9 +7048,9 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        await this.projectModel.updateDetails(projectUuid, updatedDetails);
+        await this.projectModel.updateName(projectUuid, name);
 
-        return { ...project, ...updatedDetails };
+        return { ...project, name };
     }
 
     /*
@@ -7263,7 +7327,8 @@ export class ProjectService
                                     await this.compileMultiConnectionProject({
                                         projectUuid,
                                         jobUuid: job.jobUuid,
-                                        organizationUuid: user.organizationUuid,
+                                        organizationUuid:
+                                            updatedProject.organizationUuid,
                                         userUuid: user.userUuid,
                                         primary,
                                         manifestFetchAdapters,
@@ -7282,7 +7347,8 @@ export class ProjectService
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
                                     jobUuid: job.jobUuid,
-                                    organizationUuid: user.organizationUuid,
+                                    organizationUuid:
+                                        updatedProject.organizationUuid,
                                     userUuid: user.userUuid,
                                     primary,
                                     manifestFetchAdapters,
@@ -7542,23 +7608,24 @@ export class ProjectService
     ): Promise<DbtProjectConfig> {
         if (
             dbtConnection.type !== DbtProjectType.GITHUB ||
-            dbtConnection.authorization_method !== 'installation_id' ||
-            !organizationUuid ||
-            !this.githubAppInstallationsModel
+            dbtConnection.authorization_method !== 'installation_id'
         ) {
             return dbtConnection;
         }
+        // Without an org installation the stored id is cleared, never trusted.
         const currentInstallationId =
-            await this.githubAppInstallationsModel.findInstallationId(
-                organizationUuid,
-            );
+            organizationUuid && this.githubAppInstallationsModel
+                ? await this.githubAppInstallationsModel.findInstallationId(
+                      organizationUuid,
+                  )
+                : undefined;
         const resolved = applyCurrentGithubInstallationId(
             dbtConnection,
             currentInstallationId,
         );
         if (resolved !== dbtConnection) {
             this.logger.info(
-                'Using current org GitHub installation_id instead of stale project value',
+                'Replaced project GitHub installation_id with the org installation',
                 { organizationUuid },
             );
         }
@@ -7668,7 +7735,7 @@ export class ProjectService
                 );
             const dbtConnection = await this.resolveDbtConnectionInstallationId(
                 data.dbtConnection,
-                user.organizationUuid,
+                projectOrganizationUuid ?? user.organizationUuid,
             );
             const warehouseCredentials = lease.connectionCredentials;
             const cachedWarehouse: CachedWarehouse = {
@@ -8275,7 +8342,7 @@ export class ProjectService
 
         const dbtConnection = await this.resolveDbtConnectionInstallationId(
             project.dbtConnection,
-            user.organizationUuid,
+            project.organizationUuid,
         );
 
         const cachedWarehouse: CachedWarehouse = {
@@ -10036,7 +10103,7 @@ export class ProjectService
      * verifies that the chart is part of the dashboard (or standalone chart)
      * authorized by the JWT.
      */
-    protected async assertCustomSqlAuthorizedForQuery({
+    public async assertCustomSqlAuthorizedForQuery({
         account,
         projectUuid,
         organizationUuid,
@@ -11644,6 +11711,52 @@ export class ProjectService
         }
     }
 
+    /** Read-only: resolving credentials can refresh sign-ins, and this runs while people pick fields. */
+    async usesPersonalWarehouseCredentials(
+        account: Account,
+        projectUuid: string,
+        explore: Explore,
+    ): Promise<boolean> {
+        // Only managed pre-aggregates depend on the answer
+        if (!explore.preAggregates?.some(({ table }) => !table)) return false;
+        assertIsAccountWithOrg(account);
+        const { credentials, warehouseConnectionUuid } = await this.loadBase(
+            {
+                kind: 'binding',
+                projectUuid,
+                binding: { kind: 'explore', exploreName: explore.name },
+            },
+            connectionContextFromAccount(account, {
+                organizationUuid: account.organization.organizationUuid,
+                queryContext: QueryExecutionContext.EXPLORE,
+            }),
+        );
+        if (credentials.requireUserCredentials) return true;
+        if (
+            !account.isRegisteredUser() ||
+            !allowsOptionalUserCredentials(credentials)
+        ) {
+            return false;
+        }
+        const savedLogin =
+            warehouseConnectionUuid === null
+                ? await this.userWarehouseCredentialsModel.findForProject(
+                      projectUuid,
+                      account.user.id,
+                      credentials.type,
+                  )
+                : await this.warehouseConnectionModel.findPreferredUserCredentialsUuid(
+                      {
+                          userUuid: account.user.id,
+                          projectUuid,
+                          warehouseConnectionUuid,
+                          warehouseType: credentials.type,
+                      },
+                      { strictPersonalOverlay: false },
+                  );
+        return savedLogin != null;
+    }
+
     async checkPreAggregateMatch(args: {
         account: Account;
         projectUuid: string;
@@ -11679,10 +11792,16 @@ export class ProjectService
             exploreName,
         );
 
-        const matchResult = preAggregateUtils.findMatch(
-            metricQuery,
+        const matchResult = (await this.usesPersonalWarehouseCredentials(
+            account,
+            projectUuid,
             sourceExplore,
-        );
+        ))
+            ? preAggregateUtils.findMatchForPersonalCredentials(
+                  metricQuery,
+                  sourceExplore,
+              )
+            : preAggregateUtils.findMatch(metricQuery, sourceExplore);
 
         const isUserBypass = args.usePreAggregateCache === false;
         if (isUserBypass || !matchResult.hit) {
@@ -11817,22 +11936,17 @@ export class ProjectService
     async runViewChartQuery({
         account,
         chartUuid,
-        versionUuid,
         invalidateCache,
         context = QueryExecutionContext.CHART,
     }: {
         account: Account;
         chartUuid: string;
-        versionUuid?: string;
         invalidateCache?: boolean;
         context?: QueryExecutionContext;
     }): Promise<ApiQueryResults> {
         assertIsAccountWithOrg(account);
 
-        const savedChart = await this.savedChartModel.get(
-            chartUuid,
-            versionUuid,
-        );
+        const savedChart = await this.savedChartModel.get(chartUuid);
         const { organizationUuid, projectUuid } = savedChart;
 
         const [spaceCtx, explore] = await Promise.all([
@@ -11870,7 +11984,7 @@ export class ProjectService
                 subject('Project', {
                     organizationUuid,
                     projectUuid,
-                    metadata: { chartUuid, versionUuid },
+                    metadata: { chartUuid },
                 }),
             )
         ) {
@@ -13091,271 +13205,6 @@ export class ProjectService
         );
     }
 
-    async pivotQueryWorkerTask({
-        userUuid,
-        projectUuid,
-        sql,
-        limit,
-        sqlChartUuid,
-        context,
-        indexColumn,
-        valuesColumns,
-        groupByColumns,
-        sortBy,
-        authMethod = null,
-    }: SqlRunnerPivotQueryPayload): Promise<
-        Omit<PivotChartData, 'results' | 'columns'>
-    > {
-        const indexColumns = normalizeIndexColumns(indexColumn);
-        if (indexColumns.length === 0) {
-            throw new ParameterError('Index column is required');
-        }
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-
-        return this.warehouseClientFactory.withWarehouseClient(
-            {
-                kind: 'binding',
-                projectUuid,
-                binding: sqlChartUuid
-                    ? { kind: 'sqlChart', savedSqlUuid: sqlChartUuid }
-                    : { kind: 'connection', warehouseConnectionUuid: null },
-            },
-            connectionContextFromUser(
-                { userUuid, isRegisteredUser: true },
-                { organizationUuid, queryContext: context },
-            ),
-            async ({
-                aiPlan,
-                warehouseClient,
-                warehouseCredentials,
-                warehouseConnectionUuid,
-                connectionRoute,
-            }) => {
-                this.analytics.track({
-                    userId: userUuid,
-                    event: 'query.executed',
-                    properties: {
-                        inheritedFromProjectUuid:
-                            aiPlan?.identity === 'ai_service_account'
-                                ? aiPlan.inheritedFromProjectUuid
-                                : null,
-                        ...this.getQueryConnectionAnalyticsProperties({
-                            warehouseConnectionUuid,
-                            warehouseType: warehouseCredentials.type,
-                            connectionRoute,
-                        }),
-                        organizationId: organizationUuid,
-                        projectId: projectUuid,
-                        context,
-                        sqlChartId: sqlChartUuid,
-                        usingStreaming: true,
-                        onboardingFlow: 'new',
-                    },
-                });
-
-                // Apply limit and pivot to the SQL query
-                const pivotQueryBuilder = new PivotQueryBuilder(
-                    sql,
-                    {
-                        indexColumn: indexColumns,
-                        valuesColumns,
-                        groupByColumns,
-                        sortBy,
-                    },
-                    warehouseClient,
-                    limit,
-                );
-
-                const pivotedSql = pivotQueryBuilder.toSql({
-                    columnLimit: this.lightdashConfig.pivotTable.maxColumnLimit,
-                });
-
-                this.logger.debug(`Stream query against warehouse`);
-                const queryTags: RunQueryTags = withAgentMarkerTag({
-                    organization_uuid: organizationUuid,
-                    user_uuid: userUuid,
-                    query_context: context,
-                });
-
-                const columns: VizColumn[] = [];
-                let currentRowIndex = 0;
-                let currentTransformedRow: ResultRow | undefined;
-                const valuesColumnData = new Map<string, PivotValuesColumn>();
-
-                let columnCount: undefined | number;
-
-                const { enabled: identityEnabled } =
-                    await this.featureFlagModel.get({
-                        user: { userUuid, organizationUuid },
-                        featureFlagId: FeatureFlags.AgentIdentity,
-                    });
-                const resultEntitlementFingerprint = identityEnabled
-                    ? getResultEntitlementFingerprint(
-                          await this.getUserAttributes({
-                              user: await this.userModel.findSessionUserAndOrgByUuid(
-                                  userUuid,
-                                  organizationUuid,
-                              ),
-                          }),
-                      )
-                    : null;
-                const fileUrl = await this.downloadFileModel.streamFunction(
-                    this.fileStorageClient,
-                    projectUuid,
-                    identityEnabled
-                        ? {
-                              version: 1,
-                              userUuid,
-                              organizationUuid,
-                              projectUuid,
-                              resultProducer:
-                                  WarehouseClientFactory.getResultProducer(
-                                      {
-                                          warehouseCredentials,
-                                          warehouseConnectionUuid,
-                                          aiPlan: aiPlan ?? null,
-                                      },
-                                      userUuid,
-                                      null,
-                                      resultEntitlementFingerprint,
-                                      authMethod,
-                                  ),
-                          }
-                        : null,
-                )(
-                    `${this.lightdashConfig.siteUrl}/api/v1/projects/${projectUuid}/sqlRunner/results`,
-                    async (writer) => {
-                        try {
-                            await warehouseClient.streamQuery(
-                                pivotedSql,
-                                async ({ rows, fields }) => {
-                                    if ('total_columns' in rows[0]) {
-                                        columnCount = rows[0].total_columns;
-                                    }
-                                    if (
-                                        !groupByColumns ||
-                                        groupByColumns.length === 0
-                                    ) {
-                                        rows.forEach(writer);
-                                        return;
-                                    }
-
-                                    // columns appears unused
-                                    if (!columns.length) {
-                                        // Get column types from first row of results
-                                        columns.push(
-                                            ...Object.keys(fields).map(
-                                                (fieldName) => ({
-                                                    reference: fieldName,
-                                                    type: fields[fieldName]
-                                                        .type,
-                                                }),
-                                            ),
-                                        );
-                                    }
-
-                                    rows.forEach((row) => {
-                                        // Write rows to file in order of row_index. This is so that we can pivot the data later
-                                        if (currentRowIndex !== row.row_index) {
-                                            if (currentTransformedRow) {
-                                                writer(currentTransformedRow);
-                                            }
-
-                                            currentTransformedRow =
-                                                indexColumns.reduce<ResultRow>(
-                                                    (acc, indexCol) => {
-                                                        acc[
-                                                            indexCol.reference
-                                                        ] =
-                                                            row[
-                                                                indexCol.reference
-                                                            ];
-                                                        return acc;
-                                                    },
-                                                    {},
-                                                );
-
-                                            currentRowIndex = row.row_index;
-                                        }
-                                        // Suffix the value column with the group by columns to avoid collisions.
-                                        // E.g. if we have a row with the value 1 and the group by columns are ['a', 'b'],
-                                        // then the value column will be 'value_1_a_b'
-                                        const valueSuffix = groupByColumns
-                                            ?.map((col) => row[col.reference])
-                                            .join('_');
-                                        valuesColumns.forEach((col) => {
-                                            const valueColumnReference = `${col.reference}_${col.aggregation}_${valueSuffix}`;
-                                            valuesColumnData.set(
-                                                valueColumnReference,
-                                                {
-                                                    referenceField:
-                                                        col.reference, // The original y field name
-                                                    pivotColumnName:
-                                                        valueColumnReference, // The pivoted y field name and agg eg amount_avg_false
-                                                    aggregation:
-                                                        col.aggregation,
-                                                    pivotValues:
-                                                        groupByColumns?.map(
-                                                            (c) => ({
-                                                                referenceField:
-                                                                    c.reference,
-                                                                value: row[
-                                                                    c.reference
-                                                                ],
-                                                            }),
-                                                        ),
-                                                },
-                                            );
-                                            currentTransformedRow =
-                                                currentTransformedRow ?? {};
-                                            currentTransformedRow[
-                                                valueColumnReference
-                                            ] =
-                                                row[
-                                                    `${col.reference}_${col.aggregation}`
-                                                ];
-                                        });
-                                    });
-                                },
-                                {
-                                    tags: queryTags,
-                                },
-                            );
-                        } catch (error) {
-                            this.logger.error(
-                                `Error running pivot query: ${error}\nSQL: ${pivotedSql}`,
-                            );
-                            throw error;
-                        }
-                        // Write the last row
-                        if (currentTransformedRow) {
-                            writer(currentTransformedRow);
-                        }
-                    },
-                );
-
-                const processedColumns =
-                    groupByColumns && groupByColumns.length > 0
-                        ? Array.from(valuesColumnData.values())
-                        : valuesColumns.map((col) => ({
-                              referenceField: col.reference,
-                              pivotColumnName: `${col.reference}_${col.aggregation}`,
-                              aggregation: col.aggregation,
-                              pivotValues: [],
-                          }));
-
-                return {
-                    queryUuid: undefined,
-                    fileUrl,
-                    valuesColumns: processedColumns,
-                    indexColumn: indexColumns,
-                    columnCount: Number(columnCount) || undefined,
-                };
-            },
-        );
-    }
-
     /** @deprecated Only used by the deprecated SQL runner results endpoint; use AsyncQueryService.getAsyncQueryResults instead. */
     async getFileStream(
         user: SessionUser,
@@ -13516,15 +13365,28 @@ export class ProjectService
                     );
             }
         }
+        const served = (stream: Readable, sizeBytes: number | null) => {
+            logStoredFileServed({
+                requester: authenticatedAccount ?? user,
+                requestContext: (authenticatedAccount ?? user).requestContext,
+                organizationUuid,
+                projectUuid,
+                fileType: downloadFile.type,
+                sizeBytes,
+                link: { kind: 'download_file', id: fileId },
+            });
+            return stream;
+        };
         switch (downloadFile.type) {
             case DownloadFileType.JSONL:
-                return fs.createReadStream(downloadFile.path);
-            case DownloadFileType.S3_JSONL:
-                return (
+                return served(fs.createReadStream(downloadFile.path), null);
+            case DownloadFileType.S3_JSONL: {
+                const { stream, sizeBytes } =
                     await this.fileStorageClient.getFileStream(
                         downloadFile.path,
-                    )
-                ).stream;
+                    );
+                return served(stream, sizeBytes ?? null);
+            }
             default:
                 throw new ParameterError('File is not a valid JSONL file');
         }
@@ -14251,18 +14113,47 @@ export class ProjectService
             ) {
                 throw new NotFoundError(`Cannot find job`);
             }
-        } else if (
-            !isOwnPreviewCopyJob &&
-            auditedAbility.cannot(
-                'view',
-                subject('Job', {
-                    userUuid: job.userUuid,
-                    organizationUuid: user.organizationUuid!,
-                    metadata: { jobUuid },
-                }),
-            )
-        ) {
-            throw new NotFoundError(`Cannot find job`);
+        } else if (!isOwnPreviewCopyJob) {
+            const jobOrganizationUuid =
+                await this.jobModel.getJobCreatorOrganizationUuid(jobUuid);
+            if (jobOrganizationUuid === null) {
+                this.logDeniedEvent(
+                    user,
+                    'view',
+                    {
+                        type: 'Job',
+                        organizationUuid: 'unknown',
+                        metadata: { jobUuid },
+                    },
+                    'Job organization could not be determined',
+                );
+                throw new NotFoundError(`Cannot find job`);
+            }
+            if (jobOrganizationUuid !== user.organizationUuid) {
+                this.logDeniedEvent(
+                    user,
+                    'view',
+                    {
+                        type: 'Job',
+                        organizationUuid: jobOrganizationUuid,
+                        metadata: { jobUuid },
+                    },
+                    'Job belongs to another organization',
+                );
+                throw new NotFoundError(`Cannot find job`);
+            }
+            if (
+                auditedAbility.cannot(
+                    'view',
+                    subject('Job', {
+                        userUuid: job.userUuid,
+                        organizationUuid: jobOrganizationUuid,
+                        metadata: { jobUuid },
+                    }),
+                )
+            ) {
+                throw new NotFoundError(`Cannot find job`);
+            }
         }
 
         return job;
@@ -15410,21 +15301,36 @@ export class ProjectService
             ({ name }) => !hiddenExploreNames.has(name),
         );
 
-        return (explores || []).reduce<ProjectCatalog>((acc, explore) => {
+        const catalog = createNullPrototypeRecord<ProjectCatalog[string]>();
+        (explores || []).forEach((explore) => {
             if (!('errors' in explore)) {
                 Object.values(explore.tables).forEach(
                     ({ database, schema, name, description, sqlTable }) => {
-                        acc[database] = acc[database] || {};
-                        acc[database][schema] = acc[database][schema] || {};
-                        acc[database][schema][name] = {
+                        let schemas = getOwnProperty(catalog, database);
+                        if (!schemas) {
+                            schemas =
+                                createNullPrototypeRecord<
+                                    ProjectCatalog[string][string]
+                                >();
+                            catalog[database] = schemas;
+                        }
+                        let tables = getOwnProperty(schemas, schema);
+                        if (!tables) {
+                            tables =
+                                createNullPrototypeRecord<
+                                    ProjectCatalog[string][string][string]
+                                >();
+                            schemas[schema] = tables;
+                        }
+                        tables[name] = {
                             description,
                             sqlTable,
                         };
                     },
                 );
             }
-            return acc;
-        }, {});
+        });
+        return catalog;
     }
 
     private static getWarehouseSchema(
@@ -15948,8 +15854,10 @@ export class ProjectService
                         fields: Object.fromEntries(
                             metadata.columns.map((column) => [
                                 column.name,
-                                listed.columns?.fields[column.name] ??
-                                    column.type,
+                                getOwnProperty(
+                                    listed.columns?.fields,
+                                    column.name,
+                                ) ?? column.type,
                             ]),
                         ),
                         nativeTypes: listed.columns?.nativeTypes ?? {},
@@ -16029,7 +15937,12 @@ export class ProjectService
                         if (
                             tables.some(
                                 ({ database, schema, table }) =>
-                                    catalog[database]?.[schema]?.[table],
+                                    getCatalogTable(
+                                        catalog,
+                                        database,
+                                        schema,
+                                        table,
+                                    ) !== undefined,
                             )
                         ) {
                             return { catalog, tables };
@@ -16065,8 +15978,17 @@ export class ProjectService
                 database,
                 queryTags,
             );
+            const fields = getCatalogTable(
+                warehouseCatalog,
+                database,
+                schemaName,
+                tableName,
+            );
+            if (!fields) {
+                throw new NotFoundError('Table not found');
+            }
             return {
-                fields: warehouseCatalog[database][schemaName][tableName],
+                fields,
                 nativeTypes: getCatalogTableNativeTypes(
                     warehouseCatalog,
                     database,
@@ -16565,8 +16487,12 @@ export class ProjectService
                               key.toLowerCase() === databaseName.toLowerCase(),
                       )
                     : undefined) ?? databaseName;
-            const fields =
-                warehouseCatalog[catalogDatabase]?.[schemaName]?.[tableName];
+            const fields = getCatalogTable(
+                warehouseCatalog,
+                catalogDatabase,
+                schemaName,
+                tableName,
+            );
             if (!fields) throw new NotFoundError('Table not found');
             return fields;
         } catch (error) {
@@ -17743,10 +17669,15 @@ export class ProjectService
             // Linking a preview needs the same access as creating a preview
             // of that project.
             if (isPreview) {
-                await this.validateProjectCreationPermissions(user, {
-                    type: ProjectType.PREVIEW,
-                    upstreamProjectUuid: upstream.projectUuid,
-                });
+                await this.validateProjectCreationPermissions(
+                    user,
+                    {
+                        type: ProjectType.PREVIEW,
+                        upstreamProjectUuid: upstream.projectUuid,
+                    },
+                    undefined,
+                    organizationUuid,
+                );
             }
         }
 
@@ -19066,6 +18997,7 @@ export class ProjectService
                 if (appGenerateService) {
                     try {
                         await appGenerateService.duplicateAppsForPreview(
+                            user,
                             projectUuid,
                             previewProjectUuid,
                             spaceMapping,
@@ -20362,43 +20294,71 @@ export class ProjectService
         return updatedCharts;
     }
 
+    // Every rejection is the same 403, so a caller without the secret learns
+    // nothing about whether the project exists or how it is configured.
+    private async getVerifiedDbtCloudWebhookProject(
+        projectUuid: string,
+        webhookAuth: { rawBody: Buffer | null; signature: string | null },
+    ) {
+        const reject = (reason: string) => {
+            this.logger.warn(
+                `dbt Cloud webhook for project ${projectUuid} rejected: ${reason}`,
+            );
+            return new ForbiddenError('Invalid dbt Cloud webhook signature');
+        };
+        let project: Awaited<
+            ReturnType<ProjectModel['getWithSensitiveFields']>
+        >;
+        try {
+            project =
+                await this.projectModel.getWithSensitiveFields(projectUuid);
+        } catch (e) {
+            if (e instanceof NotFoundError) throw reject('project not found');
+            throw e;
+        }
+        const { dbtConnection } = project;
+        if (dbtConnection.type !== DbtProjectType.DBT_CLOUD_IDE) {
+            throw reject('not a dbt Cloud IDE project');
+        }
+        if (!dbtConnection.webhook_hmac_secret) {
+            throw reject('no webhook secret configured');
+        }
+        if (
+            !webhookAuth.rawBody ||
+            !webhookAuth.signature ||
+            !isValidDbtCloudWebhookSignature(
+                dbtConnection.webhook_hmac_secret,
+                webhookAuth.rawBody,
+                webhookAuth.signature,
+            )
+        ) {
+            throw reject('signature mismatch');
+        }
+        return { project, dbtConnection };
+    }
+
+    async verifyDbtCloudWebhook(
+        projectUuid: string,
+        webhookAuth: { rawBody: Buffer | null; signature: string | null },
+    ): Promise<void> {
+        await this.getVerifiedDbtCloudWebhookProject(projectUuid, webhookAuth);
+    }
+
     async createPreviewFromDbtCloudWebhook(
         projectUuid: string,
         accountId: number,
         runId: number,
         webhookAuth: { rawBody: Buffer | null; signature: string | null },
     ): Promise<string> {
-        const project =
-            await this.projectModel.getWithSensitiveFields(projectUuid);
+        const { project, dbtConnection } =
+            await this.getVerifiedDbtCloudWebhookProject(
+                projectUuid,
+                webhookAuth,
+            );
 
         if (!project.warehouseConnection) {
             throw new ParameterError(
                 `Missing warehouse connection for project ${projectUuid}`,
-            );
-        }
-
-        if (project.dbtConnection.type !== DbtProjectType.DBT_CLOUD_IDE) {
-            throw new ParameterError(
-                `Project ${projectUuid} is not a dbt Cloud IDE project`,
-            );
-        }
-
-        const webhookSecret = project.dbtConnection.webhook_hmac_secret;
-        if (webhookSecret) {
-            if (
-                !webhookAuth.rawBody ||
-                !webhookAuth.signature ||
-                !isValidDbtCloudWebhookSignature(
-                    webhookSecret,
-                    webhookAuth.rawBody,
-                    webhookAuth.signature,
-                )
-            ) {
-                throw new ForbiddenError('Invalid dbt Cloud webhook signature');
-            }
-        } else {
-            this.logger.info(
-                `dbt Cloud webhook for project ${projectUuid} processed without signature verification (no webhook_hmac_secret configured)`,
             );
         }
 
@@ -20418,11 +20378,21 @@ export class ProjectService
             `https://cloud.getdbt.com/api/v2/accounts/${accountId}/runs/${runId}/artifacts/manifest.json`,
             {
                 headers: {
-                    Authorization: `Bearer ${project.dbtConnection.api_key}`,
+                    Authorization: `Bearer ${dbtConnection.api_key}`,
                 },
             },
         );
+        if (!response.ok) {
+            throw new ParameterError(
+                `dbt Cloud returned ${response.status} for the manifest of run ${runId}`,
+            );
+        }
         const manifest = await response.json();
+        if (!manifest?.metadata?.env) {
+            throw new ParameterError(
+                `The manifest of dbt Cloud run ${runId} has no environment metadata`,
+            );
+        }
 
         const prId = manifest.metadata.env.DBT_CLOUD_PR_ID;
         const jobId = manifest.metadata.env.DBT_CLOUD_JOB_ID;

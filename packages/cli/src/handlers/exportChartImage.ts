@@ -1,12 +1,31 @@
 import { promises as fs } from 'fs';
-import fetch from 'node-fetch';
+import fetch, { type Response } from 'node-fetch';
 import { validate as isValidUuid } from 'uuid';
 import { getConfig } from '../config';
 import { refuseAgentConnection } from '../credentials';
 import GlobalState from '../globalState';
 import * as styles from '../styles';
-import { lightdashApi } from './dbt/apiClient';
+import { lightdashApi, lightdashRawApi } from './dbt/apiClient';
 import { resolveProjectFlag } from './resolveProjectFlag';
+
+// Older servers redirect image links to storage, which must not get credentials
+const downloadImage = async (imageUrl: string): Promise<Response> => {
+    const { serverUrl } = (await getConfig()).context ?? {};
+    const target = new URL(imageUrl);
+    if (!serverUrl || target.origin !== new URL(serverUrl).origin)
+        return fetch(imageUrl);
+    const response = await lightdashRawApi({
+        method: 'GET',
+        url: `${target.pathname}${target.search}`,
+        body: undefined,
+        safeToRetry: true,
+        redirect: 'manual',
+    });
+    const location = response.headers.get('location');
+    return response.status >= 300 && response.status < 400 && location
+        ? fetch(new URL(location, target).href)
+        : response;
+};
 
 type ExportChartImageOptions = {
     output: string;
@@ -54,7 +73,7 @@ export const exportChartImageHandler = async (
     GlobalState.debug(`> Image URL: ${imageUrl}`);
     spinner.text = 'Downloading image...';
 
-    const response = await fetch(imageUrl);
+    const response = await downloadImage(imageUrl);
     if (!response.ok) {
         spinner.fail('Failed to download chart image');
         throw new Error(

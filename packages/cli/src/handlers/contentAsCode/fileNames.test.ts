@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
     allocateContentFileNames,
     assertSafeContentFilePath,
+    isSafePathSegment,
+    isSafeRelativePath,
 } from './fileNames';
 
 describe('content-as-code filenames', () => {
@@ -98,4 +100,37 @@ describe('content-as-code filenames', () => {
             'Unsafe',
         );
     });
+});
+
+describe('server names used as paths', () => {
+    it.each(['revenue', 'Revenue_2024', 'my chart', '.hidden', 'a..b'])(
+        'accepts %j as a path segment',
+        (name) => expect(isSafePathSegment(name)).toBe(true),
+    );
+
+    it.each([
+        '',
+        '.',
+        '..',
+        '...',
+        '. .',
+        '../x',
+        '/etc',
+        '..\\x',
+        'C:\\x',
+        'a\nb',
+        'a\u0000b',
+    ])('rejects %j as a path segment', (name) =>
+        expect(isSafePathSegment(name)).toBe(false),
+    );
+
+    it.each(['parent/child', '', '/parent//child/'])(
+        'accepts %j as a space path',
+        (value) => expect(isSafeRelativePath(value)).toBe(true),
+    );
+
+    it.each(['parent/../..', '..', 'parent\\..\\..'])(
+        'rejects %j as a space path',
+        (value) => expect(isSafeRelativePath(value)).toBe(false),
+    );
 });

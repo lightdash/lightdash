@@ -114,7 +114,7 @@ const createService = ({
         moveToSpace: vi.fn().mockResolvedValue(undefined),
         restore: vi.fn().mockResolvedValue(undefined),
         permanentDelete: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(undefined),
+        delete: vi.fn(async (_user: unknown, id: string) => id),
     };
     const savedSqlService = {
         restore: vi.fn().mockResolvedValue(undefined),
@@ -124,7 +124,7 @@ const createService = ({
     const dashboardService = {
         restore: vi.fn().mockResolvedValue(undefined),
         permanentDelete: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(undefined),
+        delete: vi.fn(async (_user: unknown, id: string) => id),
     };
     const spaceService = {
         restore: vi.fn().mockResolvedValue(undefined),
@@ -989,6 +989,34 @@ describe('ContentService.bulkDelete', () => {
             user,
             'space-uuid',
         );
+    });
+
+    it('clears chart and dashboard validations using the resolved uuid rather than a slug input', async () => {
+        const deps = createService();
+        const user = createUser();
+        deps.savedChartService.delete.mockResolvedValueOnce(
+            'resolved-chart-uuid',
+        );
+        deps.dashboardService.delete.mockResolvedValueOnce(
+            'resolved-dashboard-uuid',
+        );
+
+        await deps.service.delete(user, projectUuid, {
+            uuid: 'my-chart-slug',
+            contentType: ContentType.CHART,
+            source: ChartSourceType.DBT_EXPLORE,
+        });
+        await deps.service.delete(user, projectUuid, {
+            uuid: 'my-dashboard-slug',
+            contentType: ContentType.DASHBOARD,
+        });
+
+        expect(
+            deps.validationModel.deleteChartValidations,
+        ).toHaveBeenCalledWith('resolved-chart-uuid', projectUuid);
+        expect(
+            deps.validationModel.deleteDashboardValidations,
+        ).toHaveBeenCalledWith('resolved-dashboard-uuid', projectUuid);
     });
 
     it('reports partial success when some items cannot be deleted', async () => {

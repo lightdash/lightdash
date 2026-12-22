@@ -48,8 +48,10 @@ const SHADOWS = {
     xl: `0 ${rem(4)} ${rem(8)} ${shadowColor(0.04, 0.3)}, 0 ${rem(24)} ${rem(64)} ${rem(-12)} ${shadowColor(0.18, 0.8)}`,
 };
 
-export const getMantineThemeOverride = (colorScheme: ColorScheme) =>
-    ({
+export const getMantineThemeOverride = (
+    colorScheme: ColorScheme,
+): MantineThemeOverride => {
+    return {
         focusRing: 'auto',
         cursorType: 'pointer',
         white: '#ffffff',
@@ -146,4 +148,5 @@ export const getMantineThemeOverride = (colorScheme: ColorScheme) =>
         },
 
         components: themeComponents,
-    }) satisfies MantineThemeOverride;
+    };
+};

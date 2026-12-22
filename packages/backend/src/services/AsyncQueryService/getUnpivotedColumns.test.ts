@@ -102,6 +102,24 @@ describe('getUnpivotedColumns', () => {
         });
     });
 
+    test.each([
+        { key: '__proto__', label: 'Proto' },
+        { key: 'constructor', label: 'Constructor' },
+        { key: 'toString', label: 'To string' },
+    ])('treats $key as an ordinary raw SQL column', ({ key, label }) => {
+        const fields = Object.fromEntries([
+            [key, { type: DimensionType.STRING }],
+        ]);
+        const columns = getUnpivotedColumns({}, fields, {});
+
+        expect(Object.keys(columns)).toEqual([key]);
+        expect(columns[key]).toEqual({
+            reference: key,
+            type: DimensionType.STRING,
+            label,
+        });
+    });
+
     test('parameter placeholders interpolate against used parameter values', () => {
         const parameterisedItemsMap: ItemsMap = {
             orders_revenue: {

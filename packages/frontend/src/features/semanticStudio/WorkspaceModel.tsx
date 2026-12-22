@@ -9,7 +9,6 @@ import {
     Title,
 } from '@mantine/core';
 import { IconSearch, IconX } from '@tabler/icons-react';
-import dayjs from 'dayjs';
 import { uniqBy } from 'es-toolkit/compat';
 import {
     Fragment,
@@ -30,6 +29,7 @@ import { CodeSnippet } from './CodeSnippet';
 import { useAgentLens } from './exposure';
 import { FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
+import FieldFacts from './FieldFacts';
 import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
@@ -65,31 +65,15 @@ import { TableTitle } from './WorkspaceTable';
 const FieldForm: FC<{
     field: Field;
     explore: Explore;
+    warehouseProjectUuid: string | null;
     /** The field's words and its own lines of code, both editing the same YAML. */
     code: (words: FieldWord[], actions: ReactNode) => ReactNode;
     /** The model a joined field is defined in; null for the model's own field, or one with no model here. */
     owner: { label: string; open: () => void } | null;
     /** True where what `code` draws carries the actions itself. */
     hasOwnActions: boolean;
-}> = ({ field, explore, code, owner, hasOwnActions }) => {
+}> = ({ field, explore, warehouseProjectUuid, code, owner, hasOwnActions }) => {
     const addToChat = useAddToStudioChat();
-    // What the old field window said under its properties: how it is defined, who sees it, how it is used
-    const facts = [
-        field.table !== explore.name ? `from ${field.tableLabel}` : null,
-        field.visibleTo ? `visible to people with ${field.visibleTo}` : null,
-        field.chartUsage === null
-            ? null
-            : field.chartUsage
-              ? `used in ${field.chartUsage} ${field.chartUsage === 1 ? 'chart' : 'charts'}`
-              : 'not used in any chart',
-        field.lastEdit
-            ? `changed by ${field.lastEdit.by} ${dayjs(field.lastEdit.at).fromNow()}`
-            : null,
-    ].filter((fact) => fact !== null);
-    // The row already says the field's type; this line is only for what it does not say
-    const about = [...facts, field.group ? `in ${field.group}` : null].filter(
-        (fact) => fact !== null,
-    );
     const words: FieldWord[] = [
         {
             name: 'Label',
@@ -156,14 +140,11 @@ const FieldForm: FC<{
                     </Box>
                 </>
             )}
-            {about.length > 0 ? (
-                <>
-                    <span data-last />
-                    <span className={classes.facts} data-last>
-                        {about.join(' · ')}
-                    </span>
-                </>
-            ) : null}
+            <FieldFacts
+                field={field}
+                exploreName={explore.name}
+                warehouseProjectUuid={warehouseProjectUuid}
+            />
         </Box>
     );
 };
@@ -351,10 +332,11 @@ export const ModelPage: FC<
     });
     const checkout = useStudioCheckout().shown;
     const draft = findCheckedOutModel(checkout, explore.id);
+    const modelSource = getSource(view.project, explore.sourceId);
     const { fields } = useExploreFields({
         projectUuid,
         explore,
-        source: getSource(view.project, explore.sourceId),
+        source: modelSource,
         canManageLive: view.permissions.live,
         draft,
     });
@@ -682,6 +664,11 @@ export const ModelPage: FC<
                                     </button>
                                     {isOpen ? (
                                         <FieldForm
+                                            warehouseProjectUuid={
+                                                modelSource.kind === 'modelled'
+                                                    ? projectUuid
+                                                    : null
+                                            }
                                             field={field}
                                             explore={explore}
                                             owner={

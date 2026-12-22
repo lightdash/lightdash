@@ -4,10 +4,12 @@ import {
     FilterOperator,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type DashboardFilters,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     excludeLockedFilterRequirements,
+    getUnmetFilterRequirementsWithHiddenRules,
     isLockedDashboardFilterRule,
 } from './lockedFilters';
 
@@ -137,5 +139,73 @@ describe('excludeLockedFilterRequirements', () => {
         expect(excludeLockedFilterRequirements(requirements, isLocked)).toEqual(
             requirements,
         );
+    });
+});
+
+describe('getUnmetFilterRequirementsWithHiddenRules', () => {
+    const member = (
+        id: string,
+        values: string[],
+        extra: Partial<DashboardFilterRule> = {},
+    ): DashboardFilterRule => ({
+        id,
+        target: { fieldId: `orders_${id}`, tableName: 'orders' },
+        operator: FilterOperator.EQUALS,
+        values,
+        label: undefined,
+        ...extra,
+    });
+    const inGroup = { requiredGroupId: 'g' };
+    const filters = (dimensions: DashboardFilterRule[]): DashboardFilters => ({
+        dimensions,
+        metrics: [],
+        tableCalculations: [],
+    });
+    const notLocked = () => false;
+
+    it('counts a hidden valued member toward its group', () => {
+        expect(
+            getUnmetFilterRequirementsWithHiddenRules(
+                filters([member('allowed', [], inGroup)]),
+                filters([member('hidden', ['acme'], inGroup)]),
+                notLocked,
+            ),
+        ).toEqual([]);
+    });
+
+    it('reports an unmet group with only the members the viewer can set', () => {
+        const allowed = member('allowed', [], inGroup);
+        expect(
+            getUnmetFilterRequirementsWithHiddenRules(
+                filters([allowed]),
+                filters([member('hidden', [], inGroup)]),
+                notLocked,
+            ),
+        ).toEqual([{ type: 'group', groupId: 'g', filters: [allowed] }]);
+    });
+
+    it('never blocks on a requirement made only of hidden rules', () => {
+        expect(
+            getUnmetFilterRequirementsWithHiddenRules(
+                filters([]),
+                {
+                    dimensions: [member('hidden', [], { required: true })],
+                    metrics: [member('hidden-metric', [], inGroup)],
+                    tableCalculations: [],
+                },
+                notLocked,
+            ),
+        ).toEqual([]);
+    });
+
+    it('reads a rule the store also holds from the store', () => {
+        const stored = member('both', [], { required: true });
+        expect(
+            getUnmetFilterRequirementsWithHiddenRules(
+                filters([stored]),
+                filters([member('both', ['acme'], { required: true })]),
+                notLocked,
+            ),
+        ).toEqual([{ type: 'single', filter: stored }]);
     });
 });

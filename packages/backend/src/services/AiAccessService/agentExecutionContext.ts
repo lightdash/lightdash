@@ -7,6 +7,7 @@ import {
     type AgentConnectionExecution,
     type AgentConnectionGrantRef,
     type AgentIdentityClaim,
+    type AuthType,
     type QueryResultReader,
 } from '@lightdash/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -20,6 +21,7 @@ export type AgentExecutionContext = Readonly<{
     agentUuid: string | null;
     claim: AgentIdentityClaim | null;
     actor: AuditActor;
+    authenticationType: AuthType | null;
     organizationUuid: string | null;
     writerUuid: string;
     operationId: string;
@@ -98,6 +100,7 @@ export const createAgentExecutionContext = ({
         agentUuid: resolvedAgentUuid,
         claim,
         actor: Object.freeze(actor),
+        authenticationType: account.authentication.type,
         organizationUuid: account.organization.organizationUuid ?? null,
         writerUuid: account.user.id,
         operationId: randomUUID(),

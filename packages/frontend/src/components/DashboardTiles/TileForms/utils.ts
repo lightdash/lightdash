@@ -1,6 +1,5 @@
 import {
-    HTML_SANITIZE_MARKDOWN_TILE_RULES,
-    sanitizeHtml,
+    sanitizeMarkdownTileContent,
     type DashboardMarkdownTile,
 } from '@lightdash/common';
 
@@ -16,5 +15,5 @@ export const markdownTileContentTransform = (
     values: DashboardMarkdownTile['properties'],
 ) => ({
     ...values,
-    content: sanitizeHtml(values.content, HTML_SANITIZE_MARKDOWN_TILE_RULES),
+    content: sanitizeMarkdownTileContent(values.content),
 });

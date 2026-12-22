@@ -1,6 +1,7 @@
 import {
     AiAccessRefusedError,
     AiAccessRefusalReason,
+    AttachmentNotOwnedError,
     ForbiddenError,
     type ApiError,
     type AiAccessForUser,
@@ -13,6 +14,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAiAccessRefusal } from '../../../../features/aiAccess/errors';
 import { useAiAccessGate } from '../../../../features/aiAccess/useAiAccessGate';
+import { AiComposerResultError } from '../../../../features/composerCharts/lineage/AiComposerResultError';
 import { mockedLightdashApi } from '../../../../testing/mockedLightdashApi';
 import { renderWithProviders } from '../../../../testing/testUtils';
 import { AiAccessCallout } from '../components/ChatElements/AiAccessCallout';
@@ -71,6 +73,24 @@ const ThreadView = () => {
                     projectUuid="project"
                     refusal={refusal}
                     variant="inline"
+                />
+            )}
+        </>
+    );
+};
+
+const ThreadWithChartView = () => {
+    const thread = useAiAgentThread('project', 'agent', 'thread', options);
+    const viz = useAiAgentArtifactVizQuery(artifactRef, options);
+    return (
+        <>
+            {thread.data?.messages.map((message) => (
+                <p key={message.uuid}>{message.message}</p>
+            ))}
+            {viz.error && (
+                <AiComposerResultError
+                    headerContent={null}
+                    message={viz.error.error.message}
                 />
             )}
         </>
@@ -172,6 +192,39 @@ describe('agent page identity refusal navigation', () => {
             screen.queryByText(/not authorized to interact/),
         ).not.toBeInTheDocument();
         expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('keeps the thread readable when a chart uses a file someone else uploaded', async () => {
+        mockedLightdashApi.mockImplementation(async ({ url }) => {
+            if (url.endsWith('/threads/thread'))
+                return {
+                    messages: [
+                        {
+                            uuid: 'message',
+                            role: 'user',
+                            message: 'Previous question',
+                        },
+                    ],
+                } as ApiAiAgentThreadResponse['results'];
+            throw apiError(new AttachmentNotOwnedError());
+        });
+        renderPage(<ThreadWithChartView />);
+        expect(
+            await screen.findByText(/file uploaded by another user/),
+        ).toBeVisible();
+        expect(screen.getByText('Previous question')).toBeVisible();
+        expect(
+            screen.queryByText(/not authorized to interact/),
+        ).not.toBeInTheDocument();
+        expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('still routes a chart refused for agent access to the not-authorized page', async () => {
+        mockedLightdashApi.mockRejectedValue(apiError(new ForbiddenError()));
+        renderPage(<ThreadWithChartView />);
+        expect(
+            await screen.findByText(/not authorized to interact/),
+        ).toBeVisible();
     });
 
     it('still routes an ordinary permission failure to the not-authorized page', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     extractAppSdkSpaceCharts,
     extractExploreBaseTable,
+    getAllowedAppSdkPath,
     isAllowedAppSdkRoute,
     parseAppSdkExploreBaseTableRequest,
     parseAppSdkSpaceChartsRequest,
@@ -132,5 +133,45 @@ describe('space-charts virtual route', () => {
         });
         expect(extractAppSdkSpaceCharts({ results: { uuid: 'u' } })).toBe(null);
         expect(extractAppSdkSpaceCharts(null)).toBe(null);
+    });
+});
+
+describe('app-SDK path checking', () => {
+    const project = '3675b69e-8324-4110-bdca-059031aa8da3';
+    const poll = `/api/v2/projects/${project}/query/0d3a5f4e-1111-2222-3333-444455556666`;
+
+    it('forwards an allowed path with its query string', () => {
+        expect(getAllowedAppSdkPath('GET', `${poll}?page=2&pageSize=500`)).toBe(
+            `${poll}?page=2&pageSize=500`,
+        );
+        expect(getAllowedAppSdkPath('GET', '/api/v1/user')).toBe(
+            '/api/v1/user',
+        );
+    });
+
+    it.each([
+        [
+            'backslash traversal',
+            `/api/v2/projects/${project}/query/..\\..\\..\\..\\v1\\org\\users`,
+        ],
+        [
+            'dot segments',
+            `/api/v2/projects/${project}/query/../../../../v1/org/users`,
+        ],
+        ['encoded dot segments', `/api/v2/projects/${project}/query/%2e%2e`],
+        ['a lone dot-dot segment', `/api/v2/projects/${project}/query/..`],
+        ['a protocol-relative path', '//evil.example/api/v1/user'],
+        ['a relative path', 'api/v1/user'],
+        ['an absolute URL', 'https://evil.example/api/v1/user'],
+        ['a fragment', '/api/v1/user#x'],
+    ])('refuses %s', (_label, path) => {
+        expect(getAllowedAppSdkPath('GET', path)).toBe(null);
+        expect(isAllowedAppSdkRoute('GET', path)).toBe(false);
+    });
+
+    it('checks the route without its query string', () => {
+        expect(
+            getAllowedAppSdkPath('GET', '/api/v1/org/users?x=/api/v1/user'),
+        ).toBe(null);
     });
 });

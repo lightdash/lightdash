@@ -91,6 +91,10 @@ env file or the process environment. Process variables take precedence. The
 script stops with an error if `PGHOST` is not set. The server must be reachable
 from both the script and the instance.
 
+The flag-off cross-source test reads `examples/mixed-warehouse-dev/xref` from
+`lightdash/lightdash` on the specified branch without a token. To use a public
+fork, pass `--fixture-repository owner/repo` and a branch containing the fixtures.
+
 ```bash
 python3 scripts/mixed-warehouse-scale-test/run.py \
   --url http://localhost:<api-port> --pg-database <jaffle-warehouse-db> \

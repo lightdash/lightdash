@@ -1,6 +1,8 @@
 import {
     DbtManifestVersion,
     DEFAULT_SPOTLIGHT_CONFIG,
+    ParameterError,
+    ParseError,
     SupportedDbtAdapter,
     SupportedDbtVersions,
     type DbtManifest,
@@ -17,7 +19,38 @@ import { cliArgs } from '../dbt/dbtCliClient.mock';
 import type { CachedWarehouse, DbtClient } from '../types';
 import { DbtBaseProjectAdapter } from './dbtBaseProjectAdapter';
 
-const readFileSpy = vi.spyOn(fs, 'readFile');
+let projectDirectory: string;
+let outsideDirectory: string;
+
+const buildProjectAdapter = () =>
+    new DbtBaseProjectAdapter(
+        vi.fn() as unknown as DbtClient,
+        vi.fn() as unknown as WarehouseClient,
+        vi.fn() as unknown as CachedWarehouse,
+        SupportedDbtVersions.V1_9,
+        projectDirectory,
+    );
+
+const writeProjectFile = (name: string, contents: string) =>
+    fs.writeFile(path.join(projectDirectory, name), contents);
+
+// NUL-separated, like /proc/self/environ
+const OUTSIDE_SECRET = 'LIGHTDASH_SECRET=fake-server-secret';
+const linkToOutsideFile = async (name: string) => {
+    const target = path.join(outsideDirectory, 'environ');
+    await fs.writeFile(target, `${OUTSIDE_SECRET}\0PGPASSWORD=fake\0`);
+    await fs.symlink(target, path.join(projectDirectory, name));
+};
+
+beforeEach(async () => {
+    projectDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'project-'));
+    outsideDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'outside-'));
+});
+
+afterEach(async () => {
+    await fs.rm(projectDirectory, { recursive: true, force: true });
+    await fs.rm(outsideDirectory, { recursive: true, force: true });
+});
 
 describe('getLightdashProjectConfig', () => {
     const VALID_CONFIG_CONTENTS =
@@ -51,51 +84,61 @@ describe('getLightdashProjectConfig', () => {
     const INVALID_CONFIG_CONTENTS =
         'spotlight:\n default_visibility: invalid_value';
 
-    const mockProjectAdapter = new DbtBaseProjectAdapter(
-        vi.fn() as unknown as DbtClient,
-        vi.fn() as unknown as WarehouseClient,
-        vi.fn() as unknown as CachedWarehouse,
-        SupportedDbtVersions.V1_9,
-        './some/path/to/dbt/project',
-    );
-
     describe('Existing config file', () => {
         describe('when valid', () => {
             it('should load the config file', async () => {
-                readFileSpy.mockResolvedValueOnce(VALID_CONFIG_CONTENTS);
+                await writeProjectFile(
+                    'lightdash.config.yml',
+                    VALID_CONFIG_CONTENTS,
+                );
                 const config =
-                    await mockProjectAdapter.getLightdashProjectConfig();
+                    await buildProjectAdapter().getLightdashProjectConfig();
                 expect(config).toEqual(VALID_CONFIG);
             });
         });
 
         describe('when invalid', () => {
             it('should throw an error', async () => {
-                readFileSpy.mockResolvedValueOnce(INVALID_CONFIG_CONTENTS);
+                await writeProjectFile(
+                    'lightdash.config.yml',
+                    INVALID_CONFIG_CONTENTS,
+                );
                 await expect(
-                    mockProjectAdapter.getLightdashProjectConfig(),
+                    buildProjectAdapter().getLightdashProjectConfig(),
                 ).rejects.toThrow(/Invalid lightdash.config.yml with errors/);
             });
+
+            it('reports a YAML syntax error without quoting the file', async () => {
+                await writeProjectFile(
+                    'lightdash.config.yml',
+                    `${OUTSIDE_SECRET}\0`,
+                );
+                const error = await buildProjectAdapter()
+                    .getLightdashProjectConfig()
+                    .catch((e: unknown) => e);
+                expect(error).toBeInstanceOf(ParseError);
+                expect((error as ParseError).message).toBe(
+                    'Invalid lightdash.config.yml: null byte is not allowed in input at line 1, column 36',
+                );
+            });
+        });
+
+        it('refuses a symlink that leaves the project directory', async () => {
+            await linkToOutsideFile('lightdash.config.yml');
+            const error = await buildProjectAdapter()
+                .getLightdashProjectConfig()
+                .catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(ParameterError);
+            expect((error as ParameterError).message).toBe(
+                'lightdash.config.yml must stay within the project repository',
+            );
         });
     });
 
-    class MockedFSError extends Error {
-        code: string;
-
-        constructor(message: string, code: string) {
-            super(message);
-            this.code = code;
-        }
-    }
-
     describe('Missing config file', () => {
         it('should load the default config', async () => {
-            // ! Throwing a mock error, not something we should rely on but different test runtimes can disagree with node on `e instanceof Error`
-            readFileSpy.mockRejectedValueOnce(
-                new MockedFSError('file not found', 'ENOENT'),
-            );
-
-            const config = await mockProjectAdapter.getLightdashProjectConfig();
+            const config =
+                await buildProjectAdapter().getLightdashProjectConfig();
 
             expect(config).toEqual({
                 spotlight: DEFAULT_SPOTLIGHT_CONFIG,
@@ -105,32 +148,18 @@ describe('getLightdashProjectConfig', () => {
 });
 
 describe('getProjectContext', () => {
-    const mockProjectAdapter = new DbtBaseProjectAdapter(
-        vi.fn() as unknown as DbtClient,
-        vi.fn() as unknown as WarehouseClient,
-        vi.fn() as unknown as CachedWarehouse,
-        SupportedDbtVersions.V1_9,
-        './some/path/to/dbt/project',
-    );
-
-    class MockedFSError extends Error {
-        code: string;
-
-        constructor(message: string, code: string) {
-            super(message);
-            this.code = code;
-        }
-    }
-
     it('should load project context from lightdash.project_context.yml', async () => {
-        readFileSpy.mockResolvedValueOnce(`
+        await writeProjectFile(
+            'lightdash.project_context.yml',
+            `
 - id: hr
   kind: definition
   content: '"HR" = high-risk cohort.'
   terms: [HR]
-`);
+`,
+        );
 
-        const context = await mockProjectAdapter.getProjectContext();
+        const context = await buildProjectAdapter().getProjectContext();
 
         expect(context).toEqual([
             {
@@ -144,20 +173,41 @@ describe('getProjectContext', () => {
     });
 
     it('should return an empty list when project context file is missing', async () => {
-        readFileSpy.mockRejectedValueOnce(
-            new MockedFSError('file not found', 'ENOENT'),
-        );
-
-        const context = await mockProjectAdapter.getProjectContext();
+        const context = await buildProjectAdapter().getProjectContext();
 
         expect(context).toEqual([]);
     });
 
     it('should throw when project context file is invalid', async () => {
-        readFileSpy.mockResolvedValueOnce('id: hr');
+        await writeProjectFile('lightdash.project_context.yml', 'id: hr');
 
-        await expect(mockProjectAdapter.getProjectContext()).rejects.toThrow(
+        await expect(buildProjectAdapter().getProjectContext()).rejects.toThrow(
             /Invalid lightdash.project_context.yml with errors/,
+        );
+    });
+
+    it('refuses a symlink that leaves the project directory', async () => {
+        await linkToOutsideFile('lightdash.project_context.yml');
+        const error = await buildProjectAdapter()
+            .getProjectContext()
+            .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ParameterError);
+        expect((error as ParameterError).message).not.toContain(
+            'fake-server-secret',
+        );
+    });
+
+    it('reports a YAML syntax error without quoting the file', async () => {
+        await writeProjectFile(
+            'lightdash.project_context.yml',
+            `${OUTSIDE_SECRET}\0`,
+        );
+        const error = await buildProjectAdapter()
+            .getProjectContext()
+            .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ParseError);
+        expect((error as ParseError).message).not.toContain(
+            'fake-server-secret',
         );
     });
 });
@@ -276,10 +326,6 @@ describe('getDbtManifest', () => {
             timings: { gitRefreshMs: null, depsMs: null, manifestMs: 40 },
         });
     });
-});
-
-afterAll(() => {
-    readFileSpy.mockRestore();
 });
 
 describe('_validateDbtModel with no documented columns', () => {

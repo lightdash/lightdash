@@ -27,6 +27,7 @@ import {
     CODE_FILENAME_MAX_STEM_LENGTH,
     getContentFileNameStem,
     getStableCodeHash,
+    isSafeRelativePath,
 } from './contentAsCode/fileNames';
 import { getDownloadFolder } from './contentAsCodePaths';
 import { lightdashApi } from './dbt/apiClient';
@@ -506,15 +507,27 @@ const allocateSpaceFileNames = async (
 
 /** Writes first-class space YAML files returned by GET /code/spaces. */
 export const writeSpaceFiles = async (
-    spaces: SpaceAsCode[],
+    downloadedSpaces: SpaceAsCode[],
     projectName: string,
     customPath?: string,
     folderScheme: FolderScheme = 'flat',
     flatSpaceLayout: FlatSpaceLayout = 'folder',
     preserveExistingPolicy: boolean = false,
-): Promise<void> => {
+): Promise<number> => {
     const baseDir = getDownloadFolder(customPath);
-    if (spaces.length === 0) return;
+    // The nested scheme uses each space path as folders
+    const spaces = downloadedSpaces.filter(({ slug }) => {
+        if (folderScheme !== 'nested' || isSafeRelativePath(slug)) return true;
+        GlobalState.log(
+            styles.warning(
+                getAgentConnectionSelection() !== null
+                    ? 'Skipped one space: its path is not a safe folder name.'
+                    : `Skipped space ${JSON.stringify(slug)}: its path is not a safe folder name.`,
+            ),
+        );
+        return false;
+    });
+    if (spaces.length === 0) return 0;
     const existingFilesBySlug = preserveExistingPolicy
         ? await getExistingSpaceFilePathsBySlug(baseDir)
         : await getUniqueExistingSpaceFilePathsBySlug(baseDir);
@@ -628,6 +641,7 @@ export const writeSpaceFiles = async (
         );
         GlobalState.debug(`Wrote space file: ${filePath}`);
     }
+    return spaces.length;
 };
 
 export const readSpaceFiles = async (
@@ -795,15 +809,13 @@ export const downloadSpaces = async (
                 space,
             })),
         ).map(({ space }) => space);
-        await writeSpaceFiles(
+        return await writeSpaceFiles(
             spaces,
             projectName,
             customPath,
             nested ? 'nested' : 'flat',
             rootSpaces ? 'root' : 'folder',
         );
-
-        return spaces.length;
     } catch (error) {
         if (isSpaceAsCodeFetchError(error)) throw error;
         throw createSpaceAsCodeDownloadError(getErrorMessage(error));

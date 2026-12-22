@@ -215,6 +215,8 @@ async function buildScenario() {
         },
     };
     const appModel = {
+        runInTransaction: async <T>(fn: (trx: never) => Promise<T>) =>
+            fn(undefined as never),
         getApp: async (appUuid: string, projectUuid: string) => {
             const app = apps.get(appUuid);
             if (!app || app.project_uuid !== projectUuid) {
@@ -398,6 +400,7 @@ async function buildScenario() {
         sandboxRegistryModel: {} as never,
         orgAiCopilotConfigResolver: {
             getDataAppModelVisibility: async () => null,
+            anyProjectHasOwnCredential: async () => false,
             getClaudeCodeConfig: async () => ({
                 defaultProvider: 'anthropic',
                 providers: { anthropic: { apiKey: 'test-key' } },

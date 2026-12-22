@@ -48,17 +48,22 @@ export type RedshiftIamDbCredentials = {
 
 type AwsCredentialsConfig = RedshiftClientConfig['credentials'];
 
+export type RedshiftIamCredentialOptions = {
+    allowAmbientCredentials?: boolean;
+};
+
 /**
  * Build the AWS identity used to call the Redshift credential APIs.
  * Precedence: explicit session credentials → assume-role layered over static
  * keys (or the default chain) → static keys → ambient default chain.
  *
  * Returning `undefined` lets the AWS SDK fall back to its default credential
- * chain (instance role / IRSA / env) — only meaningful for self-hosted
- * deployments whose host has an attached AWS role.
+ * chain (instance role / IRSA / env). The instance must opt in to that with
+ * `allowAmbientCredentials`, because the server's identity is not the user's.
  */
 export const getRedshiftAwsCredentials = (
     credentials: CreateRedshiftCredentials,
+    options?: RedshiftIamCredentialOptions,
 ): AwsCredentialsConfig => {
     const {
         accessKeyId,
@@ -76,6 +81,12 @@ export const getRedshiftAwsCredentials = (
                   sessionToken: sessionToken || undefined,
               }
             : undefined;
+
+    if (!staticCredentials && !options?.allowAmbientCredentials) {
+        throw new WarehouseConnectionError(
+            "Redshift IAM authentication needs AWS access keys on this instance. To use the server's own AWS role on a self-hosted instance, set REDSHIFT_AMBIENT_CREDENTIALS_ENABLED=true.",
+        );
+    }
 
     // A pre-resolved session token means the role was already assumed
     // upstream — use the temporary credentials directly, do not re-assume.
@@ -101,6 +112,7 @@ export const getRedshiftAwsCredentials = (
  */
 export const mintRedshiftIamCredentials = async (
     credentials: CreateRedshiftCredentials,
+    options?: RedshiftIamCredentialOptions,
 ): Promise<RedshiftIamDbCredentials> => {
     if (!credentials.region) {
         throw new WarehouseConnectionError(
@@ -108,7 +120,7 @@ export const mintRedshiftIamCredentials = async (
         );
     }
 
-    const awsCredentials = getRedshiftAwsCredentials(credentials);
+    const awsCredentials = getRedshiftAwsCredentials(credentials, options);
 
     try {
         if (credentials.isServerless) {

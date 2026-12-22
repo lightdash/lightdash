@@ -38,10 +38,7 @@ import {
     Tags,
 } from '@tsoa/runtime';
 import express from 'express';
-import {
-    getContextFromHeader,
-    getContextFromQueryOrHeader,
-} from '../analytics/LightdashAnalytics';
+import { getContextFromQueryOrHeader } from '../analytics/LightdashAnalytics';
 import { toSessionUser } from '../auth/account';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
 import {
@@ -61,7 +58,7 @@ export class SavedChartController extends BaseController {
     /**
      * Deprecated — use the v2 Execute saved chart endpoint instead.
      *
-     * This endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute saved chart, then Get results.
+     * This endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute saved chart, then Get results.
      * @summary Run chart query
      * @deprecated Use POST /api/v2/projects/{projectUuid}/query/chart instead
      * @param chartUuid chartUuid for the chart to run
@@ -72,7 +69,7 @@ export class SavedChartController extends BaseController {
      */
     @Extension('x-mint', {
         content: `<Warning>
-**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**
+**This endpoint is deprecated and will sunset on 15 January 2027.**
 
 Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash.com/api-reference/v2/execute-saved-chart) (\`POST /api/v2/projects/{projectUuid}/query/chart\`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).
 </Warning>`,
@@ -120,7 +117,6 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
             results: await this.services.getProjectService().runViewChartQuery({
                 account: req.account,
                 chartUuid,
-                versionUuid: undefined,
                 invalidateCache: body.invalidateCache,
                 context,
             }),
@@ -130,13 +126,13 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
     /**
      * Deprecated — use the v2 Execute dashboard chart endpoint instead.
      *
-     * This endpoint was deprecated on 20 March 2025 and is past its sunset date (20 June 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute dashboard chart, then Get results.
+     * This endpoint was deprecated on 20 March 2025 and will sunset on 15 January 2027. Migrate to the v2 async query flow: Execute dashboard chart, then Get results.
      * @summary Get chart and results
      * @deprecated Use POST /api/v2/projects/{projectUuid}/query/dashboard-chart instead
      */
     @Extension('x-mint', {
         content: `<Warning>
-**This endpoint is deprecated and past its sunset date (20 June 2025) — it may be removed at any time.**
+**This endpoint is deprecated and will sunset on 15 January 2027.**
 
 Migrate to the v2 async query flow: [Execute dashboard chart](https://docs.lightdash.com/api-reference/v2/execute-dashboard-chart) (\`POST /api/v2/projects/{projectUuid}/query/dashboard-chart\`) to start the query, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. See also [Cancel query](https://docs.lightdash.com/api-reference/v2/cancel-query) and [Download results](https://docs.lightdash.com/api-reference/v2/download-results).
 </Warning>`,
@@ -145,7 +141,9 @@ Migrate to the v2 async query flow: [Execute dashboard chart](https://docs.light
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        getDeprecatedRouteMiddleware(new Date('2025-03-20')),
+        getDeprecatedRouteMiddleware(new Date('2025-03-20'), {
+            removeOn: new Date('2027-01-15'),
+        }),
         requireOperationAccess('SavedChartController.postDashboardTile'),
     ])
     @SuccessResponse('200', 'Success')
@@ -234,69 +232,6 @@ Migrate to the v2 async query flow: [Execute dashboard chart](https://docs.light
     }
 
     /**
-     * Deprecated — use the v2 Execute saved chart endpoint instead.
-     *
-     * This endpoint was deprecated on 20 March 2025 and is past its sunset date (30 April 2025) — it may be removed at any time. Migrate to the v2 async query flow: Execute saved chart, then Get results.
-     * @summary Get chart version results
-     * @deprecated Use POST /api/v2/projects/{projectUuid}/query/chart instead
-     * @param chartUuid chartUuid for the chart to run
-     * @param versionUuid versionUuid for the chart version
-     * @param req express request
-     */
-    @Extension('x-mint', {
-        content: `<Warning>
-**This endpoint is deprecated and past its sunset date (30 April 2025) — it may be removed at any time.**
-
-Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash.com/api-reference/v2/execute-saved-chart) (\`POST /api/v2/projects/{projectUuid}/query/chart\`) to run the chart's latest version, then [Get results](https://docs.lightdash.com/api-reference/v2/get-results) to fetch rows. Running a query for a specific chart version has no v2 equivalent.
-</Warning>`,
-    })
-    @Deprecated()
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        deprecatedResultsRoute,
-        requireOperationAccess('SavedChartController.getChartVersionResults'),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Post('version/{versionUuid}/results')
-    @OperationId('getChartVersionResults')
-    async getChartVersionResults(
-        @Path() chartUuid: string,
-        @Path() versionUuid: string,
-        @Request() req: express.Request,
-    ): Promise<ApiRunQueryResponse> {
-        assertRegisteredAccount(req.account);
-        const context = getContextFromHeader(req);
-        await this.services
-            .getLightdashAnalyticsService()
-            .trackDeprecatedRouteCalled(
-                {
-                    event: 'deprecated_route.called',
-                    userId: toSessionUser(req.account).userUuid,
-                    properties: {
-                        route: req.path,
-                        context: context ?? QueryExecutionContext.API,
-                    },
-                },
-                {
-                    chartUuid,
-                },
-            );
-
-        this.setStatus(200);
-
-        return {
-            status: 'ok',
-            results: await this.services.getProjectService().runViewChartQuery({
-                account: req.account,
-                chartUuid,
-                versionUuid,
-                context,
-            }),
-        };
-    }
-
-    /**
      * Rollback chart to version
      * @summary Rollback chart to version
      * @param chartUuid chartUuid for the chart to run
@@ -338,6 +273,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-05-29'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total instead, which computes totals from a previously-executed async query.',
         }),
@@ -345,6 +281,7 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
             'SavedChartController.calculateTotalFromSavedChart',
         ),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/calculate-total')
     @OperationId('CalculateTotalFromSavedChart')
@@ -434,7 +371,9 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        getDeprecatedRouteMiddleware(new Date('2026-01-26')),
+        getDeprecatedRouteMiddleware(new Date('2026-01-26'), {
+            removeOn: new Date('2027-01-15'),
+        }),
         requireOperationAccess('SavedChartController.getSavedChartSchedulers'),
     ])
     @SuccessResponse('200', 'Success')
@@ -487,7 +426,10 @@ Migrate to the v2 async query flow: [Execute saved chart](https://docs.lightdash
     }
 
     /**
-     * Export a saved chart as a PNG image
+     * Export a saved chart as a PNG image.
+     * `results` is a file link on this server. Only the user who started the
+     * export can open `results`. Send the same credentials when you download
+     * the file.
      * @summary Export chart image
      * @param chartUuid chartUuid for the chart to export
      * @param req express request

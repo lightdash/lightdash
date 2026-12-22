@@ -99,7 +99,10 @@ export function getPivotedColumns(
             // An item contributes metadata and a type only when the column
             // reference is the item's own field id — the same identity rule
             // that getResultColumnMetadataFromItem applies internally.
-            const lookedUpItem = itemsMap?.[valueColumn.referenceField];
+            const lookedUpItem =
+                itemsMap && Object.hasOwn(itemsMap, valueColumn.referenceField)
+                    ? itemsMap[valueColumn.referenceField]
+                    : undefined;
             const sourceItem =
                 lookedUpItem &&
                 getItemId(lookedUpItem) === valueColumn.referenceField

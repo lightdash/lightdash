@@ -1,5 +1,10 @@
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+    GetObjectCommand,
+    S3Client,
+    S3ServiceException,
+} from '@aws-sdk/client-s3';
 import { MissingConfigError } from '@lightdash/common';
+import type { Readable } from 'stream';
 import { createS3ClientFromConfig } from '../../../clients/Aws/S3BaseClient';
 import { AppRuntimeConfigErrors } from '../../../config/appRuntimeAvailability';
 import { type LightdashConfig } from '../../../config/parseConfig';
@@ -18,6 +23,39 @@ export const createAppRuntimeS3 = (
         client: createS3ClientFromConfig(s3Config),
         bucket: s3Config.bucket,
     };
+};
+
+export const isObjectNotFound = (error: unknown): boolean =>
+    error instanceof S3ServiceException &&
+    error.$metadata.httpStatusCode === 404;
+
+export type StoredObject = {
+    body: Readable;
+    contentType: string | null;
+    sizeBytes: number | null;
+};
+
+/** An image ready to stream, with the type to serve it as. */
+export type AppImage = StoredObject & { contentType: string };
+
+/** Opens an object for streaming; null when it does not exist. */
+export const openAppRuntimeObject = async (
+    { client, bucket }: AppRuntimeS3,
+    key: string,
+): Promise<StoredObject | null> => {
+    try {
+        const response = await client.send(
+            new GetObjectCommand({ Bucket: bucket, Key: key }),
+        );
+        return {
+            body: response.Body as Readable,
+            contentType: response.ContentType ?? null,
+            sizeBytes: response.ContentLength ?? null,
+        };
+    } catch (error) {
+        if (isObjectNotFound(error)) return null;
+        throw error;
+    }
 };
 
 export const readS3ObjectAsBuffer = async (

@@ -8,6 +8,7 @@ import {
     type DashboardConfig,
     type DashboardControlRef,
     type DashboardControlSection,
+    type DashboardFilterRule,
     type DashboardFilters,
     type DashboardParameterControl,
     type DashboardTab,
@@ -203,11 +204,24 @@ const keepHiddenFilters = (
 
     const hiddenIds = getHiddenFilterIds(loaded, interactivity);
     // The editor's rules fill the allowed rules' slots, in the editor's order
-    const edited = filters.dimensions.filter(({ id }) => !hiddenIds.has(id));
-    const slots = loaded.dimensions.flatMap((rule) =>
-        hiddenIds.has(rule.id) ? [rule] : edited.splice(0, 1),
-    );
-    return { ...filters, dimensions: [...slots, ...edited] };
+    const keepInSlots = (
+        editorRules: DashboardFilterRule[],
+        loadedRules: DashboardFilterRule[],
+    ) => {
+        const edited = editorRules.filter(({ id }) => !hiddenIds.has(id));
+        const slots = loadedRules.flatMap((rule) =>
+            hiddenIds.has(rule.id) ? [rule] : edited.splice(0, 1),
+        );
+        return [...slots, ...edited];
+    };
+    return {
+        dimensions: keepInSlots(filters.dimensions, loaded.dimensions),
+        metrics: keepInSlots(filters.metrics, loaded.metrics),
+        tableCalculations: keepInSlots(
+            filters.tableCalculations,
+            loaded.tableCalculations,
+        ),
+    };
 };
 
 const withoutNewLine = ({ kind, id }: DashboardControlRef) => ({ kind, id });

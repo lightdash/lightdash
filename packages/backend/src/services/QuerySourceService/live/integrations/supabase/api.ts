@@ -48,7 +48,7 @@ export const toSupabaseError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 404) {
         return new WarehouseConnectionError(
-            `Supabase can't find the table${detail}. If it was renamed or dropped, refresh this live source. Lightdash reads tables in the Data API's default schema (normally public).`,
+            `Supabase can't find the table${detail}. If it was renamed or dropped, refresh this live source. Tables are read from the Data API's default schema (normally public).`,
         );
     }
     if (response.status >= 400 && response.status < 500) {

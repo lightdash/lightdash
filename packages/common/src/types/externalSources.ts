@@ -15,6 +15,12 @@ export enum ExternalSourceStatus {
     ERROR = 'error',
 }
 
+export const EXTERNAL_SOURCE_NOT_READY_MESSAGE =
+    'The external source is not ready. Wait for its ingest to finish and try again';
+
+export const isExternalSourceReady = (status: ExternalSourceStatus): boolean =>
+    status === ExternalSourceStatus.READY;
+
 /** Controls whether a source is published into the project's Explore catalog. */
 export enum ExternalSourceScope {
     CATALOG = 'catalog',

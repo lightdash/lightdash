@@ -3,6 +3,7 @@ import {
     isCustomDimension,
     isDimension,
     isField,
+    resolveParametersInLabel,
     type ItemsMap,
     type MergeColumnTotal,
     type ParametersValuesMap,
@@ -248,13 +249,17 @@ export const buildTableColumns = ({
         if (!selectedItemIds.includes(itemId)) {
             return acc;
         }
-        const headerOverride = getFieldLabelOverride(itemId);
-
+        const header = getTableColumnHeader(
+            item,
+            getFieldLabelOverride(itemId),
+            showTableNames,
+        );
+        const label = resolveParametersInLabel(header.label, parameters);
         const column: TableModelColumn = {
             id: itemId,
             item,
-            header: getTableColumnHeader(item, headerOverride, showTableNames),
-            labelOverride: headerOverride,
+            header: { ...header, label },
+            labelOverride: header.kind === 'override' ? label : undefined,
             isVisible: isColumnVisible(itemId),
             frozen: isColumnFrozen(itemId),
             width: getColumnWidth(itemId),

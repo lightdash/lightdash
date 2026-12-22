@@ -119,6 +119,10 @@ const buildService = () => {
         get: vi.fn().mockResolvedValue({ enabled: true }),
     };
     const service = new AiAgentService({
+        projectModel: { getSummaries: vi.fn().mockResolvedValue([]) },
+        projectService: {
+            canAccessAnalyticsProject: vi.fn().mockResolvedValue(true),
+        },
         aiAgentModel,
         asyncQueryService,
         aiAgentToolsService: {
@@ -217,6 +221,12 @@ describe.each([
                         userAttributeOverrides: userAttributes,
                         intrinsicUserAttributeOverrides:
                             intrinsicUserAttributes,
+                        authority: embedded
+                            ? {
+                                  kind: 'request',
+                                  embedViewerAccountId: viewerAccount.user.id,
+                              }
+                            : { kind: 'request' },
                     }),
                 );
             },
@@ -278,6 +288,12 @@ describe.each([
                 expect.objectContaining({
                     userAttributeOverrides: userAttributes,
                     intrinsicUserAttributeOverrides: intrinsicUserAttributes,
+                    authority: embedded
+                        ? {
+                              kind: 'request',
+                              embedViewerAccountId: viewerAccount.user.id,
+                          }
+                        : { kind: 'request' },
                 }),
             );
         });

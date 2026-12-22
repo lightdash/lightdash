@@ -1,5 +1,4 @@
 import {
-    getUnmetFilterRequirements,
     type ExportContentRequest,
     type ParametersValuesMap,
 } from '@lightdash/common';
@@ -14,16 +13,18 @@ import {
     type DashboardStoreDispatch,
     type DashboardStoreState,
 } from '.';
+import { getEmbedHiddenFiltersByKind } from '../../../providers/Dashboard/embedFilterInteractivity';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
 import useDashboardTileStatusContext from '../../../providers/Dashboard/useDashboardTileStatusContext';
 import {
-    excludeLockedFilterRequirements,
+    getUnmetFilterRequirementsWithHiddenRules,
     isLockedDashboardFilterRule,
 } from '../../dashboardFilters/lockedFilters';
 import { DashboardStoreContext } from './context';
 import { selectActiveTabUuid } from './dashboardEditSelectors';
 import {
     selectDashboard,
+    selectEmbedDashboard,
     selectTemporaryFilterLocks,
 } from './dashboardSourceSelectors';
 import { getTileDashboardParameterInputs } from './parameterControls';
@@ -101,10 +102,19 @@ export const useDashboardUnmetFilterRequirements = () => {
     const hiddenFilterableFieldIds = useDashboardContext(
         (c) => c.hiddenFilterableFieldIds,
     );
+    const embedDashboard = useDashboardSelector(selectEmbedDashboard);
+    const embedHiddenFilters = useMemo(
+        () =>
+            embedDashboard
+                ? getEmbedHiddenFiltersByKind(embedDashboard)
+                : { dimensions: [], metrics: [], tableCalculations: [] },
+        [embedDashboard],
+    );
     return useMemo(
         () =>
-            excludeLockedFilterRequirements(
-                getUnmetFilterRequirements(dashboardFilters),
+            getUnmetFilterRequirementsWithHiddenRules(
+                dashboardFilters,
+                embedHiddenFilters,
                 (filterRule) =>
                     isLockedDashboardFilterRule(filterRule, {
                         filterableFieldsByTileUuid,
@@ -113,6 +123,7 @@ export const useDashboardUnmetFilterRequirements = () => {
             ),
         [
             dashboardFilters,
+            embedHiddenFilters,
             filterableFieldsByTileUuid,
             hiddenFilterableFieldIds,
         ],

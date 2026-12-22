@@ -17,6 +17,7 @@ import * as pg from 'pg';
 import { PoolClient, PoolConfig } from 'pg';
 import {
     PostgresClient,
+    postgresLoginConfig,
     PostgresSqlBuilder,
     type PostgresQueryAttempt,
     type PostgresStreamQueryOptions,
@@ -47,9 +48,12 @@ const STALL_LOOKUP_SQL = `
         (SELECT COUNT(*) FROM sys_query_history
             WHERE session_id = $1
                 AND start_time > DATEADD(minute, -15, GETDATE())
+                AND query_text NOT LIKE $2
                 AND (TRIM(status) IN ('planning', 'queued', 'running', 'returning')
                     OR TRIM(query_type) NOT IN ('UTILITY', 'COMMAND'))) AS stalled_session_records
 `;
+// The agent marker is a SELECT, so without this it passes for the real query.
+const AGENT_MARKER_QUERY_TEXT_PATTERN = `%set_config('${AI_AGENT_SESSION_SETTING}'%`;
 
 type StallVerdict =
     | { stalled: true; reason: 'session_setup' | 'no_query_record' }
@@ -108,12 +112,18 @@ export class RedshiftSqlBuilder extends PostgresSqlBuilder {
     }
 }
 
+export type RedshiftWarehouseClientOptions = {
+    allowRedshiftAmbientCredentials?: boolean;
+};
+
 export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCredentials> {
     private readonly ssl: PoolConfig['ssl'];
 
     private readonly agentJobControls: boolean;
 
     private readonly logger: RedshiftLogger | undefined;
+
+    private readonly allowAmbientCredentials: boolean;
 
     // Only paused Serverless workgroups drop queries; on provisioned clusters
     // the SYS_QUERY_HISTORY lookup is pure extra load.
@@ -125,7 +135,7 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
 
     constructor(
         credentials: CreateRedshiftCredentials,
-        options?: {
+        options?: RedshiftWarehouseClientOptions & {
             agentSession?: boolean;
             agentJobControls?: boolean;
             logger?: RedshiftLogger;
@@ -148,12 +158,11 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
             isIam
                 ? { ssl }
                 : {
-                      connectionString:
-                          RedshiftWarehouseClient.getConnectionString(
-                              credentials,
-                              credentials.user ?? '',
-                              credentials.password ?? '',
-                          ),
+                      ...RedshiftWarehouseClient.getLoginConfig(
+                          credentials,
+                          credentials.user ?? '',
+                          credentials.password ?? '',
+                      ),
                       ssl,
                   },
             options,
@@ -161,6 +170,8 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
         this.ssl = ssl;
         this.agentJobControls = options?.agentJobControls ?? false;
         this.logger = options?.logger;
+        this.allowAmbientCredentials =
+            options?.allowRedshiftAmbientCredentials ?? false;
         this.isServerlessWorkgroup =
             credentials.isServerless === true ||
             SERVERLESS_HOST_PATTERN.test(credentials.host.trim());
@@ -187,16 +198,18 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
         return `SELECT set_config('${AI_AGENT_SESSION_SETTING}', 'true', false)`;
     }
 
-    private static getConnectionString(
+    private static getLoginConfig(
         credentials: CreateRedshiftCredentials,
         user: string,
         password: string,
-    ): string {
-        return `postgres://${encodeURIComponent(user)}:${encodeURIComponent(
+    ): PoolConfig {
+        return postgresLoginConfig({
+            host: credentials.host,
+            port: credentials.port,
+            dbname: credentials.dbname,
+            user,
             password,
-        )}@${encodeURIComponent(credentials.host)}:${
-            credentials.port
-        }/${encodeURIComponent(credentials.dbname)}`;
+        });
     }
 
     // Every query path (test/runQuery/getCatalog/getAllTables/getFields)
@@ -338,7 +351,7 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
             const { rows } = await client.query<{
                 own_running: number | bigint;
                 stalled_session_records: number | bigint;
-            }>(STALL_LOOKUP_SQL, [pid]);
+            }>(STALL_LOOKUP_SQL, [pid, AGENT_MARKER_QUERY_TEXT_PATTERN]);
             if (!rows[0] || Number(rows[0].own_running) === 0) {
                 return { stalled: false, reason: 'lookup_not_visible' };
             }
@@ -451,13 +464,15 @@ export class RedshiftWarehouseClient extends PostgresClient<CreateRedshiftCreden
         }
 
         const { dbUser, dbPassword, expiration } =
-            await mintRedshiftIamCredentials(this.credentials);
+            await mintRedshiftIamCredentials(this.credentials, {
+                allowAmbientCredentials: this.allowAmbientCredentials,
+            });
 
         const config: PoolConfig = {
             ...(this.agentSession
                 ? { application_name: AI_AGENT_APPLICATION_NAME }
                 : {}),
-            connectionString: RedshiftWarehouseClient.getConnectionString(
+            ...RedshiftWarehouseClient.getLoginConfig(
                 this.credentials,
                 dbUser,
                 dbPassword,

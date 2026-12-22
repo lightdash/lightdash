@@ -100,6 +100,11 @@ const buildService = (overrides: Overrides = {}) => {
                 ...update,
             })),
     );
+    const resolveAccess = vi.fn().mockResolvedValue({
+        inheritsFromOrgOrProject: true,
+        access: [],
+        directOnly: false,
+    });
     const service = new DashboardService({
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ enabled: false }),
@@ -155,13 +160,7 @@ const buildService = (overrides: Overrides = {}) => {
         catalogModel: {} as AnyType,
         organizationModel: {} as AnyType,
         organizationMemberProfileModel: {} as AnyType,
-        spacePermissionService: {
-            resolveAccess: vi.fn().mockResolvedValue({
-                inheritsFromOrgOrProject: true,
-                access: [],
-                directOnly: false,
-            }),
-        } as AnyType,
+        spacePermissionService: { resolveAccess } as AnyType,
         projectService: {} as never,
         contentVerificationModel: {
             getByContent: vi.fn().mockResolvedValue(undefined),
@@ -177,6 +176,7 @@ const buildService = (overrides: Overrides = {}) => {
         dashboardPermanentDelete,
         dashboardSoftDelete,
         dashboardUpdateMultiple,
+        resolveAccess,
     };
 };
 
@@ -288,6 +288,33 @@ describe('DashboardService drafts gating (sync + git-backed only)', () => {
                 }),
             }),
         );
+    });
+
+    it('rejects a Git-backed dashboard move into a space the caller cannot edit', async () => {
+        const { service, upsertOpenDraft, resolveAccess } = buildService();
+        resolveAccess.mockImplementation(async (_userUuid, target) => ({
+            inheritsFromOrgOrProject: target.spaceUuid === SPACE_UUID,
+            access: [],
+            directOnly: false,
+        }));
+        const spaceEditor = {
+            userUuid: 'editor-uuid',
+            ability: new Ability<PossibleAbilities>([
+                {
+                    action: 'update',
+                    subject: 'Dashboard',
+                    conditions: { inheritsFromOrgOrProject: true },
+                },
+            ]),
+        } as unknown as SessionUser;
+
+        await expect(
+            service.update(spaceEditor, dashboardDao.uuid, {
+                name: dashboardDao.name,
+                spaceUuid: 'private-space-uuid',
+            }),
+        ).rejects.toThrow('being moved to');
+        expect(upsertOpenDraft).not.toHaveBeenCalled();
     });
 
     it('drafts only Git-backed dashboards in a mixed bulk update', async () => {
@@ -417,7 +444,7 @@ describe('DashboardService drafts gating (sync + git-backed only)', () => {
 
         await expect(
             service.delete(editorUser, dashboardDao.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(dashboardDao.uuid);
         expect(dashboardPermanentDelete).toHaveBeenCalledWith(
             dashboardDao.uuid,
         );
@@ -432,7 +459,7 @@ describe('DashboardService drafts gating (sync + git-backed only)', () => {
 
         await expect(
             service.delete(editorUser, dashboardDao.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(dashboardDao.uuid);
         expect(dashboardSoftDelete).toHaveBeenCalledWith(
             dashboardDao.uuid,
             editorUser.userUuid,
@@ -447,7 +474,7 @@ describe('DashboardService drafts gating (sync + git-backed only)', () => {
 
         await expect(
             service.delete(editorUser, dashboardDao.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(dashboardDao.uuid);
         expect(snapshotGet).not.toHaveBeenCalled();
         expect(dashboardPermanentDelete).toHaveBeenCalledWith(
             dashboardDao.uuid,
@@ -459,7 +486,7 @@ describe('DashboardService drafts gating (sync + git-backed only)', () => {
 
         await expect(
             service.delete(reviewerUser, dashboardDao.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(dashboardDao.uuid);
         expect(dashboardPermanentDelete).toHaveBeenCalledWith(
             dashboardDao.uuid,
         );
@@ -705,7 +732,10 @@ describe('DashboardService orphan chart sweep', () => {
         );
 
         expect(permanentDelete).toHaveBeenCalledTimes(1);
-        expect(permanentDelete).toHaveBeenCalledWith('abandoned');
+        expect(permanentDelete).toHaveBeenCalledWith('abandoned', {
+            projectUuid: PROJECT_UUID,
+            deleted: false,
+        });
     });
 
     it('ignores draft payloads whose tiles are not the expected shape', async () => {
@@ -724,6 +754,9 @@ describe('DashboardService orphan chart sweep', () => {
             dashboardDao.uuid,
         );
 
-        expect(permanentDelete).toHaveBeenCalledWith('abandoned');
+        expect(permanentDelete).toHaveBeenCalledWith('abandoned', {
+            projectUuid: PROJECT_UUID,
+            deleted: false,
+        });
     });
 });

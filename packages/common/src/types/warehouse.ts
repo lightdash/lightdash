@@ -2,7 +2,12 @@ import { type WeekDay } from '../utils/timeFrames';
 import { type QueryExecutionContext } from './analytics';
 import { type AnyType } from './any';
 import { type SupportedDbtAdapter } from './dbt';
-import { type DimensionType, type Metric, type TimestampDomain } from './field';
+import {
+    isTimestampDomain,
+    type DimensionType,
+    type Metric,
+    type TimestampDomain,
+} from './field';
 import { type CreateWarehouseCredentials } from './projects';
 import type { WarehouseQueryMetadata } from './queryHistory';
 import { type ResultNumericKind } from './results';
@@ -117,18 +122,119 @@ export type WarehouseCatalog = {
     };
 };
 
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const createNullPrototypeRecord = <Value>(): Record<string, Value> =>
+    Object.create(null) as Record<string, Value>;
+
+export const getOwnProperty = <Value>(
+    record: Record<string, Value> | undefined,
+    key: string,
+): Value | undefined =>
+    record !== undefined && Object.hasOwn(record, key)
+        ? record[key]
+        : undefined;
+
+const setOwnProperty = <Value>(
+    record: Record<string, Value>,
+    key: string,
+    value: Value,
+): void => {
+    Object.defineProperty(record, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    });
+};
+
+const getNestedOwn = (root: unknown, keys: string[]): unknown =>
+    keys.reduce<unknown>(
+        (node, key) =>
+            isPlainRecord(node) ? getOwnProperty(node, key) : undefined,
+        root,
+    );
+
+const ensureRecord = (
+    parent: Record<string, unknown>,
+    key: string,
+): Record<string, unknown> => {
+    const existing = getOwnProperty(parent, key);
+    if (isPlainRecord(existing)) return existing;
+    const created = createNullPrototypeRecord<unknown>();
+    setOwnProperty(parent, key, created);
+    return created;
+};
+
+const getSidecar = (
+    catalog: WarehouseCatalog,
+    key: string,
+): Record<string, unknown> => {
+    const existing = getOwnProperty(catalog as Record<string, unknown>, key);
+    if (isPlainRecord(existing)) return existing;
+    const created = createNullPrototypeRecord<unknown>();
+    setOwnProperty(catalog as Record<string, unknown>, key, created);
+    return created;
+};
+
+export const ensureCatalogTable = (
+    catalog: WarehouseCatalog,
+    database: string,
+    schema: string,
+    table: string,
+): WarehouseTableSchema =>
+    ensureRecord(
+        ensureRecord(
+            ensureRecord(catalog as Record<string, unknown>, database),
+            schema,
+        ),
+        table,
+    ) as WarehouseTableSchema;
+
+export const replaceCatalogTable = (
+    catalog: WarehouseCatalog,
+    database: string,
+    schema: string,
+    table: string,
+): WarehouseTableSchema => {
+    const schemaEntry = ensureRecord(
+        ensureRecord(catalog as Record<string, unknown>, database),
+        schema,
+    );
+    const tableSchema = createNullPrototypeRecord<DimensionType>();
+    setOwnProperty(schemaEntry, table, tableSchema);
+    return tableSchema;
+};
+
+export const getCatalogTable = (
+    catalog: WarehouseCatalog,
+    database: string,
+    schema: string,
+    table: string,
+): WarehouseTableSchema | undefined => {
+    const columns = getNestedOwn(catalog, [database, schema, table]);
+    return isPlainRecord(columns)
+        ? (columns as WarehouseTableSchema)
+        : undefined;
+};
+
 export const getCatalogTimestampDomain = (
     catalog: WarehouseCatalog,
     database: string,
     schema: string,
     table: string,
     column: string,
-): TimestampDomain | undefined =>
-    (
-        catalog as {
-            [WAREHOUSE_TIMESTAMP_DOMAINS_KEY]?: WarehouseCatalogTimestampDomains;
-        }
-    )[WAREHOUSE_TIMESTAMP_DOMAINS_KEY]?.[database]?.[schema]?.[table]?.[column];
+): TimestampDomain | undefined => {
+    const domain = getNestedOwn(catalog, [
+        WAREHOUSE_TIMESTAMP_DOMAINS_KEY,
+        database,
+        schema,
+        table,
+        column,
+    ]);
+    return isTimestampDomain(domain) ? domain : undefined;
+};
 
 export const setCatalogTimestampDomain = (
     catalog: WarehouseCatalog,
@@ -139,15 +245,15 @@ export const setCatalogTimestampDomain = (
     timestampDomain: TimestampDomain | undefined,
 ): void => {
     if (timestampDomain === undefined) return;
-    const catalogWithDomains = catalog as {
-        [WAREHOUSE_TIMESTAMP_DOMAINS_KEY]?: WarehouseCatalogTimestampDomains;
-    };
-    const domains = catalogWithDomains[WAREHOUSE_TIMESTAMP_DOMAINS_KEY] ?? {};
-    catalogWithDomains[WAREHOUSE_TIMESTAMP_DOMAINS_KEY] = domains;
-    domains[database] = domains[database] ?? {};
-    domains[database][schema] = domains[database][schema] ?? {};
-    domains[database][schema][table] = domains[database][schema][table] ?? {};
-    domains[database][schema][table][column] = timestampDomain;
+    const sidecar = getSidecar(catalog, WAREHOUSE_TIMESTAMP_DOMAINS_KEY);
+    setOwnProperty(
+        ensureRecord(
+            ensureRecord(ensureRecord(sidecar, database), schema),
+            table,
+        ),
+        column,
+        timestampDomain,
+    );
 };
 
 /**
@@ -157,7 +263,7 @@ export const setCatalogTimestampDomain = (
  */
 export const catalogHasTimestampDomains = (
     catalog: WarehouseCatalog,
-): boolean => WAREHOUSE_TIMESTAMP_DOMAINS_KEY in catalog;
+): boolean => Object.hasOwn(catalog, WAREHOUSE_TIMESTAMP_DOMAINS_KEY);
 
 /**
  * Stamps the (possibly empty) sidecar onto a freshly fetched catalog so
@@ -167,11 +273,7 @@ export const catalogHasTimestampDomains = (
 export const ensureCatalogTimestampDomainsKey = (
     catalog: WarehouseCatalog,
 ): void => {
-    const catalogWithDomains = catalog as {
-        [WAREHOUSE_TIMESTAMP_DOMAINS_KEY]?: WarehouseCatalogTimestampDomains;
-    };
-    catalogWithDomains[WAREHOUSE_TIMESTAMP_DOMAINS_KEY] =
-        catalogWithDomains[WAREHOUSE_TIMESTAMP_DOMAINS_KEY] ?? {};
+    getSidecar(catalog, WAREHOUSE_TIMESTAMP_DOMAINS_KEY);
 };
 
 /**
@@ -183,9 +285,6 @@ export type WarehouseNestedColumnShape = {
     repeated: boolean;
     record: boolean;
 };
-
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const isWarehouseNestedColumnShape = (
     value: unknown,
@@ -203,13 +302,6 @@ export const isWarehouseNestedColumnShape = (
  */
 export const WAREHOUSE_NESTED_COLUMNS_KEY = '__lightdashNestedColumns';
 
-const getNestedColumnsSidecar = (
-    catalog: WarehouseCatalog,
-): Record<string, unknown> | undefined => {
-    const sidecar: unknown = catalog[WAREHOUSE_NESTED_COLUMNS_KEY];
-    return isPlainRecord(sidecar) ? sidecar : undefined;
-};
-
 export const getCatalogNestedColumnShape = (
     catalog: WarehouseCatalog,
     database: string,
@@ -217,34 +309,14 @@ export const getCatalogNestedColumnShape = (
     table: string,
     columnPath: string,
 ): WarehouseNestedColumnShape | undefined => {
-    const shape = [database, schema, table, columnPath].reduce<unknown>(
-        (node, key) => (isPlainRecord(node) ? node[key] : undefined),
-        getNestedColumnsSidecar(catalog),
-    );
+    const shape = getNestedOwn(catalog, [
+        WAREHOUSE_NESTED_COLUMNS_KEY,
+        database,
+        schema,
+        table,
+        columnPath,
+    ]);
     return isWarehouseNestedColumnShape(shape) ? shape : undefined;
-};
-
-const ensureRecord = (
-    parent: Record<string, unknown>,
-    key: string,
-): Record<string, unknown> => {
-    const existing = parent[key];
-    if (isPlainRecord(existing)) return existing;
-    const created: Record<string, unknown> = {};
-    // eslint-disable-next-line no-param-reassign
-    parent[key] = created;
-    return created;
-};
-
-const getSidecar = (
-    catalog: WarehouseCatalog,
-    key: string,
-): Record<string, unknown> => {
-    const existing: unknown = catalog[key];
-    if (isPlainRecord(existing)) return existing;
-    const created: Record<string, unknown> = {};
-    Object.assign(catalog, { [key]: created });
-    return created;
 };
 
 export const setCatalogNestedColumnShape = (
@@ -257,9 +329,14 @@ export const setCatalogNestedColumnShape = (
 ): void => {
     if (shape === undefined) return;
     const sidecar = getSidecar(catalog, WAREHOUSE_NESTED_COLUMNS_KEY);
-    ensureRecord(ensureRecord(ensureRecord(sidecar, database), schema), table)[
-        columnPath
-    ] = shape;
+    setOwnProperty(
+        ensureRecord(
+            ensureRecord(ensureRecord(sidecar, database), schema),
+            table,
+        ),
+        columnPath,
+        shape,
+    );
 };
 
 // Native types `DimensionType` collapses; see packages/warehouses/src/warehouseClients/AGENTS.md
@@ -271,16 +348,20 @@ export const getCatalogTableNativeTypes = (
     schema: string,
     table: string,
 ): Record<string, string> => {
-    const columns = [database, schema, table].reduce<unknown>(
-        (node, key) => (isPlainRecord(node) ? node[key] : undefined),
-        catalog[WAREHOUSE_NATIVE_TYPES_KEY],
-    );
-    if (!isPlainRecord(columns)) return {};
-    return Object.fromEntries(
-        Object.entries(columns).filter(
-            (entry): entry is [string, string] => typeof entry[1] === 'string',
-        ),
-    );
+    const columns = getNestedOwn(catalog, [
+        WAREHOUSE_NATIVE_TYPES_KEY,
+        database,
+        schema,
+        table,
+    ]);
+    const nativeTypes = createNullPrototypeRecord<string>();
+    if (!isPlainRecord(columns)) return nativeTypes;
+    Object.entries(columns).forEach(([column, nativeType]) => {
+        if (typeof nativeType === 'string') {
+            nativeTypes[column] = nativeType;
+        }
+    });
+    return nativeTypes;
 };
 
 export const setCatalogNativeType = (
@@ -292,9 +373,14 @@ export const setCatalogNativeType = (
     nativeType: string,
 ): void => {
     const sidecar = getSidecar(catalog, WAREHOUSE_NATIVE_TYPES_KEY);
-    ensureRecord(ensureRecord(ensureRecord(sidecar, database), schema), table)[
-        column
-    ] = nativeType;
+    setOwnProperty(
+        ensureRecord(
+            ensureRecord(ensureRecord(sidecar, database), schema),
+            table,
+        ),
+        column,
+        nativeType,
+    );
 };
 
 /**
@@ -311,10 +397,12 @@ export const getCatalogNestedColumnsUnavailableReason = (
     schema: string,
     table: string,
 ): string | undefined => {
-    const reason = [database, schema, table].reduce<unknown>(
-        (node, key) => (isPlainRecord(node) ? node[key] : undefined),
-        catalog[WAREHOUSE_NESTED_COLUMNS_UNAVAILABLE_KEY],
-    );
+    const reason = getNestedOwn(catalog, [
+        WAREHOUSE_NESTED_COLUMNS_UNAVAILABLE_KEY,
+        database,
+        schema,
+        table,
+    ]);
     return typeof reason === 'string' ? reason : undefined;
 };
 
@@ -329,7 +417,11 @@ export const setCatalogNestedColumnsUnavailable = (
         catalog,
         WAREHOUSE_NESTED_COLUMNS_UNAVAILABLE_KEY,
     );
-    ensureRecord(ensureRecord(sidecar, database), schema)[table] = reason;
+    setOwnProperty(
+        ensureRecord(ensureRecord(sidecar, database), schema),
+        table,
+        reason,
+    );
 };
 
 export type WarehouseCatalogTable = {
@@ -366,7 +458,10 @@ const toMissingEntryColumns = (value: unknown): string[] | null | undefined => {
 export const getCatalogMissingEntries = (
     catalog: WarehouseCatalog,
 ): WarehouseCatalogMissingEntry[] => {
-    const sidecar: unknown = catalog[WAREHOUSE_MISSING_ENTRIES_KEY];
+    const sidecar = getOwnProperty(
+        catalog as Record<string, unknown>,
+        WAREHOUSE_MISSING_ENTRIES_KEY,
+    );
     if (!isPlainRecord(sidecar)) return [];
     return Object.entries(sidecar).flatMap(([database, schemas]) =>
         isPlainRecord(schemas)
@@ -388,12 +483,19 @@ export const setCatalogMissingEntries = (
     catalog: WarehouseCatalog,
     entries: WarehouseCatalogMissingEntry[],
 ): void => {
-    const sidecar: Record<string, unknown> = {};
+    const sidecar = createNullPrototypeRecord<unknown>();
     entries.forEach(({ database, schema, table, columns }) => {
-        ensureRecord(ensureRecord(sidecar, database), schema)[table] =
-            columns ?? true;
+        setOwnProperty(
+            ensureRecord(ensureRecord(sidecar, database), schema),
+            table,
+            columns ?? true,
+        );
     });
-    Object.assign(catalog, { [WAREHOUSE_MISSING_ENTRIES_KEY]: sidecar });
+    setOwnProperty(
+        catalog as Record<string, unknown>,
+        WAREHOUSE_MISSING_ENTRIES_KEY,
+        sidecar,
+    );
 };
 
 export enum WarehouseTableType {

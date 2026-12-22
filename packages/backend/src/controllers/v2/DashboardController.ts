@@ -55,8 +55,12 @@ export class DashboardControllerV2 extends BaseController {
      * - `pdf`: `canExportPagePdf` or `view:EmbedPagePdfExport`
      * - `csv` / `xlsx`: `canExportDashboardCsv` or `view:EmbedDashboardCsvExport`
      *
-     * Poll the job status with the same token. The file URL is a signed link
-     * that expires.
+     * Poll the job status with the same token.
+     *
+     * `details.url` is a file link on this server. Only the user who started
+     * the export can open `details.url`. Send the same credentials when you
+     * download the file. For embed exports, anyone with `details.url` can open
+     * it until it expires.
      * @summary Export dashboard content
      * @param dashboardUuid The uuid of the dashboard
      * @param req express request

@@ -341,6 +341,17 @@ export type StripeListObject = (typeof STRIPE_LIST_OBJECTS)[number];
 export const getStripeSearchPath = (object: StripeSearchObject) =>
     `/v1/${object}/search`;
 export const getStripeListPath = (object: StripeListObject) => `/v1/${object}`;
+/**
+ * Stripe sources take restricted keys only: a secret key can write, and a
+ * restricted key holds just the read permissions it was given.
+ */
+export const getStripeKeyError = (secret: string): string | undefined => {
+    const key = secret.trim();
+    if (key.startsWith('rk_')) return undefined;
+    if (key.startsWith('sk_'))
+        return 'Secret keys are not accepted; create a restricted key (rk_) with read access under Developers > API keys';
+    return 'Paste a restricted key; it starts with rk_';
+};
 /** The Data API root; GET returns the OpenAPI description of every table. */
 export const SUPABASE_REST_PATH = '/rest/v1/';
 /** Supabase takes secret keys on this header, not as a bearer token. */

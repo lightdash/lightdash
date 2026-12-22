@@ -3,6 +3,7 @@ import {
     assertUnreachable,
     CreateWarehouseCredentials,
     getErrorMessage,
+    ParameterError,
     SshTunnelError,
     SshTunnelStage,
     WarehouseTypes,
@@ -22,6 +23,19 @@ import {
 // handshake timeout. ssh2's ready timeout then only covers handshake and auth.
 const TCP_CONNECT_TIMEOUT_MS = 10000;
 const SSH_READY_TIMEOUT_MS = 15000;
+
+export const SSH_TUNNEL_PRIVATE_KEY_INVALID_MESSAGE =
+    'The SSH private key on this connection could not be read. Click "Regenerate key", add the new key to your SSH host, then save again.';
+
+// Runs the same checks ssh2 runs inside connect, before any connection opens
+const getPrivateKeyProblem = (privateKey: string): string | null => {
+    if (privateKey === '') return null;
+    const parsed: ssh2.ParsedKey | ssh2.ParsedKey[] | Error =
+        ssh2.utils.parseKey(privateKey);
+    if (parsed instanceof Error) return parsed.message;
+    const key = Array.isArray(parsed) ? parsed[0] : parsed;
+    return key.getPrivatePEM() === null ? 'Not a private key' : null;
+};
 
 class SshTunnelStageFailure extends Error {
     readonly stage: SshTunnelStage;
@@ -176,58 +190,69 @@ class SSH2Tunnel {
                 socket.destroy();
                 return;
             }
-            this.sshClient.forwardOut(
-                socket.remoteAddress,
-                socket.remotePort,
-                this.databaseHostOnRemote,
-                this.databasePortOnRemote,
-                (err, stream) => {
-                    if (err) {
-                        console.error(
-                            `SSH tunnel ${this.id} - ssh client forwardOut error: ${err.message}`,
-                        );
-                        this.error = err;
-                        socket.destroy();
-                        return;
-                    }
-                    if (socket.destroyed) {
-                        console.error(
-                            `SSH tunnel ${this.id} - local tcp server socket destroyed before ssh client forwardOut success`,
-                        );
-                        stream.close();
-                        return;
-                    }
-                    console.log(
-                        `SSH tunnel ${this.id} - ssh client forwardOut success`,
-                    );
-                    socket
-                        .on('error', () => {
-                            stream.close();
-                        })
-                        .on('close', () => {
-                            console.log(
-                                `SSH tunnel ${this.id} - local tcp server socket closed`,
-                            );
-                            stream.close();
-                        })
-                        .pipe(stream)
-                        .on('error', () => {
+            // forwardOut throws synchronously when the ssh client is not connected
+            try {
+                this.sshClient.forwardOut(
+                    socket.remoteAddress,
+                    socket.remotePort,
+                    this.databaseHostOnRemote,
+                    this.databasePortOnRemote,
+                    (err, stream) => {
+                        if (err) {
                             console.error(
-                                `SSH tunnel ${this.id} - ssh client stream error`,
+                                `SSH tunnel ${this.id} - ssh client forwardOut error: ${err.message}`,
                             );
-                            this.error = new Error('ssh client stream error');
-                            socket.end();
-                            this.close();
-                        })
-                        .on('close', () => {
-                            console.log(
-                                `SSH tunnel ${this.id} - ssh client stream closed`,
+                            this.error = err;
+                            socket.destroy();
+                            return;
+                        }
+                        if (socket.destroyed) {
+                            console.error(
+                                `SSH tunnel ${this.id} - local tcp server socket destroyed before ssh client forwardOut success`,
                             );
-                            socket.end();
-                        })
-                        .pipe(socket);
-                },
-            );
+                            stream.close();
+                            return;
+                        }
+                        console.log(
+                            `SSH tunnel ${this.id} - ssh client forwardOut success`,
+                        );
+                        socket
+                            .on('error', () => {
+                                stream.close();
+                            })
+                            .on('close', () => {
+                                console.log(
+                                    `SSH tunnel ${this.id} - local tcp server socket closed`,
+                                );
+                                stream.close();
+                            })
+                            .pipe(stream)
+                            .on('error', () => {
+                                console.error(
+                                    `SSH tunnel ${this.id} - ssh client stream error`,
+                                );
+                                this.error = new Error(
+                                    'ssh client stream error',
+                                );
+                                socket.end();
+                                this.close();
+                            })
+                            .on('close', () => {
+                                console.log(
+                                    `SSH tunnel ${this.id} - ssh client stream closed`,
+                                );
+                                socket.end();
+                            })
+                            .pipe(socket);
+                    },
+                );
+            } catch (e: unknown) {
+                console.error(
+                    `SSH tunnel ${this.id} - ssh client forwardOut threw: ${getErrorMessage(e)}`,
+                );
+                this.error = new Error(getErrorMessage(e));
+                socket.destroy();
+            }
         });
     }
 
@@ -325,7 +350,13 @@ class SSH2Tunnel {
                 console.log(
                     `SSH tunnel ${this.id} - tcp connected to ${this.sshHost}:${this.sshPort}`,
                 );
-                this.sshClient.connect({ ...this.sshConnectConfig, sock });
+                // ssh2 validates its config synchronously and throws on a bad one
+                try {
+                    this.sshClient.connect({ ...this.sshConnectConfig, sock });
+                } catch (e: unknown) {
+                    sock.destroy();
+                    fail('handshake', getErrorMessage(e));
+                }
             });
 
             // When SSH Client has connected and the forward works - start
@@ -417,6 +448,14 @@ export class SshTunnel<T extends CreateWarehouseCredentials> {
                             this.originalCredentials.sshTunnelPrivateKey || '',
                         reconnect: false,
                     };
+                    const keyProblem = getPrivateKeyProblem(
+                        remoteHostConfig.privateKey,
+                    );
+                    if (keyProblem !== null) {
+                        throw new ParameterError(
+                            `${SSH_TUNNEL_PRIVATE_KEY_INVALID_MESSAGE} (${keyProblem})`,
+                        );
+                    }
                     try {
                         this.sshConnection = new SSH2Tunnel({
                             sshHost: remoteHostConfig.host,

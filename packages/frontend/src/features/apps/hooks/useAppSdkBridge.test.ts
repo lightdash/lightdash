@@ -437,6 +437,29 @@ describe('useAppSdkBridge', () => {
         );
     });
 
+    it('blocks a path that only matches the allowlist before URL parsing', async () => {
+        renderBridge(() => undefined, PREVIEW_TOKEN);
+        const postMessageSpy = vi.spyOn(window, 'postMessage');
+        const path = `/api/v2/projects/${PROJECT_UUID}/query/..\\..\\..\\..\\v1\\org\\users`;
+        dispatchFetchMessage({
+            type: 'lightdash:sdk:fetch',
+            id: POST_ID,
+            method: 'GET',
+            path,
+        });
+        await vi.waitFor(() =>
+            expect(postMessageSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: 'lightdash:sdk:fetch-response',
+                    id: POST_ID,
+                    error: `Blocked: GET ${path}`,
+                }),
+                '*',
+            ),
+        );
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
     it.each([false, true])(
         'blocks non-allowlisted query routes (viz mode: %s)',
         async (dataAppVizMode) => {

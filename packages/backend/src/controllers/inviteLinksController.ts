@@ -23,6 +23,8 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
+import { createActorFromAccount } from '../logging/caslAuditWrapper';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -67,7 +69,10 @@ export class InviteLinksController extends BaseController {
     ): Promise<ApiRegisterUserResponse> {
         const sessionUser = await this.services
             .getUserService()
-            .activateUserFromInviteWithoutPassword(inviteCode);
+            .activateUserFromInviteWithoutPassword(inviteCode, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         return new Promise((resolve, reject) => {
             req.login(sessionUser, (err) => {
                 if (err) {
@@ -106,7 +111,11 @@ export class InviteLinksController extends BaseController {
         const user = toSessionUser(req.account);
         const inviteLink = await this.services
             .getUserService()
-            .createPendingUserAndInviteLink(user, body);
+            .createPendingUserAndInviteLink(
+                user,
+                body,
+                createActorFromAccount(req.account),
+            );
         this.setStatus(201);
         return {
             status: 'ok',

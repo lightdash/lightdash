@@ -20,7 +20,11 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type SdkFilter } from '../../ee/features/embed/EmbedDashboard/types';
+import {
+    type DashboardInitialState,
+    type SdkFilter,
+} from '../../ee/features/embed/EmbedDashboard/types';
+import { useDashboardInitialState } from '../../ee/features/embed/EmbedDashboard/useDashboardInitialState';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import {
     dashboardParametersActions,
@@ -65,6 +69,7 @@ import {
     useDashboardUnmetFilterRequirements,
     type DashboardStore,
 } from '../../features/dashboard/store';
+import { createDashboardTestStore } from '../../testing/dashboardStore';
 import DashboardProvider from './DashboardProvider';
 import useDashboardContext from './useDashboardContext';
 
@@ -171,6 +176,9 @@ const useStoreValues = () => ({
     parameterValues: useDashboardSelector(selectParameterValues),
     appliedParameterValues: useDashboardSelector(selectAppliedParameterValues),
     parameterControlPicks: useDashboardSelector(selectParameterControlPicks),
+    tilePicks: useDashboardSelector(
+        (state) => state.parameters.parameterTilePicks,
+    ),
     parameterDefinitions: useDashboardSelector(
         selectDashboardParameterDefinitions,
     ),
@@ -256,6 +264,7 @@ const useHarness = () => ({
 });
 
 type ProviderOptions = {
+    embedInitialState?: DashboardInitialState;
     schedulerParameters?: ParametersValuesMap;
     schedulerParameterControlValues?: SchedulerParameterControlValues;
     parameterLabelOverrides?: LanguageMap['parameters'];
@@ -293,6 +302,7 @@ const DashboardPageLoader = () => {
 const renderDashboard = (
     path = '/dashboard/dashboard-uuid',
     {
+        embedInitialState,
         schedulerParameters,
         schedulerParameterControlValues,
         parameterLabelOverrides,
@@ -306,6 +316,8 @@ const renderDashboard = (
             const element = (
                 <DashboardProvider
                     projectUuid={projectUuid}
+                    embedInitialState={embedInitialState}
+                    hasSdkFilters={mocks.embed.filters !== undefined}
                     schedulerParameters={schedulerParameters}
                     schedulerParameterControlValues={
                         schedulerParameterControlValues
@@ -1320,6 +1332,343 @@ describe('filters: direct setters', () => {
     });
 });
 
+describe('SDK dashboard initial state', () => {
+    const controls: DashboardParameterControl[] = ['tile-1', 'tile-2'].map(
+        (id) => ({
+            id,
+            label: id,
+            value: 'EU',
+            valueType: { type: 'string', multiple: false },
+            parameters: { region: { only: [id] } },
+        }),
+    );
+    const dashboard = {
+        ...makeDashboard({
+            tabs: [tabA, tabB],
+            filters: {
+                ...savedFilters,
+                dimensions: [
+                    statusFilter,
+                    { ...regionFilter, lockedTabUuids: [tabB.uuid] },
+                ],
+            },
+            config: {
+                isDateZoomDisabled: false,
+                parameterControls: controls,
+                defaultDateZoomGranularity: DateGranularity.MONTH,
+            },
+        }),
+        dashboardFiltersInteractivity: {
+            enabled: FilterInteractivityValues.all,
+        },
+        parameterInteractivity: {
+            enabled: true,
+            allowedParameters: ['currency', 'region'],
+        },
+        canDateZoom: true,
+    };
+    const snapshot = {
+        dashboardUuid: dashboard.uuid,
+        activeTabUuid: tabB.uuid,
+        exportRequest: {
+            dashboardFilters: {
+                ...emptyFilters,
+                dimensions: [
+                    { ...statusFilter, values: ['pending'] },
+                    { ...regionFilter, values: ['US'] },
+                    rule('deleted', 'orders_status', ['stale']),
+                ],
+                metrics: [{ ...revenueMetricFilter, values: [200] }],
+            },
+            parameters: { currency: 'GBP', private: 'ignored' },
+            tileParameters: {
+                'tile-1': {
+                    parameters: {
+                        region: 'UK',
+                        currency: 'USD',
+                        private: 'ignored',
+                    },
+                    excludedParameterKeys: [],
+                },
+                deleted: {
+                    parameters: { currency: 'CAD' },
+                    excludedParameterKeys: [],
+                },
+                'tile-2': {
+                    parameters: { region: 'US' },
+                    excludedParameterKeys: [],
+                },
+            },
+            dateZoomGranularity: 'Week',
+        },
+    };
+    it('publishes the complete viewer snapshot exactly once after the definition loads', () => {
+        const store = createDashboardTestStore({
+            dashboardFilters: dashboard.filters,
+        });
+        const changes: ReturnType<DashboardStore['getState']>[] = [];
+        const unsubscribe = store.subscribe(() =>
+            changes.push(store.getState()),
+        );
+        const { rerender } = renderHook(
+            (loaded: boolean) =>
+                useDashboardInitialState(
+                    store,
+                    loaded ? dashboard : undefined,
+                    snapshot,
+                    false,
+                ),
+            { initialProps: false },
+        );
+        expect(changes).toHaveLength(0);
+        rerender(true);
+        rerender(false);
+        rerender(true);
+        unsubscribe();
+        expect(changes).toHaveLength(1);
+        const [state] = changes;
+        expect(selectActiveTab(state)).toEqual(tabB);
+        expect(
+            selectDashboardFilters(state).dimensions.map((rule) => rule.values),
+        ).toEqual([['pending'], ['EU']]);
+        expect(selectParameterValues(state)).toEqual({ currency: 'GBP' });
+        expect(state.parameters.parameterControlPicks).toEqual({
+            'tile-1': 'UK',
+            'tile-2': 'US',
+        });
+        expect(state.parameters.parameterTilePicks).toEqual({
+            'tile-1': { currency: 'USD' },
+        });
+        expect(selectDateZoomGranularity(state)).toBe('Week');
+    });
+
+    const mount = (
+        embedInitialState: DashboardInitialState,
+        savedControls = controls,
+    ) => {
+        mocks.embed = { ...mocks.embed, mode: 'sdk' };
+        mocks.savedParameterControls = savedControls;
+        const view = renderDashboard(undefined, {
+            loadLikeDashboardPage: false,
+            embedInitialState,
+        });
+        act(() => {
+            view.result.current.setDashboardTabs(dashboard.tabs);
+            view.result.current.setDashboardTiles(dashboard.tiles);
+            const loaded = {
+                ...dashboard,
+                config: {
+                    ...dashboard.config,
+                    isDateZoomDisabled: false,
+                    parameterControls: savedControls,
+                },
+            };
+            view.result.current.setEmbedDashboard(loaded);
+        });
+        return view;
+    };
+    it('restores a shared snapshot on each fresh mount and leaves subsequent edits alone', () => {
+        const { result, unmount } = mount(snapshot);
+        expect(result.current.activeTab).toEqual(tabB);
+        expect(
+            result.current.dashboardFilters.dimensions.map((f) => f.values),
+        ).toEqual([['pending'], ['EU']]);
+        expect(result.current.dashboardFilters.metrics[0].values).toEqual([
+            200,
+        ]);
+        expect(result.current.parameterValues).toEqual({ currency: 'GBP' });
+        expect(result.current.parameterControlPicks).toEqual({
+            'tile-1': 'UK',
+            'tile-2': 'US',
+        });
+        expect(result.current.tilePicks).toEqual({
+            'tile-1': { currency: 'USD' },
+        });
+        expect(result.current.dateZoomGranularity).toBe('Week');
+        act(() => {
+            result.current.updateDimensionDashboardFilter(
+                { ...statusFilter, values: ['returned'] },
+                0,
+                false,
+                false,
+            );
+            result.current.setParameter('currency', 'EUR');
+            result.current.setDateZoomGranularity('Year');
+            result.current.setActiveTab(tabA);
+            result.current.setEmbedDashboard({ ...dashboard });
+        });
+        expect(result.current.dashboardFilters.dimensions[0].values).toEqual([
+            'returned',
+        ]);
+        expect(result.current.parameterValues.currency).toBe('EUR');
+        expect(result.current.dateZoomGranularity).toBe('Year');
+        expect(result.current.activeTab).toEqual(tabA);
+        expect(result.current.search).toBe('');
+        unmount();
+        const reloaded = mount({
+            activeTabUuid: snapshot.activeTabUuid,
+            ...snapshot.exportRequest,
+        });
+        expect(reloaded.result.current.activeTab).toEqual(tabB);
+        expect(reloaded.result.current.parameterValues.currency).toBe('GBP');
+    });
+
+    it('ignores stale tabs, disallowed rules, parameters and date zoom', () => {
+        const { result } = renderDashboard(undefined, {
+            loadLikeDashboardPage: false,
+            embedInitialState: { ...snapshot, activeTabUuid: 'gone' },
+        });
+        act(() => {
+            result.current.setDashboardTabs(dashboard.tabs);
+            const restricted: Dashboard & InteractivityOptions = {
+                ...dashboard,
+                dashboardFiltersInteractivity: {
+                    enabled: FilterInteractivityValues.some,
+                    allowedFilters: [regionFilter.id],
+                },
+                parameterInteractivity: { enabled: false },
+                canDateZoom: false,
+            };
+            result.current.setEmbedDashboard(restricted);
+        });
+        expect(result.current.activeTab).toEqual(tabA);
+        expect(
+            result.current.dashboardFilters.dimensions.map((f) => f.id),
+        ).toEqual([regionFilter.id]);
+        expect(result.current.dashboardFilters.metrics).toEqual([]);
+        expect(result.current.parameterValues).toEqual({});
+        expect(result.current.parameterControlPicks).toEqual({});
+        expect(result.current.dateZoomGranularity).toBe('Month');
+    });
+
+    it('round trips a cleared control while leaving excluded tiles alone', () => {
+        const { result } = mount({
+            tileParameters: {
+                'tile-1': { parameters: {}, excludedParameterKeys: [] },
+                'tile-2': { parameters: {}, excludedParameterKeys: ['region'] },
+            },
+        });
+        expect(result.current.parameterControlPicks).toEqual({
+            'tile-1': null,
+        });
+    });
+
+    it('shows the saved value only on tabs where the restored filter is locked', () => {
+        const { result } = mount({ ...snapshot, activeTabUuid: tabA.uuid });
+        expect(result.current.dashboardFilters.dimensions[1].values).toEqual([
+            'US',
+        ]);
+        act(() => result.current.setActiveTab(tabB));
+        expect(result.current.dashboardFilters.dimensions[1].values).toEqual([
+            'EU',
+        ]);
+        act(() => result.current.setActiveTab(tabA));
+        expect(result.current.dashboardFilters.dimensions[1].values).toEqual([
+            'US',
+        ]);
+    });
+
+    it('retains a tile pick outside the control scope even when it matches the dashboard value', () => {
+        const { result } = mount(
+            {
+                parameters: { region: 'UK' },
+                tileParameters: {
+                    'tile-2': {
+                        parameters: { region: 'UK' },
+                        excludedParameterKeys: [],
+                    },
+                },
+            },
+            [controls[0]],
+        );
+        expect(result.current.tilePicks).toEqual({
+            'tile-2': { region: 'UK' },
+        });
+    });
+
+    it('does not mark an unchanged control as edited', () => {
+        const { result } = mount({
+            tileParameters: {
+                'tile-1': {
+                    parameters: { region: 'EU' },
+                    excludedParameterKeys: [],
+                },
+            },
+        });
+        expect(result.current.parameterControlPicks).toEqual({});
+    });
+
+    it('keeps restored and edited values through definition refresh, but drops removed rules', () => {
+        const { result } = mount({ ...snapshot, activeTabUuid: tabA.uuid });
+        act(() =>
+            result.current.updateDimensionDashboardFilter(
+                {
+                    ...regionFilter,
+                    values: ['CA'],
+                    lockedTabUuids: [tabB.uuid],
+                },
+                1,
+                false,
+                false,
+            ),
+        );
+        const renamed = { ...statusFilter, label: 'Renamed' };
+        const refresh = (dimensions: DashboardFilterRule[]) =>
+            act(() =>
+                result.current.setEmbedDashboard({
+                    ...dashboard,
+                    filters: { ...savedFilters, dimensions },
+                }),
+            );
+        refresh([renamed, dashboard.filters.dimensions[1]]);
+        expect(result.current.dashboardFilters.dimensions[0]).toEqual({
+            ...renamed,
+            values: ['pending'],
+        });
+        expect(result.current.dashboardFilters.dimensions[1].values).toEqual([
+            'CA',
+        ]);
+        expect(result.current.dashboardFilters.metrics[0].values).toEqual([
+            200,
+        ]);
+        refresh([{ ...statusFilter, id: 'replacement' }]);
+        expect(result.current.dashboardFilters.dimensions).toEqual([
+            { ...statusFilter, id: 'replacement' },
+        ]);
+    });
+
+    it('honors a newly locked filter when the definition has no tabs', () => {
+        const { result } = mount(snapshot);
+        const locked = { ...statusFilter, lockedTabUuids: [dashboard.uuid] };
+        act(() => {
+            result.current.setDashboardTabs([]);
+            result.current.setEmbedDashboard({
+                ...dashboard,
+                tabs: [],
+                filters: { ...savedFilters, dimensions: [locked] },
+            });
+        });
+        expect(result.current.dashboardFilters.dimensions).toEqual([locked]);
+    });
+
+    it('ignores snapshots for another dashboard', () => {
+        const { result } = mount({ ...snapshot, dashboardUuid: 'other' });
+        expect(result.current.activeTab).toEqual(tabA);
+        expect(result.current.dashboardFilters).toEqual(dashboard.filters);
+        expect(result.current.parameterValues).toEqual({});
+        expect(result.current.dateZoomGranularity).toBe('Month');
+    });
+
+    it('keeps explicit SDK filters in charge', () => {
+        mocks.embed = { ...mocks.embed, filters: [] };
+        const { result } = mount(snapshot);
+        expect(
+            result.current.dashboardFilters.dimensions.map((f) => f.id),
+        ).toEqual([regionFilter.id]);
+        expect(result.current.activeTab).toEqual(tabB);
+    });
+});
+
 describe('filters: embedded dashboards', () => {
     const embedDashboard = (
         interactivity: InteractivityOptions['dashboardFiltersInteractivity'],
@@ -1336,6 +1685,14 @@ describe('filters: embedded dashboards', () => {
             {
                 enabled: FilterInteractivityValues.some,
                 allowedFilters: ['saved-region'],
+            },
+            { ...emptyFilters, dimensions: [regionFilter] },
+        ],
+        [
+            'some with an allowed metric',
+            {
+                enabled: FilterInteractivityValues.some,
+                allowedFilters: ['saved-region', revenueMetricFilter.id],
             },
             { ...savedFilters, dimensions: [regionFilter] },
         ],
@@ -1395,6 +1752,30 @@ describe('filters: embedded dashboards', () => {
         ]);
     });
 
+    it("counts a saved value 'some' hides toward its required group", () => {
+        const allowed = rule('allowed', 'orders_status', [], {
+            requiredGroupId: 'g',
+        });
+        const hidden = rule('hidden', 'orders_region', ['EU'], {
+            requiredGroupId: 'g',
+        });
+        const dashboard: Dashboard & InteractivityOptions = {
+            ...makeDashboard({
+                filters: { ...emptyFilters, dimensions: [allowed, hidden] },
+            }),
+            dashboardFiltersInteractivity: {
+                enabled: FilterInteractivityValues.some,
+                allowedFilters: [allowed.id],
+            },
+        };
+        const { result } = renderDashboard(undefined, {
+            loadLikeDashboardPage: false,
+        });
+        act(() => result.current.setEmbedDashboard(dashboard));
+        expect(result.current.dashboardFilters.dimensions).toEqual([allowed]);
+        expect(result.current.unmetFilterRequirements).toEqual([]);
+    });
+
     it('reset respects interactivity', () => {
         const { result } = renderDashboard(undefined, {
             loadLikeDashboardPage: false,
@@ -1412,7 +1793,7 @@ describe('filters: embedded dashboards', () => {
         );
         act(() => result.current.resetDashboardFilters());
         expect(result.current.dashboardFilters).toEqual({
-            ...savedFilters,
+            ...emptyFilters,
             dimensions: [statusFilter],
         });
     });

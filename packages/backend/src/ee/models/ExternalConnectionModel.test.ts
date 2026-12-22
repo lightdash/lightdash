@@ -1,6 +1,7 @@
 import {
     ApiConnectorType,
     ConflictError,
+    ForbiddenError,
     ParameterError,
     type SentryApiSource,
 } from '@lightdash/common';
@@ -332,7 +333,7 @@ describe('ExternalConnectionModel', () => {
     });
 
     describe('copyConnectionsToProject', () => {
-        it('carries portable OAuth config onto the cloned connection', async () => {
+        it('carries portable OAuth config onto allowlisted data_app connections only', async () => {
             tracker.on.select(ExternalConnectionsTableName).responseOnce([
                 makeDbConnection({
                     type: 'oauth_client_credentials',
@@ -359,7 +360,15 @@ describe('ExternalConnectionModel', () => {
             await model.copyConnectionsToProject(
                 PROJECT_UUID,
                 'target-project-uuid',
+                [CONNECTION_UUID],
+                new Set([CONNECTION_UUID]),
             );
+
+            const sourceSelect = tracker.history.select.find((q) =>
+                q.sql.includes(ExternalConnectionsTableName),
+            );
+            expect(sourceSelect?.bindings).toContain('data_app');
+            expect(sourceSelect?.bindings).toContain(CONNECTION_UUID);
 
             const cloneInsert = tracker.history.insert.find((q) =>
                 q.sql.includes(ExternalConnectionsTableName),
@@ -374,6 +383,36 @@ describe('ExternalConnectionModel', () => {
             expect(cloneInsert?.bindings).toContain(
                 JSON.stringify(['read:data']),
             );
+        });
+
+        it('skips copying saved samples for connections excluded from copySamplesForUuids', async () => {
+            tracker.on
+                .select(ExternalConnectionsTableName)
+                .responseOnce([makeDbConnection()]);
+            tracker.on
+                .insert(ExternalConnectionsTableName)
+                .responseOnce([
+                    { external_connection_uuid: 'cloned-conn-uuid' },
+                ]);
+            tracker.on
+                .select(ExternalConnectionSecretsTableName)
+                .responseOnce([{ encrypted_payload: Buffer.from('enc:tok') }]);
+            tracker.on
+                .insert(ExternalConnectionSecretsTableName)
+                .responseOnce([]);
+
+            await model.copyConnectionsToProject(
+                PROJECT_UUID,
+                'target-project-uuid',
+                [CONNECTION_UUID],
+                new Set(),
+            );
+
+            expect(
+                tracker.history.select.some((q) =>
+                    q.sql.includes(ExternalConnectionSamplesTableName),
+                ),
+            ).toBe(false);
         });
     });
 
@@ -781,6 +820,7 @@ describe('ExternalConnectionModel', () => {
         });
 
         it('replaceAppLinks deletes stale aliases and upserts with repoint-on-conflict', async () => {
+            tracker.on.select('apps').responseOnce([{ app_id: APP_ID }]);
             // No live source among the linked connections
             tracker.on.select(ExternalConnectionsTableName).responseOnce([]);
             tracker.on.delete(AppExternalConnectionsTableName).responseOnce(1);
@@ -807,6 +847,31 @@ describe('ExternalConnectionModel', () => {
             expect(insertQuery.sql).toContain('do update');
         });
 
+        it('replaceAppLinks rejects when a required pre-existing connection link was concurrently revoked', async () => {
+            tracker.on.select('apps').responseOnce([{ app_id: APP_ID }]);
+            tracker.on.select(ExternalConnectionsTableName).responseOnce([]);
+            tracker.on.select(AppExternalConnectionsTableName).responseOnce([]);
+
+            await expect(
+                model.replaceAppLinks(
+                    APP_ID,
+                    [
+                        {
+                            externalConnectionUuid: CONNECTION_UUID,
+                            alias: 'acme',
+                        },
+                    ],
+                    {
+                        requireExistingConnectionUuids: new Set([
+                            CONNECTION_UUID,
+                        ]),
+                    },
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(tracker.history.delete).toHaveLength(0);
+            expect(tracker.history.insert).toHaveLength(0);
+        });
+
         it('refuses to link a live source to an app', async () => {
             tracker.on
                 .select(ExternalConnectionsTableName)
@@ -819,6 +884,7 @@ describe('ExternalConnectionModel', () => {
         });
 
         it('replaceAppLinks with an empty set deletes all links and inserts nothing', async () => {
+            tracker.on.select('apps').responseOnce([{ app_id: APP_ID }]);
             tracker.on.delete(AppExternalConnectionsTableName).responseOnce(2);
 
             await model.replaceAppLinks(APP_ID, []);

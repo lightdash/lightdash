@@ -14,6 +14,7 @@ it.each([true, false])(
             dbtProjectDirectory: directory,
             dbtProfilesDirectory: directory,
             environment: { TMPDIR: ambientTmp },
+            profileEnvironment: {},
             environmentVariableAllowlist: [],
             explicitCredentials: false,
             dbtVersion: SupportedDbtVersions.V1_12,

@@ -173,6 +173,7 @@ export async function createDatabricksConnection(
         host,
         path: config.httpPath,
         token: config.token,
+        telemetryEnabled: false,
     });
     const session = await client.openSession({
         initialCatalog: config.catalog,

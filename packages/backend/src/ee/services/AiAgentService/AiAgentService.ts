@@ -85,6 +85,7 @@ import {
     ApiUpdateUserAgentPreferences,
     assertRegisteredAccount,
     assertUnreachable,
+    AuthorizationError,
     buildAgentIdentityClaim,
     CatalogType,
     CommercialFeatureFlags,
@@ -102,7 +103,6 @@ import {
     derivePivotConfigurationFromChart,
     describeAiAgentSkillPlaceholders,
     designContextKey,
-    DownloadFileType,
     elementReferenceToWireString,
     exceedsRetentionCeiling,
     Explore,
@@ -241,6 +241,7 @@ import {
     type ComposerStoredChartVizConfig,
     type DataAppVizChart,
     type DuckdbSourceQuery,
+    type EmbedAiAgentActivity,
     type ItemsMap,
     type MetricQuery,
     type PageToolBrowserResult,
@@ -251,6 +252,7 @@ import {
     type SessionUser,
     type SlackNativeChartRoute,
     type SlackPromptJobPayload,
+    type SourceQuery,
     type SqlApprovalToolName,
     type SuggestionValidationCatalog,
     type ThreadComposerQueryNode,
@@ -287,7 +289,6 @@ import { randomBytes, randomUUID } from 'crypto';
 import { type EChartsOption } from 'echarts';
 import { isEqual, uniq } from 'es-toolkit/compat';
 import { EventEmitter } from 'events';
-import fs from 'fs/promises';
 import { nanoid as nanoidGenerator } from 'nanoid';
 import pLimit from 'p-limit';
 import slackifyMarkdown from 'slackify-markdown';
@@ -343,7 +344,6 @@ import {
     CatalogSearchContext,
 } from '../../../models/CatalogModel/CatalogModel';
 import { ContentVerificationModel } from '../../../models/ContentVerificationModel';
-import { DownloadFileModel } from '../../../models/DownloadFileModel';
 import { GithubAppInstallationsModel } from '../../../models/GithubAppInstallations/GithubAppInstallationsModel';
 import { GroupsModel } from '../../../models/GroupsModel';
 import { OpenIdIdentityModel } from '../../../models/OpenIdIdentitiesModel';
@@ -380,7 +380,10 @@ import {
 } from '../../../services/AiAccessService/agentExecutionContext';
 import { type AgentResultReadDecision } from '../../../services/AiAccessService/AiAccessService';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
-import { REQUEST_AUTHORITY } from '../../../services/AsyncQueryService/types';
+import {
+    REQUEST_AUTHORITY,
+    type RequestAuthority,
+} from '../../../services/AsyncQueryService/types';
 import { BaseService } from '../../../services/BaseService';
 import { CatalogService } from '../../../services/CatalogService/CatalogService';
 import { CoderService } from '../../../services/CoderService/CoderService';
@@ -430,6 +433,7 @@ import {
     type AiAgentMcpServerToolPermissionSetting,
     type AiAgentMcpServerToolPermissionSettingUpdate,
     type AiMcpCredential,
+    type AiMcpOAuthCredentialPayload,
     type AiMcpServerWithSensitiveData,
     type AiPromptResponseState,
     type EmbedThreadScope,
@@ -530,6 +534,10 @@ import {
 import { composeInstantReply } from '../ai/decisions/instantReplies';
 import { getPreviousAnswer } from '../ai/decisions/previousAnswer';
 import { classifyResponseSignals } from '../ai/decisions/responseSignals';
+import {
+    CLEARED_PENDING_MCP_OAUTH_FIELDS,
+    verifyMcpOAuthSessionNonce,
+} from '../ai/mcpOAuthSession';
 import {
     getCompactionModelMetadata,
     getDefaultModel,
@@ -659,6 +667,7 @@ import {
     classifyWritebackError,
     GIT_WRITE_PERMISSION_AGENT_MESSAGE,
 } from '../ai/utils/classifyWritebackError';
+import { assertComposerApiNodesInScope } from '../ai/utils/composerApiScope';
 import {
     createUserFacingErrorResolver,
     getUserFacingErrorMessage,
@@ -815,6 +824,11 @@ import {
     type AiUsageViewerAttribution,
 } from './usageAttribution';
 import { getWritebackConnectionSupport } from './writebackConnection';
+
+type AiCredentialScope = Pick<
+    AiAgent,
+    'organizationUuid' | 'projectUuid' | 'providerCredentialUuid'
+>;
 
 /** Checks a Slack answer may read a query's results before they are shown. */
 type SlackResultAuthorizer = (args: {
@@ -1066,8 +1080,11 @@ type NodeCitationRef = {
 };
 
 type EmbedAiAgentRuntimeOptions = {
+    agentActivity: EmbedAiAgentActivity;
     // Empty for read-only tokens.
     writeSpaceUuids: string[];
+    // Owns query history even when execution uses the shared write actor.
+    queryOwnerAccountId: string;
     // The host application's id for the viewer, when its token carries one.
     externalUserId: string | null;
     // Owns the threads this token starts: its threadOwnershipIdentifier, else the viewer.
@@ -1162,7 +1179,6 @@ type AiAgentServiceDependencies = {
     shareService: ShareService;
     fileStorageClient: FileStorageClient;
     uploadsFileStorageClient: Pick<FileStorageClient, 'getFileStream'>;
-    downloadFileModel: DownloadFileModel;
     slackUnfurlImageModel: SlackUnfurlImageModel;
     persistentDownloadFileService: PersistentDownloadFileService;
     aiAgentContentValidation: AiAgentContentValidation;
@@ -1543,8 +1559,6 @@ export class AiAgentService extends BaseService {
         'getFileStream'
     >;
 
-    private readonly downloadFileModel: DownloadFileModel;
-
     private readonly slackUnfurlImageModel: SlackUnfurlImageModel;
 
     private readonly persistentDownloadFileService: PersistentDownloadFileService;
@@ -1912,7 +1926,7 @@ export class AiAgentService extends BaseService {
                             'Pinned conversations are not available in embedded AI',
                         );
                     }
-                    await this.validateThreadContextAccess(user, item);
+                    await this.validateThreadContextAccess(user, item, agent);
                     return;
                 }
 
@@ -2074,9 +2088,11 @@ export class AiAgentService extends BaseService {
                     ) {
                         throw new NotFoundError('Pipeline node not found');
                     }
-                    await this.validateThreadContextAccess(user, {
-                        threadUuid: artifact.threadUuid,
-                    });
+                    await this.validateThreadContextAccess(
+                        user,
+                        { threadUuid: artifact.threadUuid },
+                        agent,
+                    );
                     return;
                 }
 
@@ -2251,42 +2267,117 @@ export class AiAgentService extends BaseService {
         }
     }
 
+    // The stored credential a prompt in this scope runs on, or null for none.
+    private async findPromptCredentialUuid(
+        scope: AiCredentialScope,
+    ): Promise<string | null> {
+        const { credentialUuid } =
+            await this.orgAiCopilotConfigResolver.getCopilotConfigWithCredential(
+                {
+                    organizationUuid: scope.organizationUuid,
+                    projectUuid: scope.projectUuid,
+                    credentialUuid: scope.providerCredentialUuid,
+                },
+            );
+        return credentialUuid;
+    }
+
+    // Reading a conversation sends it to the reader's AI provider.
+    private async assertConversationOnCredential(
+        source: AiCredentialScope,
+        readerCredentialUuid: string | null,
+    ): Promise<void> {
+        if (
+            (await this.findPromptCredentialUuid(source)) !==
+            readerCredentialUuid
+        ) {
+            throw new ForbiddenError(
+                'This agent cannot use the conversation as context because they use different AI provider credentials.',
+            );
+        }
+    }
+
+    // A conversation belongs to the project it ran in, wherever its agent is now.
+    private async getThreadContextSource(
+        organizationUuid: string,
+        threadUuid: string,
+    ): Promise<{
+        agent: AiAgent;
+        ownerUserUuid: string | null;
+        credentialScope: AiCredentialScope;
+    }> {
+        const ownership = await this.aiAgentModel.findThreadOwnership({
+            organizationUuid,
+            threadUuid,
+        });
+        const agent = ownership?.agentUuid
+            ? await this.aiAgentModel.getAgent({
+                  organizationUuid,
+                  agentUuid: ownership.agentUuid,
+              })
+            : undefined;
+        if (!ownership || !agent) {
+            throw new NotFoundError(`Thread not found: ${threadUuid}`);
+        }
+        return {
+            agent,
+            ownerUserUuid: ownership.ownerUserUuid,
+            credentialScope: {
+                organizationUuid,
+                projectUuid: ownership.projectUuid,
+                providerCredentialUuid: agent.providerCredentialUuid,
+            },
+        };
+    }
+
     // A pinned thread may live in another project (e.g. verifying a fix in a
     // preview environment against the original conversation), so access is
     // checked against the source thread's own agent.
-    public async validateThreadContextAccess(
+    private async getAccessibleThreadContextSource(
         user: SessionUser,
-        item: { threadUuid: string },
-    ): Promise<void> {
+        threadUuid: string,
+    ): Promise<AiCredentialScope> {
         const { organizationUuid } = user;
         if (!organizationUuid) {
             throw new ForbiddenError('Organization not found');
         }
-        const ownership = await this.aiAgentModel.findThreadOwnership({
+        const source = await this.getThreadContextSource(
             organizationUuid,
-            threadUuid: item.threadUuid,
-        });
-        if (!ownership || !ownership.agentUuid) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
-        const threadAgent = await this.aiAgentModel.getAgent({
-            organizationUuid,
-            agentUuid: ownership.agentUuid,
-        });
-        if (!threadAgent) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
+            threadUuid,
+        );
         const hasAccess = await this.checkAgentThreadAccess(
             user,
-            threadAgent,
-            ownership.ownerUserUuid ?? '',
-            item.threadUuid,
+            source.agent,
+            source.ownerUserUuid ?? '',
+            threadUuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
-                'Insufficient permissions to attach this conversation as context',
+                'Insufficient permissions to use this conversation as context',
             );
         }
+        return source.credentialScope;
+    }
+
+    public async validateThreadContextAccess(
+        user: SessionUser,
+        item: { threadUuid: string },
+        reader: AiCredentialScope,
+    ): Promise<void> {
+        const source = await this.getAccessibleThreadContextSource(
+            user,
+            item.threadUuid,
+        );
+        if (
+            source.projectUuid === reader.projectUuid &&
+            source.providerCredentialUuid === reader.providerCredentialUuid
+        ) {
+            return;
+        }
+        await this.assertConversationOnCredential(
+            source,
+            await this.findPromptCredentialUuid(reader),
+        );
     }
 
     constructor(dependencies: AiAgentServiceDependencies) {
@@ -2346,7 +2437,6 @@ export class AiAgentService extends BaseService {
         this.shareService = dependencies.shareService;
         this.fileStorageClient = dependencies.fileStorageClient;
         this.uploadsFileStorageClient = dependencies.uploadsFileStorageClient;
-        this.downloadFileModel = dependencies.downloadFileModel;
         this.slackUnfurlImageModel = dependencies.slackUnfurlImageModel;
         this.persistentDownloadFileService =
             dependencies.persistentDownloadFileService;
@@ -3164,32 +3254,16 @@ export class AiAgentService extends BaseService {
         const imageId = `slack-ai-agent-chart-${nanoidGenerator()}`;
 
         if (deliveryGuard !== null) await deliveryGuard.assert();
-        if (this.fileStorageClient.isEnabled()) {
-            await this.fileStorageClient.uploadImage(image, imageId);
-            const previewId = nanoidGenerator();
-            await this.slackUnfurlImageModel.create({
-                nanoid: previewId,
-                s3Key: `${imageId}.png`,
-                organizationUuid,
-            });
-
-            return new URL(
-                `/api/v1/slack/card-image/${previewId}`,
-                this.lightdashConfig.siteUrl,
-            ).href;
-        }
-
-        const downloadFileId = nanoidGenerator();
-        const filePath = `/tmp/${imageId}.png`;
-        await fs.writeFile(filePath, image);
-        await this.downloadFileModel.createDownloadFile(
-            downloadFileId,
-            filePath,
-            DownloadFileType.IMAGE,
-        );
+        await this.fileStorageClient.uploadImage(image, imageId);
+        const previewId = nanoidGenerator();
+        await this.slackUnfurlImageModel.create({
+            nanoid: previewId,
+            s3Key: `${imageId}.png`,
+            organizationUuid,
+        });
 
         return new URL(
-            `/api/v1/slack/image/${downloadFileId}`,
+            `/api/v1/slack/card-image/${previewId}`,
             this.lightdashConfig.siteUrl,
         ).href;
     }
@@ -3477,6 +3551,62 @@ export class AiAgentService extends BaseService {
         return isEligibleForTrial;
     }
 
+    private async findAnalyticsProjectUuids(
+        projectUuids: string[],
+    ): Promise<Set<string>> {
+        const projects = await this.projectModel.getSummaries(
+            uniq(projectUuids),
+        );
+        return new Set(
+            projects
+                .filter((project) => project.provisioningSource === 'analytics')
+                .map((project) => project.projectUuid),
+        );
+    }
+
+    /** Agents on the managed analytics project also need managed analytics access. */
+    private async findAnalyticsDeniedProjectUuids(
+        user: SessionUser,
+        projectUuids: string[],
+    ): Promise<Set<string>> {
+        const projects = await this.projectModel.getSummaries(
+            uniq(projectUuids),
+        );
+        const denied = await Promise.all(
+            projects.map(async (project) =>
+                (await this.projectService.canAccessAnalyticsProject(
+                    user,
+                    project,
+                ))
+                    ? null
+                    : project.projectUuid,
+            ),
+        );
+        return new Set(denied.filter((uuid): uuid is string => uuid !== null));
+    }
+
+    private async isAnalyticsAgentDenied(
+        user: SessionUser,
+        agent: AiAgent,
+    ): Promise<boolean> {
+        const deniedProjectUuids = await this.findAnalyticsDeniedProjectUuids(
+            user,
+            [agent.projectUuid],
+        );
+        return deniedProjectUuids.has(agent.projectUuid);
+    }
+
+    private async assertAnalyticsAgentAccess(
+        user: SessionUser,
+        agent: AiAgent,
+    ): Promise<void> {
+        if (await this.isAnalyticsAgentDenied(user, agent)) {
+            throw new ForbiddenError(
+                'Insufficient permissions to access this agent',
+            );
+        }
+    }
+
     /**
      * Checks if a user has access to an AI agent
      * Returns true if:
@@ -3489,6 +3619,7 @@ export class AiAgentService extends BaseService {
         user: SessionUser,
         agent: AiAgent,
     ): Promise<boolean> {
+        if (await this.isAnalyticsAgentDenied(user, agent)) return false;
         return canAccessAiAgent(user, agent, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
@@ -3751,6 +3882,7 @@ export class AiAgentService extends BaseService {
         threadUuid: string,
     ): Promise<boolean> {
         await this.assertDemoVisitorThreadAccess(user, agent.uuid, threadUuid);
+        if (await this.isAnalyticsAgentDenied(user, agent)) return false;
         return canAccessAiAgentThread(user, agent, threadUserUuid, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
@@ -3812,7 +3944,9 @@ export class AiAgentService extends BaseService {
             user: account.embedWriteUser,
             tokenAgentUuid: content.agentUuid,
             runtimeOptions: {
+                agentActivity: content.agentActivity ?? 'full',
                 writeSpaceUuids,
+                queryOwnerAccountId: account.user.id,
                 externalUserId,
                 threadOwnerIdentifier,
                 threadScope,
@@ -3826,6 +3960,17 @@ export class AiAgentService extends BaseService {
                     account.access.controls?.intrinsicUserAttributes ?? {},
             },
         };
+    }
+
+    private static getQueryAuthority(
+        runtimeOptions: EmbedAiAgentRuntimeOptions | null | undefined,
+    ): RequestAuthority {
+        return runtimeOptions
+            ? {
+                  kind: 'request',
+                  embedViewerAccountId: runtimeOptions.queryOwnerAccountId,
+              }
+            : REQUEST_AUTHORITY;
     }
 
     private static getAttributeOverrides(
@@ -4028,6 +4173,31 @@ export class AiAgentService extends BaseService {
         });
     }
 
+    private async assertComposerApiNodesInAgentScope({
+        user,
+        agent,
+        projectUuid,
+        queries,
+        runtimeOptions,
+    }: {
+        user: SessionUser;
+        agent: AiAgent;
+        projectUuid: string;
+        queries: SourceQuery[];
+        runtimeOptions: EmbedAiAgentRuntimeOptions | null;
+    }): Promise<void> {
+        await assertComposerApiNodesInScope({
+            user,
+            projectUuid,
+            availableTags: agent.tags,
+            userAttributeOverrides:
+                runtimeOptions?.userAttributeOverrides ?? undefined,
+            queries,
+            getAvailableExplores: (args) =>
+                this.aiAgentToolsService.getAvailableExplores(args),
+        });
+    }
+
     private async getExplore(
         user: SessionUser,
         projectUuid: string,
@@ -4043,18 +4213,29 @@ export class AiAgentService extends BaseService {
     }
 
     public async getAgentExploreAccessSummary(
-        user: SessionUser,
+        account: RegisteredAccount,
         projectUuid: string,
         tags: string[] | null,
     ) {
-        const { organizationUuid } = user;
-
-        if (!organizationUuid) {
+        if (!account.organization.organizationUuid) {
             throw new ForbiddenError('Organization not found');
         }
 
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+
+        if (
+            this.createAuditedAbility(account).cannot(
+                'view',
+                subject('Project', { organizationUuid, projectUuid }),
+            ) ||
+            organizationUuid !== account.organization.organizationUuid
+        ) {
+            throw new ForbiddenError();
+        }
+
         const availableExplores = await this.getAvailableExplores(
-            user,
+            toSessionUser(account),
             projectUuid,
             tags,
         );
@@ -4907,6 +5088,7 @@ export class AiAgentService extends BaseService {
         customChartType?: DataAppVizChart,
         attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
+        authority: RequestAuthority = REQUEST_AUTHORITY,
     ) {
         const explore = await this.getExplore(
             user,
@@ -4976,6 +5158,7 @@ export class AiAgentService extends BaseService {
                 pivotConfiguration,
                 parameters: parameters ?? undefined,
                 ...attributeOverrides,
+                authority,
             },
         );
 
@@ -5018,6 +5201,7 @@ export class AiAgentService extends BaseService {
         querySurface: QuerySurface,
         attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
+        authority: RequestAuthority = REQUEST_AUTHORITY,
     ) {
         const mergeQuery = await this.buildAiMergeQuery(
             user,
@@ -5033,6 +5217,7 @@ export class AiAgentService extends BaseService {
             parameters: toolArgs.queryConfig.parameters ?? undefined,
             mode: { type: 'interactive' },
             ...attributeOverrides,
+            authority,
         });
         if (outcome.outcome === 'refused') {
             throw new ParameterError(formatMergeQueryRefusal(outcome.errors), {
@@ -5122,10 +5307,19 @@ export class AiAgentService extends BaseService {
                 : undefined,
         });
 
+        const deniedProjectUuids = await this.findAnalyticsDeniedProjectUuids(
+            user,
+            agents.map((agent) => agent.projectUuid),
+        );
+        const auditedAbility = this.createAuditedAbility(user);
         const agentsWithAccess = (
             await Promise.all(
                 agents.map(async (agent) => {
-                    const hasAccess = await this.checkAgentAccess(user, agent);
+                    if (deniedProjectUuids.has(agent.projectUuid)) return null;
+                    const hasAccess = await canAccessAiAgent(user, agent, {
+                        auditedAbility,
+                        groupsModel: this.groupsModel,
+                    });
                     return hasAccess ? agent : null;
                 }),
             )
@@ -5922,6 +6116,7 @@ export class AiAgentService extends BaseService {
         if (!agent) {
             throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
+        await this.assertAnalyticsAgentAccess(user, agent);
 
         const thread = await this.aiAgentModel.getThread({
             organizationUuid,
@@ -6030,6 +6225,10 @@ export class AiAgentService extends BaseService {
             organizationUuid,
             agentUuid,
         });
+        if (!agent) {
+            throw new NotFoundError(`Agent not found: ${agentUuid}`);
+        }
+        await this.assertAnalyticsAgentAccess(user, agent);
 
         const { enabled: deletionDisabled } = await this.featureFlagService.get(
             {
@@ -6776,6 +6975,41 @@ export class AiAgentService extends BaseService {
         const isCopilotEnabled = await this.getIsCopilotEnabled(user);
         if (!isCopilotEnabled) {
             throw new ForbiddenError('Copilot is not enabled');
+        }
+
+        // A missing project and another organization's project must look the same.
+        try {
+            const project = await this.projectModel.getSummary(
+                body.projectUuid,
+            );
+            if (project.organizationUuid !== organizationUuid) {
+                this.logDeniedEvent(
+                    user,
+                    'manage',
+                    {
+                        type: 'AiAgent',
+                        organizationUuid: project.organizationUuid,
+                        projectUuid: body.projectUuid,
+                    },
+                    'Project belongs to another organization',
+                );
+                throw new ForbiddenError();
+            }
+        } catch (error) {
+            if (error instanceof NotFoundError) {
+                this.logDeniedEvent(
+                    user,
+                    'manage',
+                    {
+                        type: 'AiAgent',
+                        organizationUuid: 'unknown',
+                        projectUuid: body.projectUuid,
+                    },
+                    'Project not found',
+                );
+                throw new ForbiddenError();
+            }
+            throw error;
         }
 
         const auditedAbility = this.createAuditedAbility(user);
@@ -8267,11 +8501,17 @@ export class AiAgentService extends BaseService {
         user: SessionUser,
         projectUuid: string,
         mcpServerUuid: string,
-        body?: ApiAiMcpOAuthCredentialRequest,
-        options?: {
+        body: ApiAiMcpOAuthCredentialRequest | undefined,
+        options: {
+            oauthSessionNonceHash: string;
             connectionStatusOnAuthorization?: 'connecting' | 'not_connected';
+            onState?: (state: string) => void;
         },
     ): Promise<string> {
+        if (!options?.oauthSessionNonceHash) {
+            throw new ParameterError('OAuth session binding is missing');
+        }
+
         const server = await this.getProjectMcpServerOrThrow(
             projectUuid,
             mcpServerUuid,
@@ -8305,8 +8545,16 @@ export class AiAgentService extends BaseService {
                     credentialScope === 'user' ? user.userUuid : undefined,
                 actorUserUuid: user.userUuid,
                 serverUrl: server.url,
-                connectionStatusOnAuthorization:
-                    options?.connectionStatusOnAuthorization,
+                oauthSessionNonceHash: options.oauthSessionNonceHash,
+                ...(options.onState !== undefined
+                    ? { onState: options.onState }
+                    : {}),
+                ...(options.connectionStatusOnAuthorization !== undefined
+                    ? {
+                          connectionStatusOnAuthorization:
+                              options.connectionStatusOnAuthorization,
+                      }
+                    : {}),
             });
         } catch (error) {
             const message = getErrorMessage(error);
@@ -8323,32 +8571,56 @@ export class AiAgentService extends BaseService {
         mcpServerUuid?: string;
         code?: string;
         state?: string;
+        callbackUser: SessionUser | null;
+        sessionNonce: string | null;
     }): Promise<void> {
+        if (!args.state) {
+            throw new ParameterError('OAuth callback is missing code or state');
+        }
+
         const stateServerUuid =
             args.mcpServerUuid ??
             AiAgentService.getMcpServerUuidFromOAuthState(args.state);
-        const credential =
-            args.state && stateServerUuid
-                ? await this.aiAgentModel.getOauthCredentialByState({
-                      serverUuid: stateServerUuid,
-                      state: args.state,
-                  })
-                : undefined;
-
-        if (!args.code || !args.state) {
-            const errorMessage = 'OAuth callback is missing code or state';
-            if (stateServerUuid || credential) {
-                await this.persistMcpOAuthConnectionError(
-                    stateServerUuid ?? credential?.mcpServerUuid ?? '',
-                    errorMessage,
-                    credential,
-                );
-            }
-            throw new ParameterError(errorMessage);
+        if (!stateServerUuid) {
+            throw new ParameterError('Invalid OAuth state');
         }
+
+        const credential = await this.aiAgentModel.getOauthCredentialByState({
+            serverUuid: stateServerUuid,
+            state: args.state,
+        });
 
         if (credential?.credentials.type !== 'oauth') {
             throw new ParameterError('Invalid OAuth state');
+        }
+
+        const expectedUserUuid = credential.credentials.oauthInitiatorUserUuid;
+        const ownerMatches =
+            Boolean(args.callbackUser?.userUuid) &&
+            Boolean(expectedUserUuid) &&
+            args.callbackUser?.userUuid === expectedUserUuid &&
+            (credential.credentialScope !== 'user' ||
+                credential.userUuid === args.callbackUser?.userUuid);
+        const sessionMatches = verifyMcpOAuthSessionNonce(
+            args.sessionNonce,
+            credential.credentials.oauthSessionNonceHash,
+        );
+
+        if (!ownerMatches || !sessionMatches || !args.callbackUser) {
+            await this.clearPendingMcpOAuthTransaction(credential);
+            throw new AuthorizationError(
+                'OAuth callback session does not match the user who started the connection',
+            );
+        }
+
+        if (!args.code) {
+            const errorMessage = 'OAuth callback is missing code or state';
+            await this.persistMcpOAuthConnectionError(
+                credential.mcpServerUuid,
+                errorMessage,
+                credential,
+            );
+            throw new ParameterError(errorMessage);
         }
 
         const server = args.projectUuid
@@ -8359,15 +8631,41 @@ export class AiAgentService extends BaseService {
             : await this.aiAgentModel.getMcpServer(credential.mcpServerUuid);
 
         if (!server) {
+            await this.clearPendingMcpOAuthTransaction(credential);
             throw new ParameterError('Invalid OAuth state');
         }
 
         if (args.mcpServerUuid && server.uuid !== args.mcpServerUuid) {
+            await this.clearPendingMcpOAuthTransaction(credential);
             throw new ParameterError('Invalid OAuth state');
         }
 
         if (server.authType !== 'oauth') {
+            await this.clearPendingMcpOAuthTransaction(credential);
             throw new ParameterError('MCP server is not configured for OAuth');
+        }
+
+        try {
+            if (credential.credentialScope === 'shared') {
+                if (!server.allowOAuthCredentialSharing) {
+                    throw new ParameterError(
+                        'This MCP server does not allow shared OAuth credentials',
+                    );
+                }
+                await this.assertCanManageMcpServers(
+                    args.callbackUser,
+                    server.projectUuid,
+                );
+                await this.assertMcpServersNotInTraining(server.projectUuid);
+            } else {
+                await this.assertCanUsePersonalMcpCredentials(
+                    args.callbackUser,
+                    server.projectUuid,
+                );
+            }
+        } catch (error) {
+            await this.clearPendingMcpOAuthTransaction(credential);
+            throw error;
         }
 
         await this.aiAgentMcpRuntimeClient.completeOAuthConnection({
@@ -8381,11 +8679,7 @@ export class AiAgentService extends BaseService {
         await this.discoverMcpServerTools({
             projectUuid: server.projectUuid,
             mcpServerUuid: server.uuid,
-            actorUserUuid:
-                credential.userUuid ??
-                credential.updatedByUserUuid ??
-                credential.createdByUserUuid ??
-                undefined,
+            actorUserUuid: args.callbackUser.userUuid,
             credential,
             defaultEnabledForExistingAttachments: true,
         }).catch((error) => {
@@ -8403,32 +8697,57 @@ export class AiAgentService extends BaseService {
         return mcpServerUuid && nonce ? mcpServerUuid : undefined;
     }
 
-    private async persistMcpOAuthConnectionError(
-        mcpServerUuid: string,
-        errorMessage: string,
-        credential?: AiMcpCredential,
+    private async updatePendingMcpOAuthCredential(
+        credential: AiMcpCredential,
+        updates: Partial<AiMcpOAuthCredentialPayload>,
     ): Promise<void> {
-        const existingCredential =
-            credential ??
-            (await this.aiAgentModel.getCredential(mcpServerUuid, 'shared'));
-
-        if (existingCredential?.credentials.type !== 'oauth') {
+        if (credential.credentials.type !== 'oauth') {
             return;
         }
 
         await this.aiAgentModel.upsertCredential({
-            serverUuid: mcpServerUuid,
-            scope: existingCredential.credentialScope,
+            serverUuid: credential.mcpServerUuid,
+            scope: credential.credentialScope,
             credentials: {
-                ...existingCredential.credentials,
-                connectionStatus: 'error',
-                lastError: errorMessage,
+                ...credential.credentials,
+                ...CLEARED_PENDING_MCP_OAUTH_FIELDS,
+                ...updates,
             },
-            userUuid: existingCredential.userUuid,
+            userUuid: credential.userUuid,
             actorUserUuid:
-                existingCredential.updatedByUserUuid ??
-                existingCredential.createdByUserUuid ??
+                credential.updatedByUserUuid ??
+                credential.createdByUserUuid ??
                 null,
+        });
+    }
+
+    private async clearPendingMcpOAuthTransaction(
+        credential: AiMcpCredential,
+    ): Promise<void> {
+        if (credential.credentials.type !== 'oauth') {
+            return;
+        }
+
+        let nextStatus = credential.credentials.connectionStatus;
+        if (nextStatus === 'connecting') {
+            nextStatus = credential.credentials.tokens
+                ? 'connected'
+                : 'not_connected';
+        }
+
+        await this.updatePendingMcpOAuthCredential(credential, {
+            connectionStatus: nextStatus,
+        });
+    }
+
+    private async persistMcpOAuthConnectionError(
+        _mcpServerUuid: string,
+        errorMessage: string,
+        credential: AiMcpCredential,
+    ): Promise<void> {
+        await this.updatePendingMcpOAuthCredential(credential, {
+            connectionStatus: 'error',
+            lastError: errorMessage,
         });
     }
 
@@ -10105,6 +10424,7 @@ export class AiAgentService extends BaseService {
             artifactUuid,
             versionUuid,
             runtimeOptions,
+            accessAccount: account,
         });
         if (
             vizQuery.source !== 'semantic' ||
@@ -10328,6 +10648,7 @@ export class AiAgentService extends BaseService {
             ...args,
             projectUuid,
             runtimeOptions,
+            accessAccount: account,
         });
     }
 
@@ -11248,6 +11569,7 @@ export class AiAgentService extends BaseService {
             versionUuid: string;
             runtimeOptions?: EmbedAiAgentRuntimeOptions;
             cachedQueryUuid?: string;
+            accessAccount?: Account;
         },
         callerAccount?: RegisteredAccount,
     ): Promise<ApiAiAgentArtifactVizQuery> {
@@ -11436,6 +11758,7 @@ export class AiAgentService extends BaseService {
             versionUuid,
             runtimeOptions,
             cachedQueryUuid,
+            accessAccount,
         }: {
             projectUuid: string;
             agentUuid: string;
@@ -11443,6 +11766,7 @@ export class AiAgentService extends BaseService {
             versionUuid: string;
             runtimeOptions?: EmbedAiAgentRuntimeOptions;
             cachedQueryUuid?: string;
+            accessAccount?: Account;
         },
         account: RegisteredAccount = fromSession(user),
     ): Promise<ApiAiAgentArtifactVizQuery> {
@@ -11491,6 +11815,7 @@ export class AiAgentService extends BaseService {
                 versionUuid,
                 runtimeOptions,
                 cachedQueryUuid,
+                accessAccount,
             },
             account,
             vizQueryStartedAt,
@@ -11508,6 +11833,7 @@ export class AiAgentService extends BaseService {
             versionUuid,
             runtimeOptions,
             cachedQueryUuid,
+            accessAccount,
         }: {
             projectUuid: string;
             agentUuid: string;
@@ -11515,6 +11841,7 @@ export class AiAgentService extends BaseService {
             versionUuid: string;
             runtimeOptions?: EmbedAiAgentRuntimeOptions;
             cachedQueryUuid?: string;
+            accessAccount?: Account;
         },
         account: RegisteredAccount,
         vizQueryStartedAt: number,
@@ -11576,6 +11903,7 @@ export class AiAgentService extends BaseService {
                 await this.getArtifactQuerySurface(artifact.promptUuid),
                 AiAgentService.getAttributeOverrides(runtimeOptions),
                 account,
+                AiAgentService.getQueryAuthority(runtimeOptions),
             );
             this.analytics.track({
                 event: 'ai_agent.artifact_viz_query',
@@ -11632,14 +11960,21 @@ export class AiAgentService extends BaseService {
                     : null;
             const stageNodeId =
                 stage?.status === 'ok' ? stage.query.nodeId : null;
+            const submissionQueries =
+                stage?.status === 'ok' ? [...queries, stage.query] : queries;
+            await this.assertComposerApiNodesInAgentScope({
+                user,
+                agent,
+                projectUuid,
+                queries: submissionQueries,
+                runtimeOptions: runtimeOptions ?? null,
+            });
             const { queries: allSubmissions } =
                 await this.querySourceService.submitQueries({
                     account,
+                    accessAccount,
                     projectUuid,
-                    queries:
-                        stage?.status === 'ok'
-                            ? [...queries, stage.query]
-                            : queries,
+                    queries: submissionQueries,
                     context: QueryExecutionContext.AI,
                     querySurface: await this.getArtifactQuerySurface(
                         artifact.promptUuid,
@@ -11651,7 +11986,7 @@ export class AiAgentService extends BaseService {
                         runtimeOptions?.intrinsicUserAttributeOverrides ?? null,
                     invalidateCache: false,
                     plans: {},
-                    authority: REQUEST_AUTHORITY,
+                    authority: AiAgentService.getQueryAuthority(runtimeOptions),
                     // Re-renders stay unattributed: prompt ids mark tool runs only.
                     aiAttribution: null,
                 });
@@ -11805,6 +12140,7 @@ export class AiAgentService extends BaseService {
             customChartType,
             AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
+            AiAgentService.getQueryAuthority(runtimeOptions),
         );
 
         const metadata = {
@@ -11980,6 +12316,7 @@ export class AiAgentService extends BaseService {
             undefined,
             AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
+            AiAgentService.getQueryAuthority(runtimeOptions),
         );
 
         const metadata = {
@@ -12309,10 +12646,12 @@ export class AiAgentService extends BaseService {
         {
             projectUuid,
             runtimeOptions,
+            accessAccount,
             ...args
         }: NodeCitationRef & {
             projectUuid: string;
             runtimeOptions: EmbedAiAgentRuntimeOptions | null;
+            accessAccount?: Account;
         },
         account: RegisteredAccount = fromSession(user),
     ): Promise<ApiAiAgentComposerArtifactVizQuery> {
@@ -12321,11 +12660,20 @@ export class AiAgentService extends BaseService {
             projectUuid,
             runtimeOptions,
         });
+        const agent = await this.getAgent(user, args.agentUuid, projectUuid);
+        await this.assertComposerApiNodesInAgentScope({
+            user,
+            agent,
+            projectUuid,
+            queries: pipeline.nodes,
+            runtimeOptions,
+        });
         const execute =
             async (): Promise<ApiAiAgentComposerArtifactVizQuery> => {
                 const { queries } = await this.querySourceService.submitQueries(
                     {
                         account,
+                        accessAccount,
                         projectUuid,
                         queries: pipeline.nodes,
                         context: QueryExecutionContext.AI,
@@ -12340,7 +12688,8 @@ export class AiAgentService extends BaseService {
                             null,
                         invalidateCache: false,
                         plans: {},
-                        authority: REQUEST_AUTHORITY,
+                        authority:
+                            AiAgentService.getQueryAuthority(runtimeOptions),
                         // Re-renders stay unattributed: prompt ids mark tool runs only.
                         aiAttribution: null,
                     },
@@ -12880,15 +13229,15 @@ export class AiAgentService extends BaseService {
                         return;
                     }
 
-                    const authorizationUrl = await this.startMcpOAuthConnection(
-                        user,
-                        prompt.projectUuid,
-                        serverUuid,
-                        undefined,
-                        {
-                            connectionStatusOnAuthorization: 'not_connected',
-                        },
+                    const authorizeUrl = new URL(
+                        '/api/v1/aiAgents/mcp/oauth/authorize',
+                        this.lightdashConfig.siteUrl,
                     );
+                    authorizeUrl.searchParams.set(
+                        'projectUuid',
+                        prompt.projectUuid,
+                    );
+                    authorizeUrl.searchParams.set('mcpServerUuid', serverUuid);
                     const text = `${serverName} MCP needs you to log in before I can use it.`;
 
                     await client.chat.postEphemeral({
@@ -12913,7 +13262,7 @@ export class AiAgentService extends BaseService {
                                             type: 'plain_text',
                                             text: `Log in to ${serverName}`,
                                         },
-                                        url: authorizationUrl,
+                                        url: authorizeUrl.toString(),
                                         style: 'primary',
                                     },
                                 ],
@@ -12921,24 +13270,25 @@ export class AiAgentService extends BaseService {
                         ],
                     });
 
-                    const promptedCredential =
-                        await this.aiAgentModel.getCredential(
-                            serverUuid,
-                            'user',
-                            { userUuid: user.userUuid },
-                        );
-                    if (promptedCredential?.credentials.type === 'oauth') {
-                        await this.aiAgentModel.upsertCredential({
-                            serverUuid,
-                            scope: 'user',
-                            userUuid: user.userUuid,
-                            actorUserUuid: user.userUuid,
-                            credentials: {
-                                ...promptedCredential.credentials,
-                                slackLoginPromptedAt: new Date().toISOString(),
-                            },
-                        });
-                    }
+                    const existingOAuthPayload =
+                        existingCredential?.credentials.type === 'oauth'
+                            ? existingCredential.credentials
+                            : {
+                                  type: 'oauth' as const,
+                                  credentialScope: 'user' as const,
+                                  connectionStatus: 'not_connected' as const,
+                              };
+
+                    await this.aiAgentModel.upsertCredential({
+                        serverUuid,
+                        scope: 'user',
+                        userUuid: user.userUuid,
+                        actorUserUuid: user.userUuid,
+                        credentials: {
+                            ...existingOAuthPayload,
+                            slackLoginPromptedAt: new Date().toISOString(),
+                        },
+                    });
                 } catch (error) {
                     Logger.error(
                         `Failed to post Slack MCP OAuth login message for ${mcpServer.name}`,
@@ -13305,8 +13655,8 @@ export class AiAgentService extends BaseService {
                         : headline;
                 }
                 case 'thread': {
-                    const name = item.displayName ?? '(name unavailable)';
-                    return `- Conversation "${name}" (threadUuid: ${item.threadUuid}${
+                    // Unnamed: an untitled conversation's name is its first prompt.
+                    return `- A conversation (threadUuid: ${item.threadUuid}${
                         item.promptUuid
                             ? `, the referenced turn is promptUuid: ${item.promptUuid}`
                             : ''
@@ -18383,12 +18733,19 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     })),
                     source: 'custom' as const,
                 }));
-                const copilotConfig =
-                    await this.orgAiCopilotConfigResolver.getCopilotConfig({
-                        organizationUuid: promptProject.organizationUuid,
-                        projectUuid: prompt.projectUuid,
-                        credentialUuid: agentSettings.providerCredentialUuid,
-                    });
+                // The credential comes from the same resolution as the model, so the two cannot disagree.
+                const {
+                    config: copilotConfig,
+                    credentialUuid: turnCredentialUuid,
+                } =
+                    await this.orgAiCopilotConfigResolver.getCopilotConfigWithCredential(
+                        {
+                            organizationUuid: promptProject.organizationUuid,
+                            projectUuid: prompt.projectUuid,
+                            credentialUuid:
+                                agentSettings.providerCredentialUuid,
+                        },
+                    );
                 // A pinned agent whose effective model runs on another provider would
                 // make the pin inert and send the prompt outside the pinned region.
                 // Save-time validation catches the direct cases; this guards drift
@@ -18822,6 +19179,14 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                                 'This conversation is not attached as context on this thread',
                             );
                         }
+                        // Access and credentials can change after the pin was saved.
+                        await this.assertConversationOnCredential(
+                            await this.getAccessibleThreadContextSource(
+                                user,
+                                threadUuid,
+                            ),
+                            turnCredentialUuid,
+                        );
                         const messages =
                             await this.aiAgentModel.findThreadMessages({
                                 organizationUuid,
@@ -19077,6 +19442,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 }
 
                 const result = await streamAgentResponse({
+                    finalReplyOnly:
+                        options.runtimeOptions?.agentActivity === 'hidden',
                     args,
                     dependencies,
                     mcpToolSetup,
@@ -22403,9 +22770,16 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
 
         if (!slackSettings?.aiRequireOAuth) {
             // Without OAuth there is no per-user enforcement, so exclude
-            // admin-only agents to avoid leaking them to non-admin users.
-            // (With OAuth, checkAgentAccess below handles admin-only correctly.)
-            filteredAgents = allAgents.filter((agent) => !agent.adminOnly);
+            // admin-only and managed analytics agents rather than leak them.
+            // (With OAuth, checkAgentAccess below handles both correctly.)
+            const analyticsProjectUuids = await this.findAnalyticsProjectUuids(
+                allAgents.map((agent) => agent.projectUuid),
+            );
+            filteredAgents = allAgents.filter(
+                (agent) =>
+                    !agent.adminOnly &&
+                    !analyticsProjectUuids.has(agent.projectUuid),
+            );
         } else {
             filteredAgents = await Promise.all(
                 allAgents.map(async (agent) => {
@@ -22781,6 +23155,23 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             };
         }
 
+        // Routing asks a model before any project is known, so the user picks instead.
+        if (
+            availableAgents.some((agent) => agent.providerCredentialUuid) ||
+            (await this.orgAiCopilotConfigResolver.anyProjectHasOwnCredential(
+                availableAgents.map((agent) => agent.projectUuid),
+            ))
+        ) {
+            await this.showAgentSelectionUI({
+                availableAgents,
+                threadTs,
+                promptSlackTs,
+                say,
+                shouldSkipForwardingQuery: false,
+            });
+            return undefined;
+        }
+
         const copilotConfig =
             await this.orgAiCopilotConfigResolver.getCopilotConfig({
                 organizationUuid,
@@ -22906,6 +23297,13 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         slackSettings: { aiRequireOAuth?: boolean },
     ): Promise<void> {
         if (!slackSettings?.aiRequireOAuth) {
+            // No verified requester to check managed analytics access against.
+            const analyticsProjectUuids = await this.findAnalyticsProjectUuids([
+                agentConfig.projectUuid,
+            ]);
+            if (analyticsProjectUuids.has(agentConfig.projectUuid)) {
+                throw new ForbiddenError();
+            }
             return;
         }
 

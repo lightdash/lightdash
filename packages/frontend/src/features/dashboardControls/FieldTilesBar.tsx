@@ -123,7 +123,13 @@ export const FieldBar: FC<{
         (scope) => scope.applied,
     );
     const canFill = canAct && fill !== null;
-    const canClear = canAct && emptying !== null && !isOnlyRow;
+    // Clearing the filter's only field off every remaining tile would leave no field;
+    // clearing one tab while other tabs stay filtered is allowed.
+    const wouldClearOnlyField =
+        isOnlyRow &&
+        emptying !== null &&
+        emptying.scope.applied >= everyTabScope.applied;
+    const canClear = canAct && emptying !== null && !wouldClearOnlyField;
     const fillLabel =
         fill === null
             ? words.fillMoreNone
@@ -257,7 +263,7 @@ export const FieldBar: FC<{
                     <Tooltip
                         fz="xs"
                         label={getUiString('filters.fieldBar.onlyFieldClear')}
-                        disabled={!isOnlyRow}
+                        disabled={!wouldClearOnlyField}
                     >
                         <Box>
                             <Button

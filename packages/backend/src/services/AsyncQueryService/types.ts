@@ -52,6 +52,7 @@ import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorag
 import type { LightdashConfig } from '../../config/parseConfig';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { ConnectionRouteWithOriginal } from '../../models/WarehouseConnectionRouter/WarehouseConnectionRouter';
+import type { PreAggregateDuckdbLocator } from '../../utils/duckdb/duckdbSqlTables';
 import type {
     QueryComposer,
     TotalConfiguration,
@@ -65,7 +66,11 @@ import type { MergedChartRun } from './MergedChartRun';
 import type { QueryPollingSource } from './queryPollingSource';
 
 /** Who vouches for a query's content: the caller, or a stored chart the caller may view. */
-export type RequestAuthority = { kind: 'request' };
+export type RequestAuthority = {
+    kind: 'request';
+    /** Anonymous viewer whose token authorized an embedded AI run. */
+    embedViewerAccountId?: string;
+};
 export type DocumentAuthority = {
     kind: 'document';
     context: DocumentQueryContext;
@@ -91,6 +96,11 @@ export type MergeRunAuthority =
     | MergedChartAuthority;
 
 export const REQUEST_AUTHORITY: RequestAuthority = { kind: 'request' };
+
+export const getEmbedViewerAccountId = (
+    authority: QueryRunAuthority,
+): string | undefined =>
+    authority.kind === 'request' ? authority.embedViewerAccountId : undefined;
 
 export const getDocumentQueryContext = (
     authority: QueryRunAuthority,
@@ -161,7 +171,10 @@ export type ScheduleDownloadAsyncQueryResultsArgs = Omit<
     CommonAsyncQueryArgs,
     'invalidateCache' | 'context' | 'parameters'
 > &
-    Omit<DownloadAsyncQueryResultsPayload, 'userUuid' | 'organizationUuid'>;
+    Omit<
+        DownloadAsyncQueryResultsPayload,
+        'userUuid' | 'organizationUuid' | 'personalAccessToken'
+    >;
 
 export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     table: string;
@@ -318,6 +331,7 @@ export type ExecuteAsyncPythonQueryArgs = CommonAsyncQueryArgs & {
 };
 
 export type ExecuteAsyncApiQueryArgs = CommonAsyncQueryArgs & {
+    authority?: RequestAuthority | ComposerAuthority;
     connectionUuid: string;
     /** Resolved through the connection, which checks the caller may use it. */
     source: MeteredLiveSource;
@@ -326,6 +340,7 @@ export type ExecuteAsyncApiQueryArgs = CommonAsyncQueryArgs & {
 };
 
 export type ExecuteAsyncExternalSqlQueryArgs = CommonAsyncQueryArgs & {
+    authority?: RequestAuthority | ComposerAuthority;
     sql: string;
     limit?: number;
     /** Table name -> external source table (name or uuid) to expose as that table. */
@@ -524,9 +539,16 @@ export type DuckdbQueryReferences =
           labelByTable: Record<string, string>;
       };
 
+export type ExternalSourceQueryFile = {
+    tableName: string;
+    locator: PreAggregateDuckdbLocator;
+    columns: ResultColumns | null;
+};
+
 /** Which compose engine session executes a DuckDB query. */
 export type DuckdbQueryEngine =
     | { kind: 'client'; warehouseClient: WarehouseClient }
+    | { kind: 'externalSources'; files: ExternalSourceQueryFile[] }
     | {
           /** An isolated results session whose credentials reach only the bound result files. */
           kind: 'scopedToReferencedResults';

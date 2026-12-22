@@ -21,6 +21,12 @@ vi.mock('../../../config/lightdashConfig', async () => {
             ...lightdashConfigMock,
             siteUrl: 'http://lightdash.example',
             license: { licenseKey: 'test-license' },
+            warehouseClient: {
+                ...lightdashConfigMock.warehouseClient,
+                get allowedSnowflakeAccessUrlOrigins() {
+                    return [settings.url];
+                },
+            },
         },
     };
 });

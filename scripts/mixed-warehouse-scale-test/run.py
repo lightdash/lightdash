@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / 'examples' / 'mixed-warehouse-dev'
 TRINO_FIXTURE = REPO / 'examples' / 'trino-dev' / 'dbt'
 SNOWFLAKE_FIXTURE = REPO / 'examples' / 'mixed-warehouse-dev' / 'snowflake'
-GITHUB_REPOSITORY = 'lightdash/lightdash'
+DEFAULT_FIXTURE_REPOSITORY = 'lightdash/lightdash'
 
 
 class Api:
@@ -368,12 +368,12 @@ class Runner:
         source_uuid = response['results']['projectDbtSourceUuid']
         return self.bind(project, source_uuid, source_name, connection_uuid)
 
-    def add_github_source(self, project, source_name, sub_path, connection_uuid, branch):
+    def add_github_source(self, project, source_name, sub_path, connection_uuid, branch, repository):
         response, seconds = timed(self.api.call, 'POST', f'/api/v1/projects/{project}/dbt-sources', {
             'name': source_name,
             'dbtConnection': {
                 'type': 'github', 'authorization_method': 'personal_access_token',
-                'personal_access_token': '', 'repository': GITHUB_REPOSITORY,
+                'personal_access_token': '', 'repository': repository,
                 'branch': branch, 'project_sub_path': sub_path,
             },
         })
@@ -921,7 +921,7 @@ class Runner:
         self.rec.step('control: the same custom dimension prompt on the Postgres primary uses Postgres SQL', bool(sql) and 'date_format' not in (sql or '').lower(), clip(sql or detail, 300), seconds)
         self.rec.finish()
 
-    def flag_off_cross_source(self, branch):
+    def flag_off_cross_source(self, branch, repository):
         self.rec.start('flag off: same-type ref across connections keeps the existing message', 'flag-off')
         project = self.create_project('Flag off cross-source', 'postgres')
         if not project:
@@ -930,8 +930,8 @@ class Runner:
         if not self.switch(project, 'Postgres (original)', 'Postgres replica', 'postgres'):
             return self.rec.finish()
         replica = self.connections(project).get('Postgres replica', {}).get('warehouseConnectionUuid')
-        self.add_github_source(project, 'pg_shared', 'examples/mixed-warehouse-dev/xref/pg_shared', None, branch)
-        self.add_github_source(project, 'pg_xconn', 'examples/mixed-warehouse-dev/xref/pg_xconn', replica, branch)
+        self.add_github_source(project, 'pg_shared', 'examples/mixed-warehouse-dev/xref/pg_shared', None, branch, repository)
+        self.add_github_source(project, 'pg_xconn', 'examples/mixed-warehouse-dev/xref/pg_xconn', replica, branch, repository)
         result = self.refresh(project, 'compile with a ref across two Postgres connections')
         warnings = json.dumps(((result or {}).get('jobResults') or {}).get('connectionWarnings') or [])
         self.rec.step('the replica fails with the existing message and no cross-connection explanation', 'pg_shared' in warnings and 'Refs across connections' not in warnings, clip(warnings, 400))
@@ -1043,12 +1043,16 @@ def main():
     parser.add_argument('--env-file', default=str(REPO / '.env.development.local'))
     parser.add_argument('--pg-database', required=True)
     parser.add_argument('--branch', required=True, help='Git branch the GitHub dbt sources clone')
+    parser.add_argument('--fixture-repository', default=DEFAULT_FIXTURE_REPOSITORY,
+                        help='Public GitHub owner/repo containing the flag-off dbt fixtures')
     parser.add_argument('--mode', choices=['flag-on', 'flag-off'], required=True)
     parser.add_argument('--out', default=str(Path(tempfile.gettempdir()) / 'mixed-warehouse-scale-test'))
     parser.add_argument('--only', default='', help='Comma-separated scenario groups to run')
     parser.add_argument('--originals', default='', help='Comma-separated original warehouse types for the matrix group')
     args = parser.parse_args()
 
+    if not re.fullmatch(r'[a-zA-Z0-9-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*', args.fixture_repository):
+        parser.error('--fixture-repository must be a GitHub owner/repo')
     env = read_env(args.env_file)
     for name in ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD']:
         if name in os.environ:
@@ -1099,7 +1103,7 @@ def main():
         state_file.write_text(json.dumps(state, indent=2))
     else:
         runner.flag_off(state)
-        runner.flag_off_cross_source(args.branch)
+        runner.flag_off_cross_source(args.branch, args.fixture_repository)
 
     recorder.save()
     write_summary(recorder)

@@ -102,7 +102,7 @@ cd lightdash
 ./scripts/install.sh
 ```
 
-See the [contributing guide](https://github.com/lightdash/lightdash/blob/main/.github/CONTRIBUTING.md) for the full local setup, package scripts, and development workflow.
+See the [contributing guide](./.github/CONTRIBUTING.md) for the full local setup, package scripts, and development workflow.
 
 ## Stack
 

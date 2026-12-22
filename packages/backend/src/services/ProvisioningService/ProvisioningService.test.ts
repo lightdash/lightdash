@@ -4,6 +4,7 @@ import {
     ForbiddenError,
     NotFoundError,
     ParameterError,
+    SignupMode,
     TooManyRequestsError,
     type SessionUser,
 } from '@lightdash/common';
@@ -17,6 +18,7 @@ import {
 } from 'jose';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { LightdashConfig } from '../../config/parseConfig';
+import * as winston from '../../logging/winston';
 import type { EmailModel } from '../../models/EmailModel';
 import type { ManagedSignInModel } from '../../models/ManagedSignInModel';
 import type { OrganizationAllowedEmailDomainsModel } from '../../models/OrganizationAllowedEmailDomainsModel';
@@ -92,6 +94,7 @@ type ServiceOptions = {
     allowMultiOrgs: boolean;
     trustedProvisioner: LightdashConfig['auth']['trustedProvisioner'];
     ownerDomainAllowed: boolean;
+    signupMode: SignupMode;
 };
 
 const buildService = (options: Partial<ServiceOptions> = {}) => {
@@ -115,11 +118,15 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
             async () => options.ownerDomainAllowed ?? false,
         ),
     };
-    const organizationService = { createAndJoinOrg: vi.fn(async () => {}) };
+    const organizationService = {
+        createAndJoinOrg: vi.fn(async () => {}),
+        createAndJoinOrgForTrustedProvisioner: vi.fn(async () => {}),
+    };
     const service = new ProvisioningService({
         lightdashConfig: {
             ...lightdashConfigMock,
             allowMultiOrgs: options.allowMultiOrgs ?? true,
+            signupMode: options.signupMode ?? SignupMode.CLOSED,
             auth: {
                 ...lightdashConfigMock.auth,
                 trustedProvisioner:
@@ -152,7 +159,70 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
     };
 };
 
+const auditLogSpy = vi
+    .spyOn(winston, 'logAuditEvent')
+    .mockImplementation(() => {});
+
 describe('ProvisioningService', () => {
+    afterEach(() => {
+        auditLogSpy.mockClear();
+    });
+
+    it('records user_created with the provisioner basis and subject, without the password', async () => {
+        const mocks = buildService();
+
+        await mocks.service.provisionOrganization(await signToken(), REQUEST);
+
+        expect(auditLogSpy).toHaveBeenCalledTimes(1);
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'user_created',
+                status: 'allowed',
+                resource: expect.objectContaining({
+                    type: 'User',
+                    metadata: {
+                        email: OWNER_EMAIL,
+                        basis: 'trusted_provisioner',
+                        signupMode: SignupMode.CLOSED,
+                        userUuid: owner.userUuid,
+                        provisionerSubject: SUBJECT,
+                    },
+                }),
+            }),
+        );
+        expect(JSON.stringify(auditLogSpy.mock.calls)).not.toContain(
+            OWNER_PASSWORD,
+        );
+    });
+
+    it('records user_created with the open mode when signup is open', async () => {
+        const mocks = buildService({ signupMode: SignupMode.OPEN });
+
+        await mocks.service.provisionOrganization(await signToken(), REQUEST);
+
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'user_created',
+                resource: expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        signupMode: SignupMode.OPEN,
+                        userUuid: owner.userUuid,
+                    }),
+                }),
+            }),
+        );
+    });
+
+    it('records nothing when the owner cannot be created', async () => {
+        const mocks = buildService();
+        mocks.userModel.createUser.mockRejectedValue(new Error('conflict'));
+
+        await expect(
+            mocks.service.provisionOrganization(await signToken(), REQUEST),
+        ).rejects.toThrow();
+        expect(auditLogSpy).not.toHaveBeenCalled();
+    });
+
     it('creates the owner, then the organization, then verifies the email', async () => {
         const mocks = buildService();
 
@@ -179,16 +249,18 @@ describe('ProvisioningService', () => {
             true,
             true,
         );
-        expect(mocks.organizationService.createAndJoinOrg).toHaveBeenCalledWith(
-            owner,
-            { name: 'Acme' },
-        );
+        expect(
+            mocks.organizationService.createAndJoinOrgForTrustedProvisioner,
+        ).toHaveBeenCalledWith(owner, { name: 'Acme' });
+        expect(
+            mocks.organizationService.createAndJoinOrg,
+        ).not.toHaveBeenCalled();
         expect(mocks.emailModel.verifyUserEmailIfExists).toHaveBeenCalledWith(
             'user-uuid-1',
             OWNER_EMAIL,
         );
         expect(
-            mocks.organizationService.createAndJoinOrg.mock
+            mocks.organizationService.createAndJoinOrgForTrustedProvisioner.mock
                 .invocationCallOrder[0],
         ).toBeLessThan(
             mocks.emailModel.verifyUserEmailIfExists.mock
@@ -198,7 +270,7 @@ describe('ProvisioningService', () => {
 
     it('removes the owner and never verifies it when the organization fails', async () => {
         const mocks = buildService();
-        mocks.organizationService.createAndJoinOrg.mockRejectedValue(
+        mocks.organizationService.createAndJoinOrgForTrustedProvisioner.mockRejectedValue(
             new Error('database unavailable'),
         );
 
@@ -340,7 +412,9 @@ describe('ProvisioningService', () => {
         await expect(
             service.provisionOrganization(await signToken(), REQUEST),
         ).rejects.toThrow(AlreadyExistsError);
-        expect(organizationService.createAndJoinOrg).not.toHaveBeenCalled();
+        expect(
+            organizationService.createAndJoinOrgForTrustedProvisioner,
+        ).not.toHaveBeenCalled();
     });
 
     it('limits how many requests it handles in a minute', async () => {

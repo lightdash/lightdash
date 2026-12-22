@@ -21,6 +21,17 @@ import {
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
 import { LightdashConfig } from '../../config/parseConfig';
 import { type DbPersistentDownloadFile } from '../../database/entities/persistentDownloadFile';
+import { ScreenshotContext } from '../../logging/captureAudit';
+import { logStoredFileServed } from '../../logging/dataAccessAudit';
+import { hashAuditDestination } from '../../logging/hashAuditDestination';
+import {
+    getStorageAuditContext,
+    logStoredObject,
+    recordStoredObjectLink,
+    withStorageAudit,
+    type StorageAuditContext,
+} from '../../logging/storageAudit';
+import { isOperationalAuditEnabled } from '../../logging/winston';
 import { PersistentDownloadFileModel } from '../../models/PersistentDownloadFileModel';
 import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { BaseService } from '../BaseService';
@@ -151,6 +162,65 @@ export class PersistentDownloadFileService extends BaseService {
         );
     }
 
+    private static getStorageAttribution(
+        data: CreatePersistentUrlData,
+    ): StorageAuditContext {
+        let purpose:
+            | ScreenshotContext.EXPORT_DASHBOARD
+            | ScreenshotContext.EXPORT_CHART
+            | 'persistent_download' = 'persistent_download';
+        if (data.source === 'dashboard')
+            purpose = ScreenshotContext.EXPORT_DASHBOARD;
+        if (data.source === 'chart' || data.source === 'sql_chart')
+            purpose = ScreenshotContext.EXPORT_CHART;
+        return (
+            getStorageAuditContext() ?? {
+                organizationUuid: data.organizationUuid,
+                projectUuid: data.projectUuid,
+                userUuid: data.createdByUserUuid,
+                purpose,
+            }
+        );
+    }
+
+    private recordPersistentObjectLink(
+        data: CreatePersistentUrlData,
+        storage: PersistentDownloadFileStorage,
+        signedLinkLifetimeSeconds: number | null,
+        persistentDownloadId?: string,
+    ) {
+        if (!isOperationalAuditEnabled()) return;
+        const client = this.storageClient(storage);
+        const location = client.getObjectLocation?.(data.s3Key);
+        if (
+            !location ||
+            recordStoredObjectLink(
+                location,
+                signedLinkLifetimeSeconds,
+                persistentDownloadId,
+            )
+        )
+            return;
+        const context =
+            PersistentDownloadFileService.getStorageAttribution(data);
+        const metadata = client.getStoredObjectMetadata?.(data.s3Key);
+        if (!metadata) return;
+        void metadata
+            .catch(() => undefined)
+            .then((object) => {
+                logStoredObject({
+                    ...context,
+                    ...location,
+                    contentType: object?.contentType ?? null,
+                    sizeBytes: object?.sizeBytes ?? null,
+                    signedLinkLifetimeSeconds,
+                    ...(persistentDownloadId === undefined
+                        ? {}
+                        : { persistentDownloadId }),
+                });
+            });
+    }
+
     /** Stores an image where it will outlive export retention and links it. */
     async uploadPersistentImage({
         image,
@@ -163,10 +233,17 @@ export class PersistentDownloadFileService extends BaseService {
         const storage = this.uploadsFileStorageClient
             ? PersistentDownloadFileStorage.UPLOADS
             : PersistentDownloadFileStorage.EXPORTS;
-        await this.storageClient(storage).uploadImage(image, storageId);
-        return this.createPersistentUrlForStorage(
-            { ...data, s3Key: `${storageId}.png`, fileType: 'image' },
-            storage,
+        const linkData = {
+            ...data,
+            s3Key: `${storageId}.png`,
+            fileType: 'image',
+        };
+        return withStorageAudit(
+            PersistentDownloadFileService.getStorageAttribution(linkData),
+            async () => {
+                await this.storageClient(storage).uploadImage(image, storageId);
+                return this.createPersistentUrlForStorage(linkData, storage);
+            },
         );
     }
 
@@ -182,10 +259,19 @@ export class PersistentDownloadFileService extends BaseService {
             !this.lightdashConfig.persistentDownloadUrls.enabled &&
             !exceedsS3Limit
         ) {
-            return this.storageClient(storage).getFileUrl(
+            const client = this.storageClient(storage);
+            const url = await client.getFileUrl(
                 data.s3Key,
                 data.expirationSeconds,
             );
+            this.recordPersistentObjectLink(
+                data,
+                storage,
+                data.expirationSeconds ??
+                    client.signedLinkLifetimeSeconds ??
+                    null,
+            );
+            return url;
         }
 
         const fileNanoid = nanoid();
@@ -249,12 +335,23 @@ export class PersistentDownloadFileService extends BaseService {
         }
 
         this.logger.debug('Created persistent download URL', {
-            fileUuid: fileNanoid,
+            persistentDownloadIdHash: hashAuditDestination(
+                'persistent_download',
+                fileNanoid,
+            ),
             fileType: data.fileType,
             accessMode: data.accessMode,
             expiresAt: expiresAt.toISOString(),
         });
 
+        this.recordPersistentObjectLink(
+            data,
+            storage,
+            data.accessMode === PersistentDownloadFileAccessMode.SIGNED
+                ? Math.max(1, expirationSeconds)
+                : null,
+            fileNanoid,
+        );
         return url.href;
     }
 
@@ -323,7 +420,10 @@ export class PersistentDownloadFileService extends BaseService {
 
         if (file.expires_at < new Date()) {
             this.logger.debug('Persistent download link expired', {
-                fileUuid: fileNanoid,
+                persistentDownloadIdHash: hashAuditDestination(
+                    'persistent_download',
+                    fileNanoid,
+                ),
                 expiredAt: file.expires_at.toISOString(),
             });
             throw new NotFoundError('This download link has expired');
@@ -474,7 +574,10 @@ export class PersistentDownloadFileService extends BaseService {
 
         if (!isAuthorized) {
             this.logger.warn('Persistent download denied', {
-                fileUuid: fileNanoid,
+                persistentDownloadIdHash: hashAuditDestination(
+                    'persistent_download',
+                    fileNanoid,
+                ),
                 accessMode: file.access_mode,
                 ip: requestContext.ip,
                 userAgent: requestContext.userAgent,
@@ -501,7 +604,10 @@ export class PersistentDownloadFileService extends BaseService {
         );
 
         this.logger.info('Serving persistent download redirect', {
-            fileUuid: fileNanoid,
+            persistentDownloadIdHash: hashAuditDestination(
+                'persistent_download',
+                fileNanoid,
+            ),
             accessMode: file.access_mode,
             ip: requestContext.ip,
             userAgent: requestContext.userAgent,
@@ -539,9 +645,8 @@ export class PersistentDownloadFileService extends BaseService {
             },
         });
 
-        const { stream, contentDisposition } = await this.storageClient(
-            file.storage,
-        ).getFileStream(file.s3_key);
+        const { stream, contentDisposition, sizeBytes } =
+            await this.storageClient(file.storage).getFileStream(file.s3_key);
 
         this.analytics.track({
             event: 'persistent_file.url_responded',
@@ -560,10 +665,29 @@ export class PersistentDownloadFileService extends BaseService {
         });
 
         this.logger.info('Serving persistent download stream', {
-            fileUuid: fileNanoid,
+            persistentDownloadIdHash: hashAuditDestination(
+                'persistent_download',
+                fileNanoid,
+            ),
             accessMode: file.access_mode,
             ip: requestContext.ip,
             userAgent: requestContext.userAgent,
+        });
+        logStoredFileServed({
+            requester: this.isActiveRegisteredAccount(requestContext.account)
+                ? requestContext.account
+                : null,
+            requestContext: {
+                ip: requestContext.ip,
+                userAgent: requestContext.userAgent,
+                requestId: requestContext.account?.requestContext?.requestId,
+            },
+            organizationUuid: file.organization_uuid,
+            projectUuid: file.project_uuid,
+            fileType: file.file_type,
+            sizeBytes: sizeBytes ?? null,
+            link: { kind: 'persistent_download', id: fileNanoid },
+            accessMode: file.access_mode,
         });
 
         return {

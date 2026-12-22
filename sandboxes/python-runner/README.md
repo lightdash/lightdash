@@ -24,9 +24,9 @@ Preinstalled libraries: pandas, numpy, scipy, pyarrow, scikit-learn, polars
 (pinned in `e2b.Dockerfile`). `run()` must still return a pandas DataFrame.
 When bumping a pin, update `PYTHON_SANDBOX_LIBRARIES` in `packages/common/src/ee/AiAgent/schemas/tools/toolComposerQueryArgs.ts`; a backend test fails until they match.
 
-Publishing: `post-release.yml` builds `lightdash-python-runner:<version>` in both
-E2B regions on every release where this directory changed, and retags `:latest`
-otherwise. Local builds use `pnpm run build` (`build-sandbox.ts`).
+Use `lightdash-python-runner:<version>`. Changes to this directory require a
+rebuild. Otherwise the release tag can point to an earlier ready build. Local
+builds use `pnpm run build` (`build-sandbox.ts`).
 
 The snapshot warms numpy, pandas, scipy.stats and pyarrow imports before its ready
 check passes; each query still starts a fresh isolated Python process.

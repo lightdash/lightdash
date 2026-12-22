@@ -161,4 +161,49 @@ describe('ManagedAgentModel latest run', () => {
         });
         expect(tracker.history.select[0].sql).toContain('json_object_agg');
     });
+
+    describe('upsertSettings', () => {
+        const editorUuid = '22222222-2222-4222-8222-222222222222';
+        const settingsRow = {
+            project_uuid: projectUuid,
+            enabled: true,
+            schedule_cron: null,
+            enabled_by_user_uuid: editorUuid,
+            slack_channel_id: 'C123',
+            tool_settings: {},
+            policy: {},
+            created_at: new Date(),
+            updated_at: new Date(),
+        };
+
+        it.each([
+            ['rebinds the acting user on an edit that leaves it enabled', {}],
+            ['binds the acting user when enabling', { enabled: true }],
+        ])('%s', async (_name, update) => {
+            tracker.on.insert(/managed_agent_settings/).response([settingsRow]);
+            tracker.on.select(() => true).response([]);
+
+            await model.upsertSettings(projectUuid, editorUuid, {
+                ...update,
+                slackChannelId: 'C123',
+            });
+
+            expect(tracker.history.insert[0].sql).toMatch(
+                /"enabled_by_user_uuid" = \$\d+/,
+            );
+        });
+
+        it('keeps the stored acting user when disabling', async () => {
+            tracker.on.insert(/managed_agent_settings/).response([settingsRow]);
+            tracker.on.select(() => true).response([]);
+
+            await model.upsertSettings(projectUuid, editorUuid, {
+                enabled: false,
+            });
+
+            expect(tracker.history.insert[0].sql).not.toContain(
+                '"enabled_by_user_uuid" = ',
+            );
+        });
+    });
 });

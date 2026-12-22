@@ -470,6 +470,9 @@ const EmbedDashboard: FC<{
         (c) => c.resetDashboardFilters,
     );
     const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
+    const setIsAddFilterDisabled = useDashboardContext(
+        (c) => c.setIsAddFilterDisabled,
+    );
     const dashboardParameters = useDashboardSelector(selectDashboardParameters);
     const dashboardTabs = useDashboardSelector(selectDashboardTabs);
     const setDashboardTabs = useDashboardContext((c) => c.setDashboardTabs);
@@ -885,6 +888,21 @@ const EmbedDashboard: FC<{
         savedIsDateZoomDisabled,
         setIsDateZoomDisabled,
     ]);
+    // "Hide Add filter for viewers" starts from the saved value for every
+    // editor in edit mode; an embed viewer's Add filter follows the token
+    const savedIsAddFilterDisabled =
+        dashboard?.config?.isAddFilterDisabled ?? false;
+    // Keyed on the dashboard so a host's switch drops an unsaved toggle
+    useEffect(() => {
+        if (!isEditorInEditMode) return undefined;
+        setIsAddFilterDisabled(savedIsAddFilterDisabled);
+        return () => setIsAddFilterDisabled(false);
+    }, [
+        dashboard?.uuid,
+        isEditorInEditMode,
+        savedIsAddFilterDisabled,
+        setIsAddFilterDisabled,
+    ]);
     const hasDateZoomVisibilityChanged =
         ownsDateZoomVisibility &&
         isDateZoomDisabled !== savedIsDateZoomDisabled;
@@ -966,9 +984,7 @@ const EmbedDashboard: FC<{
     const hasDashboardNameChanged =
         !!dashboard && draftDashboardName.trim() !== dashboard.name;
     const hasAddFilterDisabledChanged =
-        !!dashboard &&
-        (dashboard.config?.isAddFilterDisabled ?? false) !==
-            isAddFilterDisabled;
+        isEditorInEditMode && isAddFilterDisabled !== savedIsAddFilterDisabled;
     const hasDashboardChanged =
         hasDashboardNameChanged ||
         haveTilesChanged ||
@@ -1128,9 +1144,12 @@ const EmbedDashboard: FC<{
         if (ownsDateZoomVisibility) {
             setIsDateZoomDisabled(savedIsDateZoomDisabled);
         }
+        setIsAddFilterDisabled(savedIsAddFilterDisabled);
         setIsEditMode(false);
     }, [
         dashboard,
+        savedIsAddFilterDisabled,
+        setIsAddFilterDisabled,
         ownsDateZoomVisibility,
         savedIsDateZoomDisabled,
         setIsDateZoomDisabled,
@@ -1165,7 +1184,10 @@ const EmbedDashboard: FC<{
                       filterLabelOverrides,
                       filtersInteractivity:
                           dashboard.dashboardFiltersInteractivity ?? null,
-                      isAddFilterDisabled,
+                      // Outside edit mode the store follows the token, not the save
+                      isAddFilterDisabled: isEditorInEditMode
+                          ? isAddFilterDisabled
+                          : savedIsAddFilterDisabled,
                       isDateZoomDisabled: ownsDateZoomVisibility
                           ? isDateZoomDisabled
                           : null,
@@ -1183,7 +1205,9 @@ const EmbedDashboard: FC<{
             filterLabelOverrides,
             isAddFilterDisabled,
             isDateZoomDisabled,
+            isEditorInEditMode,
             ownsDateZoomVisibility,
+            savedIsAddFilterDisabled,
         ],
     );
 

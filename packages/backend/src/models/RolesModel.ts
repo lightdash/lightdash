@@ -898,17 +898,6 @@ export class RolesModel {
             .ignore();
     }
 
-    async removeScopeFromRole(
-        roleUuid: string,
-        scopeName: string,
-        tx?: Knex.Transaction,
-    ): Promise<void> {
-        await (tx || this.database)(ScopedRolesTableName)
-            .where('role_uuid', roleUuid)
-            .where('scope_name', scopeName)
-            .delete();
-    }
-
     async removeScopesFromRole(
         roleUuid: string,
         scopeNames: string[],

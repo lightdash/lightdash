@@ -13,6 +13,8 @@ import type {
     AuthTrustedProvisionerConfig,
     LightdashConfig,
 } from '../../config/parseConfig';
+import { createUnknownAuthActor } from '../../logging/auditLog';
+import { emitAuthAuditEvent } from '../../logging/authAudit';
 import Logger from '../../logging/logger';
 import type { EmailModel } from '../../models/EmailModel';
 import type { ManagedSignInModel } from '../../models/ManagedSignInModel';
@@ -203,8 +205,21 @@ export class ProvisioningService extends BaseService {
             true,
             true,
         );
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(email),
+            action: 'user_created',
+            resourceType: 'User',
+            status: 'allowed',
+            metadata: {
+                email,
+                basis: 'trusted_provisioner',
+                signupMode: this.lightdashConfig.signupMode,
+                userUuid: user.userUuid,
+                provisionerSubject: subject,
+            },
+        });
         try {
-            await this.getOrganizationService().createAndJoinOrg(
+            await this.getOrganizationService().createAndJoinOrgForTrustedProvisioner(
                 await this.userModel.findSessionUserByUUID(user.userUuid),
                 { name: organizationName },
             );

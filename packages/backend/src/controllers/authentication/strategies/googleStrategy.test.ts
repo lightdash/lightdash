@@ -96,8 +96,12 @@ describe('googleStrategyVerify', () => {
         const userService = createUserService();
         const done = vi.fn<VerifyCallback>();
         const req = {
-            ip: '127.0.0.1',
-            get: vi.fn(() => 'test-agent'),
+            // The last proxy, which must not be recorded
+            ip: '10.0.0.1',
+            socket: { remoteAddress: '127.0.0.1' },
+            get: vi.fn((name: string) =>
+                name === 'user-agent' ? 'test-agent' : undefined,
+            ),
             session: { oauth: {} },
             services: { getUserService: () => userService },
         } as unknown as Express.Request;
@@ -126,8 +130,12 @@ describe('googleStrategyVerify', () => {
         const userService = createUserService();
         const done = vi.fn<VerifyCallback>();
         const req = {
-            ip: '127.0.0.1',
-            get: vi.fn(() => 'test-agent'),
+            // The last proxy, which must not be recorded
+            ip: '10.0.0.1',
+            socket: { remoteAddress: '127.0.0.1' },
+            get: vi.fn((name: string) =>
+                name === 'user-agent' ? 'test-agent' : undefined,
+            ),
             session: { oauth: {} },
             services: { getUserService: () => userService },
         } as unknown as Express.Request;

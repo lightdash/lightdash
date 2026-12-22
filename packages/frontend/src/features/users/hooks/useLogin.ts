@@ -1,6 +1,7 @@
 import {
     InvalidUser,
     type ApiError,
+    type ApiLoginEmailOtpRequest,
     type LightdashUser,
     type LoginOptions,
     type MobileLoginIntent,
@@ -14,13 +15,27 @@ import { type LightdashApi } from '../../../api';
 import useToaster from '../../../hooks/toaster/useToaster';
 import useQueryError from '../../../hooks/useQueryError';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
+import { getRecaptchaToken } from '../../../utils/recaptcha';
 
 export type LoginParams = { email: string; password: string };
+
+// Without a token the server answers from the email's domain only, so a
+// CAPTCHA that fails to load must not stop the sign-in page
+const getLoginOptionsRecaptchaToken = async (
+    recaptchaSiteKey: string,
+): Promise<string | undefined> => {
+    try {
+        return await getRecaptchaToken(recaptchaSiteKey, 'login_options');
+    } catch {
+        return undefined;
+    }
+};
 
 const fetchLoginOptions = async (
     lightdashApi: LightdashApi,
     email?: string,
     mobileLoginIntent?: MobileLoginIntent,
+    recaptchaSiteKey?: string,
 ) => {
     const queryParams = new URLSearchParams();
     if (email) {
@@ -30,21 +45,30 @@ const fetchLoginOptions = async (
         queryParams.set('mobile_login_intent', mobileLoginIntent);
     }
     const query = queryParams.toString();
+    const recaptchaToken =
+        email && recaptchaSiteKey
+            ? await getLoginOptionsRecaptchaToken(recaptchaSiteKey)
+            : undefined;
 
     return lightdashApi<LoginOptions>({
         url: `/user/login-options${query ? `?${query}` : ''}`,
         method: 'GET',
         body: undefined,
+        headers: recaptchaToken
+            ? { 'X-Recaptcha-Token': recaptchaToken }
+            : undefined,
     });
 };
 
 export const useFetchLoginOptions = ({
     email,
     mobileLoginIntent,
+    recaptchaSiteKey,
     useQueryOptions,
 }: {
     email?: string;
     mobileLoginIntent?: MobileLoginIntent;
+    recaptchaSiteKey?: string;
     useQueryOptions?: UseQueryOptions<LoginOptions, ApiError>;
 }) => {
     const lightdashApi = useLightdashApi();
@@ -54,7 +78,12 @@ export const useFetchLoginOptions = ({
     return useQuery<LoginOptions, ApiError>({
         queryKey: ['loginOptions', email, mobileLoginIntent],
         queryFn: () =>
-            fetchLoginOptions(lightdashApi, email, mobileLoginIntent),
+            fetchLoginOptions(
+                lightdashApi,
+                email,
+                mobileLoginIntent,
+                recaptchaSiteKey,
+            ),
         retry: false,
         onError: (result) => {
             setErrorResponse(result);
@@ -100,18 +129,27 @@ export const useLoginWithEmailMutation = ({
 
 const emailOtpRequestQuery = async (
     lightdashApi: LightdashApi,
-    email: string,
+    data: ApiLoginEmailOtpRequest,
 ) =>
     lightdashApi<null>({
         url: `/user/login-email-otp`,
         method: 'POST',
-        body: JSON.stringify({ email }),
+        body: JSON.stringify(data),
     });
 
-export const useEmailOtpRequestMutation = () => {
+export const useEmailOtpRequestMutation = (recaptchaSiteKey?: string) => {
     const lightdashApi = useLightdashApi();
     return useMutation<null, ApiError, string>(
-        (email) => emailOtpRequestQuery(lightdashApi, email),
+        async (email) =>
+            emailOtpRequestQuery(lightdashApi, {
+                email,
+                recaptchaToken: recaptchaSiteKey
+                    ? await getRecaptchaToken(
+                          recaptchaSiteKey,
+                          'login_email_otp_request',
+                      )
+                    : undefined,
+            }),
         {
             mutationKey: ['login-email-otp-request'],
         },

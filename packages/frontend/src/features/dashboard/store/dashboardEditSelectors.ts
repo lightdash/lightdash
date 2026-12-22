@@ -14,6 +14,7 @@ import { createSelector } from '@reduxjs/toolkit';
 import { isEqual } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import {
+    canCloseTileGaps,
     canStepTileLayout,
     canTidyTiles,
     isDateZoomConfigDraftCurrent,
@@ -31,6 +32,8 @@ export const selectCanRedoTileLayout = (state: DashboardStoreState) =>
     canStepTileLayout(state.edit, 'redo');
 export const selectCanTidyTiles = (state: DashboardStoreState) =>
     canTidyTiles(state.edit);
+export const selectCanCloseTileGaps = (state: DashboardStoreState) =>
+    canCloseTileGaps(state.edit);
 export const selectCanvasZoom = (state: DashboardStoreState) =>
     state.edit.canvasZoom;
 export const selectCanvasBackground = (state: DashboardStoreState) =>

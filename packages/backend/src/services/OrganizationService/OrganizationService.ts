@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import {
     Account,
     AllowedEmailDomains,
+    ApiCreateOrganizationRequest,
     assertIsAccountWithOrg,
     convertProjectRoleToOrganizationRole,
     CreateColorPalette,
@@ -30,8 +31,10 @@ import {
     OrganizationProject,
     ParameterError,
     ProjectType,
+    RegisteredAccount,
     resolveEffectiveOrganizationSettings,
     SessionUser,
+    SignupMode,
     UpdateAllowedEmailDomains,
     UpdateColorPalette,
     UpdateOrganization,
@@ -41,7 +44,14 @@ import {
 import * as Sentry from '@sentry/node';
 import { groupBy } from 'es-toolkit/compat';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
+import { toSessionUser } from '../../auth/account';
+import { verifyRecaptchaIfEnabled } from '../../clients/Google/verifyRecaptcha';
 import { LightdashConfig } from '../../config/parseConfig';
+import {
+    emitAuthAuditEvent,
+    type AuthAuditContext,
+} from '../../logging/authAudit';
+import { createActorFromUser } from '../../logging/caslAuditWrapper';
 import Logger from '../../logging/logger';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from '../../models/GroupsModel';
@@ -62,6 +72,10 @@ import {
 import { assertHumanOnlyMutation } from '../AgentPermissionService/assertHumanOnlyMutation';
 import { BaseService } from '../BaseService';
 import { getOrganizationSettingsInstanceDefaults } from '../OrganizationSettingsService/getInstanceDefaults';
+import {
+    SIGNUP_CLOSED_ORGANIZATION_MESSAGE,
+    type SignupBasis,
+} from '../signupBasis';
 
 export type OrganizationServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -82,6 +96,8 @@ export type OrganizationServiceArguments = {
         organizationUuid: string;
     }) => Promise<void>;
 };
+
+type OrganizationCreationCaller = 'self_serve' | 'trusted_provisioner';
 
 export class OrganizationService extends BaseService {
     private readonly lightdashConfig: LightdashConfig;
@@ -713,11 +729,69 @@ export class OrganizationService extends BaseService {
         return allowedEmailDomains;
     }
 
+    async createAndJoinOrgForAccount(
+        account: RegisteredAccount,
+        { name, recaptchaToken }: ApiCreateOrganizationRequest,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        if (account.authentication.type === 'session') {
+            await verifyRecaptchaIfEnabled(
+                this.lightdashConfig,
+                recaptchaToken,
+                'organization_create',
+            );
+        }
+        await this.createAndJoinOrg(toSessionUser(account), { name }, context);
+    }
+
     async createAndJoinOrg(
         user: SessionUser,
         data: CreateOrganization,
+        context?: AuthAuditContext,
     ): Promise<void> {
-        if (!(await this.organizationModel.hasOrgs())) {
+        await this.createOrgForCaller(user, data, 'self_serve', context);
+    }
+
+    async createAndJoinOrgForTrustedProvisioner(
+        user: SessionUser,
+        data: CreateOrganization,
+        context?: AuthAuditContext,
+    ): Promise<void> {
+        await this.createOrgForCaller(
+            user,
+            data,
+            'trusted_provisioner',
+            context,
+        );
+    }
+
+    private async createOrgForCaller(
+        user: SessionUser,
+        data: CreateOrganization,
+        caller: OrganizationCreationCaller,
+        context: AuthAuditContext | undefined,
+    ): Promise<void> {
+        const hasOrgs = await this.organizationModel.hasOrgs();
+        // Closed mode refuses self-serve creation once an organization exists.
+        if (
+            caller === 'self_serve' &&
+            hasOrgs &&
+            this.lightdashConfig.signupMode === SignupMode.CLOSED
+        ) {
+            emitAuthAuditEvent({
+                actor: createActorFromUser(user),
+                action: 'signup_denied',
+                resourceType: 'Organization',
+                status: 'denied',
+                metadata: {
+                    email: user.email,
+                    signupMode: this.lightdashConfig.signupMode,
+                },
+                context,
+            });
+            throw new ForbiddenError(SIGNUP_CLOSED_ORGANIZATION_MESSAGE);
+        }
+        if (!hasOrgs) {
             const mustVerifyEmail =
                 this.lightdashConfig.auth.firstAdminEmail !== undefined &&
                 this.lightdashConfig.smtp !== undefined &&
@@ -742,6 +816,23 @@ export class OrganizationService extends BaseService {
             throw new ForbiddenError('User already has an organization');
         }
         const org = await this.organizationModel.create(data);
+        let basis: SignupBasis = 'open';
+        if (caller === 'trusted_provisioner') basis = 'trusted_provisioner';
+        else if (!hasOrgs) basis = 'first_organization';
+        emitAuthAuditEvent({
+            actor: createActorFromUser(user),
+            action: 'organization_created',
+            resourceType: 'Organization',
+            status: 'allowed',
+            organizationUuid: org.organizationUuid,
+            metadata: {
+                email: user.email,
+                basis,
+                signupMode: this.lightdashConfig.signupMode,
+                organizationUuid: org.organizationUuid,
+            },
+            context,
+        });
         this.analytics.track({
             event: 'organization.created',
             userId: user.userUuid,
@@ -829,11 +920,9 @@ export class OrganizationService extends BaseService {
         }
 
         const groupWithMembers = await this.groupsModel.createGroup({
+            organizationUuid: user.organizationUuid,
             createdByUserUuid: user.userUuid,
-            createGroup: {
-                organizationUuid: user.organizationUuid,
-                ...createGroup,
-            },
+            createGroup,
         });
 
         this.analytics.track({

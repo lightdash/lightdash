@@ -233,6 +233,8 @@ export {
     BigqueryAuthenticationType,
     buildSafeDbtEnvironmentVariables,
     DatabricksAuthenticationType,
+    DBT_CERTIFICATE_AUTHORITY_ENVIRONMENT_VARIABLE_KEYS,
+    DBT_PROXY_ENVIRONMENT_VARIABLE_KEYS,
     DBT_VERSION_SUPPORTED_WAREHOUSES,
     DEFAULT_PROJECT_DBT_SOURCE_NAME,
     DbtProjectType,
@@ -504,6 +506,7 @@ export * from './utils/externalSourceExplore';
 export * from './utils/virtualView';
 export * from './utils/warehouse';
 export * from './utils/warehouseLocation';
+export * from './utils/duckdbCredentials';
 export * from './utils/queryCostEstimate';
 export * from './utils/warehouseResourceLimits';
 export * from './utils/zodJsonSchema';

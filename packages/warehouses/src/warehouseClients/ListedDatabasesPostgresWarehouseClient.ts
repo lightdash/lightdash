@@ -1,4 +1,5 @@
 import {
+    createNullPrototypeRecord,
     type CreatePostgresCredentials,
     type WarehouseCatalog,
 } from '@lightdash/common';
@@ -73,7 +74,7 @@ export class ListedDatabasesPostgresWarehouseClient extends PostgresWarehouseCli
                     this.getListedDatabaseCatalog(database, databaseRequests),
             ),
         ]);
-        return Object.assign({}, ...catalogs);
+        return Object.assign(createNullPrototypeRecord(), ...catalogs);
     }
 
     private async getListedDatabaseCatalog(

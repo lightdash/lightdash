@@ -132,6 +132,7 @@ export const classifyPromptInputRequest = async ({
     try {
         const model = await resolveReviewJudgeModel({
             organizationUuid,
+            projectUuid,
             credentialUuid,
             orgAiCopilotConfigResolver,
             instanceCopilotConfig,

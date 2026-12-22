@@ -33,7 +33,10 @@ export const PasswordRecoveryForm: FC = () => {
     });
 
     const { isLoading, isSuccess, mutate, reset } =
-        usePasswordResetLinkMutation();
+        usePasswordResetLinkMutation(
+            health.data?.auth.recaptchaSiteKey ??
+                health.data?.auth.passwordResetRecaptchaSiteKey,
+        );
 
     return (
         <div>
@@ -63,7 +66,11 @@ export const PasswordRecoveryForm: FC = () => {
                                 disabled={isLoading || isSuccess}
                             />
 
-                            <Button type="submit" loading={isLoading}>
+                            <Button
+                                type="submit"
+                                loading={isLoading}
+                                disabled={!health.data}
+                            >
                                 Send reset email
                             </Button>
                             {!health.data?.isAuthenticated && (

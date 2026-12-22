@@ -38,7 +38,8 @@ export class AgentSignInResolverHarness {
             | 'refreshTokenRotation'
             | 'snowflakeAgentClientResolver'
             | 'userWarehouseCredentialsModel'
-        > & { lightdashConfig: unknown },
+            | 'lightdashConfig'
+        >,
     ) {
         this.resolver = new SnowflakeAgentSignInCredentialResolver({
             ...deps,

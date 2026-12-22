@@ -26,6 +26,19 @@ import type {
 export const parameterRegex =
     /\$\{(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?)\}/g;
 
+/** Display query values as text, leaving unknown references available for editing. */
+export const resolveParametersInLabel = (
+    label: string,
+    parameters: ParametersValuesMap | undefined,
+): string => {
+    if (!parameters || !label.includes('${')) return label;
+    return label.replace(parameterRegex, (match, key: string) => {
+        if (!Object.hasOwn(parameters, key)) return match;
+        const value = parameters[key];
+        return Array.isArray(value) ? value.join(', ') : String(value);
+    });
+};
+
 // Broader regex that also matches bare `ld.parameters.X` references — used to catch
 // references inside Liquid template tags (e.g. `{% if ld.parameters.grain == "day" %}`).
 // The lookbehind requires a non-word,

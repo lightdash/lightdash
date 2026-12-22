@@ -1,3 +1,197 @@
+## [3.554.0] (2026-12-17)
+
+- fix(backend): record request metrics when a Sentry DSN is set
+- fix(pre-aggregates): skip shared copies for personal credentials
+- feat(auth): email the user when their password is added, changed or reset
+- fix(bigquery): keep bytes billed limits when updating a connection
+- fix(ai-agents): keep a thread readable when a chart uses someone else's upload
+- fix(backend): send file links in share with support messages (SEC-532)
+- fix(dbt): refuse proxy, certificate and TLS project variables
+- feat(api): record deprecated endpoint usage and extend overdue sunset dates
+- fix(backend): require SLACK_SIGNING_SECRET to receive Slack events over HTTP
+- fix(cli): keep downloaded files inside the chosen folder
+- fix(backend): stream emailed PDFs from storage instead of loading one copy per recipient
+- feat(dashboards): add close-gaps action to dashboard edit bar
+- fix(dashboards): allow clearing a single-field filter on the active tab when other tabs stay filtered
+- feat(backend): lower greylist limit for new users
+- feat: restore dashboard viewer state in the React SDK
+- feat(sdk): let hosts open dashboard and chart drill-downs
+- fix: remove extra spacing around embedded Explore
+- feat: resolve query parameters in chart labels and titles
+- fix: tell locked-out users how to log back in
+- fix(warehouses): stop blank Postgres credentials signing in as the app database user
+- feat(backend): say why a caller was greylisted in the log line
+- fix: resolve ambiguous columns in MetricFlow expressions
+- feat: add number formatting to SQL runner table columns
+- feat(embed): control activity detail in embedded AI agent replies
+- fix(backend): load only trusted settings when running AI writeback
+- fix(backend): return creator-only file links from chart and dashboard image exports
+- fix(backend): keep = literal in emailed link attributes
+- fix(redshift): retry stalled AI agent and MCP queries
+- feat(backend): email the old address when a user's email changes
+- fix(backend): serve data-app images and thumbnails through the app
+- fix(backend): block changing a user's email while impersonating them
+- fix(backend): never hand out a raw link when hosting an image without an organization
+- fix(backend): send Okta callbacks without a matching state back to login
+- fix(cli): send credentials when downloading chart images from the instance
+- fix(backend): serve JSONL query downloads through file links
+- fix(backend): serve PDF exports and embedded image exports through file links
+- fix(embed): keep "Hide Add filter" when saving from the embed
+- fix(backend): key the greylist on the client address behind a load balancer
+- feat(backend): audit email changes, account locks and accounts created by invite or SCIM
+- fix(backend): link SSO identities only within their organization
+- fix(backend): stream Slack previews through the server instead of redirecting to storage
+- fix(common): cap offset_list and pivot_offset_list counts
+- feat(ai): support OpenAI models on Amazon Bedrock for AI agents
+- fix(backend): skip legacy SQL rewriting for non-SQL table calculations
+- feat(backend): greylist callers that keep failing auth
+- fix(explore): create custom dimensions on the merge source that opened the modal
+- fix(embed): keep saved custom SQL running after edits in the SDK chart editor
+- fix(backend): mutate resolved chart UUID in delete and restore paths
+- fix(backend): require a valid signature on every dbt Cloud webhook
+- fix(auth): answer sign-in options from the account only for callers that pass the CAPTCHA
+- feat(backend): audit sign-up, sign-in code and password reset requests by target email
+- fix(backend): limit sign-ups per email domain and per instance
+- fix(github): only mint tokens for the org's own App installation
+- fix(scheduler): hide webhook URLs from users who can't manage a delivery
+- fix(backend): stamp the access fingerprint on results when agent identity is off
+- fix: omit unset Anthropic URL and verify easy install services
+- fix(auth): limit project-less job status to the job's organization
+- fix(ai-agents): check the project's organization before creating an agent
+- fix(auth): check dashboard access against the dashboard's own organization
+- fix(auth): scope personal access token deletion to its owner
+- fix(content-as-code): preserve chart references in dashboard drafts
+- fix: preserve PAT identity for queued query downloads
+- fix(frontend): sanitize raw HTML in markdown previews
+- fix(auth): log capture refusals only for forbidden requests
+- feat(backend): flag audit events that cross organizations
+- fix(backend): keep audit messages on one line
+- feat(auth): show that new workspaces are by request when sign-up is closed
+- feat(auth): record sign-up refusals and user and organization creation
+- fix(auth): enforce a closed sign-up mode in the backend
+- fix(backend): refuse a request line that is not a path
+- fix(data-apps): check the app SDK route on the parsed path the bridge fetches
+- fix(scheduler): stop deliveries of an expired service account or deactivated user
+- fix(auth): refuse a deactivated user on the MCP route and in OAuth issuance and identity linking
+- fix(data-apps): pin Claude Code model aliases on instance Bedrock when BEDROCK_AVAILABLE_MODELS is set
+- fix(sandbox): scope Lambda MicroVM auth token to the agent port and shorten its lifetime
+- feat(backend): audit the data returned by results, exports and file links
+- fix: keep frontend source maps out of public assets
+- fix(warehouses): escape the Snowflake session timezone
+- fix(backend): verify OAuth state on the Snowflake sign-in callback
+- fix(backend): check project ownership before enabling MCP tools
+- fix(auth): stop reCAPTCHA helper throwing on every token request
+- fix(warehouse-catalog): handle prototype keys in catalog maps
+- fix(backend): check the target space when a chart update moves it
+- fix: limit space group access to the project organization
+- fix: limit project roles to the active organization
+- fix: keep ownership transfers within the active organization
+- fix: check project ownership before reading project metadata
+- fix(dashboards): apply markdown tile content rules when tiles are read
+- fix(auth): require reCAPTCHA to create an organization
+- fix(auth): require reCAPTCHA for public email sign-up
+- fix(auth): count email sign-in code attempts atomically
+- fix(auth): require reCAPTCHA to request an email sign-in code
+- feat: track reCAPTCHA verification outcomes
+- fix(backend): keep responses out of shared caches unless a route opts in
+- fix(apps): keep preview assets out of shared caches and sandbox them as documents
+- fix(dbt): cover model folders, dbt logs and the backend's own git
+- fix(dbt): keep dbt deps and its git out of the server user's home
+- fix(auth): protect password recovery requests
+- fix(backend): record what changed in AI settings and credential audit events
+- feat: audit scheduled deliveries
+- fix(backend): clear the failed sign-in lock when the password is reset or changed
+- fix(backend): limit sign-in code emails to 5 per address per hour
+- fix: include SQL chart tiles in the dashboard cache timestamp
+- fix: put the image last in Google Chat delivery cards
+- fix: clarify semantic layer SQL API description
+- fix: use the configured model for data app connection proposals
+- fix: remove deleted service accounts from access lists
+- fix: show warehouse field chart usage in semantic layer
+- fix: preserve explicit identifier quotes in SQL Runner autocomplete
+- feat: manage who can use an AI agent through YAML
+- fix: keep the underlying data scrollbar within the modal
+- fix: update Google Chat webhook setup link
+- fix(ai): keep the input classifier off instance keys and treat a project on the default AI credential as unset
+- fix(ai): refuse data app builds started by an agent that uses its own AI provider settings
+- feat(ai): run data app builds on an organization's Amazon Bedrock credential
+- fix(ai): report unsupported AI provider settings before a data app build starts
+- fix(ai-agents): require managed analytics access for the analytics agent
+- fix(ai): validate AI provider settings when a conversation is used as context
+- fix(ai): show the Slack agent picker when agents use their own AI provider settings
+- fix(projects): copy AI settings when creating a preview project
+- fix(data-apps): resolve the transcription provider per project
+- fix(ai): resolve the review judge and input classifier models in the project scope
+- fix(snowflake): only connect to Snowflake hosts for a custom URL override
+- fix(ai-review): take org and project ids only from the session and path
+- fix(duckdb): allow MotherDuck table scans in the bound plan check
+- fix(databricks): require a bare hostname for OAuth token requests
+- fix(pre-aggregates): skip models with user attributes in table SQL
+- fix(projects): write only the name when updating project details
+- fix(docker): refuse path-like tarball package names in dbt 1.4 to 1.10
+- fix(backend): send the GitLab OAuth client secret only to gitlab.com
+- fix(duckdb): refuse table names written as paths
+- fix(ai-agent): scope OAuth query-source SQL
+- fix(query-sources): handle prototype keys in maps
+- fix(duckdb): validate raw SQL with parse trees
+- fix(duckdb): hide private locators from errors
+- fix(external-sources): stage object reads locally
+- fix(compose): bound duckdb execution and cancellation
+- fix(live-sources): bound local SQL materialization
+- fix(external-sources): require ready sources for reads
+- fix(live-sources): require Raw SQL for native API queries
+- fix(live-sources): authorize native query reruns
+- fix(live-sources): enforce current access when reusing results
+- fix(duckdb): validate expanded views and macros
+- fix(embed): isolate AI results by viewer
+- fix(exports): bound subtotal levels in table exports
+- fix(health): omit AI analytics identifiers from the signed-out health response
+- fix: end a user's sessions on password change and add sign-out actions
+- feat(bigquery): let an instance allow custom API hosts for user sign-in
+- fix(embed): keep embedded viewer identities out of product analytics
+- fix(live-sources): make Attio filters, column types and fields reliable
+- fix(live-sources): tighten small integration checks
+- fix(live-sources): match exact paths in five integrations' access rules
+- fix(live-sources): keep the product name out of live source errors
+- fix(live-sources): list every YouTube channel in the picker
+- fix(live-sources): accept only restricted Stripe keys
+- fix(auth): apply password login policy when a reset link is used
+- fix(embed): require filter interactivity for dashboard field value search
+- fix(redshift): stop IAM auth from using the server AWS identity
+- fix(embed): enforce allowedFilters on the server for 'some' filter interactivity
+- fix(security): enforce per-user authorization when copying apps and external connections to previews
+- fix(dbt): refuse DBT_DOWNLOADS_DIR and DBT_ENGINE_ project variables
+- fix(auth): reject malformed password and identity request bodies
+- fix(docker): install patched dbt-core for dbt 1.11 and 1.12
+- fix(cli): keep dbt Cloud DuckDB placeholder credentials out of projects
+- fix(duckdb): reject user-supplied in-memory DuckDB credentials
+- fix(embed): gate tile row limits and date zoom on the token's permissions
+- fix(embed): authorize custom SQL in raw total and subtotal queries
+- fix(duckdb): deny current_query and current_query_id in user SQL
+- fix(databricks): validate OAuth credential destinations
+- fix(warehouses): stop malformed SSH keys from crashing the API
+- fix(embed): apply saved dashboard filters to chart tiles and drill-downs
+- fix(security): bind MCP OAuth callbacks to initiating user and session
+- fix(auth): refuse send now and chart-image downloads to captures, log refusal status
+- fix(auth): log unclassified capture requests only when they fail under enforce
+- fix(auth): log OAuth consent refusals with their route
+- fix(auth): refuse OAuth consent to capture sessions and log only failed capture requests
+- fix(auth): capture sessions cannot approve agent connections or mobile sign-ins
+- fix(auth): limit capture sessions to read access
+- fix(embed): apply saved dashboard filters to SQL charts for every embed token
+- fix(backend): bind legacy SSO group sync to the authenticating organization
+- fix(backend): keep credentials and outside files away from dbt projects
+- fix(backend): use generic SSO sign-in failure
+- fix(autopilot): require AI agent management to steer Autopilot
+- fix(backend): compare a relinked preview's upstream with the preview's organization
+- fix(backend): take the scheme from config in the cross-site check
+- fix(backend): refuse password changes posted from another site
+- fix(backend): compare full origins in the cross-site check
+- fix(backend): refuse cross-site writes on a signed-in session
+- fix(backend): keep an organization SSO login inside that organization
+- fix(backend): require a preview's upstream project to be in the same organization
+- fix(backend): create accounts only after the sign-up email is verified
+
 ## [3.553.9](https://github.com/lightdash/lightdash/compare/3.553.8...3.553.9) (2026-12-09)
 
 

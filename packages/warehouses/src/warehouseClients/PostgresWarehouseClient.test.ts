@@ -1,4 +1,5 @@
 import {
+    DimensionType,
     RedshiftAuthenticationType,
     WarehouseDatabaseListingNotSupportedError,
     WarehouseQueryError,
@@ -211,6 +212,40 @@ describe('PostgresWarehouseClient', () => {
             'invoices',
         ]);
     });
+
+    it.each(['__proto__', 'constructor', 'toString'] as const)(
+        'handles %s identifiers in getCatalog without touching prototypes',
+        async (key) => {
+            const warehouse = new PostgresWarehouseClient(credentials);
+            vi.spyOn(warehouse, 'runQuery')
+                .mockResolvedValueOnce({
+                    rows: [{ version: 'PostgreSQL 15.4' }],
+                    fields: {},
+                })
+                .mockResolvedValueOnce({
+                    rows: [
+                        {
+                            table_catalog: key,
+                            table_schema: key,
+                            table_name: 'notes',
+                            column_name: key,
+                            data_type: 'text',
+                        },
+                    ],
+                    fields: {},
+                });
+
+            const catalog = await warehouse.getCatalog([
+                { database: key, schema: key, table: 'notes' },
+            ]);
+
+            expect(Object.hasOwn(Object.prototype, 'notes')).toBe(false);
+            expect(Object.hasOwn(Object, 'notes')).toBe(false);
+            expect(Object.hasOwn(catalog, key)).toBe(true);
+            expect(Object.hasOwn(catalog[key], key)).toBe(true);
+            expect(catalog[key][key].notes[key]).toBe(DimensionType.STRING);
+        },
+    );
 
     describe('database listing', () => {
         it('queries databases and caps the result', async () => {

@@ -6,6 +6,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type LightdashApi } from '../api';
 import { useLightdashApi } from '../providers/LightdashApi/useLightdashApi';
+import { getRecaptchaToken } from '../utils/recaptcha';
 import useToaster from './toaster/useToaster';
 
 const getPasswordResetLinkQuery = async (
@@ -26,6 +27,7 @@ const sendPasswordResetLinkQuery = async (
         url: `/password-reset`,
         method: 'POST',
         body: JSON.stringify(data),
+        sensitive: true,
     });
 
 const resetPasswordQuery = async (
@@ -48,12 +50,19 @@ export const usePasswordResetLink = (code: string | undefined) => {
     });
 };
 
-export const usePasswordResetLinkMutation = () => {
+export const usePasswordResetLinkMutation = (recaptchaSiteKey?: string) => {
     const lightdashApi = useLightdashApi();
     const { showToastApiError, showToastSuccess } = useToaster();
     return useMutation<null, ApiError, CreatePasswordResetLink>(
-        (data: CreatePasswordResetLink) =>
-            sendPasswordResetLinkQuery(lightdashApi, data),
+        async (data: CreatePasswordResetLink) => {
+            const recaptchaToken = recaptchaSiteKey
+                ? await getRecaptchaToken(recaptchaSiteKey, 'password_reset')
+                : undefined;
+            return sendPasswordResetLinkQuery(lightdashApi, {
+                email: data.email,
+                recaptchaToken,
+            });
+        },
         {
             mutationKey: ['send_password_reset_email'],
             onSuccess: async () => {

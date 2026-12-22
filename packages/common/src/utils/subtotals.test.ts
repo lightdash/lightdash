@@ -26,4 +26,14 @@ describe('getSubtotalDimensionGroups', () => {
             [],
         );
     });
+
+    it('ignores repeated dimensions', () => {
+        expect(
+            getSubtotalDimensionGroups(
+                ['store', 'store', 'category', 'store', 'product'],
+                ['store', 'category', 'product'],
+                [],
+            ),
+        ).toEqual([['store'], ['store', 'category']]);
+    });
 });

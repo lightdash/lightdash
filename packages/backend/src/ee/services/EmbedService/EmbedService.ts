@@ -146,7 +146,11 @@ import {
     redactFieldSql,
     redactItemsMapSql,
 } from '../../../utils/embedCompiledSql';
-import { getEffectiveEmbedDashboardFilters } from '../../../utils/embedDashboardFilters';
+import {
+    canSearchEmbedDashboardFilterValues,
+    getEffectiveEmbedDashboardFilters,
+} from '../../../utils/embedDashboardFilters';
+import { getSavedTileDateZoom } from '../../../utils/embedDateZoom';
 import { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
 import { QueryComposer } from '../../../utils/QueryBuilder/QueryComposer';
 import { getResultEntitlementFingerprint } from '../../../utils/queryResultProducer';
@@ -381,40 +385,6 @@ export class EmbedService extends BaseService {
         );
 
         return this.getConfig(account, projectUuid);
-    }
-
-    /** @deprecated Superseded by updateConfig (PATCH /api/v1/embed/{projectUuid}/config). */
-    async updateDashboards(
-        account: SessionAccount,
-        projectUuid: string,
-        {
-            dashboardUuids,
-            allowAllDashboards,
-        }: Pick<UpdateEmbed, 'dashboardUuids' | 'allowAllDashboards'>,
-    ) {
-        const auditedAbility = this.createAuditedAbility(account);
-        const { user } = account;
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-        await this.isFeatureEnabled({
-            userUuid: user.userUuid,
-            organizationUuid,
-        });
-        if (
-            auditedAbility.cannot(
-                'update',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-        await this.embedModel.updateDashboards(projectUuid, {
-            dashboardUuids,
-            allowAllDashboards,
-        });
     }
 
     async updateConfig(
@@ -1565,7 +1535,7 @@ export class EmbedService extends BaseService {
             );
         if (droppedCount > 0) {
             this.logger.debug(
-                `Stripped ${droppedCount} embed filter override(s) targeting filters locked on tab ${tileTabUuid} (dashboard ${dashboard.uuid})`,
+                `Stripped ${droppedCount} embed filter override(s) targeting filters locked on tab ${tileTabUuid} or outside allowedFilters (dashboard ${dashboard.uuid})`,
             );
         }
         return filters;
@@ -1673,23 +1643,6 @@ export class EmbedService extends BaseService {
             );
         }
 
-        // A merged tile resolves each filter against every source's explore, not only the chart's
-        const appliedDashboardFilters = chart.merge
-            ? this._getEffectiveDashboardFilters(
-                  account,
-                  dashboard,
-                  tileUuid,
-                  dashboardFilters,
-              )
-            : await this._getAppliedDashboardFilters(
-                  account,
-                  explore,
-                  chart.metricQuery.customDimensions,
-                  dashboard,
-                  tileUuid,
-                  dashboardFilters,
-              );
-
         // Record analytics event
         this.analytics.trackAccount<EmbedQueryViewed>(account, {
             event: 'embed_query.executed',
@@ -1721,7 +1674,8 @@ export class EmbedService extends BaseService {
                 tileUuid,
                 dashboardSorts: dashboardSorts ?? [],
                 dashboardUuid,
-                dashboardFilters: appliedDashboardFilters,
+                // The executor applies the saved filters and this token's filter rules
+                dashboardFilters,
                 dateZoom,
                 invalidateCache,
                 limit,
@@ -2059,6 +2013,23 @@ export class EmbedService extends BaseService {
 
         const displayTimezone = isTimezoneSupportEnabled ? timezone : undefined;
 
+        const canDateZoom = this.createAuditedAbility(account).can(
+            'view',
+            subject('Dashboard', {
+                organizationUuid,
+                projectUuid,
+                dateZoom: true,
+            }),
+        );
+        const effectiveDateZoomGranularity = canDateZoom
+            ? dateZoomGranularity
+            : getSavedTileDateZoom({
+                  dashboard,
+                  tileUuid,
+                  chartConfig: chart.chartConfig,
+                  explore,
+              })?.granularity;
+
         const { rows, cacheMetadata, fields } = await this._runEmbedQuery({
             projectUuid,
             metricQuery: metricQueryWithDashboardOverrides,
@@ -2075,7 +2046,7 @@ export class EmbedService extends BaseService {
             },
             account,
             timezone,
-            dateZoomGranularity,
+            dateZoomGranularity: effectiveDateZoomGranularity,
             combinedParameters,
             useTimezoneAwareDateTrunc: isTimezoneSupportEnabled,
         });
@@ -2625,66 +2596,6 @@ export class EmbedService extends BaseService {
         }
     }
 
-    /** @deprecated Superseded by AsyncQueryService.executeAsyncCalculateTotalFromQueryHistory (kind 'columnSubtotal'). */
-    async calculateSubtotalsFromSavedChart(
-        account: AnonymousAccount,
-        projectUuid: string,
-        savedChartUuid: string,
-        dashboardFilters?: DashboardFilters,
-        userParameters?: ParametersValuesMap,
-        columnOrder?: string[],
-        pivotDimensions?: string[],
-        invalidateCache?: boolean,
-        dateZoom?: DateZoom,
-        excludedParameterKeys?: string[],
-    ) {
-        const { dashboardTile, chart, explore, metricQuery } =
-            await this._prepareSavedChartForCalculation(
-                account,
-                projectUuid,
-                savedChartUuid,
-                dashboardFilters,
-            );
-
-        // If columnOrder is not provided, derive it from the chart's metricQuery
-        const finalColumnOrder = columnOrder || [
-            ...metricQuery.dimensions,
-            ...metricQuery.metrics,
-            ...(metricQuery.additionalMetrics?.map((m) => m.name) || []),
-        ];
-
-        const acceptedUserParameters = getEmbedParameterValues(
-            account.access.parameters,
-            userParameters,
-        );
-        const combinedParameters = await this._combineSavedChartParameters({
-            projectUuid,
-            explore,
-            chart,
-            dashboardTile,
-            acceptedUserParameters,
-            excludedParameterKeys: EmbedService.getGatedExcludedKeys(
-                account,
-                excludedParameterKeys,
-            ),
-        });
-
-        return this._calculateSubtotalsForEmbed(
-            account,
-            projectUuid,
-            explore,
-            metricQuery,
-            finalColumnOrder,
-            pivotDimensions,
-            chart.organizationUuid,
-            chart.uuid,
-            dashboardTile?.dashboardUuid,
-            combinedParameters,
-            dateZoom,
-            invalidateCache,
-        );
-    }
-
     private async _calculateSubtotalsForEmbed(
         account: AnonymousAccount,
         projectUuid: string,
@@ -2810,6 +2721,14 @@ export class EmbedService extends BaseService {
             data.explore,
         );
 
+        await this.asyncQueryService.assertCustomSqlAuthorizedForQuery({
+            account,
+            projectUuid,
+            organizationUuid,
+            exploreName: data.explore,
+            metricQuery: data.metricQuery,
+        });
+
         const explore = await this.projectModel.getExploreFromCache(
             projectUuid,
             data.explore,
@@ -2901,6 +2820,14 @@ export class EmbedService extends BaseService {
             data.explore,
         );
 
+        await this.asyncQueryService.assertCustomSqlAuthorizedForQuery({
+            account,
+            projectUuid,
+            organizationUuid,
+            exploreName: data.explore,
+            metricQuery: data.metricQuery,
+        });
+
         const explore = await this.projectModel.getExploreFromCache(
             projectUuid,
             data.explore,
@@ -2980,6 +2907,17 @@ export class EmbedService extends BaseService {
                 },
                 dashboardUuid,
             );
+            if (
+                !canSearchEmbedDashboardFilterValues(
+                    account,
+                    this.createAuditedAbility(account),
+                    projectUuid,
+                )
+            ) {
+                throw new ForbiddenError(
+                    'Filter interactivity is not enabled for this embedded dashboard',
+                );
+            }
             dashboard = await this.dashboardModel.getByIdOrSlug(dashboardUuid, {
                 projectUuid,
             });

@@ -27,3 +27,23 @@
     pointer-events: none;
     z-index: var(--mantine-z-index-overlay);
 }
+
+.warningMenu {
+    overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+    .labelRow:not(:hover, :focus-within)
+        .parameterButton:not([aria-expanded='true']) {
+        opacity: 0;
+        pointer-events: none;
+    }
+}
+
+.parameterButton {
+    transition: opacity 120ms ease;
+}
+
+.parameterMenu {
+    overflow-y: auto;
+}

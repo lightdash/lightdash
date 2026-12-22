@@ -146,6 +146,24 @@ describe('Google Ads account choices', () => {
         );
     });
 
+    it('skips ids that are not ten digits, without calling for them', async () => {
+        const get = listed('1111111111', '22/../33', 'abc');
+        const post = vi.fn<GoogleApiPost>().mockResolvedValue({
+            status: 200,
+            body: {
+                results: [
+                    client('1111111111', 'Direct'),
+                    client('44?x=1', 'Odd'),
+                ],
+            },
+        });
+
+        const choices = await listChoices({ get, post }, 'token');
+
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(choices.map(({ value }) => value)).toEqual(['1111111111']);
+    });
+
     it('skips an account that can not be read when another can', async () => {
         const post = vi
             .fn<GoogleApiPost>()
@@ -255,6 +273,44 @@ describe('YouTube channel choices', () => {
             { value: 'UCb', label: 'Studio', description: 'Channel UCb' },
         ]);
         expect(get.mock.calls[0][0]).toContain('mine=true');
+    });
+
+    it('lists the channels on every page', async () => {
+        const get = vi
+            .fn<GoogleApiGet>()
+            .mockResolvedValueOnce({
+                status: 200,
+                body: {
+                    items: [{ id: 'UCb', snippet: { title: 'Studio' } }],
+                    nextPageToken: 'page-2',
+                },
+            })
+            .mockResolvedValueOnce({
+                status: 200,
+                body: { items: [{ id: 'UCa', snippet: { title: 'Brand' } }] },
+            });
+
+        await expect(
+            listChoices({ get, post: vi.fn() }, 'token'),
+        ).resolves.toEqual([
+            { value: 'UCa', label: 'Brand', description: 'Channel UCa' },
+            { value: 'UCb', label: 'Studio', description: 'Channel UCb' },
+        ]);
+        expect(get).toHaveBeenCalledTimes(2);
+        const secondPage = new URL(get.mock.calls[1][0]).searchParams;
+        expect(secondPage.get('pageToken')).toBe('page-2');
+        expect(secondPage.get('mine')).toBe('true');
+    });
+
+    it('stops paging when YouTube keeps returning a next page', async () => {
+        const get = vi.fn<GoogleApiGet>().mockResolvedValue({
+            status: 200,
+            body: { items: [], nextPageToken: 'again' },
+        });
+
+        await listChoices({ get, post: vi.fn() }, 'token');
+
+        expect(get).toHaveBeenCalledTimes(20);
     });
 
     it('explains a disabled YouTube Data API', async () => {

@@ -22,6 +22,12 @@ vi.mock('../../../config/lightdashConfig', async () => {
             ...lightdashConfigMock,
             siteUrl: 'https://lightdash.example',
             license: { licenseKey: 'test-license' },
+            warehouseClient: {
+                ...lightdashConfigMock.warehouseClient,
+                allowedSnowflakeAccessUrlOrigins: [
+                    'http://snowflake-stub:3900',
+                ],
+            },
         },
     };
 });
@@ -242,7 +248,10 @@ describe('Snowflake AI OAuth callback', () => {
             [
                 'test-account',
                 'access-token',
-                { accessUrl: 'https://snowflake.example' },
+                {
+                    accessUrl: 'https://snowflake.example',
+                    allowedAccessUrlOrigins: ['http://snowflake-stub:3900'],
+                },
             ],
         ]);
         expect(result.done).toHaveBeenCalledWith(null, result.user);
@@ -380,7 +389,10 @@ it('checks the resolved organization account and saves its binding', async () =>
         [
             'saved-account',
             'access-token',
-            { accessUrl: 'https://saved.example' },
+            {
+                accessUrl: 'https://saved.example',
+                allowedAccessUrlOrigins: ['http://snowflake-stub:3900'],
+            },
         ],
     ]);
     expect(result.upsertAiSnowflakeCredential).toHaveBeenCalledWith(

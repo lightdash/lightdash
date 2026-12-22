@@ -124,6 +124,7 @@ import { type AiAgentReviewNotificationService } from './AiAgentReviewNotificati
 import { type AiAgentService } from './AiAgentService/AiAgentService';
 import { isBitbucketCloudConnection } from './AiAgentService/writebackConnection';
 import { type AiOrganizationSettingsService } from './AiOrganizationSettingsService';
+import { diffForAudit, logAiSettingsAudit } from './aiSettingsAudit';
 import { WritebackAgentAccessError } from './AiWritebackService/errors';
 import { type WritebackPreviewService } from './AiWritebackService/WritebackPreviewService';
 import { type ProjectContextService } from './ProjectContextService/ProjectContextService';
@@ -184,12 +185,14 @@ type SourceCodeAction = 'view' | 'manage';
 
 /**
  * Read-access scope for the org-wide AI admin surfaces (threads, agents,
- * reviews). `all` = org principal with `view:OrganizationAiAgent`; `projects`
- * = principal limited to the projects where they hold project-level
- * `view:AiAgent`.
+ * reviews). `all` = org principal with `view:OrganizationAiAgent`;
+ * `allExcept` = the same principal minus projects they may not read (managed
+ * analytics); `projects` = principal limited to the projects where they hold
+ * project-level `view:AiAgent`.
  */
 type AiAdminReadScope =
     | { kind: 'all' }
+    | { kind: 'allExcept'; excludedProjectUuids: string[] }
     | { kind: 'projects'; projectUuids: string[] };
 
 const terminalReviewStatuses = new Set<AiAgentReviewItemStatus>([
@@ -563,6 +566,7 @@ export class AiAgentAdminService extends BaseService {
      * hand every interactive_viewer full cross-project org-wide admin reads.
      * Preview and training projects never count: their access is a copy taken
      * at creation, so a stale grant there must not open org-wide admin reads.
+     * The managed analytics project also needs managed analytics access.
      * Throws when the principal has neither org nor any project AI-admin access.
      */
     private async resolveReadScope(
@@ -570,10 +574,15 @@ export class AiAgentAdminService extends BaseService {
         organizationUuid: string,
     ): Promise<AiAdminReadScope> {
         const ability = this.createAuditedAbility(user);
+        const isOrganizationAiAdmin = ability.can(
+            'manage',
+            subject('OrganizationAiAgent', { organizationUuid }),
+        );
         if (
-            ability.can(
-                'manage',
-                subject('OrganizationAiAgent', { organizationUuid }),
+            isOrganizationAiAdmin &&
+            this.projectService.hasOrganizationAnalyticsAccess(
+                user,
+                organizationUuid,
             )
         ) {
             return { kind: 'all' };
@@ -581,7 +590,34 @@ export class AiAgentAdminService extends BaseService {
 
         const projects =
             await this.projectModel.getAllByOrganizationUuid(organizationUuid);
+        const unreadableProjectUuids = new Set(
+            (
+                await Promise.all(
+                    projects.map(async (project) =>
+                        (await this.projectService.canAccessAnalyticsProject(
+                            user,
+                            { ...project, organizationUuid },
+                        ))
+                            ? null
+                            : project.projectUuid,
+                    ),
+                )
+            ).filter((uuid): uuid is string => uuid !== null),
+        );
+
+        if (isOrganizationAiAdmin) {
+            return unreadableProjectUuids.size === 0
+                ? { kind: 'all' }
+                : {
+                      kind: 'allExcept',
+                      excludedProjectUuids: [...unreadableProjectUuids],
+                  };
+        }
+
         const projectUuids = projects
+            .filter(
+                (project) => !unreadableProjectUuids.has(project.projectUuid),
+            )
             .filter((project) => isAiAdminScopedProjectType(project.type))
             .filter((project) =>
                 ability.can(
@@ -610,21 +646,67 @@ export class AiAgentAdminService extends BaseService {
         filters: T | undefined,
     ): {
         filters: T | { projectUuids: string[] } | undefined;
+        excludedProjectUuids: string[];
         empty: boolean;
     } {
-        if (scope.kind === 'all') {
-            return { filters, empty: false };
+        const requested = filters?.projectUuids ?? [];
+        switch (scope.kind) {
+            case 'all':
+                return { filters, excludedProjectUuids: [], empty: false };
+            case 'allExcept': {
+                const { excludedProjectUuids } = scope;
+                if (!filters || requested.length === 0) {
+                    return { filters, excludedProjectUuids, empty: false };
+                }
+                const projectUuids = requested.filter(
+                    (uuid) => !excludedProjectUuids.includes(uuid),
+                );
+                return {
+                    filters: { ...filters, projectUuids },
+                    excludedProjectUuids,
+                    empty: projectUuids.length === 0,
+                };
+            }
+            case 'projects': {
+                const allowed = new Set(scope.projectUuids);
+                const projectUuids =
+                    requested.length > 0
+                        ? requested.filter((uuid) => allowed.has(uuid))
+                        : scope.projectUuids;
+                return {
+                    filters: filters
+                        ? { ...filters, projectUuids }
+                        : { projectUuids },
+                    excludedProjectUuids: [],
+                    empty: projectUuids.length === 0,
+                };
+            }
+            default:
+                return assertUnreachable(scope, 'Unknown AI admin read scope');
         }
-        const allowed = new Set(scope.projectUuids);
-        const requested = filters?.projectUuids;
-        const projectUuids =
-            requested && requested.length > 0
-                ? requested.filter((uuid) => allowed.has(uuid))
-                : scope.projectUuids;
-        return {
-            filters: filters ? { ...filters, projectUuids } : { projectUuids },
-            empty: projectUuids.length === 0,
-        };
+    }
+
+    /** Rows with no project are for org-wide principals only. */
+    private static isProjectInScope(
+        scope: AiAdminReadScope,
+        projectUuid: string | null,
+    ): boolean {
+        switch (scope.kind) {
+            case 'all':
+                return true;
+            case 'allExcept':
+                return (
+                    projectUuid === null ||
+                    !scope.excludedProjectUuids.includes(projectUuid)
+                );
+            case 'projects':
+                return (
+                    projectUuid !== null &&
+                    scope.projectUuids.includes(projectUuid)
+                );
+            default:
+                return assertUnreachable(scope, 'Unknown AI admin read scope');
+        }
     }
 
     /** Per-item guard so project-scoped principals can't reach other projects. */
@@ -632,12 +714,7 @@ export class AiAgentAdminService extends BaseService {
         scope: AiAdminReadScope,
         projectUuid: string | null,
     ): void {
-        if (scope.kind === 'all') {
-            return;
-        }
-        if (projectUuid && scope.projectUuids.includes(projectUuid)) {
-            return;
-        }
+        if (AiAgentAdminService.isProjectInScope(scope, projectUuid)) return;
         throw new ForbiddenError(
             'Insufficient permissions to access this AI agent resource',
         );
@@ -659,8 +736,11 @@ export class AiAgentAdminService extends BaseService {
             throw new ForbiddenError('Organization not found');
         }
         const scope = await this.resolveReadScope(user, organizationUuid);
-        const { filters: scopedFilters, empty } =
-            AiAgentAdminService.restrictFiltersToScope(scope, filters);
+        const {
+            filters: scopedFilters,
+            excludedProjectUuids,
+            empty,
+        } = AiAgentAdminService.restrictFiltersToScope(scope, filters);
         if (empty) {
             return { data: { threads: [] } };
         }
@@ -672,6 +752,7 @@ export class AiAgentAdminService extends BaseService {
             organizationUuid,
             paginateArgs,
             filters: scopedFilters,
+            excludedProjectUuids,
             sort,
         });
     }
@@ -714,6 +795,10 @@ export class AiAgentAdminService extends BaseService {
         if (!data) {
             throw new NotFoundError('Thread not found');
         }
+        AiAgentAdminService.assertProjectInScope(
+            await this.resolveReadScope(user, organizationUuid),
+            data.thread.projectUuid,
+        );
 
         // agent_uuid is nullable on ai_thread, but when set the agent row
         // exists: the FK cascades thread deletion on agent deletion.
@@ -894,8 +979,11 @@ export class AiAgentAdminService extends BaseService {
             throw new ForbiddenError('Organization not found');
         }
         const scope = await this.resolveReadScope(user, organizationUuid);
-        const { filters: scopedFilters, empty } =
-            AiAgentAdminService.restrictFiltersToScope(scope, filters);
+        const {
+            filters: scopedFilters,
+            excludedProjectUuids,
+            empty,
+        } = AiAgentAdminService.restrictFiltersToScope(scope, filters);
         if (empty) {
             return { data: { evals: [] } };
         }
@@ -904,6 +992,7 @@ export class AiAgentAdminService extends BaseService {
             organizationUuid,
             paginateArgs,
             filters: scopedFilters,
+            excludedProjectUuids,
             sort,
         });
     }
@@ -941,8 +1030,11 @@ export class AiAgentAdminService extends BaseService {
         const scope = await this.resolveReadScope(user, organizationUuid);
         // Forcing projectUuids for project-scoped principals also hides rows
         // with no project — those are visible to org-wide admins only
-        const { filters: scopedFilters, empty } =
-            AiAgentAdminService.restrictFiltersToScope(scope, filters);
+        const {
+            filters: scopedFilters,
+            excludedProjectUuids,
+            empty,
+        } = AiAgentAdminService.restrictFiltersToScope(scope, filters);
         if (empty) {
             return { data: { toolCalls: [] } };
         }
@@ -952,6 +1044,7 @@ export class AiAgentAdminService extends BaseService {
                 organizationUuid,
                 paginateArgs,
                 filters: scopedFilters,
+                excludedProjectUuids,
                 sort,
                 groupBySession: true,
             });
@@ -970,8 +1063,11 @@ export class AiAgentAdminService extends BaseService {
         const scope = await this.resolveReadScope(user, organizationUuid);
         // Forcing projectUuids for project-scoped principals also hides rows
         // with no project — those are visible to org-wide admins only
-        const { filters: scopedFilters, empty } =
-            AiAgentAdminService.restrictFiltersToScope(scope, filters);
+        const {
+            filters: scopedFilters,
+            excludedProjectUuids,
+            empty,
+        } = AiAgentAdminService.restrictFiltersToScope(scope, filters);
         if (empty) {
             return {
                 totalCalls: 0,
@@ -985,6 +1081,7 @@ export class AiAgentAdminService extends BaseService {
         return this.mcpToolCallModel.getActivityStats({
             organizationUuid,
             filters: scopedFilters,
+            excludedProjectUuids,
         });
     }
 
@@ -1016,13 +1113,16 @@ export class AiAgentAdminService extends BaseService {
             throw new ForbiddenError('Organization not found');
         }
         const scope = await this.resolveReadScope(user, organizationUuid);
-        return this.aiAgentModel.findAllAgents({
+        const agents = await this.aiAgentModel.findAllAgents({
             organizationUuid,
             filter:
                 scope.kind === 'projects'
                     ? { projectFilter: { projectUuids: scope.projectUuids } }
                     : undefined,
         });
+        return agents.filter((agent) =>
+            AiAgentAdminService.isProjectInScope(scope, agent.projectUuid),
+        );
     }
 
     async getReviewNotificationSettings(
@@ -1049,7 +1149,7 @@ export class AiAgentAdminService extends BaseService {
         }
         this.checkOrganizationAdminAccess(user);
 
-        const currentSettings =
+        const { organizationUuid: _, ...currentSettings } =
             await this.aiAgentReviewNotificationModel.getSettings(
                 organizationUuid,
             );
@@ -1074,8 +1174,19 @@ export class AiAgentAdminService extends BaseService {
 
         const updated =
             await this.aiAgentReviewNotificationModel.upsertSettings(
+                organizationUuid,
                 updatedSettings,
             );
+        logAiSettingsAudit(() => ({
+            actor: createActorFromUser(user),
+            requestContext: user.requestContext,
+            action: 'update',
+            resource: {
+                type: 'AiReviewNotificationSettings',
+                organizationUuid,
+                metadata: { changes: diffForAudit(currentSettings, updated) },
+            },
+        }));
 
         // Slack rejects chat.postMessage with not_in_channel unless the app is
         // a member, so join on save the same way scheduled deliveries do.
@@ -1128,11 +1239,11 @@ export class AiAgentAdminService extends BaseService {
             );
         }
 
-        return this.aiAgentReviewNotificationModel.upsertLinearDestination({
+        return this.aiAgentReviewNotificationModel.upsertLinearDestination(
             organizationUuid,
             projectUuid,
-            ...destination,
-        });
+            destination,
+        );
     }
 
     async getReviewLinearRouting(
@@ -1188,10 +1299,10 @@ export class AiAgentAdminService extends BaseService {
             }
         }
 
-        return this.aiAgentReviewNotificationModel.upsertLinearRouting({
+        return this.aiAgentReviewNotificationModel.upsertLinearRouting(
             organizationUuid,
-            ...routing,
-        });
+            routing,
+        );
     }
 
     async backfillReviewLinearIssues(
@@ -1310,11 +1421,11 @@ export class AiAgentAdminService extends BaseService {
                 'A Jira project and issue type are required to create review issues',
             );
         }
-        return this.aiAgentReviewNotificationModel.upsertJiraDestination({
+        return this.aiAgentReviewNotificationModel.upsertJiraDestination(
             organizationUuid,
             projectUuid,
-            ...destination,
-        });
+            destination,
+        );
     }
 
     async getReviewJiraRouting(
@@ -1370,10 +1481,10 @@ export class AiAgentAdminService extends BaseService {
                 throw new NotFoundError('Project not found');
             }
         }
-        return this.aiAgentReviewNotificationModel.upsertJiraRouting({
+        return this.aiAgentReviewNotificationModel.upsertJiraRouting(
             organizationUuid,
-            ...routing,
-        });
+            routing,
+        );
     }
 
     async backfillReviewJiraIssues(
@@ -1445,14 +1556,9 @@ export class AiAgentAdminService extends BaseService {
                 organizationUuid,
                 statuses,
             });
-        const items =
-            scope.kind === 'all'
-                ? allItems
-                : allItems.filter(
-                      (item) =>
-                          item.projectUuid !== null &&
-                          scope.projectUuids.includes(item.projectUuid),
-                  );
+        const items = allItems.filter((item) =>
+            AiAgentAdminService.isProjectInScope(scope, item.projectUuid),
+        );
 
         const [reviewsEnabled, projectContextEnabled] = await Promise.all([
             this.areReviewsEnabled(user),

@@ -80,6 +80,10 @@ const setup = (strictPersonalOverlay = false) => {
     const config = {
         ...lightdashConfigMock,
         siteUrl: 'https://lightdash.example.test',
+        warehouseClient: {
+            ...lightdashConfigMock.warehouseClient,
+            allowedSnowflakeAccessUrlOrigins: ['https://private.example.test'],
+        },
     };
     const model = {
         findAiCredentialWithSecrets: vi.fn(
@@ -440,6 +444,7 @@ describe('AgentSignInResolverHarness', () => {
         ).toHaveBeenCalledExactlyOnceWith('account', 'access-token', {
             throwOnError: true,
             accessUrl: connection.accessUrl,
+            allowedAccessUrlOrigins: ['https://private.example.test'],
         });
     });
     test.each(assurances)(

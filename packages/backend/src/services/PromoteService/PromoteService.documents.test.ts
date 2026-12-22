@@ -203,6 +203,14 @@ const setup = ({
                 })),
         ),
     };
+    const spacePermissionService = {
+        resolveAccess: vi.fn(async () => ({
+            organizationUuid,
+            projectUuid: upstreamProjectUuid,
+            inheritsFromOrgOrProject: true,
+            access: [],
+        })),
+    };
     const service = new PromoteService({
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
@@ -215,6 +223,7 @@ const setup = ({
                         ? upstreamProjectUuid
                         : undefined,
             })),
+            hasDefaultUserSpaces: vi.fn(async () => false),
         },
         spaceModel: {
             getSpaceSummary: vi.fn(async () => space()),
@@ -224,14 +233,7 @@ const setup = ({
         savedChartModel: {},
         savedSqlModel: {},
         dashboardModel: {},
-        spacePermissionService: {
-            resolveAccess: vi.fn(async () => ({
-                organizationUuid,
-                projectUuid: upstreamProjectUuid,
-                inheritsFromOrgOrProject: true,
-                access: [],
-            })),
-        },
+        spacePermissionService,
         warehouseConnectionModel: {},
         appModel,
         getDocumentService: () => documentService,
@@ -246,7 +248,13 @@ const setup = ({
                 data: { ...change.data, uuid: upstreamSpaceUuid },
             })),
         }));
-    return { service, documentService, appGenerateService, upsertSpaces };
+    return {
+        service,
+        documentService,
+        appGenerateService,
+        upsertSpaces,
+        spacePermissionService,
+    };
 };
 
 describe('Document promotion', () => {
@@ -462,6 +470,52 @@ describe('Document promotion', () => {
                 ),
             ).rejects.toThrow(ConflictError);
             expect(documentService.create).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('getOrCreateUpstreamSpace authorization', () => {
+        const viewer = makeAccount(OrganizationMemberRole.VIEWER);
+
+        it('refuses renaming an upstream space the user cannot manage', async () => {
+            const { service, upsertSpaces, spacePermissionService } = setup({
+                upstreamSpaces: [
+                    space({
+                        uuid: upstreamSpaceUuid,
+                        projectUuid: upstreamProjectUuid,
+                        name: 'Original Upstream Name',
+                    }),
+                ],
+            });
+            spacePermissionService.resolveAccess.mockResolvedValue({
+                organizationUuid,
+                projectUuid: upstreamProjectUuid,
+                inheritsFromOrgOrProject: false,
+                access: [],
+            });
+
+            await expect(
+                service.getOrCreateUpstreamSpace(
+                    developer.user as never,
+                    previewSpaceUuid,
+                    upstreamProjectUuid,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(upsertSpaces).not.toHaveBeenCalled();
+        });
+
+        it('refuses creating a missing upstream space when caller lacks create:Space', async () => {
+            const { service, upsertSpaces } = setup({
+                upstreamSpaces: [],
+            });
+
+            await expect(
+                service.getOrCreateUpstreamSpace(
+                    viewer.user as never,
+                    previewSpaceUuid,
+                    upstreamProjectUuid,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(upsertSpaces).not.toHaveBeenCalled();
         });
     });
 });

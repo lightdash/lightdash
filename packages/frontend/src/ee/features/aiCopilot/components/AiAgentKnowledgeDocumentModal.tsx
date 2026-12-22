@@ -27,6 +27,7 @@ import useToaster from '../../../../hooks/toaster/useToaster';
 import { formatFileSize } from '../../../../utils/formatters';
 import {
     markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
     mdEditorComponents,
     rehypeRemoveHeaderLinks,
 } from '../../../../utils/markdownUtils';
@@ -223,6 +224,7 @@ const LoadedDocumentModal = ({
                         data-tour-docs="agents/knowledge-documents.mdx#how-they-work:li1:1-2"
                     >
                         <MDEditor.Markdown
+                            urlTransform={markdownUrlTransform}
                             source={form.values.content}
                             className={classes.markdown}
                             components={mdEditorComponents}
@@ -263,6 +265,7 @@ const LoadedDocumentModal = ({
                                         markdownSanitizeRehypePlugins,
                                     rehypeRewrite: rehypeRemoveHeaderLinks,
                                     remarkPlugins: MARKDOWN_REMARK_PLUGINS,
+                                    urlTransform: markdownUrlTransform,
                                 }}
                                 height="calc(100dvh - 220px)"
                                 overflow={false}

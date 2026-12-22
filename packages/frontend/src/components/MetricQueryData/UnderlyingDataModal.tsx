@@ -363,6 +363,7 @@ const UnderlyingDataModalContent: FC<{
                 <ErrorState error={error.error} hasMarginTop={false} />
             ) : (
                 <Box
+                    h="100%"
                     // Walkthrough result marker for view:UnderlyingData: the
                     // rows that add up to the number that was clicked.
                     data-tour-scope="view:UnderlyingData"

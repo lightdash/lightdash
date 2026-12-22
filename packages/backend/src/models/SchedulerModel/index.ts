@@ -84,6 +84,11 @@ import { SpaceTableName } from '../../database/entities/spaces';
 import { UserTableName } from '../../database/entities/users';
 import KnexPaginate from '../../database/pagination';
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
+import {
+    logDeliveryChange,
+    type DeliveryChangeActor,
+    type DeliveryChangeContext,
+} from '../../scheduler/deliveryAudit';
 import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
 import { enqueueSheetsFailureNotice } from '../../scheduler/SheetsFailureNoticeQueue';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
@@ -642,13 +647,17 @@ export class SchedulerModel {
                 void this.where(`${UserTableName}.is_active`, true);
                 // Service accounts are backed by an always-inactive internal
                 // user, so gate them on the service account still existing
-                // instead — deleting the account (tombstone) stops delivery.
+                // and not being expired instead — deleting the account
+                // (tombstone) or letting it expire stops delivery.
                 if (hasServiceAccounts) {
-                    void this.orWhereExists(function serviceAccountExists() {
+                    void this.orWhereExists(function usableServiceAccount() {
                         void this.select('*')
                             .from(ServiceAccountsTableName)
                             .whereRaw(
                                 `${ServiceAccountsTableName}.service_account_user_uuid = ${SchedulerTableName}.created_by`,
+                            )
+                            .whereRaw(
+                                `(${ServiceAccountsTableName}.expires_at is null or ${ServiceAccountsTableName}.expires_at > now())`,
                             );
                     });
                 }
@@ -1160,34 +1169,40 @@ export class SchedulerModel {
 
     async getSchedulerAndTargets(
         schedulerUuid: string,
+        database = this.database,
     ): Promise<SchedulerAndTargets> {
-        const [scheduler] = await SchedulerModel.getBaseSchedulerQuery(
-            this.database,
-        ).where(`${SchedulerTableName}.scheduler_uuid`, schedulerUuid);
+        const [scheduler] = await SchedulerModel.getBaseSchedulerQuery(database)
+            .leftJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_uuid`,
+                `${SchedulerTableName}.project_uuid`,
+            )
+            .select(
+                `${ProjectTableName}.scheduler_timezone as project_scheduler_timezone`,
+            )
+            .where(`${SchedulerTableName}.scheduler_uuid`, schedulerUuid);
         if (!scheduler) {
             throw new NotFoundError('Scheduler not found');
         }
-        const slackTargets = await this.database(SchedulerSlackTargetTableName)
+        const slackTargets = await database(SchedulerSlackTargetTableName)
             .select()
             .where(
                 `${SchedulerSlackTargetTableName}.scheduler_uuid`,
                 schedulerUuid,
             );
-        const emailTargets = await this.database(SchedulerEmailTargetTableName)
+        const emailTargets = await database(SchedulerEmailTargetTableName)
             .select()
             .where(
                 `${SchedulerEmailTargetTableName}.scheduler_uuid`,
                 schedulerUuid,
             );
-        const msTeamsTargets = await this.database(
-            SchedulerMsTeamsTargetTableName,
-        )
+        const msTeamsTargets = await database(SchedulerMsTeamsTargetTableName)
             .select()
             .where(
                 `${SchedulerMsTeamsTargetTableName}.scheduler_uuid`,
                 schedulerUuid,
             );
-        const googleChatTargets = await this.database(
+        const googleChatTargets = await database(
             SchedulerGoogleChatTargetTableName,
         )
             .select()
@@ -1407,12 +1422,63 @@ export class SchedulerModel {
         return SheetsFailureAction.PAUSE_SYNC;
     }
 
+    static async pauseSchedulersCreatedBy(
+        trx: Knex.Transaction,
+        {
+            createdByUserUuid,
+            reason,
+            notifyUserUuid,
+        }: {
+            createdByUserUuid: string;
+            reason: string;
+            notifyUserUuid: string | null;
+        },
+    ): Promise<void> {
+        const paused = await trx(SchedulerTableName)
+            .where({ created_by: createdByUserUuid, enabled: true })
+            .whereNull('deleted_at')
+            .update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            })
+            .returning('scheduler_uuid');
+        await SchedulerModel.removeQueuedOwnerRuns(
+            trx,
+            paused.map((scheduler) => scheduler.scheduler_uuid),
+        );
+        await paused.reduce<Promise<void>>(
+            async (previous, { scheduler_uuid: schedulerUuid }) => {
+                await previous;
+                const notice: SchedulerPauseNotice = {
+                    schedulerUuid,
+                    event: {
+                        type: 'deliveryPaused',
+                        notificationId: randomUUID(),
+                        reason,
+                        recipientUserUuid: notifyUserUuid,
+                        inAppMessage: reason,
+                    },
+                };
+                await trx.raw(
+                    'SELECT graphile_worker.add_job(?, ?::json, max_attempts => 6)',
+                    [
+                        SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP,
+                        JSON.stringify(notice),
+                    ],
+                );
+            },
+            Promise.resolve(),
+        );
+    }
+
     async pauseDeliveryWithoutTargets(
         schedulerUuid: string,
         occurrenceTime: Date,
         database: Knex = this.database,
+        audit?: DeliveryChangeContext,
     ): Promise<boolean> {
-        return database.transaction(async (trx) => {
+        const result = await database.transaction(async (trx) => {
             // Target edits lock the parent before modifying destination rows. Read targets
             // in a second statement so a concurrent edit that held the lock is visible.
             const schedule = await trx(SchedulerTableName)
@@ -1463,8 +1529,20 @@ export class SchedulerModel {
                     JSON.stringify(notice),
                 ],
             );
-            return true;
+            return audit
+                ? this.getSchedulerAndTargets(schedulerUuid, trx)
+                : true;
         });
+        if (typeof result === 'boolean') return result;
+        if (audit) {
+            logDeliveryChange({
+                ...audit,
+                action: 'disabled',
+                before: { ...result, enabled: true },
+                after: result,
+            });
+        }
+        return true;
     }
 
     async pauseScheduledSheetsForError({
@@ -1484,7 +1562,7 @@ export class SchedulerModel {
         reason: string;
         consecutiveFailures?: ConsecutiveFailures;
     }): Promise<SheetsFailureAction> {
-        return this.database.transaction(async (trx) => {
+        const result = await this.database.transaction(async (trx) => {
             const activeSchedule = trx(SchedulerTableName)
                 .where({
                     scheduler_uuid: schedulerUuid,
@@ -1540,16 +1618,31 @@ export class SchedulerModel {
                     scheduledTime: scheduledTime.toISOString(),
                 },
             });
-            return SheetsFailureAction.PAUSE_SYNC;
+            const after = await this.getSchedulerAndTargets(schedulerUuid, trx);
+            return { after };
         });
+        if (typeof result === 'string') return result;
+        logDeliveryChange({
+            action: 'disabled',
+            actorUserUuid: null,
+            organizationUuid,
+            projectUuid,
+            before: { ...result.after, enabled: true },
+            after: result.after,
+        });
+        return SheetsFailureAction.PAUSE_SYNC;
     }
 
     async setSchedulerEnabled(
         schedulerUuid: string,
         enabled: boolean,
         automaticallyDisabledReason: string | null = null,
+        audit?: DeliveryChangeContext,
     ): Promise<SchedulerAndTargets> {
-        await this.database.transaction(async (trx) => {
+        const snapshots = await this.database.transaction(async (trx) => {
+            const [before] = audit
+                ? await this.lockAuditSchedules(trx, [schedulerUuid])
+                : [];
             const scheduler = trx(SchedulerTableName).where(
                 'scheduler_uuid',
                 schedulerUuid,
@@ -1581,8 +1674,25 @@ export class SchedulerModel {
                     },
                 });
             }
+            return (
+                before && {
+                    before,
+                    after: await this.getSchedulerAndTargets(
+                        schedulerUuid,
+                        trx,
+                    ),
+                }
+            );
         });
-        return this.getSchedulerAndTargets(schedulerUuid);
+        if (!snapshots) return this.getSchedulerAndTargets(schedulerUuid);
+        if (audit && snapshots.before.enabled !== snapshots.after.enabled) {
+            logDeliveryChange({
+                ...audit,
+                action: enabled ? 'enabled' : 'disabled',
+                ...snapshots,
+            });
+        }
+        return snapshots.after;
     }
 
     static readonly OWNER_CHANGED_PAUSE_REASON =
@@ -1617,25 +1727,83 @@ export class SchedulerModel {
             .whereIn('scheduler_uuid', schedulerUuids);
     }
 
+    private async lockAuditSchedules(
+        trx: Knex.Transaction,
+        schedulerUuids: string[],
+    ) {
+        const ids = await trx(SchedulerTableName)
+            .whereIn('scheduler_uuid', schedulerUuids)
+            .whereNull('deleted_at')
+            .orderBy('scheduler_uuid')
+            .forUpdate()
+            .pluck<string[]>('scheduler_uuid');
+        return Promise.all(
+            ids.map((uuid) => this.getSchedulerAndTargets(uuid, trx)),
+        );
+    }
+
+    private async transferOwnershipAndAudit(
+        schedulerUuids: string[],
+        newOwnerUserUuid: string,
+        audit?: DeliveryChangeActor,
+    ): Promise<number> {
+        const { before: snapshots, updatedCount: count } =
+            await this.database.transaction(async (trx) => {
+                const before = audit
+                    ? await this.lockAuditSchedules(trx, schedulerUuids)
+                    : [];
+                const updatedCount = await SchedulerModel.transferOwnership(
+                    trx,
+                    schedulerUuids,
+                    newOwnerUserUuid,
+                );
+                return { before, updatedCount };
+            });
+        if (audit) {
+            for (const scheduler of snapshots) {
+                if (
+                    scheduler.createdBy !== newOwnerUserUuid &&
+                    scheduler.projectUuid
+                ) {
+                    logDeliveryChange({
+                        ...audit,
+                        action: 'reassigned',
+                        projectUuid: scheduler.projectUuid,
+                        before: scheduler,
+                        after: {
+                            ...scheduler,
+                            createdBy: newOwnerUserUuid,
+                            enabled: false,
+                        },
+                    });
+                }
+            }
+        }
+        return count;
+    }
+
     async updateOwner(
         schedulerUuids: string[],
         newOwnerUserUuid: string,
+        audit?: DeliveryChangeActor,
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
-            await SchedulerModel.transferOwnership(
-                trx,
-                schedulerUuids,
-                newOwnerUserUuid,
-            );
-        });
+        await this.transferOwnershipAndAudit(
+            schedulerUuids,
+            newOwnerUserUuid,
+            audit,
+        );
     }
 
     async updateScheduler(
         scheduler: UpdateSchedulerAndTargets,
+        audit?: DeliveryChangeContext,
     ): Promise<SchedulerAndTargets> {
         await validateSchedulerWebhookTargets(scheduler.targets);
 
-        await this.database.transaction(async (trx) => {
+        const snapshots = await this.database.transaction(async (trx) => {
+            const [before] = audit
+                ? await this.lockAuditSchedules(trx, [scheduler.schedulerUuid])
+                : [];
             await trx(SchedulerTableName)
                 .update({
                     name: scheduler.name,
@@ -1812,12 +1980,31 @@ export class SchedulerModel {
                     trx,
                 );
             }
+            return (
+                before && {
+                    before,
+                    after: await this.getSchedulerAndTargets(
+                        scheduler.schedulerUuid,
+                        trx,
+                    ),
+                }
+            );
         });
-        return this.getSchedulerAndTargets(scheduler.schedulerUuid);
+        if (!snapshots)
+            return this.getSchedulerAndTargets(scheduler.schedulerUuid);
+        if (audit)
+            logDeliveryChange({ ...audit, action: 'updated', ...snapshots });
+        return snapshots.after;
     }
 
-    async deleteScheduler(schedulerUuid: string): Promise<void> {
-        await this.database.transaction(async (trx) => {
+    async deleteScheduler(
+        schedulerUuid: string,
+        audit?: DeliveryChangeContext,
+    ): Promise<void> {
+        const before = await this.database.transaction(async (trx) => {
+            const [scheduler] = audit
+                ? await this.lockAuditSchedules(trx, [schedulerUuid])
+                : [];
             await trx(SchedulerTableName)
                 .delete()
                 .where('scheduler_uuid', schedulerUuid);
@@ -1827,7 +2014,15 @@ export class SchedulerModel {
             await trx(SchedulerEmailTargetTableName)
                 .delete()
                 .where('scheduler_uuid', schedulerUuid);
+            return scheduler;
         });
+        if (audit && before)
+            logDeliveryChange({
+                ...audit,
+                action: 'deleted',
+                before,
+                after: null,
+            });
     }
 
     async softDelete(schedulerUuid: string, userUuid: string): Promise<void> {
@@ -1840,32 +2035,76 @@ export class SchedulerModel {
             .whereNull('deleted_at');
     }
 
+    private async softDeleteByResource(
+        column: 'saved_chart_uuid' | 'dashboard_uuid',
+        resourceUuid: string,
+        userUuid: string,
+        audit?: Omit<DeliveryChangeContext, 'actorUserUuid'>,
+    ): Promise<SchedulerDb[]> {
+        const { before: snapshots, deleted: deletedRows } =
+            await this.database.transaction(async (trx) => {
+                const schedules = trx(SchedulerTableName)
+                    .where(column, resourceUuid)
+                    .whereNull('deleted_at');
+                const before = audit
+                    ? await this.lockAuditSchedules(
+                          trx,
+                          await schedules
+                              .clone()
+                              .pluck<string[]>('scheduler_uuid'),
+                      )
+                    : [];
+                const deleted = await schedules
+                    .update({
+                        deleted_at: new Date(),
+                        deleted_by_user_uuid: userUuid,
+                    })
+                    .returning('*');
+                return { before, deleted };
+            });
+        if (audit) {
+            const deletedUuids = new Set(
+                deletedRows.map((scheduler) => scheduler.scheduler_uuid),
+            );
+            for (const scheduler of snapshots) {
+                if (deletedUuids.has(scheduler.schedulerUuid)) {
+                    logDeliveryChange({
+                        ...audit,
+                        action: 'deleted',
+                        actorUserUuid: userUuid,
+                        before: scheduler,
+                        after: null,
+                    });
+                }
+            }
+        }
+        return deletedRows;
+    }
+
     async softDeleteByChartUuid(
         chartUuid: string,
         userUuid: string,
+        audit?: Omit<DeliveryChangeContext, 'actorUserUuid'>,
     ): Promise<SchedulerDb[]> {
-        return this.database(SchedulerTableName)
-            .update({
-                deleted_at: new Date(),
-                deleted_by_user_uuid: userUuid,
-            })
-            .where('saved_chart_uuid', chartUuid)
-            .whereNull('deleted_at')
-            .returning('*');
+        return this.softDeleteByResource(
+            'saved_chart_uuid',
+            chartUuid,
+            userUuid,
+            audit,
+        );
     }
 
     async softDeleteByDashboardUuid(
         dashboardUuid: string,
         userUuid: string,
+        audit?: Omit<DeliveryChangeContext, 'actorUserUuid'>,
     ): Promise<SchedulerDb[]> {
-        return this.database(SchedulerTableName)
-            .update({
-                deleted_at: new Date(),
-                deleted_by_user_uuid: userUuid,
-            })
-            .where('dashboard_uuid', dashboardUuid)
-            .whereNull('deleted_at')
-            .returning('*');
+        return this.softDeleteByResource(
+            'dashboard_uuid',
+            dashboardUuid,
+            userUuid,
+            audit,
+        );
     }
 
     async restoreByChartUuid(chartUuid: string): Promise<SchedulerDb[]> {
@@ -3115,102 +3354,37 @@ export class SchedulerModel {
      * Returns the total count and breakdown by project.
      */
     async getSchedulersSummaryByOwner(
+        organizationUuid: string,
         userUuid: string,
     ): Promise<UserSchedulersSummary> {
         type ProjectCountRow = {
             project_uuid: string;
             project_name: string;
             count: string | number;
+            has_gsheets: boolean;
         };
 
-        // Query schedulers for charts (including charts inside dashboards)
-        const chartSchedulersQuery = this.database(SchedulerTableName)
-            .count('*')
-            .select<ProjectCountRow[]>(
-                `${ProjectTableName}.project_uuid`,
-                `${ProjectTableName}.name as project_name`,
-            )
-            .whereNull(`${SchedulerTableName}.deleted_at`)
-            .innerJoin(SavedChartsTableName, function nonDeletedChartJoin() {
-                this.on(
-                    `${SavedChartsTableName}.saved_query_uuid`,
-                    '=',
-                    `${SchedulerTableName}.saved_chart_uuid`,
-                ).andOnNull(`${SavedChartsTableName}.deleted_at`);
-            })
-            .leftJoin(DashboardsTableName, function nonDeletedDashboardJoin() {
-                this.on(
-                    `${DashboardsTableName}.dashboard_uuid`,
-                    '=',
-                    `${SavedChartsTableName}.dashboard_uuid`,
-                )
-                    .andOnNotNull(`${SavedChartsTableName}.dashboard_uuid`)
-                    .andOnNull(`${DashboardsTableName}.deleted_at`);
-            })
-            .innerJoin(SpaceTableName, function joinSpaces() {
-                this.on(
-                    `${SpaceTableName}.space_id`,
-                    '=',
-                    `${SavedChartsTableName}.space_id`,
-                ).andOnNotNull(`${SavedChartsTableName}.space_id`);
-                this.orOn(
-                    `${SpaceTableName}.space_id`,
-                    '=',
-                    `${DashboardsTableName}.space_id`,
-                );
-            })
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${SchedulerTableName}.created_by`, userUuid)
-            .whereNotNull(`${SchedulerTableName}.saved_chart_uuid`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
-            .groupBy(
-                `${ProjectTableName}.project_uuid`,
-                `${ProjectTableName}.name`,
-            );
-
-        // Query schedulers for dashboards
-        const dashboardSchedulersQuery = this.database(SchedulerTableName)
-            .count('*')
-            .select<ProjectCountRow[]>(
-                `${ProjectTableName}.project_uuid`,
-                `${ProjectTableName}.name as project_name`,
-            )
-            .whereNull(`${SchedulerTableName}.deleted_at`)
-            .innerJoin(DashboardsTableName, function nonDeletedDashboardJoin() {
-                this.on(
-                    `${DashboardsTableName}.dashboard_uuid`,
-                    '=',
-                    `${SchedulerTableName}.dashboard_uuid`,
-                ).andOnNull(`${DashboardsTableName}.deleted_at`);
-            })
-            .innerJoin(
-                SpaceTableName,
-                `${SpaceTableName}.space_id`,
-                `${DashboardsTableName}.space_id`,
-            )
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${SchedulerTableName}.created_by`, userUuid)
-            .whereNotNull(`${SchedulerTableName}.dashboard_uuid`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
-            .groupBy(
-                `${ProjectTableName}.project_uuid`,
-                `${ProjectTableName}.name`,
-            );
-
-        const [chartResults, dashboardResults, hasGsheetsSchedulers] =
-            await Promise.all([
-                chartSchedulersQuery,
-                dashboardSchedulersQuery,
-                this.hasGsheetsSchedulersByOwner(userUuid),
-            ]);
+        const results = await Promise.all(
+            this.ownedSchedulerQueriesInOrganization(
+                organizationUuid,
+                userUuid,
+            ).map((query) =>
+                query
+                    .count('* as count')
+                    .select<ProjectCountRow[]>(
+                        `${ProjectTableName}.project_uuid`,
+                        `${ProjectTableName}.name as project_name`,
+                        this.database.raw('bool_or(?? = ?) as has_gsheets', [
+                            `${SchedulerTableName}.format`,
+                            SchedulerFormat.GSHEETS,
+                        ]),
+                    )
+                    .groupBy(
+                        `${ProjectTableName}.project_uuid`,
+                        `${ProjectTableName}.name`,
+                    ),
+            ),
+        );
 
         // Merge results by project
         const projectMap = new Map<
@@ -3218,10 +3392,7 @@ export class SchedulerModel {
             { projectUuid: string; projectName: string; count: number }
         >();
 
-        const allResults: ProjectCountRow[] = [
-            ...chartResults,
-            ...dashboardResults,
-        ];
+        const allResults = results.flat();
 
         allResults.forEach((row) => {
             const existing = projectMap.get(row.project_uuid);
@@ -3242,7 +3413,7 @@ export class SchedulerModel {
 
         return {
             totalCount,
-            hasGsheetsSchedulers,
+            hasGsheetsSchedulers: allResults.some((row) => row.has_gsheets),
             byProject,
         };
     }
@@ -3252,17 +3423,47 @@ export class SchedulerModel {
      * Returns the number of schedulers updated.
      */
     async updateOwnerByUser(
+        organizationUuid: string,
         fromUserUuid: string,
         toUserUuid: string,
         projectUuids: string[],
+        actorUserUuid?: string | null,
     ): Promise<number> {
-        // Get scheduler UUIDs that belong to the specified projects
-        // Chart schedulers (including charts inside dashboards)
-        const chartSchedulerUuids = await this.database(SchedulerTableName)
-            .select<{ scheduler_uuid: string }[]>(
-                `${SchedulerTableName}.scheduler_uuid`,
-            )
-            .whereNull(`${SchedulerTableName}.deleted_at`)
+        const schedulerRows = await Promise.all(
+            this.ownedSchedulerQueriesInOrganization(
+                organizationUuid,
+                fromUserUuid,
+            ).map((query) =>
+                query
+                    .whereIn(`${ProjectTableName}.project_uuid`, projectUuids)
+                    .select<{ scheduler_uuid: string }[]>(
+                        `${SchedulerTableName}.scheduler_uuid`,
+                    ),
+            ),
+        );
+        const allSchedulerUuids = schedulerRows
+            .flat()
+            .map((row) => row.scheduler_uuid);
+
+        if (allSchedulerUuids.length === 0) {
+            return 0;
+        }
+
+        return this.transferOwnershipAndAudit(
+            allSchedulerUuids,
+            toUserUuid,
+            actorUserUuid === undefined
+                ? undefined
+                : { actorUserUuid, organizationUuid },
+        );
+    }
+
+    private ownedSchedulerQueriesInOrganization(
+        organizationUuid: string,
+        userUuid: string,
+    ) {
+        const chartSchedulers = this.database(SchedulerTableName);
+        chartSchedulers
             .innerJoin(SavedChartsTableName, function nonDeletedChartJoin() {
                 this.on(
                     `${SavedChartsTableName}.saved_query_uuid`,
@@ -3291,22 +3492,10 @@ export class SchedulerModel {
                     `${DashboardsTableName}.space_id`,
                 );
             })
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${SchedulerTableName}.created_by`, fromUserUuid)
-            .whereNotNull(`${SchedulerTableName}.saved_chart_uuid`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
-            .whereIn(`${ProjectTableName}.project_uuid`, projectUuids);
+            .whereNotNull(`${SchedulerTableName}.saved_chart_uuid`);
 
-        // Dashboard schedulers
-        const dashboardSchedulerUuids = await this.database(SchedulerTableName)
-            .select<{ scheduler_uuid: string }[]>(
-                `${SchedulerTableName}.scheduler_uuid`,
-            )
-            .whereNull(`${SchedulerTableName}.deleted_at`)
+        const dashboardSchedulers = this.database(SchedulerTableName);
+        dashboardSchedulers
             .innerJoin(DashboardsTableName, function nonDeletedDashboardJoin() {
                 this.on(
                     `${DashboardsTableName}.dashboard_uuid`,
@@ -3319,44 +3508,27 @@ export class SchedulerModel {
                 `${SpaceTableName}.space_id`,
                 `${DashboardsTableName}.space_id`,
             )
-            .innerJoin(
-                ProjectTableName,
-                `${ProjectTableName}.project_id`,
-                `${SpaceTableName}.project_id`,
-            )
-            .where(`${SchedulerTableName}.created_by`, fromUserUuid)
-            .whereNotNull(`${SchedulerTableName}.dashboard_uuid`)
-            .whereNull(`${SpaceTableName}.deleted_at`)
-            .whereIn(`${ProjectTableName}.project_uuid`, projectUuids);
+            .whereNotNull(`${SchedulerTableName}.dashboard_uuid`);
 
-        const allSchedulerUuids = [
-            ...chartSchedulerUuids.map((r) => r.scheduler_uuid),
-            ...dashboardSchedulerUuids.map((r) => r.scheduler_uuid),
-        ];
-
-        if (allSchedulerUuids.length === 0) {
-            return 0;
-        }
-
-        return this.database.transaction((trx) =>
-            SchedulerModel.transferOwnership(
-                trx,
-                allSchedulerUuids,
-                toUserUuid,
-            ),
+        return [chartSchedulers, dashboardSchedulers].map((query) =>
+            query
+                .innerJoin(
+                    ProjectTableName,
+                    `${ProjectTableName}.project_id`,
+                    `${SpaceTableName}.project_id`,
+                )
+                .innerJoin(
+                    OrganizationTableName,
+                    `${OrganizationTableName}.organization_id`,
+                    `${ProjectTableName}.organization_id`,
+                )
+                .where(
+                    `${OrganizationTableName}.organization_uuid`,
+                    organizationUuid,
+                )
+                .where(`${SchedulerTableName}.created_by`, userUuid)
+                .whereNull(`${SchedulerTableName}.deleted_at`)
+                .whereNull(`${SpaceTableName}.deleted_at`),
         );
-    }
-
-    /**
-     * Check if a user has any GSHEETS format schedulers.
-     */
-    async hasGsheetsSchedulersByOwner(userUuid: string): Promise<boolean> {
-        const result = await this.database(SchedulerTableName)
-            .where('created_by', userUuid)
-            .where('format', SchedulerFormat.GSHEETS)
-            .whereNull('deleted_at')
-            .first();
-
-        return !!result;
     }
 }

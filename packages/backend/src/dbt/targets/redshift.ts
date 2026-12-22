@@ -13,6 +13,7 @@ import {
     DEFAULT_THREADS,
     envVar,
     envVarReference,
+    SECRET_PLACEHOLDER,
 } from './helpers';
 
 export const redshiftTarget = (
@@ -68,18 +69,6 @@ export const redshiftTarget = (
                 'Redshift IAM assume-role is not yet supported for dbt compilation. Use static AWS credentials, the host IAM role, or remove the assume-role ARN.',
             );
         }
-        // dbt-redshift's connector (boto3) reads AWS credentials from
-        // the standard env vars. When neither static keys nor a
-        // pre-resolved session token are present we set nothing, so
-        // boto3 falls back to its default credential chain.
-        const awsEnvironment: Record<string, string> = {};
-        if (credentials.accessKeyId && credentials.secretAccessKey) {
-            awsEnvironment.AWS_ACCESS_KEY_ID = credentials.accessKeyId;
-            awsEnvironment.AWS_SECRET_ACCESS_KEY = credentials.secretAccessKey;
-            if (credentials.sessionToken) {
-                awsEnvironment.AWS_SESSION_TOKEN = credentials.sessionToken;
-            }
-        }
         return {
             kind: 'target',
             target: {
@@ -101,7 +90,8 @@ export const redshiftTarget = (
                         ? credentials.dbGroups
                         : undefined,
             },
-            environment: awsEnvironment,
+            // dbt never connects, so the AWS keys stay out of its environment.
+            environment: {},
         };
     }
 
@@ -110,11 +100,10 @@ export const redshiftTarget = (
         target: {
             ...redshiftSharedTarget,
             user: envVarReference('user'),
-            password: envVarReference('password'),
+            password: SECRET_PLACEHOLDER,
         },
         environment: {
             [envVar('user')]: credentials.user ?? '',
-            [envVar('password')]: credentials.password ?? '',
         },
     };
 };

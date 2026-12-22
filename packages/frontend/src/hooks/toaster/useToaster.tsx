@@ -21,6 +21,10 @@ import MantineIcon, {
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import useEmbed from '../../ee/providers/Embed/useEmbed';
 import { promptInsteadOfDemoRefusalToast } from '../../features/demoMode/demoRefusal';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../utils/markdownUtils';
 import ApiErrorDisplay from './ApiErrorDisplay';
 import MultipleToastBody from './MultipleToastBody';
 import {
@@ -155,9 +159,11 @@ const useToaster = () => {
                         <Stack gap={0} align="flex-start">
                             {typeof subtitle == 'string' ? (
                                 <MarkdownPreview
+                                    urlTransform={markdownUrlTransform}
                                     className={styles.markdown}
                                     source={subtitle}
                                     rehypePlugins={[
+                                        ...markdownSanitizeRehypePlugins,
                                         [
                                             rehypeExternalLinks,
                                             { target: '_blank' },

@@ -25,7 +25,6 @@ import {
     DashboardAvailableFilters,
     DashboardFilters,
     DateGranularity,
-    DateZoom,
     DecodedEmbed,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     EmbedUrl,
@@ -175,43 +174,6 @@ export class EmbedController extends BaseController {
     }
 
     /**
-     * Update the dashboards allowed in the project embed config
-     * @summary Update embedded dashboards
-     *
-     * @deprecated Use PATCH /api/v1/embed/{projectUuid}/config instead
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        unauthorisedInDemo,
-        getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
-            suffixMessage:
-                'Use PATCH /api/v1/embed/{projectUuid}/config instead.',
-        }),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Patch('/config/dashboards')
-    @OperationId('updateEmbeddedDashboards')
-    @Deprecated()
-    async updateEmbeddedDashboards(
-        @Request() req: express.Request,
-        @Path() projectUuid: string,
-        @Body() body: UpdateEmbed,
-    ): Promise<ApiSuccessEmpty> {
-        this.setStatus(200);
-        assertSessionAuth(req.account);
-        await this.getEmbedService().updateDashboards(
-            req.account,
-            projectUuid,
-            body,
-        );
-        return {
-            status: 'ok',
-            results: undefined,
-        };
-    }
-
-    /**
      * This endpoint is used for updating the embed config for dashboards, charts, and data apps.
      * @summary Update embed config
      * @param req
@@ -318,6 +280,18 @@ export class EmbedController extends BaseController {
         };
     }
 
+    /**
+     * Run the query of an embedded dashboard tile and return its chart and results.
+     * @summary Get embed chart and results
+     * @deprecated Use POST /api/v1/embed/{projectUuid}/query/dashboard-tile instead.
+     */
+    @Middlewares([
+        getDeprecatedRouteMiddleware(new Date('2025-09-17'), {
+            removeOn: new Date('2027-01-15'),
+            suffixMessage:
+                'Use POST /api/v1/embed/{projectUuid}/query/dashboard-tile instead.',
+        }),
+    ])
     @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/chart-and-results')
@@ -484,10 +458,12 @@ export class EmbedController extends BaseController {
      */
     @Middlewares([
         getDeprecatedRouteMiddleware(new Date('2026-05-29'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total instead.',
         }),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/chart/:savedChartUuid/calculate-total')
     @OperationId('embedCalculateTotalFromSavedChart')
@@ -522,56 +498,6 @@ export class EmbedController extends BaseController {
     }
 
     /**
-     * @deprecated Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total with kind 'columnSubtotal' instead.
-     * @summary Calculate subtotals for embed chart
-     */
-    @Middlewares([
-        getDeprecatedRouteMiddleware(new Date('2026-06-04'), {
-            suffixMessage:
-                "Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total with kind 'columnSubtotal' instead.",
-        }),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Post('/chart/:savedChartUuid/calculate-subtotals')
-    @OperationId('embedCalculateSubtotalsFromSavedChart')
-    async embedCalculateSubtotalsFromSavedChart(
-        @Request() req: express.Request,
-        @Path() projectUuid: string,
-        @Path() savedChartUuid: string,
-        @Body()
-        body: {
-            dashboardFilters?: DashboardFilters;
-            parameters?: ParametersValuesMap;
-            excludedParameterKeys?: string[];
-            columnOrder: string[];
-            pivotDimensions?: string[];
-            invalidateCache?: boolean;
-            dateZoom?: DateZoom;
-        },
-    ): Promise<ApiCalculateSubtotalsResponse> {
-        this.setStatus(200);
-
-        assertEmbeddedAuth(req.account);
-
-        return {
-            status: 'ok',
-            results:
-                await this.getEmbedService().calculateSubtotalsFromSavedChart(
-                    req.account,
-                    projectUuid,
-                    savedChartUuid,
-                    body.dashboardFilters,
-                    body.parameters,
-                    body.columnOrder,
-                    body.pivotDimensions,
-                    body.invalidateCache,
-                    body.dateZoom,
-                    body.excludedParameterKeys,
-                ),
-        };
-    }
-
-    /**
      * Calculate totals from a raw metric query in embed context.
      * This is used when exploring data directly (not from a saved chart).
      * @summary Calculate totals for embed query
@@ -579,10 +505,12 @@ export class EmbedController extends BaseController {
      */
     @Middlewares([
         getDeprecatedRouteMiddleware(new Date('2026-05-29'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total instead.',
         }),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/calculate-total')
     @OperationId('embedCalculateTotalFromQuery')
@@ -613,10 +541,12 @@ export class EmbedController extends BaseController {
      */
     @Middlewares([
         getDeprecatedRouteMiddleware(new Date('2026-06-04'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 "Use POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total with kind 'columnSubtotal' instead.",
         }),
     ])
+    @Deprecated()
     @SuccessResponse('200', 'Success')
     @Post('/calculate-subtotals')
     @OperationId('embedCalculateSubtotalsFromQuery')

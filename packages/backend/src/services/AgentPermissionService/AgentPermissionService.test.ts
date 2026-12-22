@@ -605,7 +605,6 @@ test.each(['off', 'unrestricted'] as const)(
             ...[
                 ...newHumanOnlyOperations,
                 'ProjectCoderController.upsertGoogleSheetsSyncAsCode',
-                'ProjectCoderController.legacyUpsertGoogleSheetsSyncAsCode',
             ].map((key) =>
                 expect(
                     service.assertOperation({ ...operation, key }),

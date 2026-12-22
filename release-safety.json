@@ -1,27 +1,120 @@
 {
   "schemaVersion": "2",
-  "version": "3.553.9",
-  "previousVersion": "3.553.8",
-  "releaseDate": "2026-12-09T17:57:20.740Z",
+  "version": "3.554.0",
+  "previousVersion": "3.553.9",
+  "releaseDate": "2026-12-17T13:32:53.195Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
-    "eeCount": 0,
-    "files": []
+    "present": true,
+    "count": 7,
+    "coreCount": 6,
+    "eeCount": 1,
+    "files": [
+      {
+        "name": "20261209151342_add_session_version_to_users.ts",
+        "edition": "core",
+        "tables": [
+          "users"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      },
+      {
+        "name": "20261209190000_create_pending_signups.ts",
+        "edition": "core",
+        "tables": [
+          "pending_signups"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      },
+      {
+        "name": "20261211120000_add_headless_browser_capture_purpose.ts",
+        "edition": "core",
+        "tables": [
+          "headless_browser_login_grants"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      },
+      {
+        "name": "20261211145148_create_auth_rate_limit_events.ts",
+        "edition": "core",
+        "tables": [
+          "auth_rate_limit_events"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      },
+      {
+        "name": "20261211180000_create_greylist_credits.ts",
+        "edition": "core",
+        "tables": [],
+        "heaviness": {
+          "locksTable": false,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      },
+      {
+        "name": "20261216120000_create_deprecated_route_usage.ts",
+        "edition": "core",
+        "tables": [
+          "deprecated_route_usage",
+          "organizations"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      },
+      {
+        "name": "20261210120000_revoke_access_of_deleted_service_accounts.ts",
+        "edition": "ee",
+        "tables": [
+          "scheduler"
+        ],
+        "heaviness": {
+          "locksTable": "unknown",
+          "rewritesTable": true,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
-    "rollingUpdateSafe": true,
-    "recommendedStrategy": "RollingUpdate"
+    "rollingUpdateSafe": false,
+    "recommendedStrategy": "Recreate"
   },
   "api": {
     "rest": {
       "checked": true,
-      "breaking": false,
-      "changes": [],
-      "breakingCount": 0,
-      "advisories": [],
-      "advisoryCount": 0
+      "breaking": true,
+      "changes": [
+        "PUT /api/v1/org — added `#/components/schemas/CreateOrganization, subschema #2` to the request body `allOf` list",
+        "GET /api/v1/slack/image/{nanoId} — api path removed without deprecation"
+      ],
+      "breakingCount": 2,
+      "advisories": [
+        "GET /api/v1/gitlab/install — deleted the `query` request parameter `gitlab_instance_url`",
+        "GET /api/v1/gitlab/oauth/callback — deleted the `query` request parameter `gitlab_instance_url`",
+        "PUT /api/v1/org — removed the request property `name`",
+        "GET /api/v1/schedulers/runs/{runId}/logs — added the new `cleanDeprecatedRouteUsage` enum value to the `results/logs/items/allOf[#/components/schemas/BaseSchedulerLog]/task` response property for the response status `200`",
+        "GET /api/v1/schedulers/{projectUuid}/logs — added the new `cleanDeprecatedRouteUsage` enum value to the `results/data/logs/items/allOf[#/components/schemas/BaseSchedulerLog]/task` response property for the response status `200`"
+      ],
+      "advisoryCount": 5
     },
     "mcp": {
       "checked": true,
@@ -41,6 +134,48 @@
     "minPreviousVersion": "2.497.1",
     "requiredStops": []
   },
-  "declaredBreaks": [],
-  "declaredAdvisories": []
+  "declaredBreaks": [
+    {
+      "id": "deprecated-embed-config-app-upload-image-review-similar-endpoints-removed",
+      "reason": "Removes three deprecated REST operations: PATCH /api/v1/embed/{projectUuid}/config/dashboards, POST /api/v1/ee/projects/{projectUuid}/apps/{appUuid}/upload-image and GET /api/v1/projects/{projectUuid}/review-requests/similar. Callers of the embed and upload-image routes now receive 404; a GET to review-requests/similar now matches GET /api/v1/projects/{projectUuid}/review-requests/{requestUuid} and is rejected with 422 because similar is not a UUID. The embed and review routes already returned Deprecation and Sunset headers; the upload-image alias was marked deprecated in the API spec. Use PATCH /api/v1/embed/{projectUuid}/config with the same body to update embedded dashboards, POST /api/v1/ee/projects/{projectUuid}/apps/{appUuid}/upload-file with the same payload to upload app files, and POST /api/v1/projects/{projectUuid}/review-requests/similar to find similar charts for review. The POST replacement requires Ambient AI and has no name-only, SQL chart or dashboard matching.",
+      "requiredStop": false
+    },
+    {
+      "id": "deprecated-group-project-access-and-role-scope-endpoints-removed",
+      "reason": "The deprecated group project access update endpoint PATCH /api/v1/groups/{groupUuid}/projects/{projectUuid} and the deprecated custom role scope removal endpoint DELETE /api/v2/orgs/{orgUuid}/roles/{roleUuid}/scopes/{scopeName} are removed. Both already returned Deprecation and Sunset headers. API clients still calling them now receive 404. Change a group's project role with PATCH /api/v2/projects/{projectId}/roles/assignments/group/{groupId}, and remove scopes from a custom role with PATCH /api/v2/orgs/{orgUuid}/roles/{roleUuid} using scopes.remove. Adding or removing group project access, and adding scopes to a role, are unchanged.",
+      "requiredStop": false
+    },
+    {
+      "id": "deprecated-query-results-endpoints-removed",
+      "reason": "Removes three deprecated REST operations that already returned Deprecation and Sunset headers: POST /api/v1/saved/{chartUuid}/version/{versionUuid}/results, POST /api/v1/projects/{projectUuid}/sqlRunner/runPivotQuery and POST /api/v1/embed/{projectUuid}/chart/{savedChartUuid}/calculate-subtotals. Callers of those operations now receive 404. Run saved charts with POST /api/v2/projects/{projectUuid}/query/chart and read rows with GET /api/v2/projects/{projectUuid}/query/{queryUuid}; running a specific older chart version has no replacement. Run SQL pivots with POST /api/v2/projects/{projectUuid}/query/sql and a pivotConfiguration. Calculate embed subtotals with POST /api/v2/projects/{projectUuid}/query/{queryUuid}/calculate-total using kind 'columnSubtotal'. The sqlRunnerPivotQuery scheduler task, queued only by the removed SQL runner operation, is removed with it.",
+      "requiredStop": false
+    },
+    {
+      "id": "legacy-as-code-endpoints-removed",
+      "reason": "Removes 16 legacy resource-first content-as-code endpoints that were marked deprecated in OpenAPI and scheduled for removal after 2026-08-17: GET and POST /api/v1/projects/{projectUuid}/spaces/code, GET /api/v1/projects/{projectUuid}/virtualViews/code, GET /api/v1/projects/{projectUuid}/alerts/code, GET /api/v1/projects/{projectUuid}/googleSheets/code, POST /api/v1/projects/{projectUuid}/virtualViews/{slug}/code, POST /api/v1/projects/{projectUuid}/scheduledDeliveries/{slug}/code, POST /api/v1/projects/{projectUuid}/alerts/{slug}/code, POST /api/v1/projects/{projectUuid}/googleSheets/{slug}/code, POST /api/v1/projects/{projectUuid}/aiAgents/code, and GET and POST /api/v2/orgs/{orgUuid}/roles/code, /users/code and /groups/code. Scripts and CLI versions older than 0.3406.1 that still call them receive 404; GET .../spaces/code and GET .../roles/code instead reach the GET /spaces/{spaceUuid} and GET /roles/{roleUuid} routes and fail there because code is not a valid ID. Use the /code/{resource} routes instead, for example GET and POST /api/v1/projects/{projectUuid}/code/spaces, POST /api/v1/projects/{projectUuid}/code/alerts/{slug}, and GET and POST /api/v2/orgs/{orgUuid}/code/roles, /code/users and /code/groups. Stored content is unaffected.",
+      "requiredStop": false
+    },
+    {
+      "id": "legacy-metrics-tree-write-endpoints-removed",
+      "reason": "The deprecated legacy metrics tree endpoints POST /api/v1/projects/{projectUuid}/dataCatalog/metrics/tree and POST /api/v1/projects/{projectUuid}/dataCatalog/metrics/tree/edges are removed. They had been returning Deprecation and Sunset headers since 2026-04-28. Callers of those endpoints now receive 404 and must use saved metrics trees instead: read a tree with GET /api/v1/projects/{projectUuid}/dataCatalog/metrics/trees/{metricsTreeUuidOrSlug} and persist edges with PATCH /api/v1/projects/{projectUuid}/dataCatalog/metrics/trees/{metricsTreeUuid}. The legacy GET metrics tree, GET all edges and DELETE edge endpoints remain unchanged.",
+      "requiredStop": false
+    }
+  ],
+  "declaredAdvisories": [
+    {
+      "id": "slack-local-image-endpoint-removed",
+      "reason": "GET /api/v1/slack/image/{nanoId} is removed. It served screenshots written to /tmp on instances without object storage. Object storage has been required at startup since #23658, so the endpoint answered 403 to every request and nothing minted links to it. Callers now get 404 instead of 403; nothing that worked stops working.",
+      "requiredStop": false,
+      "impact": {
+        "kind": "no-external-callers",
+        "firstPartyOnly": "Only image URLs the Lightdash server minted for Slack unfurls, AI agent Slack cards and delivery emails pointed at this route, and only when no storage was configured, which no longer starts. During a rolling update an old pod answers 403 and a new pod 404, so every caller is refused either way, as before.",
+        "covers": {
+          "rest": [
+            "GET /api/v1/slack/image/{nanoId}"
+          ],
+          "mcp": []
+        }
+      }
+    }
+  ]
 }

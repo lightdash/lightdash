@@ -135,8 +135,22 @@ const IN_MEMORY_INSTANCE_OPTIONS = { allow_persistent_secrets: 'false' };
 
 // Every validated statement is parsed first; this is a well-formed parse tree
 const PARSED_SQL_RESULT = {
-    getRowObjects: async () => [{ ast: '{"error":false,"statements":[{}]}' }],
+    getRowObjects: async () => [
+        {
+            ast: '{"error":false,"statements":[{}]}',
+            plan: '{"error":false,"plans":[{}]}',
+            explain_value: 'PROJECTION',
+        },
+    ],
 };
+
+const parsedSqlResultWithNode = (node: Record<string, unknown>) => ({
+    getRowObjects: async () => [
+        {
+            ast: JSON.stringify({ error: false, statements: [node] }),
+        },
+    ],
+});
 
 const createMockConnection = (
     streamMock: Mock,
@@ -737,6 +751,9 @@ describe('internal Parquet projects', () => {
     );
 
     it('keeps user-supplied read_parquet forbidden', async () => {
+        run.mockResolvedValue(
+            parsedSqlResultWithNode({ function_name: 'read_parquet' }),
+        );
         const client = new DuckdbWarehouseClient({
             type: 'duckdb_parquet',
             resolveSource: async () => source(),
@@ -1362,7 +1379,11 @@ describe('DuckdbWarehouseClient', () => {
                 ),
                 vi.fn().mockResolvedValue({
                     getRowObjects: async () => [
-                        { ast: '{"error":false,"statements":[{}]}' },
+                        {
+                            ast: '{"error":false,"statements":[{}]}',
+                            plan: '{"error":false,"plans":[{}]}',
+                            explain_value: 'PROJECTION',
+                        },
                     ],
                 }),
             );
@@ -1949,6 +1970,111 @@ describe('DuckdbWarehouseClient', () => {
         expect(secretSql).toContain(`SCOPE ('${scope[0]}', '${scope[1]}')`);
     });
 
+    it('interrupts active S3 work at the configured execution deadline', async () => {
+        vi.useFakeTimers({
+            toFake: [
+                'setTimeout',
+                'clearTimeout',
+                'setInterval',
+                'clearInterval',
+            ],
+        });
+        const pending =
+            Promise.withResolvers<ReturnType<typeof getMockStreamResult>>();
+        const interrupt = vi.fn(() => {
+            pending.reject(new Error('native interrupted'));
+        });
+        const streamMock = vi.fn(() => pending.promise);
+        createInstanceMock.mockImplementation(async () =>
+            createMockConnection(streamMock, vi.fn(), { interrupt }),
+        );
+        const client = DuckdbWarehouseClient.createForPreAggregate(
+            {
+                type: 'duckdb_s3',
+                s3Config: {
+                    endpoint: 's3.amazonaws.com',
+                    forcePathStyle: false,
+                    useSsl: true,
+                    scope: ['s3://bucket/results/object.jsonl'],
+                },
+            },
+            {
+                resourceLimits: { memoryLimit: '128MB', threads: 1 },
+                queryTimeoutMs: 100,
+            },
+        );
+        const query = client.streamQuery('SELECT 1', vi.fn());
+
+        try {
+            await vi.waitFor(() => expect(streamMock).toHaveBeenCalledOnce());
+            await vi.advanceTimersByTimeAsync(100);
+            expect(interrupt).toHaveBeenCalledOnce();
+            await expect(query).rejects.toThrow('execution limit');
+        } finally {
+            pending.reject(new Error('native interrupted'));
+            await query.catch(() => {});
+        }
+    });
+
+    it('interrupts active cancellation during result conversion', async () => {
+        vi.useFakeTimers({
+            toFake: [
+                'setTimeout',
+                'clearTimeout',
+                'setInterval',
+                'clearInterval',
+            ],
+        });
+        const pending = Promise.withResolvers<void>();
+        const interrupt = vi.fn(() => {
+            pending.reject(new Error('native interrupted'));
+        });
+        const streamResult = {
+            ...getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
+            // eslint-disable-next-line object-shorthand, func-names, no-restricted-syntax
+            yieldRowObjectJson: async function* () {
+                yield [{ val: 1 }];
+                await pending.promise;
+            },
+        };
+        const streamMock = vi.fn(async () => streamResult);
+        createInstanceMock.mockImplementation(async () =>
+            createMockConnection(streamMock, vi.fn(), { interrupt }),
+        );
+        const client = DuckdbWarehouseClient.createForPreAggregate(
+            {
+                type: 'duckdb_s3',
+                s3Config: {
+                    endpoint: 's3.amazonaws.com',
+                    forcePathStyle: false,
+                    useSsl: true,
+                    scope: ['s3://bucket/results/object.jsonl'],
+                },
+            },
+            { resourceLimits: { memoryLimit: '128MB', threads: 1 } },
+        );
+        let cancelled = false;
+        const onRows = vi.fn(() => {
+            cancelled = true;
+        });
+        const query = client.streamQuery('SELECT 1', onRows, {
+            isQueuedQueryCancelled: async () => cancelled,
+        });
+
+        try {
+            await vi.waitFor(() => expect(onRows).toHaveBeenCalledOnce());
+            await vi.advanceTimersByTimeAsync(100);
+            expect(interrupt).toHaveBeenCalledOnce();
+            await expect(query).rejects.toBeInstanceOf(
+                AnalyticsQueryCancelledError,
+            );
+            expect(onRows).toHaveBeenCalledOnce();
+        } finally {
+            pending.reject(new Error('native interrupted'));
+            await query.catch(() => {});
+        }
+    });
+
     it('caps isolated S3 queries per organization', async () => {
         let resolveStream: (
             result: ReturnType<typeof getMockStreamResult>,
@@ -1985,7 +2111,7 @@ describe('DuckdbWarehouseClient', () => {
         const first = createClient().runQuery('SELECT 1', tags);
         await vi.waitFor(() => expect(streamMock).toHaveBeenCalledOnce());
         await expect(createClient().runQuery('SELECT 2', tags)).rejects.toThrow(
-            'External source query capacity is full',
+            'DuckDB query capacity is full',
         );
         resolveStream(
             getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
@@ -2089,8 +2215,7 @@ describe('DuckdbWarehouseClient', () => {
             const error = await waiting;
             expect(error).toBeInstanceOf(WarehouseQueryError);
             expect(error).toMatchObject({
-                message:
-                    'External source query capacity is full. Try again shortly.',
+                message: 'DuckDB query capacity is full. Try again shortly.',
             });
             expect(startedQueries()).toEqual(['q1']);
 
@@ -2784,6 +2909,7 @@ describe('DuckdbWarehouseClient', () => {
             "SET memory_limit = '256MB';",
             'SET threads = 1;',
             'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
+            'SELECT json_serialize_plan($1::VARCHAR)::VARCHAR AS plan',
         ]);
     });
 
@@ -3368,9 +3494,12 @@ describe('DuckdbWarehouseClient', () => {
             const streamMock = vi.fn(async () =>
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
             );
+            const runMock = vi.fn(async () =>
+                parsedSqlResultWithNode({ function_name: blockedFunction }),
+            );
 
             createInstanceMock.mockResolvedValue(
-                createMockConnection(streamMock),
+                createMockConnection(streamMock, runMock),
             );
 
             const client = new DuckdbWarehouseClient();
@@ -3414,9 +3543,12 @@ describe('DuckdbWarehouseClient', () => {
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
             );
             const extractStatementsMock = createMockExtractStatements();
+            const runMock = vi.fn(async () =>
+                parsedSqlResultWithNode({ function_name: blockedFunction }),
+            );
 
             createInstanceMock.mockResolvedValue(
-                createMockConnection(streamMock, vi.fn(), {
+                createMockConnection(streamMock, runMock, {
                     extractStatements: extractStatementsMock,
                 }),
             );
@@ -3427,7 +3559,7 @@ describe('DuckdbWarehouseClient', () => {
             ).rejects.toThrow(
                 `SQL validation error: function '${blockedFunction}' is not allowed`,
             );
-            expect(extractStatementsMock).not.toHaveBeenCalled();
+            expect(extractStatementsMock).toHaveBeenCalledOnce();
             expect(streamMock).not.toHaveBeenCalled();
         });
 
@@ -3467,7 +3599,7 @@ describe('DuckdbWarehouseClient', () => {
                 blockedFunction: 'which_secret',
             },
         ])(
-            'should reject $name before DuckDB parses it',
+            'should reject $name using its parse tree',
             async ({ sql, blockedFunction }) => {
                 const streamMock = vi.fn(async () =>
                     getMockStreamResult(
@@ -3476,9 +3608,12 @@ describe('DuckdbWarehouseClient', () => {
                     ),
                 );
                 const extractStatementsMock = createMockExtractStatements();
+                const runMock = vi.fn(async () =>
+                    parsedSqlResultWithNode({ function_name: blockedFunction }),
+                );
 
                 createInstanceMock.mockResolvedValue(
-                    createMockConnection(streamMock, vi.fn(), {
+                    createMockConnection(streamMock, runMock, {
                         extractStatements: extractStatementsMock,
                     }),
                 );
@@ -3487,7 +3622,7 @@ describe('DuckdbWarehouseClient', () => {
                 await expect(client.runQuery(sql)).rejects.toThrow(
                     `SQL validation error: function '${blockedFunction}' is not allowed`,
                 );
-                expect(extractStatementsMock).not.toHaveBeenCalled();
+                expect(extractStatementsMock).toHaveBeenCalledOnce();
                 expect(streamMock).not.toHaveBeenCalled();
             },
         );
@@ -3527,9 +3662,12 @@ describe('DuckdbWarehouseClient', () => {
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
             );
             const extractStatementsMock = createMockExtractStatements();
+            const runMock = vi.fn(async () =>
+                parsedSqlResultWithNode({ function_name: 'read_parquet' }),
+            );
 
             createInstanceMock.mockResolvedValue(
-                createMockConnection(streamMock, vi.fn(), {
+                createMockConnection(streamMock, runMock, {
                     extractStatements: extractStatementsMock,
                 }),
             );
@@ -3542,7 +3680,7 @@ describe('DuckdbWarehouseClient', () => {
             ).rejects.toThrow(
                 "SQL validation error: function 'read_parquet' is not allowed",
             );
-            expect(extractStatementsMock).not.toHaveBeenCalled();
+            expect(extractStatementsMock).toHaveBeenCalledOnce();
             expect(streamMock).not.toHaveBeenCalled();
         });
 
@@ -3643,9 +3781,12 @@ describe('DuckdbWarehouseClient', () => {
                         [DUCKDB_TYPE_IDS.INTEGER],
                     ),
                 );
+                const runMock = vi.fn(async () =>
+                    parsedSqlResultWithNode({ function_name: blockedFunction }),
+                );
 
                 createInstanceMock.mockResolvedValue(
-                    createMockConnection(streamMock),
+                    createMockConnection(streamMock, runMock),
                 );
 
                 const client = new DuckdbWarehouseClient();
@@ -3664,9 +3805,12 @@ describe('DuckdbWarehouseClient', () => {
             const streamMock = vi.fn(async () =>
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
             );
+            const runMock = vi.fn(async () =>
+                parsedSqlResultWithNode({ function_name: 'read_json_auto' }),
+            );
 
             createInstanceMock.mockResolvedValue(
-                createMockConnection(streamMock),
+                createMockConnection(streamMock, runMock),
             );
 
             const client = new DuckdbWarehouseClient();
@@ -3684,9 +3828,15 @@ describe('DuckdbWarehouseClient', () => {
             const streamMock = vi.fn(async () =>
                 getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
             );
+            const runMock = vi.fn(async () =>
+                parsedSqlResultWithNode({
+                    type: 'BASE_TABLE',
+                    table_name: '/tmp/data.parquet',
+                }),
+            );
 
             createInstanceMock.mockResolvedValue(
-                createMockConnection(streamMock),
+                createMockConnection(streamMock, runMock),
             );
 
             const client = new DuckdbWarehouseClient();
@@ -3981,7 +4131,11 @@ describe('DuckdbWarehouseClient', () => {
         const captureRunMock = () =>
             vi.fn().mockResolvedValue({
                 getRowObjects: async () => [
-                    { ast: '{"error":false,"statements":[{}]}' },
+                    {
+                        ast: '{"error":false,"statements":[{}]}',
+                        plan: '{"error":false,"plans":[{}]}',
+                        explain_value: 'PROJECTION',
+                    },
                 ],
             });
 
@@ -4341,5 +4495,64 @@ describe('DuckdbWarehouseClient', () => {
                 expect.arrayContaining(['INSTALL httpfs;', 'LOAD httpfs;']),
             );
         });
+    });
+});
+
+describe('in-memory DuckDB credentials', () => {
+    beforeEach(() => {
+        createInstanceMock.mockReset();
+    });
+
+    it.each([
+        { name: 'without a token', database: ':memory:', token: '' },
+        {
+            name: 'with a token',
+            database: ':memory:',
+            token: 'motherduck_token',
+        },
+        { name: 'with padding', database: ' :memory: ', token: '' },
+    ])(
+        'refuses a MotherDuck connection whose database is :memory: $name',
+        ({ database, token }) => {
+            expect(
+                () =>
+                    new DuckdbWarehouseClient({
+                        type: WarehouseTypes.DUCKDB,
+                        connectionType: DuckdbConnectionType.MOTHERDUCK,
+                        database,
+                        schema: 'main',
+                        token,
+                    }),
+            ).toThrow(ParameterError);
+            expect(createInstanceMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it('still opens an in-memory instance for internal flows', async () => {
+        createInstanceMock.mockResolvedValue(
+            createMockConnection(
+                vi.fn(async () =>
+                    getMockStreamResult(
+                        [[{ val: 1 }]],
+                        [DUCKDB_TYPE_IDS.INTEGER],
+                    ),
+                ),
+                vi.fn().mockResolvedValue({
+                    getRowObjects: async () => [
+                        {
+                            ast: '{"error":false,"statements":[{}]}',
+                            plan: '{"error":false,"plans":[{}]}',
+                            explain_value: 'PROJECTION',
+                        },
+                    ],
+                }),
+            ),
+        );
+        const client = new DuckdbWarehouseClient(undefined);
+        await client.runQuery('SELECT 1 AS val');
+        expect(createInstanceMock).toHaveBeenCalledExactlyOnceWith(
+            ':memory:',
+            expect.any(Object),
+        );
     });
 });

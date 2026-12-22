@@ -41,7 +41,9 @@ const buildService = () => {
     const service = new AiAgentService({
         slackClient,
         aiAgentModel,
-        lightdashConfig: {},
+        lightdashConfig: {
+            siteUrl: 'https://app.example.com',
+        },
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
     return { service, slackClient, aiAgentModel, webClient };
@@ -93,14 +95,9 @@ describe('AiAgentService MCP OAuth login prompts', () => {
         vi.restoreAllMocks();
     });
 
-    it('posts one MCP OAuth login ephemeral per unavailable OAuth server', async () => {
+    it('posts one MCP OAuth login ephemeral per unavailable OAuth server pointing at the session-bound authorize endpoint', async () => {
         const { service, slackClient, webClient } = buildService();
-        const startOAuth = vi
-            .spyOn(service, 'startMcpOAuthConnection')
-            .mockImplementation(
-                async (_user, _projectUuid, mcpServerUuid) =>
-                    `https://oauth.example/${mcpServerUuid}`,
-            );
+        const startOAuth = vi.spyOn(service, 'startMcpOAuthConnection');
 
         await postMcpOAuthLoginMessages(service, {
             mcpServers: [
@@ -143,15 +140,7 @@ describe('AiAgentService MCP OAuth login prompts', () => {
         });
 
         expect(slackClient.getWebClient).toHaveBeenCalledWith('org-1');
-        expect(startOAuth).toHaveBeenCalledTimes(2);
-        expect(startOAuth).toHaveBeenNthCalledWith(
-            1,
-            expect.any(Object),
-            'proj-1',
-            'mcp-1',
-            undefined,
-            { connectionStatusOnAuthorization: 'not_connected' },
-        );
+        expect(startOAuth).not.toHaveBeenCalled();
         expect(webClient.chat.postEphemeral).toHaveBeenCalledTimes(2);
         expect(webClient.chat.postEphemeral).toHaveBeenNthCalledWith(
             1,
@@ -160,21 +149,38 @@ describe('AiAgentService MCP OAuth login prompts', () => {
                 user: 'U123',
                 thread_ts: '1700000000.000000',
                 text: 'Linear MCP needs you to log in before I can use it.',
+                blocks: expect.arrayContaining([
+                    expect.objectContaining({
+                        type: 'actions',
+                        elements: [
+                            expect.objectContaining({
+                                url: 'https://app.example.com/api/v1/aiAgents/mcp/oauth/authorize?projectUuid=proj-1&mcpServerUuid=mcp-1',
+                            }),
+                        ],
+                    }),
+                ]),
             }),
         );
         expect(webClient.chat.postEphemeral).toHaveBeenNthCalledWith(
             2,
             expect.objectContaining({
                 text: 'GitHub MCP needs you to log in before I can use it.',
+                blocks: expect.arrayContaining([
+                    expect.objectContaining({
+                        type: 'actions',
+                        elements: [
+                            expect.objectContaining({
+                                url: 'https://app.example.com/api/v1/aiAgents/mcp/oauth/authorize?projectUuid=proj-1&mcpServerUuid=mcp-2',
+                            }),
+                        ],
+                    }),
+                ]),
             }),
         );
     });
 
     it('records the prompted timestamp after posting so it only fires once', async () => {
         const { service, aiAgentModel, webClient } = buildService();
-        vi.spyOn(service, 'startMcpOAuthConnection').mockResolvedValue(
-            'https://oauth.example/mcp-1',
-        );
         aiAgentModel.getCredential.mockResolvedValue({
             credentials: { type: 'oauth', connectionStatus: 'not_connected' },
         });

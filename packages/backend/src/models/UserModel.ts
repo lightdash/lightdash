@@ -48,6 +48,7 @@ import {
 import bcrypt from 'bcrypt';
 import { Knex } from 'knex';
 import NodeCache from 'node-cache';
+import { createHash } from 'node:crypto';
 import { LightdashConfig } from '../config/parseConfig';
 import {
     createEmail,
@@ -66,6 +67,7 @@ import {
     DbPasswordLoginIn,
     PasswordLoginTableName,
 } from '../database/entities/passwordLogins';
+import { PasswordResetTableName } from '../database/entities/passwordResetLinks';
 import {
     DbPersonalAccessToken,
     PersonalAccessTokenTableName,
@@ -78,6 +80,7 @@ import {
     RolesTableName,
     ScopedRolesTableName,
 } from '../database/entities/roles';
+import { SessionTableName } from '../database/entities/sessions';
 import {
     DbUser,
     DbUserIn,
@@ -121,6 +124,11 @@ export type DbUserDetails = {
     first_name: string;
     last_name: string;
     created_at: Date;
+    /**
+     * When the user was created. Joined tables have a `created_at` too, and
+     * after `select('*')` the last one wins: the organization's or a token's.
+     */
+    user_created_at?: Date;
     is_tracking_anonymized: boolean;
     is_marketing_opted_in: boolean;
     email: string | undefined;
@@ -175,7 +183,7 @@ export const mapDbUserDetailsToLightdashUser = (
             ? user.avatar_gradient
             : null,
     isPending: !hasAuthentication,
-    createdAt: user.created_at,
+    createdAt: user.user_created_at ?? user.created_at,
     updatedAt: user.updated_at,
 });
 
@@ -183,6 +191,7 @@ const userDetailsQueryBuilder = (
     db: Knex,
 ): Knex.QueryBuilder<DbUserDetails[]> =>
     db('users')
+        .select('users.created_at as user_created_at')
         .joinRaw(
             'LEFT JOIN emails ON users.user_id = emails.user_id AND emails.is_primary',
         )
@@ -240,6 +249,17 @@ const sessionUserCache =
               checkperiod: 60, // cleanup interval in seconds
           })
         : undefined;
+
+// The failed attempt that starts the lock, as opposed to one made during it
+export class PasswordLoginLockStartedError extends PasswordLoginBlockedError {
+    constructor(
+        blockedUntil: Date,
+        options: { canResetPassword: boolean },
+        readonly target: { userUuid: string; organizationUuid?: string },
+    ) {
+        super(blockedUntil, options);
+    }
+}
 
 export class UserModel {
     private readonly lightdashConfig: LightdashConfig;
@@ -502,10 +522,16 @@ export class UserModel {
         );
     }
 
+    // sessionVersion is read under the password row lock, so it belongs to
+    // the password that was checked and not to one set in the meantime.
     async getUserByPrimaryEmailAndPassword(
         email: string,
         password: string,
-    ): Promise<LightdashUser> {
+    ): Promise<LightdashUser & { sessionVersion: number }> {
+        // A reset link can only be delivered when email is set up
+        const lockOptions = {
+            canResetPassword: Boolean(this.lightdashConfig.smtp),
+        };
         const result = await this.database.transaction(async (trx) => {
             const passwordLogin = await trx(PasswordLoginTableName)
                 .innerJoin(
@@ -538,6 +564,7 @@ export class UserModel {
             ) {
                 throw new PasswordLoginBlockedError(
                     passwordLogin.blocked_until,
+                    lockOptions,
                 );
             }
 
@@ -567,9 +594,25 @@ export class UserModel {
                     });
 
                 if (blockedUntil !== null) {
+                    const [target] = await userDetailsQueryBuilder(trx)
+                        .where(
+                            `${UserTableName}.user_id`,
+                            passwordLogin.user_id,
+                        )
+                        .select(
+                            `${UserTableName}.user_uuid`,
+                            'organizations.organization_uuid',
+                        );
                     return {
                         user: null,
-                        error: new PasswordLoginBlockedError(blockedUntil),
+                        error: new PasswordLoginLockStartedError(
+                            blockedUntil,
+                            lockOptions,
+                            {
+                                userUuid: target.user_uuid,
+                                organizationUuid: target.organization_uuid,
+                            },
+                        ),
                     };
                 }
                 return {
@@ -598,10 +641,13 @@ export class UserModel {
                 throw new NotFoundError(`Cannot find user with email ${email}`);
             }
             return {
-                user: mapDbUserDetailsToLightdashUser(
-                    user,
-                    await this.hasAuthentication(user.user_uuid, trx),
-                ),
+                user: {
+                    ...mapDbUserDetailsToLightdashUser(
+                        user,
+                        await this.hasAuthentication(user.user_uuid, trx),
+                    ),
+                    sessionVersion: user.session_version,
+                },
                 error: null,
             };
         });
@@ -633,34 +679,6 @@ export class UserModel {
             .andWhere('emails.is_primary', true)
             .select('password_logins.user_id');
         return results.length > 0;
-    }
-
-    async getUserByUuidAndPassword(
-        userUuid: string,
-        password: string,
-    ): Promise<LightdashUser> {
-        const [user] = await userDetailsQueryBuilder(this.database)
-            .leftJoin(
-                'password_logins',
-                'users.user_id',
-                'password_logins.user_id',
-            )
-            .where('users.user_uuid', userUuid)
-            .select<(DbUserDetails & { password_hash: string })[]>(
-                '*',
-                'organizations.created_at as organization_created_at',
-            );
-        if (user === undefined) {
-            throw new NotFoundError(`No user found with uuid ${userUuid}`);
-        }
-        const match = await bcrypt.compare(password, user.password_hash || '');
-        if (!match) {
-            throw new NotFoundError('Password not recognized.');
-        }
-        return mapDbUserDetailsToLightdashUser(
-            user,
-            await this.hasAuthentication(user.user_uuid),
-        );
     }
 
     async updateUser(
@@ -748,6 +766,48 @@ export class UserModel {
             .delete();
         PatSessionCache.invalidate();
         this.invalidateSessionUserCache(userUuid);
+    }
+
+    /**
+     * Deletes an account, and its sessions, whose email ownership was never
+     * proven: no organization and an unverified primary email. Returns false,
+     * deleting nothing, for any other account.
+     */
+    async deleteUnclaimedUser(userUuid: string): Promise<boolean> {
+        const deleted = await this.database.transaction(async (trx) => {
+            const rows = await trx(UserTableName)
+                .where('user_uuid', userUuid)
+                .whereNotExists(
+                    trx(OrganizationMembershipsTableName)
+                        .select(trx.raw('1'))
+                        .whereRaw(
+                            `${OrganizationMembershipsTableName}.user_id = ${UserTableName}.user_id`,
+                        ),
+                )
+                .whereNotExists(
+                    trx(EmailTableName)
+                        .select(trx.raw('1'))
+                        .whereRaw(
+                            `${EmailTableName}.user_id = ${UserTableName}.user_id`,
+                        )
+                        .andWhere(`${EmailTableName}.is_primary`, true)
+                        .andWhere(`${EmailTableName}.is_verified`, true),
+                )
+                .delete()
+                .returning('user_uuid');
+            if (rows.length === 0) return false;
+            await trx(SessionTableName)
+                .whereRaw(`sess @> ?::jsonb`, [
+                    JSON.stringify({ passport: { user: { id: userUuid } } }),
+                ])
+                .delete();
+            return true;
+        });
+        if (deleted) {
+            PatSessionCache.invalidate();
+            this.invalidateSessionUserCache(userUuid);
+        }
+        return deleted;
     }
 
     async getUserProjectRoles(
@@ -1868,6 +1928,7 @@ export class UserModel {
         createUser: CreateLocalUserArgs | OpenIdUser,
         isActive: boolean = true,
         isSetupComplete?: boolean,
+        isEmailVerified: boolean = false,
     ): Promise<LightdashUser> {
         const setupComplete =
             isSetupComplete ?? !this.lightdashConfig.rudder.writeKey;
@@ -1897,6 +1958,11 @@ export class UserModel {
                 isActive,
                 isSetupComplete: setupComplete,
             });
+            if (isEmailVerified) {
+                await trx(EmailTableName)
+                    .where({ user_id: newUser.user_id, is_primary: true })
+                    .update({ is_verified: true });
+            }
             return newUser;
         });
         return this.getUserDetailsByUuid(user.user_uuid);
@@ -2001,6 +2067,152 @@ export class UserModel {
             : undefined;
     }
 
+    async getSessionVersion(userUuid: string): Promise<number | undefined> {
+        const user = await this.database(UserTableName)
+            .where('user_uuid', userUuid)
+            .first('session_version');
+        return user?.session_version;
+    }
+
+    // The version outlives the rows: a late save can write a session row
+    // back, but not with the new version.
+    private static async endSessionsInTransaction(
+        trx: Knex.Transaction,
+        userUuid: string,
+    ): Promise<number> {
+        const [user] = await trx(UserTableName)
+            .where('user_uuid', userUuid)
+            .increment('session_version', 1)
+            .returning('user_id');
+        if (!user) {
+            throw new NotFoundError(`Cannot find user with uuid ${userUuid}`);
+        }
+        await trx(SessionTableName)
+            .whereRaw(`sess @> ?::jsonb`, [
+                JSON.stringify({ passport: { user: { id: userUuid } } }),
+            ])
+            .delete();
+        return user.user_id;
+    }
+
+    async endSessions(userUuid: string): Promise<void> {
+        await this.database.transaction((trx) =>
+            UserModel.endSessionsInTransaction(trx, userUuid),
+        );
+        this.invalidateSessionUserCache(userUuid);
+    }
+
+    async endSessionsOfOrganization(organizationUuid: string): Promise<number> {
+        const userUuids = await this.database.transaction(async (trx) => {
+            const users = await trx(UserTableName)
+                .whereIn(
+                    'user_id',
+                    trx(OrganizationMembershipsTableName)
+                        .innerJoin(
+                            OrganizationTableName,
+                            `${OrganizationTableName}.organization_id`,
+                            `${OrganizationMembershipsTableName}.organization_id`,
+                        )
+                        .where(
+                            `${OrganizationTableName}.organization_uuid`,
+                            organizationUuid,
+                        )
+                        .select(`${OrganizationMembershipsTableName}.user_id`),
+                )
+                .increment('session_version', 1)
+                .returning('user_uuid');
+            const uuids = users.map((user) => user.user_uuid);
+            if (uuids.length > 0) {
+                await trx(SessionTableName)
+                    .whereRaw(`sess #>> '{passport,user,id}' = ANY(?)`, [uuids])
+                    .delete();
+            }
+            return uuids;
+        });
+        userUuids.forEach((userUuid) =>
+            this.invalidateSessionUserCache(userUuid),
+        );
+        return userUuids.length;
+    }
+
+    // One transaction: a failed step must not leave the new password in
+    // place while the old sessions and reset links still work. The proof is
+    // checked after the user row is locked, so two overlapping requests
+    // cannot both pass with a proof that the first one uses up.
+    async setPasswordAndEndSessions(
+        userUuid: string,
+        password: string,
+        proof: { currentPassword: string } | { resetCode: string },
+    ): Promise<{ hadPassword: boolean; primaryEmail: string | undefined }> {
+        if (!validatePassword(password)) {
+            throw new ParameterError("Password doesn't meet requirements");
+        }
+        const passwordHash = await bcrypt.hash(
+            password,
+            await bcrypt.genSalt(),
+        );
+        const result = await this.database.transaction(async (trx) => {
+            const userId = await UserModel.endSessionsInTransaction(
+                trx,
+                userUuid,
+            );
+            const userEmailIds = trx(EmailTableName)
+                .where('user_id', userId)
+                .select('email_id');
+            const current = await trx(PasswordLoginTableName)
+                .where('user_id', userId)
+                .first('password_hash');
+            if ('resetCode' in proof) {
+                const usedLinks = await trx(PasswordResetTableName)
+                    .where(
+                        'code_hash',
+                        createHash('sha256')
+                            .update(proof.resetCode)
+                            .digest('hex'),
+                    )
+                    .where('expires_at', '>', new Date())
+                    .whereIn('email_id', userEmailIds)
+                    .delete()
+                    .returning('email_id');
+                if (usedLinks.length === 0) {
+                    throw new NotFoundError('Password reset link expired');
+                }
+            } else if (
+                // A user without a password sets their first one
+                current &&
+                !(await bcrypt.compare(
+                    proof.currentPassword,
+                    current.password_hash,
+                ))
+            ) {
+                throw new NotFoundError('Password not recognized.');
+            }
+            // The owner just proved who they are, so a lock put on by failed
+            // sign-ins (possibly someone else's) must not keep them out
+            await trx(PasswordLoginTableName)
+                .insert({ user_id: userId, password_hash: passwordHash })
+                .onConflict('user_id')
+                .merge({
+                    password_hash: passwordHash,
+                    failed_attempt_count: 0,
+                    blocked_until: null,
+                });
+            await trx(PasswordResetTableName)
+                .whereIn('email_id', userEmailIds)
+                .delete();
+            // Read here because a cached session can hold an old address
+            const primaryEmail = await trx(EmailTableName)
+                .where({ user_id: userId, is_primary: true })
+                .first('email');
+            return {
+                hadPassword: current !== undefined,
+                primaryEmail: primaryEmail?.email,
+            };
+        });
+        this.invalidateSessionUserCache(userUuid);
+        return result;
+    }
+
     async upsertPassword(userUuid: string, password: string): Promise<void> {
         if (!validatePassword(password)) {
             throw new ParameterError("Password doesn't meet requirements");
@@ -2047,6 +2259,10 @@ export class UserModel {
                 .select<(DbUserDetails & DbPersonalAccessToken)[]>(
                     '*',
                     'organizations.created_at as organization_created_at',
+                    // Read the stored generation consistently even if the worker has another TZ.
+                    this.database.raw(
+                        "personal_access_tokens.rotated_at AT TIME ZONE 'UTC' as rotated_at",
+                    ),
                 );
         const match = await findByTokenHashWithKeyring(
             token,
@@ -2081,19 +2297,6 @@ export class UserModel {
         };
         PatSessionCache.set(token, data);
         return { data, cacheHit: false };
-    }
-
-    async createPassword(userId: number, newPassword: string): Promise<void> {
-        if (!validatePassword(newPassword)) {
-            throw new ParameterError("Password doesn't meet requirements");
-        }
-        return UserModel.createPasswordLogin(this.database, {
-            user_id: userId,
-            password_hash: await bcrypt.hash(
-                newPassword,
-                await bcrypt.genSalt(),
-            ),
-        });
     }
 
     async updatePassword(userUuid: string, newPassword: string): Promise<void> {

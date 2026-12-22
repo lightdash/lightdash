@@ -2676,6 +2676,7 @@ describe('chart types with data apps off while Chart Studio is available', () =>
                 getUpstreamProjectForPromotion: () => Promise<unknown>;
                 findLinkedUpstreamApp: () => Promise<unknown>;
                 assertCanManageApp: () => Promise<unknown>;
+                authorizePromotionSpaceAndLinks: () => Promise<unknown>;
             };
             vi.spyOn(
                 internals,
@@ -2690,6 +2691,13 @@ describe('chart types with data apps off while Chart Studio is available', () =>
             );
             vi.spyOn(internals, 'assertCanManageApp').mockResolvedValue({
                 directOnly: false,
+            });
+            vi.spyOn(
+                internals,
+                'authorizePromotionSpaceAndLinks',
+            ).mockResolvedValue({
+                upstreamLinks: [],
+                exemptUpstreamConnectionUuids: new Set(),
             });
             return vi.spyOn(service, 'promoteApp').mockResolvedValue({
                 appUuid: 'upstream-app',

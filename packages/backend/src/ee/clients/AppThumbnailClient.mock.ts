@@ -1,38 +1,50 @@
 import { type OrganizationSettings } from '@lightdash/common';
+import { Readable } from 'stream';
+import { text } from 'stream/consumers';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import { type StoredObject } from '../services/AppGenerateService/s3Utils';
 import {
     AppThumbnailClient,
     type AppThumbnailClientArgs,
     type AppThumbnailStorage,
 } from './AppThumbnailClient';
 
-const SIGNED_URL_PREFIX = 'https://storage.test/';
+/** Reads a served image's bytes as text; null when there is none. */
+export const download = async (
+    image: Pick<StoredObject, 'body'> | null,
+): Promise<string | null> => (image ? text(image.body) : null);
 
-/** A bucket held in memory; `download` follows a signed URL to its image. */
+/** A bucket held in memory. */
 export const createInMemoryAppThumbnailStorage = () => {
     const objects = new Map<string, Buffer>();
+    const revisions = new Map<string, number>();
+    const write = (key: string, image: Buffer) => {
+        objects.set(key, image);
+        revisions.set(key, (revisions.get(key) ?? 0) + 1);
+    };
     const storage: AppThumbnailStorage = {
-        put: async (key, image) => {
-            objects.set(key, image);
-        },
-        exists: async (key) => objects.has(key),
+        put: async (key, image) => write(key, image),
+        revision: async (key) =>
+            objects.has(key) ? String(revisions.get(key) ?? 0) : null,
         copy: async (fromKey, toKey) => {
             const image = objects.get(fromKey);
             if (!image) throw new Error(`No such object: ${fromKey}`);
-            objects.set(toKey, image);
+            write(toKey, image);
         },
         delete: async (key) => {
             objects.delete(key);
         },
-        getSignedUrl: async (key) => `${SIGNED_URL_PREFIX}${key}`,
+        open: async (key) => {
+            const image = objects.get(key);
+            if (!image) return null;
+            return {
+                body: Readable.from(image),
+                contentType: 'image/png',
+                sizeBytes: image.length,
+            };
+        },
     };
-    const download = (url: string | null): string | null => {
-        if (url === null) return null;
-        return (
-            objects.get(url.slice(SIGNED_URL_PREFIX.length))?.toString() ?? null
-        );
-    };
-    return { storage, objects, download };
+    return { storage, objects };
 };
 
 const NOTHING_STORED: OrganizationSettings = {

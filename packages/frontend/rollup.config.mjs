@@ -122,6 +122,9 @@ const cleanDist = () => ({
 
 // Main JS build (CJS + ESM). rollup-plugin-dts runs in the follow-up
 // config entry below to emit sdk.d.ts.
+//
+// No source maps: they embed the original source of every bundled file and
+// were two thirds of the published package. The bundles are not minified.
 const mainBuild = {
     input: sdkInput,
     external,
@@ -130,13 +133,13 @@ const mainBuild = {
         {
             file: resolve(distDir, 'sdk.es.js'),
             format: 'es',
-            sourcemap: true,
+            sourcemap: false,
             inlineDynamicImports: true,
         },
         {
             file: resolve(distDir, 'sdk.cjs.js'),
             format: 'cjs',
-            sourcemap: true,
+            sourcemap: false,
             inlineDynamicImports: true,
             exports: 'named',
         },

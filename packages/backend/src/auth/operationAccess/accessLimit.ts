@@ -1,6 +1,8 @@
 import { Ability } from '@casl/ability';
 import {
+    assertUnreachable,
     CaslSubjectNames,
+    ForbiddenError,
     MemberAbility,
     PossibleAbilities,
 } from '@lightdash/common';
@@ -10,20 +12,51 @@ import {
     OAuthRecordUser,
     scopesForOAuthRecord,
 } from '../oauthScopes/mode';
-import { CLASSIFIED_OPERATIONS, oauthScopeAllows } from './classification';
+import {
+    CLASSIFIED_OPERATIONS,
+    classifyOperationAccess,
+    type OperationAccess,
+} from './classification';
 
 export type Enforcement = 'log' | 'enforce';
+
+export type AccessRefusal = {
+    credential: AccessLimitGrant['credential'];
+    mode: Enforcement;
+    clientId?: string | null;
+    scopes?: string[];
+    userUuid: string | null;
+    organizationUuid: string | null;
+    method: string | null;
+    routeTemplate: string | null;
+    toolName: string | null;
+    action: string;
+    subjectType: string;
+};
+
+export const logAccessRefusal = (
+    refusal: AccessRefusal,
+    statusCode: number | null = null,
+): void => {
+    Logger.warn(
+        'access_refusal',
+        statusCode === null ? refusal : { ...refusal, statusCode },
+    );
+};
 
 export type AccessLimitPolicy = {
     mode: Enforcement;
     getRequest: () => { method: string | null; routeTemplate: string | null };
+    report?: (refusal: AccessRefusal) => void;
 };
 
-export type AccessLimit = {
-    credential: 'oauth';
+/** What an access limit allows, by credential. */
+export type AccessLimitGrant =
+    | { credential: 'oauth'; clientId: string; scopes: string[] }
+    | { credential: 'capture' };
+
+export type AccessLimit = AccessLimitGrant & {
     mode: Enforcement;
-    clientId: string;
-    scopes: string[];
     record: (
         action: string,
         subjectType: string,
@@ -31,14 +64,50 @@ export type AccessLimit = {
     ) => void;
 };
 
+export const ACCESS_LIMIT_REFUSAL =
+    'The current credential does not allow this operation';
+
 const limits = new WeakMap<MemberAbility, AccessLimit>();
 
 export const getAccessLimit = (ability: MemberAbility): AccessLimit | null =>
     limits.get(ability) ?? null;
 
+export const limitAllows = (
+    limit: AccessLimitGrant,
+    access: OperationAccess | null,
+): boolean => {
+    if (access === null) return false;
+    switch (limit.credential) {
+        case 'oauth':
+            return limit.scopes.some(
+                (scope) =>
+                    scope === 'write' ||
+                    scope === 'mcp:write' ||
+                    (access === 'read' &&
+                        (scope === 'read' || scope === 'mcp:read')),
+            );
+        case 'capture':
+            return access === 'read';
+        default:
+            return assertUnreachable(limit, 'Unknown access limit');
+    }
+};
+
+/** Refuses a capture session in either enforcement mode; captures never need these operations. */
+export const refuseCapture = (
+    ability: MemberAbility,
+    action: string,
+    subjectType: string,
+): void => {
+    const limit = getAccessLimit(ability);
+    if (limit?.credential !== 'capture') return;
+    limit.record(action, subjectType, null);
+    throw new ForbiddenError(ACCESS_LIMIT_REFUSAL);
+};
+
 const buildLimitedRules = (
     base: MemberAbility,
-    scopes: string[],
+    grant: AccessLimitGrant,
 ): MemberAbility['rules'] =>
     base.rules.flatMap((rule) => {
         const actions = Array.isArray(rule.action)
@@ -60,7 +129,13 @@ const buildLimitedRules = (
                             (actions.includes('manage') ||
                                 actions.includes(action)) &&
                             (rule.inverted ||
-                                oauthScopeAllows(scopes, action, subjectType)),
+                                limitAllows(
+                                    grant,
+                                    classifyOperationAccess(
+                                        action,
+                                        subjectType,
+                                    ),
+                                )),
                     )
                     .map((action) => ({
                         ...rule,
@@ -103,36 +178,46 @@ class AccessLimitedAbility extends Ability<PossibleAbilities> {
     }
 }
 
+const copyGrant = (grant: AccessLimitGrant): AccessLimitGrant => {
+    switch (grant.credential) {
+        case 'oauth':
+            return {
+                credential: 'oauth',
+                clientId: grant.clientId,
+                scopes: [...grant.scopes],
+            };
+        case 'capture':
+            return { credential: 'capture' };
+        default:
+            return assertUnreachable(grant, 'Unknown access limit');
+    }
+};
+
 export const limitAbility = (
     base: MemberAbility,
-    {
-        credential,
-        mode,
-        scopes,
-        clientId,
-        user,
-        getRequest,
-    }: AccessLimitPolicy &
-        Pick<AccessLimit, 'credential' | 'scopes' | 'clientId'> & {
+    options: AccessLimitPolicy &
+        AccessLimitGrant & {
             user?: OAuthRecordUser;
         },
 ): MemberAbility => {
+    const { mode, user, getRequest, report = logAccessRefusal } = options;
+    const grant = copyGrant(options);
     const recorded = new Set<string>();
     const limit: AccessLimit = {
-        credential,
+        ...grant,
         mode,
-        clientId,
-        scopes: [...scopes],
         record: (action, subjectType, toolName) => {
             const key = JSON.stringify([action, subjectType, toolName]);
             if (recorded.has(key)) return;
             recorded.add(key);
             const { method, routeTemplate } = getRequest();
-            Logger.warn('access_refusal', {
-                credential,
+            report({
+                credential: grant.credential,
                 mode,
-                clientId: clientIdForOAuthRecord(clientId),
-                scopes: scopesForOAuthRecord(limit.scopes),
+                ...(grant.credential === 'oauth' && {
+                    clientId: clientIdForOAuthRecord(grant.clientId),
+                    scopes: scopesForOAuthRecord(grant.scopes),
+                }),
                 userUuid: user?.userUuid ?? null,
                 organizationUuid: user?.organizationUuid ?? null,
                 method,
@@ -144,7 +229,7 @@ export const limitAbility = (
         },
     };
     const limited = new Ability<PossibleAbilities>(
-        buildLimitedRules(base, scopes),
+        buildLimitedRules(base, grant),
         { anyAction: '__limited_wildcard_disabled__' },
     );
     const ability = new AccessLimitedAbility(base, limited, limit);

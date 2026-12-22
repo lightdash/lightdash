@@ -469,6 +469,45 @@ describe('QuerySourceService', () => {
             expect(mergeSubmission?.queryUuid).toEqual('merged-query-uuid');
         });
 
+        it.each(['__proto__', 'constructor', 'toString'])(
+            'resolves %s node identifiers without inherited map values',
+            async (nodeId) => {
+                const fakes = createRegistryWithFakes();
+                const { service } = createService(fakes.registry);
+
+                await service.executeSourceQueries({
+                    ...executionContext,
+                    account,
+                    projectUuid,
+                    queries: [
+                        {
+                            nodeId: 'combined',
+                            sourceType: QuerySourceType.DUCKDB,
+                            sql: 'SELECT * FROM source',
+                            references: [nodeId],
+                        },
+                        {
+                            nodeId,
+                            sourceType: QuerySourceType.SQL,
+                            sql: 'SELECT 1',
+                        },
+                    ],
+                    context: QueryExecutionContext.MULTI_SOURCE_QUERY,
+                });
+
+                expect(fakes.sqlSource.submitQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({ plan: null }),
+                );
+                expect(fakes.duckdbSource.submitQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({ plan: null }),
+                );
+                const [{ resolvedReferences }] =
+                    fakes.duckdbSource.submitQuery.mock.calls[0];
+                expect(Object.hasOwn(resolvedReferences, nodeId)).toBe(true);
+                expect(resolvedReferences[nodeId]).toBe(`${nodeId}-query-uuid`);
+            },
+        );
+
         it('hands every source the submission execution context and its own pivot', async () => {
             const fakes = createRegistryWithFakes();
             const { service } = createService(fakes.registry);
@@ -694,6 +733,49 @@ describe('QuerySourceService', () => {
             expect(
                 fakes.semanticLayerSource.submitQuery,
             ).not.toHaveBeenCalled();
+        });
+
+        it('refuses a native query through internal submission after the owner is demoted', async () => {
+            const fakes = createRegistryWithFakes();
+            const apiSource = createFakeSource(QuerySourceType.API);
+            fakes.registry.register(apiSource);
+            const { service } = createService(fakes.registry);
+
+            await expect(
+                service.submitQueries({
+                    ...executionContext,
+                    account,
+                    projectUuid,
+                    queries: [nativeQuery],
+                    context: QueryExecutionContext.AI,
+                    plans: {},
+                }),
+            ).rejects.toThrow(
+                'Native queries on live sources bypass Lightdash permissions',
+            );
+            expect(apiSource.submitQuery).not.toHaveBeenCalled();
+        });
+
+        it('checks native-query admin access as the viewer, not the embed writer', async () => {
+            const fakes = createRegistryWithFakes();
+            const apiSource = createFakeSource(QuerySourceType.API);
+            fakes.registry.register(apiSource);
+            const { service } = createService(fakes.registry);
+
+            await expect(
+                service.submitQueries({
+                    ...executionContext,
+                    account: projectAdmin,
+                    accessAccount: account,
+                    projectUuid,
+                    queries: [nativeQuery],
+                    context: QueryExecutionContext.AI,
+                    plans: {},
+                }),
+            ).rejects.toThrow(
+                'Native queries on live sources bypass Lightdash permissions',
+            );
+            expect(apiSource.submitQuery).not.toHaveBeenCalled();
         });
 
         it('runs a native query for a project admin', async () => {
@@ -1680,6 +1762,7 @@ describe('bound grant SQL source effects', () => {
         QuerySourceType.SQL,
         QuerySourceType.DUCKDB,
         QuerySourceType.EXTERNAL,
+        QuerySourceType.API,
     ] as const;
     const cases = [1, 2].flatMap((version) =>
         [false, true].flatMap((managed) =>
@@ -1698,8 +1781,11 @@ describe('bound grant SQL source effects', () => {
             mocks.permissions.loadRequest.mockResolvedValue({
                 enforcementMode: managed ? 'restricted' : 'off',
             });
-            if (sourceType === QuerySourceType.EXTERNAL)
-                registry.register(createFakeSource(QuerySourceType.EXTERNAL));
+            if (
+                sourceType === QuerySourceType.EXTERNAL ||
+                sourceType === QuerySourceType.API
+            )
+                registry.register(createFakeSource(sourceType));
             const grant =
                 version === 1
                     ? grantFixture()
@@ -1708,7 +1794,14 @@ describe('bound grant SQL source effects', () => {
                           [otherProjectUuid]: [AgentCapability.RawSql],
                       });
             const bound = fromOauth(
-                defaultSessionUser,
+                sourceType === QuerySourceType.API
+                    ? {
+                          ...defaultSessionUser,
+                          ability: new Ability<PossibleAbilities>([
+                              { subject: 'Project', action: ['manage'] },
+                          ]),
+                      }
+                    : defaultSessionUser,
                 { accessToken: 'token', client: { id: grant.clientId } },
                 null,
                 { ...grant, revision: grant.grantRevision },
@@ -1730,6 +1823,11 @@ describe('bound grant SQL source effects', () => {
                     sourceType: QuerySourceType.EXTERNAL,
                     sql: 'select * from result',
                     tables: ['22222222-2222-4222-8222-222222222222'],
+                },
+                [QuerySourceType.API]: {
+                    sourceType: QuerySourceType.API,
+                    connectionUuid: '33333333-3333-4333-8333-333333333333',
+                    payload: { kind: 'query', query: 'select 1' },
                 },
             };
             const args = {
@@ -1768,6 +1866,51 @@ describe('bound grant SQL source effects', () => {
             ).resolves.toBeDefined();
         },
     );
+});
+
+it('requires Raw SQL for a native API query from an unbound OAuth agent', async () => {
+    const { registry } = createRegistryWithFakes();
+    const apiSource = createFakeSource(QuerySourceType.API);
+    registry.register(apiSource);
+    const { service, mocks } = createService(registry);
+    mocks.permissions.loadRequest.mockResolvedValue({
+        enforcementMode: 'restricted',
+    });
+    mocks.permissions.assertOperationWithRequest.mockRejectedValue(
+        new ForbiddenError('Raw SQL disabled'),
+    );
+    const agent = fromOauth(
+        {
+            ...defaultSessionUser,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'Explore', action: ['manage'] },
+                { subject: 'Project', action: ['manage'] },
+            ]),
+        },
+        { accessToken: 'token', client: { id: 'client' } },
+    );
+    const args = {
+        ...executionContext,
+        account: agent,
+        projectUuid,
+        queries: [
+            {
+                sourceType: QuerySourceType.API,
+                connectionUuid: '33333333-3333-4333-8333-333333333333',
+                payload: { kind: 'query', query: 'select 1' },
+            } satisfies SourceQuery,
+        ],
+        context: QueryExecutionContext.MULTI_SOURCE_QUERY,
+    };
+
+    await expect(service.executeSourceQueries(args)).rejects.toThrow(
+        'Raw SQL disabled',
+    );
+    expect(apiSource.submitQuery).not.toHaveBeenCalled();
+
+    mocks.permissions.assertOperationWithRequest.mockResolvedValue(undefined);
+    await expect(service.executeSourceQueries(args)).resolves.toBeDefined();
+    expect(apiSource.submitQuery).toHaveBeenCalledOnce();
 });
 
 it.each(['duckdb', 'external', 'pipeline'] as const)(

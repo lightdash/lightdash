@@ -1,14 +1,5 @@
-import fs from 'fs';
-import Handlebars from 'handlebars';
 import { JSDOM } from 'jsdom';
-import path from 'path';
-
-const render = Handlebars.compile(
-    fs.readFileSync(
-        path.join(__dirname, 'templates/imageNotification.html'),
-        'utf8',
-    ),
-);
+import { renderEmailTemplate } from './renderEmailTemplate';
 
 describe('image notification layout', () => {
     it.each([true, false])(
@@ -16,7 +7,10 @@ describe('image notification layout', () => {
         (fitImageToWidth) => {
             const imageUrl = 'cid:chart-image';
             const { document } = new JSDOM(
-                render({ fitImageToWidth, imageUrl }),
+                renderEmailTemplate('imageNotification', {
+                    fitImageToWidth,
+                    imageUrl,
+                }),
             ).window;
             const image = document.querySelector(`img[src="${imageUrl}"]`);
 

@@ -3,6 +3,7 @@ import {
     ApiColorPalettesResponse,
     ApiCreatedColorPaletteResponse,
     ApiCreateGroupResponse,
+    ApiCreateOrganizationRequest,
     ApiEnableLearnResponse,
     ApiEnsurePlaygroundProjectResponse,
     ApiErrorPayload,
@@ -22,7 +23,6 @@ import {
     assertRegisteredAccount,
     CreateColorPalette,
     CreateGroup,
-    CreateOrganization,
     EnsurePlaygroundProjectRequest,
     getRequestMethod,
     KnexPaginateArgs,
@@ -59,11 +59,14 @@ import {
 import express from 'express';
 import { toSessionUser } from '../auth/account';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
+import { getRequestClientAddress } from '../utils/requestClientAddress';
 import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
+    interactiveBrowserSessionOnly,
     isAuthenticated,
     unauthorisedInDemo,
+    unauthorisedWhileImpersonating,
 } from './authentication';
 import { BaseController } from './baseController';
 
@@ -111,12 +114,15 @@ export class OrganizationController extends BaseController {
     @OperationId('CreateOrganization')
     async createOrganization(
         @Request() req: express.Request,
-        @Body() body: CreateOrganization,
+        @Body() body: ApiCreateOrganizationRequest,
     ): Promise<ApiSuccessEmpty> {
         assertRegisteredAccount(req.account);
         await this.services
             .getOrganizationService()
-            .createAndJoinOrg(toSessionUser(req.account), body);
+            .createAndJoinOrgForAccount(req.account, body, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         const sessionUser = await req.services
             .getUserService()
             .getSessionByUserUuid(req.account.user.userUuid);
@@ -278,6 +284,7 @@ export class OrganizationController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use the GET /api/v1/org/users list endpoint instead.',
         }),
@@ -311,6 +318,7 @@ export class OrganizationController extends BaseController {
         allowApiKeyAuthentication,
         isAuthenticated,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use the GET /api/v1/org/users list endpoint instead.',
         }),
@@ -346,10 +354,12 @@ export class OrganizationController extends BaseController {
         isAuthenticated,
         unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2025-08-27'), {
+            removeOn: new Date('2027-01-15'),
             suffixMessage:
                 'Use the /api/v2/org/assignments/user/{userId} endpoint instead.',
         }),
     ])
+    @Deprecated()
     @Patch('/users/{userUuid}')
     @OperationId('UpdateOrganizationMember')
     @Tags('Roles & Permissions')
@@ -389,6 +399,71 @@ export class OrganizationController extends BaseController {
         await this.services
             .getUserService()
             .delete(toSessionUser(req.account), userUuid);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
+     * Signs a member of the current user's organization out of all browser
+     * sessions. Their personal access tokens keep working.
+     * @summary Sign out organization member
+     * @param req express request
+     * @param userUuid the uuid of the member to sign out
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
+    ])
+    @Post('/users/{userUuid}/sign-out')
+    @OperationId('SignOutOrganizationMember')
+    async signOutOrganizationMember(
+        @Request() req: express.Request,
+        @Path() userUuid: string,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutOrganizationMember(toSessionUser(req.account), userUuid, {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
+        };
+    }
+
+    /**
+     * Signs every member of the current user's organization out of all
+     * browser sessions, including the current user. Personal access tokens
+     * keep working.
+     * @summary Sign out all organization members
+     * @param req express request
+     */
+    @Middlewares([
+        isAuthenticated,
+        unauthorisedInDemo,
+        unauthorisedWhileImpersonating,
+        interactiveBrowserSessionOnly,
+    ])
+    @Post('/users/sign-out')
+    @OperationId('SignOutAllOrganizationMembers')
+    async signOutAllOrganizationMembers(
+        @Request() req: express.Request,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getUserService()
+            .signOutAllOrganizationMembers(toSessionUser(req.account), {
+                ip: getRequestClientAddress(req),
+                userAgent: req.get('user-agent'),
+            });
         this.setStatus(200);
         return {
             status: 'ok',

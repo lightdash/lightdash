@@ -162,9 +162,10 @@ const registerQueries = (
             default_enabled:
                 bindings[0] === FeatureFlags.MobileAppAccess ? null : false,
         }));
-    tracker.on
-        .select(/from "users"/)
-        .response({ user_uuid: defaultSessionUser.userUuid });
+    tracker.on.select(/from "users"/).response({
+        user_uuid: defaultSessionUser.userUuid,
+        is_active: true,
+    });
     tracker.on
         .select(/from "feature_flag_overrides"/)
         .response(({ sql, bindings }) => {

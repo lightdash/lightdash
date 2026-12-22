@@ -645,7 +645,7 @@ describe('ApiSourceCallLimiter', () => {
             );
 
             expect(error.message).toBe(
-                'HubSpot asked Lightdash to slow down. Resumes at 14:05 UTC.',
+                'HubSpot asked for fewer requests. Resumes at 14:05 UTC.',
             );
             expect(error.data.resumesAt).toBe('2026-11-22T14:05:00.000Z');
             // The integration said to slow down, not our own budget

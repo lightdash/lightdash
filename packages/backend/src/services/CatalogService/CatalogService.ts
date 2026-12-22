@@ -907,6 +907,10 @@ export class CatalogService<
             throw new ForbiddenError();
         }
         const explore = await this.catalogModel.getMetadata(projectUuid, table);
+        // Stays consistent with explore reads, which hide pre-aggregates they can't serve
+        if (explore.type === ExploreType.PRE_AGGREGATE) {
+            await this.projectModel.getExploreFromCache(projectUuid, table);
+        }
 
         const userAttributes =
             await this.userAttributesModel.getAttributeValuesForOrgMember({
@@ -1542,48 +1546,6 @@ export class CatalogService<
                 'Target metric is not in the same project',
             );
         }
-    }
-
-    /** @deprecated Only used by the deprecated create-edge endpoint; use updateMetricsTree instead. */
-    async createMetricsTreeEdge(
-        user: SessionUser,
-        projectUuid: string,
-        edgePayload: ApiMetricsTreeEdgePayload,
-    ) {
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-        const auditedAbility = this.createAuditedAbility(user);
-
-        if (
-            auditedAbility.cannot(
-                'manage',
-                subject('MetricsTree', {
-                    projectUuid,
-                    organizationUuid,
-                    metadata: {
-                        sourceCatalogSearchUuid:
-                            edgePayload.sourceCatalogSearchUuid,
-                        targetCatalogSearchUuid:
-                            edgePayload.targetCatalogSearchUuid,
-                    },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        const { sourceCatalogSearchUuid, targetCatalogSearchUuid } =
-            edgePayload;
-
-        await this.validateMetricsTreeEdge(projectUuid, edgePayload);
-
-        return this.catalogModel.createMetricsTreeEdge({
-            source_metric_catalog_search_uuid: sourceCatalogSearchUuid,
-            target_metric_catalog_search_uuid: targetCatalogSearchUuid,
-            created_by_user_uuid: user.userUuid,
-            project_uuid: projectUuid,
-            source: 'ui',
-        });
     }
 
     async getAllCatalogMetricsWithTimeDimensions(

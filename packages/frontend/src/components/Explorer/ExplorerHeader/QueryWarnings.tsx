@@ -12,6 +12,10 @@ import { IconAlertCircle } from '@tabler/icons-react';
 import MarkdownPreview from '@uiw/react-markdown-preview';
 import { Fragment, useState, type FC } from 'react';
 import rehypeExternalLinks from 'rehype-external-links';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../../utils/markdownUtils';
 import MantineIcon from '../../common/MantineIcon';
 import PaginateControl from '../../common/PaginateControl';
 import classes from './ExplorerHeader.module.css';
@@ -61,8 +65,10 @@ const QueryWarnings: FC<QueryWarningsProps> = ({ queryWarnings }) => {
                             <Fragment key={index}>
                                 <Box>
                                     <MarkdownPreview
+                                        urlTransform={markdownUrlTransform}
                                         source={warning.message}
                                         rehypePlugins={[
+                                            ...markdownSanitizeRehypePlugins,
                                             [
                                                 rehypeExternalLinks,
                                                 { target: '_blank' },

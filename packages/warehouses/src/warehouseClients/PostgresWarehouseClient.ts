@@ -2,9 +2,11 @@ import {
     AI_AGENT_APPLICATION_NAME,
     AI_AGENT_SESSION_SETTING,
     AnyType,
+    createNullPrototypeRecord,
     CreatePostgresCredentials,
     CreatePostgresLikeCredentials,
     DimensionType,
+    ensureCatalogTable,
     getErrorMessage,
     getWarehouseTableType,
     Metric,
@@ -14,6 +16,7 @@ import {
     SupportedDbtAdapter,
     WAREHOUSE_LISTED_DATABASES_LIMIT,
     WarehouseCatalog,
+    WarehouseConnectionError,
     WarehouseDatabaseListing,
     WarehouseListedDatabase,
     WarehouseQueryError,
@@ -313,6 +316,42 @@ type CatalogQueryFilters = {
     values: string[] | undefined;
 };
 
+export const postgresLoginConfig = ({
+    host,
+    port,
+    dbname,
+    user,
+    password,
+}: {
+    host: string;
+    port: number;
+    dbname: string;
+    user: string;
+    password: string;
+}): PoolConfig => ({
+    host,
+    port,
+    database: dbname,
+    user,
+    password: () => password,
+});
+
+const isBlank = (value: unknown) =>
+    typeof value !== 'string' || value.trim() === '';
+
+export const assertPostgresLogin = (config: PoolConfig): void => {
+    if (isBlank(config.host)) {
+        throw new WarehouseConnectionError(
+            'The warehouse connection has no host. Add the host to the connection settings.',
+        );
+    }
+    if (isBlank(config.user)) {
+        throw new WarehouseConnectionError(
+            'The warehouse connection has no user. Add the user to the connection settings.',
+        );
+    }
+};
+
 export class PostgresClient<
     T extends CreatePostgresLikeCredentials,
 > extends WarehouseBaseClient<T> {
@@ -426,6 +465,7 @@ export class PostgresClient<
         options: PostgresStreamQueryOptions,
         onAttemptStart: ((attempt: PostgresQueryAttempt) => void) | null,
     ): Promise<void> {
+        assertPostgresLogin(this.config);
         let pool: pg.Pool | undefined;
         let closeClient: (() => void) | undefined;
         let activeStream: QueryStream | undefined;
@@ -777,7 +817,7 @@ export class PostgresClient<
             values === undefined
                 ? await this.runQuery(query)
                 : await this.runQuery(query, {}, undefined, values);
-        const catalog = rows.reduce(
+        const catalog = rows.reduce<WarehouseCatalog>(
             (
                 acc,
                 {
@@ -795,13 +835,13 @@ export class PostgresClient<
                         table === table_name,
                 );
                 if (match) {
-                    acc[table_catalog] = acc[table_catalog] || {};
-                    acc[table_catalog][table_schema] =
-                        acc[table_catalog][table_schema] || {};
-                    acc[table_catalog][table_schema][table_name] =
-                        acc[table_catalog][table_schema][table_name] || {};
-                    acc[table_catalog][table_schema][table_name][column_name] =
-                        mapFieldType(data_type);
+                    const tableSchema = ensureCatalogTable(
+                        acc,
+                        table_catalog,
+                        table_schema,
+                        table_name,
+                    );
+                    tableSchema[column_name] = mapFieldType(data_type);
                     setCatalogTimestampDomain(
                         acc,
                         table_catalog,
@@ -814,7 +854,7 @@ export class PostgresClient<
 
                 return acc;
             },
-            {},
+            createNullPrototypeRecord(),
         );
         return catalog;
     }
@@ -1141,11 +1181,7 @@ export class PostgresWarehouseClient extends PostgresClient<CreatePostgresCreden
         super(
             credentials,
             {
-                connectionString: `postgres://${encodeURIComponent(
-                    credentials.user,
-                )}:${encodeURIComponent(credentials.password)}@${encodeURIComponent(
-                    credentials.host,
-                )}:${credentials.port}/${encodeURIComponent(credentials.dbname)}`,
+                ...postgresLoginConfig(credentials),
                 ssl,
             },
             options,

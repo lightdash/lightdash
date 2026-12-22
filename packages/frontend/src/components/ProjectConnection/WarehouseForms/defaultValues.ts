@@ -20,6 +20,8 @@ import type {
     CreateRedshiftCredentials,
     CreateSnowflakeCredentials,
     CreateTrinoCredentials,
+    CreateWarehouseCredentials,
+    WarehouseCredentials,
 } from '@lightdash/common';
 
 // https://github.com/lightdash/lightdash/blob/427088ec09485f334f463b6026025d4287ad302b/packages/backend/src/models/ProjectModel/ProjectModel.ts#L156
@@ -240,6 +242,18 @@ export const warehouseDefaultValues = {
     [WarehouseTypes.ATHENA]: AthenaDefaultValues,
     [WarehouseTypes.DUCKDB]: DuckdbDefaultValues,
 };
+
+export const getSavedWarehouseFormValues = (
+    saved: WarehouseCredentials | undefined,
+): CreateWarehouseCredentials =>
+    ({
+        ...warehouseDefaultValues[saved?.type ?? WarehouseTypes.SNOWFLAKE],
+        // A saved connection without a limit has no limit, not the default one
+        ...(saved?.type === WarehouseTypes.BIGQUERY && {
+            maximumBytesBilled: undefined,
+        }),
+        ...saved,
+    }) as CreateWarehouseCredentials;
 
 // Onboarding prefills the conventional schema so a first connection needs fewer fields
 export const onboardingWarehouseDefaultValues: typeof warehouseDefaultValues = {

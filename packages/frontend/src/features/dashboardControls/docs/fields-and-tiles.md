@@ -117,9 +117,11 @@ then Filter, Clear and Undo. Filter and Clear act on the tab in view first:
 "Filter {count} more" (`applyToAll('this-tab')`, the tiles it changes:
 unfiltered plus replaced) while this tab has any, then "Filter {count} on
 other tabs" (`'other-tabs'`), else a disabled "Filter more"; "Clear {count}",
-then "Clear {count} on other tabs", else a disabled "Clear". Clear is off on
-the filter's only field, with no count and a tooltip on its wrapper ("This
-is the filter's only field"; a disabled button gets no hover). Filter is
+then "Clear {count} on other tabs", else a disabled "Clear". Clear is off when it would clear the
+filter's only field off every remaining tile, with no count and a tooltip on its
+wrapper ("This is the filter's only field"; a disabled button gets no hover); on
+a tabbed dashboard it stays available for the tab in view while other tabs
+remain filtered. Filter is
 `light` (the theme's ink tint), Clear subtle gray. Without tabs the tab in view is every tile. The
 "Replaces ..." tooltip names what that fill takes off other fields. Undo is
 an icon after a divider, only while `fieldUndo` is live (no disabled

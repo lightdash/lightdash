@@ -288,7 +288,9 @@ export class DashboardController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
-        getDeprecatedRouteMiddleware(new Date('2026-01-26')),
+        getDeprecatedRouteMiddleware(new Date('2026-01-26'), {
+            removeOn: new Date('2027-01-15'),
+        }),
         requireOperationAccess('DashboardController.getDashboardSchedulers'),
     ])
     @SuccessResponse('200', 'Success')

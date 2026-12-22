@@ -6,7 +6,6 @@ import {
     ApiSlackGetInstallationResponse,
     ApiSuccessEmpty,
     assertRegisteredAccount,
-    getErrorMessage,
     NotFoundError,
     OpenIdIdentityIssuerType,
     SlackAppCustomSettings,
@@ -34,13 +33,26 @@ import path from 'path';
 import { Readable } from 'stream';
 import { toSessionUser } from '../auth/account';
 import { requireOperationAccess } from '../auth/operationAccess/guardedOperations';
+import { pipeS3BodyToResponse } from '../clients/Aws/s3Streams';
 import Logger from '../logging/logger';
+import {
+    logSlackPreviewFetch,
+    type SlackPreviewFetchStatus,
+} from '../logging/storageAudit';
+import { SlackPreviewExpiredError } from '../services/UnfurlService/UnfurlService';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
     unauthorisedInDemo,
 } from './authentication';
 import { BaseController } from './baseController';
+
+const NANOID_REGEX = /^[\w-]{21}$/;
+
+const STORED_IMAGES = {
+    'slack-unfurl-preview': { label: 'Slack unfurl preview', audited: true },
+    'slack-card-image': { label: 'Slack card image', audited: false },
+} as const;
 
 @Route('/api/v1/slack')
 @Response<ApiErrorPayload>('default', 'Error')
@@ -197,79 +209,21 @@ export class SlackController extends BaseController {
     }
 
     /**
-     * Get a Slack image by nanoId
-     * @summary Get Slack image
-     */
-    @SuccessResponse('200', 'Success')
-    @Get('/image/:nanoId')
-    @OperationId('getSlackImage')
-    async getImage(@Request() req: express.Request): Promise<Readable> {
-        const { nanoId } = req.params;
-        const { path: filePath } = await req.services
-            .getDownloadFileService()
-            .getDownloadFile(nanoId);
-        const filename = path.basename(filePath);
-        const normalizedPath = path.resolve('/tmp/', filename);
-        if (!normalizedPath.startsWith('/tmp/')) {
-            throw new NotFoundError(`File not found ${filename}`);
-        }
-        if (!fs.existsSync(normalizedPath)) {
-            throw new NotFoundError(`File not found: ${filename}`);
-        }
-
-        this.setHeader('Content-Type', 'image/png');
-        this.setHeader('Content-Disposition', `inline; filename="${filename}"`);
-
-        return fs.createReadStream(normalizedPath);
-    }
-
-    /**
-     * Get a Slack unfurl preview image via redirect to a fresh signed URL.
-     * Falls back to a placeholder image if the preview is not found.
+     * Get a Slack unfurl preview image. The response body is the image, or a
+     * placeholder image if the preview is not found.
+     *
+     * This endpoint requires no authentication because Slack's unfurl bot
+     * fetches preview images without user credentials.
      * @summary Get Slack preview
      */
-    @SuccessResponse('302', 'Redirect')
+    @SuccessResponse('200', 'Success')
     @Get('/preview/{id}')
     @OperationId('getSlackPreview')
     async getPreview(
         @Path() id: string,
         @Request() req: express.Request,
     ): Promise<void> {
-        const NANOID_REGEX = /^[\w-]{21}$/;
-
-        this.setHeader('Cache-Control', 'no-store');
-        this.setHeader('X-Robots-Tag', 'noindex, nofollow');
-
-        if (!NANOID_REGEX.test(id)) {
-            await SlackController.sendPlaceholder(req.res!);
-            return;
-        }
-
-        try {
-            const signedUrl = await this.services
-                .getUnfurlService()
-                .getPreviewSignedUrl(id);
-
-            this.setStatus(302);
-            this.setHeader('Location', signedUrl);
-        } catch (e) {
-            if (e instanceof NotFoundError) {
-                Logger.info(
-                    `Slack unfurl preview miss, serving placeholder: ${id}`,
-                );
-            } else {
-                Logger.error(
-                    `Slack unfurl preview failed, serving placeholder: ${id} ${getErrorMessage(
-                        e,
-                    )}`,
-                );
-                Sentry.captureException(e, {
-                    tags: { feature: 'slack-unfurl-preview' },
-                    extra: { previewId: id },
-                });
-            }
-            await SlackController.sendPlaceholder(req.res!);
-        }
+        await this.sendStoredImage(id, req, 'slack-unfurl-preview');
     }
 
     /**
@@ -286,65 +240,78 @@ export class SlackController extends BaseController {
     @SuccessResponse('200', 'Success')
     @Get('/card-image/{id}')
     @OperationId('getSlackCardImage')
+    // Return type kept for OpenAPI compatibility; the body is written to res.
     async getCardImage(
         @Path() id: string,
         @Request() req: express.Request,
     ): Promise<Readable | void> {
-        const NANOID_REGEX = /^[\w-]{21}$/;
-
-        this.setHeader('Cache-Control', 'no-store');
-        this.setHeader('X-Robots-Tag', 'noindex, nofollow');
-
-        if (!NANOID_REGEX.test(id)) {
-            return SlackController.sendPlaceholder(req.res!);
-        }
-
-        try {
-            const stream = await this.services
-                .getUnfurlService()
-                .getPreviewImageStream(id);
-
-            this.setStatus(200);
-            this.setHeader('Content-Type', 'image/png');
-            this.setHeader(
-                'Content-Disposition',
-                `inline; filename="${id}.png"`,
-            );
-            return stream;
-        } catch (e) {
-            if (e instanceof NotFoundError) {
-                Logger.info(
-                    `Slack card image miss, serving placeholder: ${id}`,
-                );
-            } else {
-                Logger.error(
-                    `Slack card image failed, serving placeholder: ${id} ${getErrorMessage(
-                        e,
-                    )}`,
-                );
-                Sentry.captureException(e, {
-                    tags: { feature: 'slack-card-image' },
-                    extra: { previewId: id },
-                });
-            }
-            return SlackController.sendPlaceholder(req.res!);
-        }
+        await this.sendStoredImage(id, req, 'slack-card-image');
     }
 
-    private static sendPlaceholder(res: express.Response): Promise<void> {
-        return new Promise((resolve, reject) => {
-            const placeholderPath = path.resolve(
-                __dirname,
-                '../services/UnfurlService/assets/slack-unfurl-placeholder.png',
-            );
-            res.status(200);
-            res.setHeader('Content-Type', 'image/png');
-            res.setHeader('Cache-Control', 'public, max-age=300');
-            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-            const stream = fs.createReadStream(placeholderPath);
-            stream.on('error', reject);
-            stream.pipe(res).on('finish', resolve);
-        });
+    private async sendStoredImage(
+        id: string,
+        req: express.Request,
+        feature: keyof typeof STORED_IMAGES,
+    ): Promise<void> {
+        const res = req.res!;
+        const { label, audited } = STORED_IMAGES[feature];
+        const audit = (
+            previewId: string | null,
+            status: SlackPreviewFetchStatus,
+        ) => {
+            if (audited) logSlackPreviewFetch(previewId, status, req);
+        };
+
+        if (!NANOID_REGEX.test(id)) {
+            audit(null, 'not_found');
+            await SlackController.sendPlaceholder(res);
+            return;
+        }
+
+        let stream: Readable;
+        try {
+            stream = await this.services
+                .getUnfurlService()
+                .getPreviewImageStream(id);
+        } catch (e) {
+            if (e instanceof NotFoundError) {
+                audit(
+                    id,
+                    e instanceof SlackPreviewExpiredError
+                        ? 'expired'
+                        : 'not_found',
+                );
+            } else {
+                audit(id, 'failed');
+                Logger.error(`${label} failed, serving placeholder`);
+                Sentry.captureMessage(`${label} failed`, {
+                    level: 'error',
+                    tags: { feature },
+                });
+            }
+            await SlackController.sendPlaceholder(res);
+            return;
+        }
+
+        res.status(200);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Disposition', `inline; filename="${id}.png"`);
+        await pipeS3BodyToResponse(stream, res);
+        audit(id, res.writableFinished ? 'streamed' : 'interrupted');
+    }
+
+    private static async sendPlaceholder(res: express.Response): Promise<void> {
+        const placeholderPath = path.resolve(
+            __dirname,
+            '../services/UnfurlService/assets/slack-unfurl-placeholder.png',
+        );
+        res.status(200);
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        await pipeS3BodyToResponse(fs.createReadStream(placeholderPath), res);
     }
 
     /**

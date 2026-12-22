@@ -23,6 +23,10 @@ import { splitStudioChatCode } from '../../../../../features/semanticStudio/stud
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
 import { useTimeAgo } from '../../../../../hooks/useTimeAgo';
 import useApp from '../../../../../providers/App/useApp';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../../../../utils/markdownUtils';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
 import { useEmbedAiAgentDashboardOpener } from '../../hooks/useEmbedAiAgentDashboardOpener';
 import { useIsAiAgentNavigationDisabled } from '../../hooks/useIsAiAgentNavigationDisabled';
@@ -231,6 +235,10 @@ export const UserBubble: FC<Props> = ({
                                 if (segment.type === 'text') {
                                     return (
                                         <MDEditor.Markdown
+                                            urlTransform={markdownUrlTransform}
+                                            rehypePlugins={
+                                                markdownSanitizeRehypePlugins
+                                            }
                                             key={`text-${idx}`}
                                             source={segment.text}
                                             className={`${styles.markdown} ${styles.inlineMarkdown}`}
@@ -318,6 +326,8 @@ export const UserBubble: FC<Props> = ({
                         </Box>
                     ) : (
                         <MDEditor.Markdown
+                            urlTransform={markdownUrlTransform}
+                            rehypePlugins={markdownSanitizeRehypePlugins}
                             source={text}
                             className={styles.markdown}
                         />
@@ -349,6 +359,8 @@ export const UserBubble: FC<Props> = ({
                             className={styles.steerCard}
                         >
                             <MDEditor.Markdown
+                                urlTransform={markdownUrlTransform}
+                                rehypePlugins={markdownSanitizeRehypePlugins}
                                 source={steer.message}
                                 className={`${styles.markdown} ${styles.steerMarkdown}`}
                             />

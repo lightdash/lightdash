@@ -26,6 +26,7 @@ import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { limitAbility } from '../../auth/operationAccess/accessLimit';
 import EmailClient from '../../clients/EmailClient/EmailClient';
 import { LightdashConfig } from '../../config/parseConfig';
+import * as winston from '../../logging/winston';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from '../../models/GroupsModel';
@@ -111,6 +112,144 @@ describe('RolesService', () => {
     const service = buildService();
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    describe('project role management organization boundary', () => {
+        const projectUuid = 'test-project-uuid';
+        const userUuid = 'test-user-uuid';
+        const groupUuid = 'test-group-uuid';
+        const roleSet = {
+            systemRole: ProjectMemberRole.VIEWER,
+            customRoleUuids: [],
+        };
+
+        const setProjectOrganization = (organizationUuid: string) => {
+            mockProjectModel.getSummary.mockResolvedValueOnce({
+                projectUuid,
+                name: 'Test Project',
+                organizationUuid,
+            });
+        };
+
+        test('checks the active organization before listing assignments', async () => {
+            setProjectOrganization('another-org-uuid');
+
+            await expect(
+                service.getProjectRoleAssignments(mockAccount, projectUuid),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(mockRolesModel.getProjectAccess).not.toHaveBeenCalled();
+            expect(mockRolesModel.getGroupProjectAccess).not.toHaveBeenCalled();
+        });
+
+        test('requires an active organization', async () => {
+            await expect(
+                service.getProjectRoleAssignments(
+                    { ...mockAccount, organization: {} },
+                    projectUuid,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(mockProjectModel.getSummary).not.toHaveBeenCalled();
+        });
+
+        test('permits a project manager in the active organization to list assignments', async () => {
+            setProjectOrganization('test-org-uuid');
+            const { build, can } = new AbilityBuilder<MemberAbility>(Ability);
+            can('manage', 'Project', { projectUuid });
+            const ability = build();
+            mockRolesModel.getProjectAccess.mockResolvedValueOnce([]);
+            mockRolesModel.getGroupProjectAccess.mockResolvedValueOnce([]);
+
+            await expect(
+                service.getProjectRoleAssignments(
+                    { ...mockAccount, user: { ...mockAccount.user, ability } },
+                    projectUuid,
+                ),
+            ).resolves.toEqual([]);
+        });
+
+        test('requires project management permission in the active organization', async () => {
+            setProjectOrganization('test-org-uuid');
+
+            await expect(
+                service.getProjectRoleAssignments(
+                    mockAccountNoAccess,
+                    projectUuid,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(mockRolesModel.getProjectAccess).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['getProjectUserRoleSet', userUuid],
+            ['getProjectGroupRoleSet', groupUuid],
+        ] as const)(
+            'checks the active organization in %s',
+            async (method, assigneeUuid) => {
+                setProjectOrganization('another-org-uuid');
+
+                await expect(
+                    service[method](mockAccount, projectUuid, assigneeUuid),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                expect(mockRolesModel[method]).not.toHaveBeenCalled();
+            },
+        );
+
+        test.each([
+            ['replaceProjectUserRoleSet', userUuid],
+            ['replaceProjectGroupRoleSet', groupUuid],
+        ] as const)(
+            'checks the active organization in %s',
+            async (method, assigneeUuid) => {
+                setProjectOrganization('another-org-uuid');
+
+                await expect(
+                    service[method](
+                        mockAccount,
+                        projectUuid,
+                        assigneeUuid,
+                        roleSet,
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                expect(mockRolesModel[method]).not.toHaveBeenCalled();
+                expect(
+                    mockUserModel.getUserDetailsByUuid,
+                ).not.toHaveBeenCalled();
+                expect(mockGroupsModel.getGroup).not.toHaveBeenCalled();
+            },
+        );
+
+        test('checks the active organization before upserting a user assignment', async () => {
+            setProjectOrganization('another-org-uuid');
+
+            await expect(
+                service.upsertProjectUserRoleAssignment(
+                    mockAccount,
+                    projectUuid,
+                    userUuid,
+                    { roleId: ProjectMemberRole.VIEWER },
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(
+                mockRolesModel.getRoleWithScopesByUuid,
+            ).not.toHaveBeenCalled();
+            expect(
+                mockRolesModel.upsertSystemRoleProjectAccess,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('checks the active organization before deleting a group assignment', async () => {
+            setProjectOrganization('another-org-uuid');
+
+            await expect(
+                service.deleteProjectRoleAssignment(
+                    mockAccount,
+                    projectUuid,
+                    groupUuid,
+                    'group',
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(mockRolesModel.unassignRoleFromGroup).not.toHaveBeenCalled();
+        });
     });
 
     describe('managed role mutations', () => {
@@ -225,7 +364,6 @@ describe('RolesService', () => {
             'assignRoleToGroup',
             'unassignRoleFromGroup',
             'removeUserProjectAccess',
-            'removeScopeFromRole',
             'removeScopesFromRole',
             'duplicateRole',
         ] as const)(
@@ -794,6 +932,9 @@ describe('RolesService', () => {
         });
 
         it('stages a missing user without sending an invitation by default', async () => {
+            const auditLogSpy = vi
+                .spyOn(winston, 'logAuditEvent')
+                .mockImplementation(() => {});
             mockUserModel.findUserByEmail.mockResolvedValueOnce(undefined);
             mockUserModel.createPendingUser.mockResolvedValueOnce(pendingUser);
             mockUserModel.getUserDetailsByUuid
@@ -820,6 +961,17 @@ describe('RolesService', () => {
                     role: OrganizationMemberRole.MEMBER,
                 },
                 true,
+            );
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'user_created',
+                    resource: expect.objectContaining({
+                        metadata: expect.objectContaining({
+                            email: 'new-user@example.com',
+                            basis: 'user_as_code',
+                        }),
+                    }),
+                }),
             );
             expect(mockEmailClient.sendInviteEmail).not.toHaveBeenCalled();
         });
@@ -966,6 +1118,32 @@ describe('RolesService', () => {
                 pendingUser.email,
                 { lastName: 'Müller' },
             );
+        });
+
+        it('replaces, not adopts, a user without an organization or verified email', async () => {
+            mockUserModel.findUserByEmail.mockResolvedValueOnce({
+                ...pendingUser,
+                userUuid: 'pre-registered-user-uuid',
+                organizationUuid: undefined,
+            });
+            mockUserModel.deleteUnclaimedUser.mockResolvedValueOnce(true);
+            mockUserModel.createPendingUser.mockResolvedValueOnce(pendingUser);
+            mockUserModel.getUserDetailsByUuid
+                .mockResolvedValueOnce(pendingUser)
+                .mockResolvedValueOnce(pendingUser);
+
+            const result = await service.upsertUserAsCode(
+                mockAccount,
+                'test-org-uuid',
+                userAsCode(),
+            );
+
+            expect(result.action).toBe(PromotionAction.CREATE);
+            expect(mockUserModel.deleteUnclaimedUser).toHaveBeenCalledWith(
+                'pre-registered-user-uuid',
+            );
+            expect(mockUserModel.joinOrg).not.toHaveBeenCalled();
+            expect(mockUserModel.createPendingUser).toHaveBeenCalled();
         });
 
         it('refuses to update a user in another organization', async () => {

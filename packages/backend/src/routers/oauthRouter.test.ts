@@ -405,7 +405,10 @@ const authenticatedUser = {
     lastName: 'User',
     email: 'test@lightdash.com',
     organizationName: 'Test organization',
+    isActive: true,
 } as Express.User;
+
+const endSession = vi.fn((done: (error?: unknown) => void) => done());
 
 const userWithoutOrganization = {
     ...authenticatedUser,
@@ -443,6 +446,7 @@ const requestAuthorize = async ({
     app.use(express.json());
     app.use((request, _response, next) => {
         request.user = user ?? undefined;
+        request.session = { destroy: endSession } as never;
         request.services = {
             getOauthService: () => oauthService as unknown as OAuthService,
         } as Express.Request['services'];
@@ -553,6 +557,7 @@ const requestAuthorizePage = async ({
     app.use(express.json());
     app.use((request, _response, next) => {
         request.user = user;
+        request.session = { destroy: endSession } as never;
         request.services = {
             getOauthService: () => oauthService as unknown as OAuthService,
             getAiAccessService: () =>
@@ -735,6 +740,20 @@ describe('OAuth authorize redirects', () => {
             );
         },
     );
+
+    it('builds the login redirect from the path for an absolute-form request line', async () => {
+        const authorizePath =
+            '/api/v1/oauth/authorize?client_id=mobile-client&state=request-state';
+
+        const response = await requestAuthorizationLoginRedirect(
+            `http://evil.example${authorizePath}`,
+        );
+
+        expect(response.status).toBe(302);
+        expect(response.headers.location).toBe(
+            `/login?redirect=${encodeURIComponent(authorizePath)}`,
+        );
+    });
 
     it.each([
         'https://unregistered.example/callback',
@@ -1349,6 +1368,37 @@ describe('OAuth authorize redirects', () => {
                 "frame-ancestors 'none'",
             );
         }
+    });
+
+    it('refuses a deactivated user on both authorize routes and ends its session', async () => {
+        const oauthService = createOAuthService();
+        const user = {
+            ...authenticatedUser,
+            userUuid: 'user-uuid',
+            isActive: false,
+        } as Express.User;
+        const request = {
+            client_id: 'client-id',
+            redirect_uri: 'https://registered.example/callback',
+        };
+        endSession.mockClear();
+
+        const page = await requestAuthorizePage({
+            query: request,
+            oauthService,
+            user,
+        });
+        const decision = await requestAuthorize({
+            body: { ...request, approve: 'true' },
+            oauthService,
+            user,
+        });
+
+        expect(page.status).toBe(403);
+        expect(decision.status).toBe(403);
+        expect(endSession).toHaveBeenCalledTimes(2);
+        expect(oauthService.validateRedirectUri).not.toHaveBeenCalled();
+        expect(oauthService.authorize).not.toHaveBeenCalled();
     });
 
     it('checks authentication before handling a denial', async () => {

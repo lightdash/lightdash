@@ -24,6 +24,8 @@ import React, {
 import { Provider } from 'react-redux';
 import { useLocation, useParams } from 'react-router';
 import { useMount } from 'react-use';
+import { type DashboardInitialState } from '../../ee/features/embed/EmbedDashboard/types';
+import { useDashboardInitialState } from '../../ee/features/embed/EmbedDashboard/useDashboardInitialState';
 import {
     useGetComments,
     type useDashboardCommentsCheck,
@@ -86,6 +88,8 @@ type DashboardProviderProps = React.PropsWithChildren<{
     dateZoom?: DateGranularity | string | undefined;
     projectUuid?: string;
     embedToken?: string;
+    embedInitialState?: DashboardInitialState;
+    hasSdkFilters?: boolean;
     dashboardCommentsCheck?: ReturnType<typeof useDashboardCommentsCheck>;
     defaultInvalidateCache?: boolean;
     parameterLabelOverrides?: LanguageMap['parameters'];
@@ -107,6 +111,8 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     dateZoom,
     projectUuid,
     embedToken,
+    embedInitialState,
+    hasSdkFilters = false,
     dashboardCommentsCheck,
     defaultInvalidateCache,
     includeUnpublishedDraft = false,
@@ -407,6 +413,14 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         isDashboardLoaded,
     });
 
+    // Child sync effects have seeded the saved filters, active tab and zoom.
+    useDashboardInitialState(
+        store,
+        embedDashboard,
+        embedInitialState,
+        hasSdkFilters,
+    );
+
     // Computed here as well as in the store, so the filter sync gets them in
     // the same render as the dashboard, not a commit later
     const filterableFieldsByTileUuid = useMemo(
@@ -507,6 +521,10 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
             </ConnectedDashboardTileStatusProvider>
             {/* After children so their effects run after the page's, as when they lived in this provider */}
             <ConnectedDashboardFiltersSync
+                hasInitialFilters={Boolean(
+                    (embedInitialState?.exportRequest ?? embedInitialState)
+                        ?.dashboardFilters,
+                )}
                 dashboardIdentifier={dashboardIdentifier}
                 dashboard={dashboard}
                 embedDashboard={embedDashboard}

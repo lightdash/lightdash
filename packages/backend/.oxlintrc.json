@@ -431,6 +431,7 @@
                 "src/ee/controllers/**/*Controller.ts"
             ],
             "rules": {
+                "lightdash/deprecated-endpoint-requires-middleware": "error",
                 "jsdoc-js/no-restricted-syntax": [
                     "error",
                     {

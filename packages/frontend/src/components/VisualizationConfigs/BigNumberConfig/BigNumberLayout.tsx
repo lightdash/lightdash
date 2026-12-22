@@ -23,7 +23,7 @@ import { LabelEditor } from '../common/LabelEditor';
 import { StyleOptions } from './common';
 
 export const Layout: FC = () => {
-    const { itemsMap } = useVisualizationInputs();
+    const { itemsMap, parameters } = useVisualizationInputs();
     const bigNumberLabel = useVisualizationSelector(
         (state) => selectBigNumberEditor(state).bigNumberLabel,
     );
@@ -97,6 +97,7 @@ export const Layout: FC = () => {
                             placeholder={defaultLabel}
                             onChange={setBigNumberLabel}
                             fields={granularityFields}
+                            parameters={parameters ?? {}}
                             readOnly={!showBigNumberLabel}
                         />
                     </Box>

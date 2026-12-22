@@ -17,6 +17,7 @@ import {
     exchangeSnowflakeRefreshToken,
     type SnowflakeRefreshResult,
 } from '../../../auth/snowflakeOAuthRefresh';
+import type { LightdashConfig } from '../../../config/parseConfig';
 import {
     RefreshTokenLockTimeoutError,
     RefreshTokenRowMissingError,
@@ -70,6 +71,12 @@ export type AgentSignInInput = {
 };
 export type AgentSignInResolverDependencies =
     OAuthCredentialRefreshSourceDependencies & {
+        lightdashConfig: {
+            warehouseClient: Pick<
+                LightdashConfig['warehouseClient'],
+                'allowedSnowflakeAccessUrlOrigins'
+            >;
+        };
         refreshTokenRotation: Pick<RefreshTokenRotation, 'run'>;
         snowflakeAgentClientResolver: Pick<
             SnowflakeAgentClientResolver,
@@ -478,7 +485,13 @@ export class SnowflakeAgentSignInCredentialResolver implements CredentialResolve
             session = await checkSnowflakeAgentSessionWithToken(
                 credentials.account,
                 credentials.token,
-                { throwOnError: true, accessUrl: credentials.accessUrl },
+                {
+                    throwOnError: true,
+                    accessUrl: credentials.accessUrl,
+                    allowedAccessUrlOrigins:
+                        this.deps.lightdashConfig.warehouseClient
+                            .allowedSnowflakeAccessUrlOrigins,
+                },
             );
         } catch (error) {
             const detail =

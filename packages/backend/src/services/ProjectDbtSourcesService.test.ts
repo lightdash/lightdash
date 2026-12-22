@@ -89,9 +89,7 @@ const projectDbtSourcesModel = {
 };
 
 const githubAppInstallationsModel = {
-    findInstallationId: vi.fn(
-        async (): Promise<string | undefined> => undefined,
-    ),
+    findInstallationId: vi.fn(async (): Promise<string | undefined> => '123'),
 };
 
 const mixedWarehouseConnections = { enabled: false };
@@ -136,10 +134,8 @@ describe('ProjectDbtSourcesService', () => {
         projectModel.getWarehouseConnectionForBinding.mockResolvedValue(
             warehouseConnectionCredentials[WarehouseTypes.BIGQUERY],
         );
-        // By default the org has no GitHub App installation.
-        githubAppInstallationsModel.findInstallationId.mockResolvedValue(
-            undefined,
-        );
+        // By default the org owns githubConnection's installation.
+        githubAppInstallationsModel.findInstallationId.mockResolvedValue('123');
     });
 
     describe('getProjectDbtSources', () => {
@@ -438,6 +434,9 @@ describe('ProjectDbtSourcesService', () => {
         });
 
         it('rejects an OAuth source when the org has no GitHub App installation', async () => {
+            githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                undefined,
+            );
             const service = getService();
 
             await expect(
@@ -447,6 +446,22 @@ describe('ProjectDbtSourcesService', () => {
                         ...githubConnection,
                         installation_id: '',
                     } as never,
+                }),
+            ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
+
+            expect(projectDbtSourcesModel.createSource).not.toHaveBeenCalled();
+        });
+
+        it("rejects another org's installation id when the org has none", async () => {
+            githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                undefined,
+            );
+            const service = getService();
+
+            await expect(
+                service.createProjectDbtSource(adminAccount, projectUuid, {
+                    name: 'Analytics_2',
+                    dbtConnection: githubConnection as never,
                 }),
             ).rejects.toThrow(GITHUB_APP_NOT_INSTALLED_MESSAGE);
 
@@ -905,6 +920,9 @@ describe('ProjectDbtSourcesService', () => {
         };
 
         it('rejects switching a source to OAuth when the org has no GitHub App installation', async () => {
+            githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                undefined,
+            );
             projectDbtSourcesModel.getSource.mockResolvedValue(
                 storedPatSource as never,
             );

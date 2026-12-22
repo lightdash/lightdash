@@ -4,6 +4,9 @@ import {
     DefaultSupportedDbtVersion,
     ExploreType,
     ProjectType,
+    SEED_ORG_1,
+    SEED_ORG_1_ADMIN,
+    SEED_PROJECT,
     WarehouseTypes,
     type CreateBigqueryCredentials,
     type CreateWarehouseCredentials,
@@ -19,6 +22,10 @@ import {
     type CachedExploreTable,
 } from '../../database/entities/projects';
 import { WarehouseCredentialTableName } from '../../database/entities/warehouseCredentials';
+import {
+    AiOrganizationProviderCredentialTableName,
+    ProjectAiSettingsTableName,
+} from '../../ee/database/entities/ai';
 import Logger from '../../logging/logger';
 import { type EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
 import { getTestContext } from '../../vitest.setup.integration';
@@ -634,6 +641,73 @@ describe('ProjectModel preview credential push', () => {
         expect(push.kind).toBe('failed');
         expect(await storedRefreshToken(parentUuid)).toBe('token-b');
         expect(await storedRefreshToken(previewUuid)).toBe('token-a');
+    });
+});
+
+describe('ProjectModel preview AI credential', () => {
+    let credentialUuid: string;
+    let previewUuid: string | null = null;
+
+    beforeEach(async () => {
+        const { db } = getTestContext();
+        const [credential] = await db(AiOrganizationProviderCredentialTableName)
+            .insert({
+                organization_uuid: SEED_ORG_1.organization_uuid,
+                provider: 'bedrock',
+                label: 'preview-inherits-credential',
+                encrypted_config: Buffer.from('{}'),
+                created_by_user_uuid: null,
+            })
+            .returning('ai_organization_provider_credential_uuid');
+        credentialUuid = credential.ai_organization_provider_credential_uuid;
+        await db(ProjectAiSettingsTableName).insert({
+            project_uuid: SEED_PROJECT.project_uuid,
+            ai_organization_provider_credential_uuid: credentialUuid,
+        });
+    });
+
+    afterEach(async () => {
+        const { db } = getTestContext();
+        if (previewUuid) {
+            await db(ProjectTableName)
+                .where('project_uuid', previewUuid)
+                .delete();
+            previewUuid = null;
+        }
+        await db(ProjectAiSettingsTableName)
+            .where('project_uuid', SEED_PROJECT.project_uuid)
+            .delete();
+        await db(AiOrganizationProviderCredentialTableName)
+            .where('ai_organization_provider_credential_uuid', credentialUuid)
+            .delete();
+    });
+
+    test('copies the upstream AI credential to the new preview', async () => {
+        const { db } = getTestContext();
+        const model = new ProjectModel({
+            database: db,
+            lightdashConfig: lightdashConfigMock,
+            encryptionUtil: encryptionUtilMock,
+        });
+
+        previewUuid = await model.createWithOptionalCredentials(
+            SEED_ORG_1_ADMIN.user_uuid,
+            SEED_ORG_1.organization_uuid,
+            {
+                name: 'AI credential preview',
+                type: ProjectType.PREVIEW,
+                upstreamProjectUuid: SEED_PROJECT.project_uuid,
+                dbtConnection: { type: DbtProjectType.NONE },
+                dbtVersion: DefaultSupportedDbtVersion,
+            },
+        );
+
+        const settings = await db(ProjectAiSettingsTableName)
+            .where('project_uuid', previewUuid)
+            .first();
+        expect(settings?.ai_organization_provider_credential_uuid).toBe(
+            credentialUuid,
+        );
     });
 });
 

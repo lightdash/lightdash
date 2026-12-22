@@ -29,7 +29,7 @@ import {
 import { warehouseClientFromCredentials } from '@lightdash/warehouses';
 import knex, { type Knex } from 'knex';
 import fetch from 'node-fetch';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { fromSession } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
@@ -1608,6 +1608,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
                 },
             );
             vi.mocked(fetch).mockResolvedValueOnce({
+                ok: true,
                 json: async () => ({
                     metadata: {
                         env: { DBT_CLOUD_PR_ID: '7', DBT_CLOUD_JOB_ID: '9' },
@@ -1617,6 +1618,9 @@ describe('Multi runtime identity wiring on the real schema', () => {
             } as never);
             return service;
         };
+
+        const webhookSecret = 'dbt-cloud-webhook-secret';
+        const webhookBody = Buffer.from('{"runId":1}');
 
         const dbtCloudUpstream = async (mode: 'single' | 'multi') => {
             const upstream = await createProject({
@@ -1631,6 +1635,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
                         type: DbtProjectType.DBT_CLOUD_IDE,
                         api_key: 'dbt-cloud-key',
                         environment_id: 'dbt-cloud-environment',
+                        webhook_hmac_secret: webhookSecret,
                     }),
                     created_by_user_uuid: upstream.userUuid,
                 } as never);
@@ -1642,7 +1647,12 @@ describe('Multi runtime identity wiring on the real schema', () => {
                 upstream.projectUuid,
                 1,
                 1,
-                { rawBody: null, signature: null },
+                {
+                    rawBody: webhookBody,
+                    signature: createHmac('sha256', webhookSecret)
+                        .update(webhookBody)
+                        .digest('hex'),
+                },
             );
 
         test('main array save flattens a multi project, so no multi path may call it', async () => {

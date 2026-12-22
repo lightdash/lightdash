@@ -7,6 +7,10 @@ import {
 import MDEditor from '@uiw/react-md-editor';
 import { type FC } from 'react';
 import rehypeExternalLinks from 'rehype-external-links';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../utils/markdownUtils';
 import MantineIcon from '../common/MantineIcon';
 import classes from './ProjectStatusCallout.module.css';
 
@@ -49,8 +53,10 @@ const ProjectStatusCallout: FC<ProjectStatusCalloutProps> = ({
             icon: <MantineIcon icon={IconAlertTriangleFilled} size="lg" />,
             children: error ? (
                 <MDEditor.Markdown
+                    urlTransform={markdownUrlTransform}
                     source={error.error.message.replaceAll('\n', '\n\n')}
                     rehypePlugins={[
+                        ...markdownSanitizeRehypePlugins,
                         [rehypeExternalLinks, { target: '_blank' }],
                     ]}
                     className={classes.errorMarkdown}

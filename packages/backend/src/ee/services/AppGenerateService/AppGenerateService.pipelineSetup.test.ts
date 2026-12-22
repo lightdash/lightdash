@@ -97,6 +97,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         },
     };
     const analytics = { track: vi.fn() };
+    const anyProjectHasOwnCredential = vi.fn().mockResolvedValue(false);
     const service = new AppGenerateService({
         lightdashConfig: config,
         appModel,
@@ -104,6 +105,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         orgAiCopilotConfigResolver: {
             getClaudeCodeConfig: vi.fn().mockResolvedValue(copilot),
             getCodexConfig: vi.fn().mockResolvedValue(copilot),
+            anyProjectHasOwnCredential,
         },
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ enabled: false }),
@@ -141,6 +143,7 @@ function buildService(codingAgent: 'claude' | 'codex' = 'claude') {
         sandbox,
         version,
         analytics,
+        anyProjectHasOwnCredential,
         logger,
         suspendSandbox,
     };
@@ -207,6 +210,122 @@ describe('data app pipeline setup failures', () => {
         expect(ctx.version.statusMessage).toBe(APP_VERSION_CANCELLED_BY_USER);
         expect(ctx.analytics.track).not.toHaveBeenCalled();
         expect(ctx.suspendSandbox).toHaveBeenCalledOnce();
+    });
+});
+
+describe('data app builds in a project with its own AI credential', () => {
+    it('stops the build before resolving a coding-agent key', async () => {
+        const ctx = buildService();
+        ctx.anyProjectHasOwnCredential.mockResolvedValue(true);
+        const getCodingAgentConfig = vi.spyOn(
+            ctx.service as never,
+            'getCodingAgentConfig',
+        );
+
+        await ctx.service.runPipeline(PAYLOAD, 10);
+
+        expect(ctx.anyProjectHasOwnCredential).toHaveBeenCalledWith([
+            PAYLOAD.projectUuid,
+        ]);
+        expect(getCodingAgentConfig).not.toHaveBeenCalled();
+        expect(ctx.version.status).toBe('error');
+        expect(ctx.version.statusMessage).toBe(
+            'Data app and chart type builds are not yet supported in a project that uses its own AI provider credential.',
+        );
+        expect(ctx.service['createSandbox']).not.toHaveBeenCalled();
+    });
+});
+
+describe('data app builds on an organization Bedrock credential', () => {
+    it('runs the sandbox on the credential, its allowed models and Bedrock-only egress', async () => {
+        const { service, copilot } = buildService('claude');
+        Object.assign(copilot, {
+            defaultProvider: 'bedrock',
+            byoProviders: ['bedrock'],
+            providers: {
+                bedrock: {
+                    apiKey: 'org-bedrock-key',
+                    region: 'us-east-1',
+                    inferenceProfilePrefix: 'us',
+                    availableModels: ['claude-sonnet-5-5'],
+                },
+            },
+        });
+
+        const resolved = await service['getCodingAgentConfig']('org-1');
+        expect(service['getCodingAgentEnv'](resolved)).toEqual({
+            CLAUDE_CODE_USE_BEDROCK: '1',
+            AWS_REGION: 'us-east-1',
+            AWS_BEARER_TOKEN_BEDROCK: 'org-bedrock-key',
+            ANTHROPIC_DEFAULT_OPUS_MODEL: 'us.anthropic.claude-sonnet-5-5',
+            ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-5',
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: 'us.anthropic.claude-sonnet-5-5',
+        });
+        expect(service['buildSandboxSpec'](resolved).egress.allow).toEqual([
+            'bedrock-runtime.us-east-1.amazonaws.com',
+            'bedrock.us-east-1.amazonaws.com',
+        ]);
+    });
+});
+
+describe('data app builds on instance Bedrock', () => {
+    const instanceBedrock = (availableModels: string[]) => ({
+        defaultProvider: 'bedrock',
+        byoProviders: [],
+        providers: {
+            bedrock: {
+                useDefaultCredentials: true,
+                region: 'us-east-1',
+                inferenceProfilePrefix: 'us',
+                availableModels,
+            },
+        },
+    });
+
+    it('pins every alias to the models BEDROCK_AVAILABLE_MODELS lists', async () => {
+        const { service, copilot } = buildService('claude');
+        Object.assign(
+            copilot,
+            instanceBedrock(['claude-sonnet-5-5', 'claude-opus-5']),
+        );
+
+        const resolved = await service['getCodingAgentConfig']('org-1');
+        expect(service['getCodingAgentEnv'](resolved)).toEqual({
+            CLAUDE_CODE_USE_BEDROCK: '1',
+            AWS_REGION: 'us-east-1',
+            ANTHROPIC_DEFAULT_OPUS_MODEL: 'us.anthropic.claude-opus-5',
+            ANTHROPIC_DEFAULT_SONNET_MODEL: 'us.anthropic.claude-sonnet-5-5',
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: 'us.anthropic.claude-sonnet-5-5',
+        });
+    });
+
+    it('keeps the CLI defaults when no models are listed', async () => {
+        const { service, copilot } = buildService('claude');
+        Object.assign(copilot, instanceBedrock([]));
+
+        const resolved = await service['getCodingAgentConfig']('org-1');
+        expect(service['getCodingAgentEnv'](resolved)).toEqual({
+            CLAUDE_CODE_USE_BEDROCK: '1',
+            AWS_REGION: 'us-east-1',
+        });
+    });
+
+    it('ignores the Bedrock model list when builds use another provider', async () => {
+        const { service, copilot } = buildService('claude');
+        Object.assign(copilot, instanceBedrock(['claude-sonnet-5-5']), {
+            defaultProvider: 'anthropic',
+        });
+        copilot.providers.anthropic = {
+            apiKey: 'anthropic-key',
+            baseUrl: 'https://api.anthropic.com',
+        };
+
+        const resolved = await service['getCodingAgentConfig']('org-1');
+        expect(
+            Object.keys(service['getCodingAgentEnv'](resolved)).filter((k) =>
+                k.startsWith('ANTHROPIC_DEFAULT_'),
+            ),
+        ).toEqual([]);
     });
 });
 

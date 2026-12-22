@@ -17,27 +17,70 @@ import {
     type DeliveryNotice,
     type PartialFailure,
 } from '@lightdash/common';
-import fs from 'fs';
-import Handlebars from 'handlebars';
 import { marked } from 'marked';
 import * as nodemailer from 'nodemailer';
 import Mail from 'nodemailer/lib/mailer';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import SMTPPool from 'nodemailer/lib/smtp-pool';
 import path from 'path';
+import { Readable } from 'stream';
 import { LightdashConfig } from '../../config/parseConfig';
 import Logger from '../../logging/logger';
 import {
     buildFailureCountPhrase,
     toEmailFailureFields,
 } from '../../utils/partialFailureUtils';
+import { destroyS3Body } from '../Aws/s3Streams';
+import { type FileStorageClient } from '../FileStorage/FileStorageClient';
 import {
     buildPlainTextEmailBody,
     type PlainTextEmailMode,
 } from './plainTextEmailBody';
+import { renderEmailTemplate } from './renderEmailTemplate';
 
 const RETRYABLE_ERROR_CODES = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'];
 const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
+
+export type AccountSecurityChange =
+    | 'email_changed'
+    | 'password_added'
+    | 'password_changed'
+    | 'password_reset';
+
+const CONTACT_ADMIN_ADVICE =
+    "If this wasn't you, contact your organization's Lightdash admin right away.";
+// Single sign-on policies can turn off password resets
+const RESET_PASSWORD_ADVICE =
+    "If this wasn't you, reset your password from the sign-in page, if available, and contact your organization's Lightdash admin right away.";
+
+const ACCOUNT_SECURITY_EMAILS: Record<
+    AccountSecurityChange,
+    { title: string; description: string; advice: string }
+> = {
+    email_changed: {
+        title: 'Your Lightdash email address was changed',
+        description: 'Your account no longer uses this email address.',
+        advice: CONTACT_ADMIN_ADVICE,
+    },
+    password_added: {
+        title: 'A password was added to your Lightdash account',
+        description:
+            'Your account did not have a password before. All your sessions were signed out.',
+        advice: RESET_PASSWORD_ADVICE,
+    },
+    password_changed: {
+        title: 'Your Lightdash password was changed',
+        description: 'All your sessions were signed out.',
+        advice: RESET_PASSWORD_ADVICE,
+    },
+    password_reset: {
+        title: 'Your Lightdash password was reset',
+        description:
+            'A reset link sent to this email address was used to set a new password. All your sessions were signed out.',
+        // Whoever used the link could read this mailbox
+        advice: "If this wasn't you, someone may have access to your email. Secure your email account first, then reset your password from the sign-in page and contact your organization's Lightdash admin right away.",
+    },
+};
 
 const getInviteExpirationLabel = (expiresAt: Date): string => {
     const hours = Math.max(
@@ -98,8 +141,21 @@ export type AttachmentUrl = {
     localPath: string;
     truncated: boolean;
 };
+
+// A file attached from storage, opened again on every send attempt.
+type StoredAttachment = {
+    filename: string;
+    contentType: string;
+    s3Key: string;
+};
+
 type EmailClientArguments = {
     lightdashConfig: Pick<LightdashConfig, 'smtp' | 'siteUrl' | 'query'>;
+    fileStorageClient: Pick<FileStorageClient, 'getFileStream'>;
+};
+
+type DeliveryMailOptions = Mail.Options & {
+    storedAttachments?: StoredAttachment[];
 };
 
 type EmailTemplate = {
@@ -115,8 +171,14 @@ export default class EmailClient {
 
     private initPromise: Promise<void> | undefined;
 
-    constructor({ lightdashConfig }: EmailClientArguments) {
+    private readonly fileStorageClient: Pick<
+        FileStorageClient,
+        'getFileStream'
+    >;
+
+    constructor({ lightdashConfig, fileStorageClient }: EmailClientArguments) {
         this.lightdashConfig = lightdashConfig;
+        this.fileStorageClient = fileStorageClient;
 
         if (this.lightdashConfig.smtp) {
             this.initPromise = this.createTransporter();
@@ -146,6 +208,42 @@ export default class EmailClient {
             path: attachment.localPath || attachment.path,
             contentType,
         };
+    }
+
+    // Lazy, so a file is only read from storage when the message is built.
+    private openStoredFile(s3Key: string): Readable {
+        const { fileStorageClient } = this;
+        let opened = false;
+        let body: Readable | undefined;
+        const file: Readable = new Readable({
+            read() {
+                if (opened) {
+                    body?.resume();
+                    return;
+                }
+                opened = true;
+                fileStorageClient.getFileStream(s3Key).then(
+                    ({ stream }) => {
+                        body = stream;
+                        if (file.destroyed) {
+                            destroyS3Body(stream);
+                            return;
+                        }
+                        stream.on('data', (chunk) => {
+                            if (!file.push(chunk)) stream.pause();
+                        });
+                        stream.on('end', () => file.push(null));
+                        stream.on('error', (error) => file.destroy(error));
+                    },
+                    (error) => file.destroy(error),
+                );
+            },
+            destroy(error, callback) {
+                if (body && !body.readableEnded) destroyS3Body(body);
+                callback(error);
+            },
+        });
+        return file;
     }
 
     private async createTransporter(): Promise<void> {
@@ -203,33 +301,16 @@ export default class EmailClient {
             }
         });
 
-        // Register partials from templates directory (files starting with _)
-        const templatesDir = path.join(__dirname, './templates/');
-        const partialFiles = fs
-            .readdirSync(templatesDir)
-            .filter((f) => f.startsWith('_') && f.endsWith('.html'));
-        partialFiles.forEach((file) => {
-            const partialName = file.replace('.html', '');
-            const partialContent = fs.readFileSync(
-                path.join(templatesDir, file),
-                'utf-8',
-            );
-            Handlebars.registerPartial(partialName, partialContent);
-        });
-
         // Custom nodemailer plugin for Handlebars template compilation
         this.transporter.use('compile', (mail, callback) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const mailData = mail.data as any;
             if (mailData.template) {
                 try {
-                    const templatePath = path.join(
-                        templatesDir,
-                        `${mailData.template}.html`,
+                    mailData.html = renderEmailTemplate(
+                        mailData.template,
+                        mailData.context || {},
                     );
-                    const source = fs.readFileSync(templatePath, 'utf-8');
-                    const compiled = Handlebars.compile(source);
-                    mailData.html = compiled(mailData.context || {});
                     callback();
                 } catch (err) {
                     callback(err as Error);
@@ -283,23 +364,54 @@ export default class EmailClient {
         };
     }
 
-    private async deliverMail(emailOptions: Mail.Options): Promise<void> {
+    private async deliverMail(
+        emailOptions: DeliveryMailOptions,
+    ): Promise<void> {
         if (this.initPromise) {
             await this.initPromise;
         }
         if (this.transporter) {
             const maxRetries = 3;
             const baseDelay = 1000; // 1 second
+            const { storedAttachments = [], ...mailOptions } = emailOptions;
 
             /* eslint-disable no-await-in-loop */
             for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+                // Opened per attempt, since a stream can only be sent once.
+                const files = storedAttachments.map(
+                    ({ filename, contentType, s3Key }) => ({
+                        filename,
+                        contentType,
+                        content: this.openStoredFile(s3Key),
+                    }),
+                );
                 try {
-                    const info = await this.transporter.sendMail(emailOptions);
+                    let info: { messageId: string };
+                    try {
+                        info = await this.transporter.sendMail(
+                            files.length > 0
+                                ? {
+                                      ...mailOptions,
+                                      attachments: [
+                                          ...files,
+                                          ...(mailOptions.attachments ?? []),
+                                      ],
+                                  }
+                                : mailOptions,
+                        );
+                    } finally {
+                        files.forEach(({ content }) => content.destroy());
+                    }
                     Logger.debug(`Email sent: ${info.messageId}`);
                     return; // Success, exit retry loop
                 } catch (error) {
                     const isLastAttempt = attempt === maxRetries;
-                    const isRetryableError = isRetryableSmtpError(error);
+                    // A stored file is reopened, so a failed read or a message the pool requeued can retry.
+                    const isRetryableError =
+                        isRetryableSmtpError(error) ||
+                        (files.length > 0 &&
+                            isNodemailerSmtpError(error) &&
+                            error.code === 'ESTREAM');
 
                     if (isLastAttempt || !isRetryableError) {
                         const isFileError =
@@ -350,7 +462,7 @@ export default class EmailClient {
     }
 
     private async sendEmail(
-        options: Mail.Options & EmailTemplate,
+        options: DeliveryMailOptions & EmailTemplate,
     ): Promise<void> {
         const useCid = this.lightdashConfig.smtp?.inlineImageCid === true;
         const host = this.lightdashConfig.siteUrl;
@@ -362,7 +474,7 @@ export default class EmailClient {
                 : `${host}${img.hostPath}`;
         }
 
-        const emailOptions: Mail.Options & EmailTemplate = {
+        const emailOptions: DeliveryMailOptions & EmailTemplate = {
             ...options,
             context: { ...options.context, ...imageSources },
             attachments: [
@@ -393,7 +505,7 @@ export default class EmailClient {
      * an HTML alternative. The branding images are skipped for the same reason.
      */
     private async sendPlainTextEmail(
-        options: Mail.Options & { text: string },
+        options: DeliveryMailOptions & { text: string },
     ): Promise<void> {
         return this.deliverMail(options);
     }
@@ -762,7 +874,7 @@ export default class EmailClient {
         url: string,
         schedulerUrl: string,
         includeLinks: boolean,
-        pdfFile?: string,
+        pdfS3Key?: string,
         expirationDays?: number,
         deliveryType: string = 'Scheduled delivery',
         imageBuffer?: Buffer,
@@ -770,6 +882,14 @@ export default class EmailClient {
         plainText?: PlainTextEmailMode,
         fitImageToWidth: boolean = false,
     ) {
+        const pdf: StoredAttachment | undefined = pdfS3Key
+            ? {
+                  filename: `${title}.pdf`,
+                  contentType: 'application/pdf',
+                  s3Key: pdfS3Key,
+              }
+            : undefined;
+
         if (plainText) {
             return this.sendPlainTextEmail({
                 ...EmailClient.senderMailFields(sender),
@@ -782,20 +902,12 @@ export default class EmailClient {
                     // The chart image only exists inside the HTML body, so it
                     // is offered as a link unless a PDF carries it.
                     downloads:
-                        !pdfFile && imageUrl
+                        !pdf && imageUrl
                             ? [{ filename: `${title}.png`, url: imageUrl }]
                             : [],
                     noResults: false,
                 }),
-                attachments: pdfFile
-                    ? [
-                          {
-                              filename: `${title}.pdf`,
-                              path: pdfFile,
-                              contentType: 'application/pdf',
-                          },
-                      ]
-                    : undefined,
+                storedAttachments: pdf ? [pdf] : undefined,
             });
         }
 
@@ -818,14 +930,6 @@ export default class EmailClient {
                 content: imageBuffer,
                 cid: 'chart-image',
                 contentDisposition: 'inline',
-            });
-        }
-
-        if (pdfFile) {
-            attachments.push({
-                filename: `${title}.pdf`,
-                path: pdfFile,
-                contentType: 'application/pdf',
             });
         }
 
@@ -856,6 +960,7 @@ export default class EmailClient {
             },
             text: title,
             attachments: attachments.length > 0 ? attachments : undefined,
+            storedAttachments: pdf ? [pdf] : undefined,
         });
     }
 
@@ -1177,6 +1282,31 @@ export default class EmailClient {
             text,
             attachments,
         });
+    }
+
+    /** Tells the owner of an account that a way to sign in to it changed. */
+    public async sendAccountSecurityEmail({
+        recipient,
+        change,
+        changedAt,
+    }: {
+        recipient: string;
+        change: AccountSecurityChange;
+        changedAt: Date;
+    }): Promise<void> {
+        const { title, description, advice } = ACCOUNT_SECURITY_EMAILS[change];
+        const { host } = new URL(this.lightdashConfig.siteUrl);
+        const time = `${changedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+        const message = [
+            `${description} The change was made on ${host} at ${time}.`,
+            advice,
+        ].join('\n\n');
+        return this.sendGenericNotificationEmail(
+            [recipient],
+            title,
+            title,
+            message,
+        );
     }
 
     private static getAdminChangeNotificationText(

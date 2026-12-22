@@ -176,6 +176,22 @@ For a better user experience, we recommend enabling Snowflake OAuth authenticati
     };
 };
 
+// The dbt Cloud CLI client is a mock: its DuckDB credentials are a placeholder
+export const withoutDbtCloudDuckdbPlaceholder = (
+    credentials: CreateWarehouseCredentials,
+    isDbtCloudCLI: boolean,
+) => {
+    if (!isDbtCloudCLI || credentials.type !== WarehouseTypes.DUCKDB) {
+        return credentials;
+    }
+    console.error(
+        styles.warning(
+            `\nThe dbt Cloud CLI gives no DuckDB connection details. Continuing without storing warehouse credentials, as with --no-warehouse-credentials.\n`,
+        ),
+    );
+    return null;
+};
+
 type LoadWarehouseCredentialsOptions = {
     projectDir: string;
     profilesDir: string;
@@ -278,7 +294,14 @@ export const loadWarehouseCredentialsFromProfiles = async (
         }
     }
 
-    const finalCredentials = await applySnowflakeSsoHandling(credentials);
+    const storableCredentials = withoutDbtCloudDuckdbPlaceholder(
+        credentials,
+        isDbtCloudCLI,
+    );
+    const finalCredentials =
+        storableCredentials === null
+            ? null
+            : await applySnowflakeSsoHandling(storableCredentials);
 
     return {
         credentials: finalCredentials,

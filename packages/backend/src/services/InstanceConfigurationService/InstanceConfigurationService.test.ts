@@ -351,9 +351,11 @@ describe('InstanceConfigurationService.updateInstanceConfiguration', () => {
 
             expect(service['serviceAccountModel']?.delete).toHaveBeenCalledWith(
                 'sa-1',
+                null,
             );
             expect(service['serviceAccountModel']?.delete).toHaveBeenCalledWith(
                 'sa-2',
+                null,
             );
 
             expect(service['serviceAccountModel']?.save).toHaveBeenCalledWith(
@@ -414,6 +416,7 @@ describe('InstanceConfigurationService.updateInstanceConfiguration', () => {
             ).toHaveBeenCalledTimes(1);
             expect(service['serviceAccountModel']?.delete).toHaveBeenCalledWith(
                 'sa-1',
+                null,
             );
             expect(service['serviceAccountModel']?.save).not.toHaveBeenCalled();
         });
@@ -738,6 +741,7 @@ describe('InstanceConfigurationService.updateInstanceConfiguration', () => {
 
             expect(service['serviceAccountModel']?.delete).toHaveBeenCalledWith(
                 'sa-1',
+                null,
             );
 
             expect(service['serviceAccountModel']?.save).toHaveBeenCalledWith(

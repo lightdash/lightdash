@@ -22,6 +22,7 @@ import {
 } from '@lightdash/common';
 import {
     ActionIcon,
+    Alert,
     Anchor,
     Box,
     Button,
@@ -2892,6 +2893,24 @@ const ManagedAgentActivityPage: FC = () => {
                                     setSettingsOpen(true);
                                 }}
                             />
+
+                            {settings?.enabled &&
+                                latestRun?.status ===
+                                    ManagedAgentRunStatus.ERROR && (
+                                    <Alert
+                                        icon={
+                                            <MantineIcon
+                                                icon={IconAlertTriangle}
+                                            />
+                                        }
+                                        color="orange"
+                                        title="The last Autopilot run did not finish"
+                                    >
+                                        <Text size="xs">
+                                            {latestRun.error ?? 'Unknown error'}
+                                        </Text>
+                                    </Alert>
+                                )}
 
                             {runs.length === 0 ? (
                                 <Box className={classes.empty}>

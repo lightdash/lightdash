@@ -27,6 +27,27 @@ const baseJwt = {
     exp: 1234567890,
 };
 
+describe('AI agent activity', () => {
+    const content = { type: 'aiAgent', agentUuid: 'agent' };
+
+    it.each(['full', 'summary', 'hidden'])('preserves %s', (agentActivity) => {
+        const token = { ...baseJwt, content: { ...content, agentActivity } };
+        expect(EmbedJwtSchema.parse(token).content).toEqual(token.content);
+    });
+
+    it('accepts legacy tokens and rejects unknown modes', () => {
+        expect(EmbedJwtSchema.parse({ ...baseJwt, content }).content).toEqual(
+            content,
+        );
+        expect(
+            EmbedJwtSchema.safeParse({
+                ...baseJwt,
+                content: { ...content, agentActivity: 'off' },
+            }).success,
+        ).toBe(false);
+    });
+});
+
 describe('embed permissions mode', () => {
     const writeActions = {
         userUuid: '00000000-0000-4000-8000-000000000001',

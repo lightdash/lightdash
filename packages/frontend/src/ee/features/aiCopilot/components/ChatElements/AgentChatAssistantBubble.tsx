@@ -1,6 +1,7 @@
 import {
     FeatureFlags,
     type AiAgentMessageAssistant,
+    type EmbedAiAgentActivity,
     type AiAgentMessageUser,
     type AiMcpServer,
     DBT_SAVE_CARD_REPLY,
@@ -74,7 +75,7 @@ import { useAbilityContext } from '../../../../../providers/Ability/useAbilityCo
 import useApp from '../../../../../providers/App/useApp';
 import useTracking from '../../../../../providers/Tracking/useTracking';
 import { EventName } from '../../../../../types/Events';
-import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
+import useEmbed from '../../../../providers/Embed/useEmbed';
 import { useUiString } from '../../../../providers/Embed/useUiStrings';
 import { useAiAgentThreadComposerNodes } from '../../hooks/useAiAgentNodeCitations';
 import {
@@ -458,6 +459,7 @@ const findLiveToolPart = (
     );
 
 const AssistantBubbleContent: FC<{
+    agentActivity: EmbedAiAgentActivity;
     message: AiAgentMessageAssistant;
     projectUuid: string;
     agentUuid: string;
@@ -476,6 +478,7 @@ const AssistantBubbleContent: FC<{
     mcpServers,
     onDashboardLinkClick,
     artifactSlot,
+    agentActivity,
 }) => {
     const streamingState = useAiAgentMessageStream(
         message.threadUuid,
@@ -548,12 +551,10 @@ const AssistantBubbleContent: FC<{
             sqlRunnerLimit,
         ],
     );
-    // After streaming ends there's a brief window where the client has
-    // refetched the thread but the persisted message.message hasn't landed
-    // yet. The streamed content stays in redux keyed to this message, so we
-    // keep it as a fallback to avoid flashing an empty bubble (and a spurious
-    // "No response" notice) until the persisted text arrives.
-    const streamedContent = streamingState?.content ?? '';
+    // Stream text includes narration. Hidden turns wait for the saved reply even during recovery.
+    const hideActivity = agentActivity === 'hidden';
+    const streamedContent = hideActivity ? '' : (streamingState?.content ?? '');
+    const stoppedLabel = useUiString('aiAgent.activity.stopped');
     // A presented composer chart with no prose is a complete answer.
     const hasArtifacts = !!message.artifacts?.length;
     const hasNoResponse =
@@ -576,7 +577,7 @@ const AssistantBubbleContent: FC<{
 
     const messageContent =
         isStreaming && streamingState
-            ? streamingState.content
+            ? streamedContent
             : message.message || streamedContent;
     const resolvedNodes = useAiAgentThreadComposerNodes({
         projectUuid,
@@ -776,7 +777,8 @@ const AssistantBubbleContent: FC<{
             {(() => {
                 const shouldUseStreamParts =
                     isStreaming ||
-                    (streamingState?.connection.status === 'complete' &&
+                    (!hideActivity &&
+                        streamingState?.connection.status === 'complete' &&
                         isPending);
                 const segments =
                     shouldUseStreamParts && streamingState
@@ -809,7 +811,10 @@ const AssistantBubbleContent: FC<{
                         (s): s is Extract<typeof s, { kind: 'text' }> =>
                             s.kind === 'text',
                     );
-                    const latestTextSeg = textSegments[textSegments.length - 1];
+                    // A live text part can be narration before the next tool call.
+                    const latestTextSeg = hideActivity
+                        ? undefined
+                        : textSegments.at(-1);
                     const finalAnswerMd = latestTextSeg ? (
                         <AnswerMarkdown
                             // Remount per segment so its words fade in.
@@ -841,17 +846,17 @@ const AssistantBubbleContent: FC<{
                              *  card's first item. SQL approvals drop into the
                              *  card's body, auto-expanded. */}
                             <LiveActivityCard
+                                agentActivity={agentActivity}
                                 toolGroups={liveToolGroups}
                                 // Once only the summary is left the card stays settled while it streams.
                                 isLive={
                                     isStreaming &&
-                                    !(
-                                        streamingState &&
+                                    (hideActivity ||
+                                        !streamingState ||
                                         summaryPhaseOf(
                                             message,
                                             streamingState.parts,
-                                        ) !== 'working'
-                                    )
+                                        ) === 'working')
                                 }
                                 reasoning={{
                                     texts: toReasoningTexts(
@@ -910,9 +915,13 @@ const AssistantBubbleContent: FC<{
                     projectUuid,
                     agentUuid,
                     threadUuid: message.threadUuid,
-                    pendingToolCallIds: inStudioChat
-                        ? []
-                        : getPendingPersistedApprovalIds(message),
+                    pendingToolCallIds:
+                        inStudioChat ||
+                        message.interrupted ||
+                        hasError ||
+                        !!streamingError
+                            ? []
+                            : getPendingPersistedApprovalIds(message),
                     decidedToolCallIds: [],
                 };
                 // In Studio a turn that only changed the draft ends on its card; the line kept for history is not shown twice.
@@ -925,12 +934,28 @@ const AssistantBubbleContent: FC<{
                 const hasAnswerText =
                     messageContent.length > 0 &&
                     !(inStudioChat && messageContent.trim() === cardReply);
+                const showStopped =
+                    message.interrupted &&
+                    !hasAnswerText &&
+                    !hasArtifacts &&
+                    !shouldShowRetry &&
+                    (hideActivity ||
+                        (agentActivity === 'summary' && !hasPersistedActivity));
                 return (
                     <>
+                        {showStopped && (
+                            <Text size="xs" c="dimmed">
+                                {stoppedLabel}
+                            </Text>
+                        )}
                         <LiveActivityCard
+                            agentActivity={agentActivity}
                             toolGroups={persistedToolGroups}
                             isLive={
-                                (isStreaming || isPending) && !isWritingSummary
+                                (isStreaming || isPending) &&
+                                (hideActivity
+                                    ? !streamingError
+                                    : !isWritingSummary)
                             }
                             toolResults={message.toolResults}
                             toolCalls={message.toolCalls}
@@ -981,8 +1006,13 @@ const AssistantBubbleContent: FC<{
              *  Once a part exists, the bento + rolling preview take over. The
              *  optional label shows in-flight progress (e.g. "Starting
              *  sandbox…") so this gap isn't silent for long-setup tools. */}
-            {(isStreaming || (isPending && !streamingError)) &&
-                (streamingState?.parts?.length ?? 0) === 0 && (
+            {!hideActivity &&
+                (isStreaming || (isPending && !streamingError)) &&
+                !streamingState?.parts.some(
+                    (part) =>
+                        part.type === 'text' ||
+                        !isHiddenToolName(part.toolName),
+                ) && (
                     <Box
                         className={styles.streamPart}
                         data-tour-anchor="ai-working"
@@ -1111,7 +1141,12 @@ export const AssistantBubble: FC<Props> = memo(
         if (!agentUuid) throw new Error(`Agent Uuid not found`);
 
         const ability = useAbilityContext();
-        const isEmbed = useIsEmbedded();
+        const { embedToken, content } = useEmbed();
+        const isEmbed = !!embedToken;
+        const agentActivity =
+            content?.type === 'aiAgent'
+                ? (content.agentActivity ?? 'full')
+                : 'full';
         const canViewDebugInfo =
             !isEmbed || ability.can('view', 'EmbedAiAgentDebug');
         const [isDrawerOpen, { open: openDrawer, close: closeDrawer }] =
@@ -1236,6 +1271,7 @@ export const AssistantBubble: FC<Props> = memo(
         );
         const isLoading = isStreaming || isPending;
         const showWritingSummary =
+            agentActivity !== 'hidden' &&
             isStreaming &&
             streamingState !== null &&
             summaryPhaseOf(message, streamingState.parts) === 'awaitingSummary';
@@ -1361,6 +1397,7 @@ export const AssistantBubble: FC<Props> = memo(
                 data-tour-busy='[data-tour-anchor="ai-working"]'
             >
                 <AssistantBubbleContent
+                    agentActivity={agentActivity}
                     message={message}
                     projectUuid={projectUuid}
                     agentUuid={agentUuid}

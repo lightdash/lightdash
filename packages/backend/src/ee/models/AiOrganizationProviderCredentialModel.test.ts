@@ -1,6 +1,7 @@
 import { ParameterError } from '@lightdash/common';
 import {
     assertInferenceGeographyForRegion,
+    assertModelsServedInGeography,
     isMultiCredentialAiProvider,
     parseCredentialConfig,
     resolveIsDefaultOnCreate,
@@ -129,6 +130,34 @@ describe('assertInferenceGeographyForRegion', () => {
                 inferenceGeography: 'jp',
             }),
         ).toThrow(/not available for region us-east-1/);
+    });
+});
+
+describe('assertModelsServedInGeography', () => {
+    const tokyo = {
+        region: 'ap-northeast-1',
+        allowedModels: ['claude-sonnet-5-5', 'gpt-6.1-terra'],
+    };
+
+    it('rejects OpenAI models unless the geography is widened', () => {
+        expect(() => assertModelsServedInGeography(tokyo)).toThrow(
+            /GPT-6.1 Terra/,
+        );
+        expect(() =>
+            assertModelsServedInGeography({
+                ...tokyo,
+                inferenceGeography: 'global',
+            }),
+        ).not.toThrow();
+    });
+
+    it('allows Claude models in any geography', () => {
+        expect(() =>
+            assertModelsServedInGeography({
+                ...tokyo,
+                allowedModels: ['claude-sonnet-5-5'],
+            }),
+        ).not.toThrow();
     });
 });
 

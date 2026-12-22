@@ -11,11 +11,13 @@ import {
     type EChartsSeries,
     isOtherPivotValue,
     type FilterDashboardToRule,
+    resolveParametersInLabel,
     getChartKind,
     getConditionalFormattingsFromChartConfig,
     getCustomLabelsFromTableConfig,
     getDimensions,
     getFields,
+    getParameterReferences,
     getHiddenTableFields,
     getItemId,
     getItemMap,
@@ -1376,7 +1378,10 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                             />
                         </>
                     }
-                    title={title || chart.name || ''}
+                    title={resolveParametersInLabel(
+                        title || chart.name || '',
+                        usedParametersValues,
+                    )}
                     chartName={chart.name}
                     verification={chart.verification ?? null}
                     titleHref={`/projects/${projectUrlIdentifier}/saved/${chart.slug}/`}
@@ -2005,7 +2010,10 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
             darkColorPaletteOverride={darkColorPaletteOverride}
             onSeriesContextMenu={contextMenuHandler}
             resultsData={resultsData}
-            title={title || chart.name}
+            title={resolveParametersInLabel(
+                title || chart.name,
+                usedParametersValues,
+            )}
             setEchartsRef={setEchartRef}
             embeddedDashboardInteractivity={embeddedInteractivity}
         />
@@ -2014,7 +2022,10 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
     return (
         <>
             <TileBase
-                title={title || chart.name || ''}
+                title={resolveParametersInLabel(
+                    title || chart.name || '',
+                    usedParametersValues,
+                )}
                 titleHref={`/projects/${projectUuid}/saved/${chart.slug}/`}
                 description={chart.description}
                 isLoading={false}
@@ -2364,6 +2375,9 @@ export const GenericDashboardChartTile: FC<
     }
 
     if (isLoading || !dashboardChartReadyQuery || !resultsData) {
+        const title = tile.properties.title || tile.properties.chartName || '';
+        const values =
+            dashboardChartReadyQuery?.executeQueryResponse.usedParametersValues;
         return (
             <TileBase
                 isEditMode={isEditMode}
@@ -2373,7 +2387,11 @@ export const GenericDashboardChartTile: FC<
                 tile={tile}
                 isLoading
                 chartKind={tile.properties.lastVersionChartKind ?? null}
-                title={tile.properties.title || tile.properties.chartName || ''}
+                title={
+                    !values && getParameterReferences(title).length
+                        ? ''
+                        : resolveParametersInLabel(title, values)
+                }
                 extraMenuItems={
                     !minimal &&
                     userCanManageChart &&

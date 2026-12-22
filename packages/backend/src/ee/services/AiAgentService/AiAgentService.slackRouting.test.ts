@@ -40,11 +40,18 @@ describe('Slack automatic agent routing', () => {
         selection: Partial<RouterDecision> = {},
         aiRouterModel: RouterModelMock = routerWith({}),
         agents: AiAgentWithContext[] = availableAgents,
+        projectsWithOwnCredential: string[] = [],
     ) => {
         const postMessage = vi.fn().mockResolvedValue({ ok: true });
         const service = new AiAgentService({
             lightdashConfig: lightdashConfigMock,
-            orgAiCopilotConfigResolver: { getCopilotConfig: async () => ({}) },
+            orgAiCopilotConfigResolver: {
+                getCopilotConfig: async () => ({}),
+                anyProjectHasOwnCredential: async (projectUuids: string[]) =>
+                    projectUuids.some((uuid) =>
+                        projectsWithOwnCredential.includes(uuid),
+                    ),
+            },
             aiRouterModel,
             slackClient: { postMessage },
             projectModel: {
@@ -77,10 +84,18 @@ describe('Slack automatic agent routing', () => {
             organizationUuid: 'organization',
             userUuid: 'user',
         });
-        return { result, picker, postMessage };
+        return {
+            result,
+            picker,
+            postMessage,
+            getDecisionClient: vi.mocked(service.getDecisionClient),
+        };
     };
 
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.mocked(selectAgent).mockClear();
+    });
 
     it.each<Partial<RouterDecision>>([
         { confidence: 'medium' },
@@ -124,6 +139,47 @@ describe('Slack automatic agent routing', () => {
         expect(result).toBeUndefined();
         expect(picker).toHaveBeenCalled();
         expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('shows the picker without asking a model when a project has its own AI credential', async () => {
+        // Only the last candidate's project has its own credential.
+        const agents = [
+            ...availableAgents,
+            { uuid: 'ops', name: 'Ops', projectUuid: 'project-b' },
+        ] as AiAgentWithContext[];
+        const { result, picker, getDecisionClient } = await route(
+            true,
+            {},
+            routerWith({}),
+            agents,
+            ['project-b'],
+        );
+        expect(result).toBeUndefined();
+        expect(picker).toHaveBeenCalledWith(
+            expect.objectContaining({
+                availableAgents: agents,
+                shouldSkipForwardingQuery: false,
+            }),
+        );
+        expect(selectAgent).not.toHaveBeenCalled();
+        expect(getDecisionClient).not.toHaveBeenCalled();
+    });
+
+    it('shows the picker without asking a model when an agent has its own AI credential', async () => {
+        const agents = [
+            availableAgents[0],
+            { ...availableAgents[1], providerCredentialUuid: 'credential' },
+        ];
+        const { result, picker, getDecisionClient } = await route(
+            true,
+            {},
+            routerWith({}),
+            agents,
+        );
+        expect(result).toBeUndefined();
+        expect(picker).toHaveBeenCalled();
+        expect(selectAgent).not.toHaveBeenCalled();
+        expect(getDecisionClient).not.toHaveBeenCalled();
     });
 
     const instructionsPassed = () =>

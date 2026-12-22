@@ -45,7 +45,6 @@ import {
     SlackBatchNotificationPayload,
     SlackNotificationPayload,
     SqlRunnerPayload,
-    SqlRunnerPivotQueryPayload,
     SyncSlackChannelsPayload,
     TaskPayloadMap,
     TraceTaskBase,
@@ -76,6 +75,7 @@ import {
 } from '../services/LearnSandboxService/runtime';
 import { continueTrace, getTraceHeaders, traceSpan } from '../tracing/tracing';
 import { normalizeAgentConnectionTaskPayload } from '../utils/agentConnectionExecution';
+import { logDeliveryFanout } from './deliveryAudit';
 
 export interface SchedulerAiSummaryDelivery {
     agentWork: AgentWorkMarker;
@@ -581,6 +581,13 @@ export class SchedulerClient {
                 createdByUserUuid: traceProperties.userUuid,
             },
         });
+        logDeliveryFanout({
+            scheduler,
+            context: traceProperties,
+            parentJobId: null,
+            childJobs: [{ type: 'gsheets', jobId, targetCount: 1 }],
+            sendNow: true,
+        });
         return { jobId, date };
     }
 
@@ -1061,6 +1068,10 @@ export class SchedulerClient {
         },
         aiSummary?: SchedulerAiSummaryDelivery,
         cronScheduledAt?: string,
+        audit = {
+            sendNow: !hasSchedulerUuid(scheduler),
+            createdBy: scheduler.createdBy,
+        },
     ) {
         const schedulerUuid = getSchedulerUuid(scheduler);
 
@@ -1081,6 +1092,15 @@ export class SchedulerClient {
                     traceProperties,
                     cronScheduledAt,
                 );
+                logDeliveryFanout({
+                    scheduler,
+                    context: traceProperties,
+                    parentJobId,
+                    childJobs: [
+                        { type: 'gsheets', jobId: job.jobId, targetCount: 1 },
+                    ],
+                    ...audit,
+                });
                 return [{ ...job, target: undefined }];
             }
 
@@ -1091,7 +1111,7 @@ export class SchedulerClient {
             // For saved schedulers, use batch jobs (one job per delivery type)
             // For "Send Now" (unsaved schedulers), fall back to individual jobs
             if (hasSchedulerUuid(scheduler)) {
-                return await this.generateBatchJobsForSchedulerTargets(
+                const results = await this.generateBatchJobsForSchedulerTargets(
                     scheduledTime,
                     scheduler,
                     page,
@@ -1099,6 +1119,17 @@ export class SchedulerClient {
                     notificationTraceProperties,
                     perChannelPages,
                 );
+                logDeliveryFanout({
+                    scheduler,
+                    context: traceProperties,
+                    parentJobId,
+                    childJobs: results,
+                    ...audit,
+                });
+                return results.map(({ jobId }) => ({
+                    jobId,
+                    target: undefined,
+                }));
             }
 
             // Legacy behavior for "Send Now" - individual jobs per target
@@ -1132,8 +1163,10 @@ export class SchedulerClient {
                 `Creating ${promises.length} notification jobs for scheduler ${schedulerUuid}`,
             );
             const results = await Promise.all(promises);
-            Logger.info('scheduler.fanout_created', {
-                schedulerUuid,
+            logDeliveryFanout({
+                scheduler,
+                context: traceProperties,
+                ...audit,
                 parentJobId,
                 childJobs: results.map(({ type, jobId }) => ({
                     type,
@@ -1239,22 +1272,7 @@ export class SchedulerClient {
                 `(slack: ${slackTargets.length}, email: ${emailTargets.length}, msteams: ${msTeamsTargets.length}, googlechat: ${googleChatTargets.length})`,
         );
 
-        const results = await Promise.all(batchJobs);
-
-        Logger.info('scheduler.fanout_created', {
-            schedulerUuid: scheduler.schedulerUuid,
-            parentJobId,
-            childJobs: results.map(({ type, jobId, targetCount }) => ({
-                type,
-                jobId,
-                targetCount,
-            })),
-        });
-
-        return results.map((result) => ({
-            jobId: result.jobId,
-            target: undefined,
-        }));
+        return Promise.all(batchJobs);
     }
 
     async uploadGsheetFromQueryJob(payload: UploadMetricGsheetPayload) {
@@ -1356,32 +1374,6 @@ export class SchedulerClient {
         );
         await this.schedulerModel.logSchedulerJob({
             task: SCHEDULER_TASKS.SQL_RUNNER,
-            jobId,
-            scheduledTime: now,
-            status: SchedulerJobStatus.SCHEDULED,
-            details: {
-                createdByUserUuid: payload.userUuid,
-                projectUuid: payload.projectUuid,
-                organizationUuid: payload.organizationUuid,
-            },
-        });
-
-        return jobId;
-    }
-
-    async runSqlPivotQuery(payload: SqlRunnerPivotQueryPayload) {
-        const graphileClient = await this.graphileUtils;
-        const now = new Date();
-        const jobId = await SchedulerClient.addJob(
-            graphileClient,
-            SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY,
-            payload,
-            now,
-            JobPriority.HIGH,
-        );
-
-        await this.schedulerModel.logSchedulerJob({
-            task: SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY,
             jobId,
             scheduledTime: now,
             status: SchedulerJobStatus.SCHEDULED,

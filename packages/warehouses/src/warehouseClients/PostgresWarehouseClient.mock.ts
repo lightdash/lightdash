@@ -8,8 +8,8 @@ import { config } from './WarehouseClient.mock';
 
 export const credentials: CreatePostgresCredentials = {
     type: WarehouseTypes.POSTGRES,
-    host: '',
-    user: '',
+    host: 'warehouse.example.com',
+    user: 'analyst',
     password: '',
     dbname: '',
     schema: '',

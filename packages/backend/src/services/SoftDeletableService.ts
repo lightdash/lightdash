@@ -26,7 +26,7 @@ export interface SoftDeletableService {
         user: SessionUser,
         uuid: string,
         options?: SoftDeleteOptions,
-    ): Promise<void>;
+    ): Promise<string | void>;
 
     softDelete(
         user: SessionUser,

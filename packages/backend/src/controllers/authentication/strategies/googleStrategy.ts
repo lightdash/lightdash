@@ -16,6 +16,7 @@ import {
 import { URL } from 'url';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import Logger from '../../../logging/logger';
+import { getRequestClientAddress } from '../../../utils/requestClientAddress';
 import { consumeOpenIdLinkIntent } from '../openIdLinkIntent';
 
 // The typings declare the claim as 'true' | 'false' but Google's userinfo sends a boolean
@@ -115,7 +116,7 @@ export const googleStrategyVerify = async (
             inviteCode,
             undefined,
             {
-                ip: (req as express.Request).ip,
+                ip: getRequestClientAddress(req as express.Request),
                 userAgent: (req as express.Request).get('user-agent'),
             },
             {

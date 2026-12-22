@@ -186,6 +186,12 @@ const buildService = ({
             ),
         list: vi.fn().mockResolvedValue(connections),
         getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
+        findProjectAbilityContext: vi.fn().mockResolvedValue({
+            organizationUuid: 'org-1',
+            projectType: 'DEFAULT',
+            projectCreatedByUserUuid: null,
+            upstreamProjectUuid: null,
+        }),
         getDecryptedSecret: vi.fn().mockResolvedValue('phx_secret'),
         create: vi.fn().mockResolvedValue(connections[0]),
         update: vi.fn().mockResolvedValue(connections[0]),
@@ -5124,6 +5130,39 @@ describe('LiveSourceService live source access rule', () => {
         },
     );
 
+    it('checks native access with the viewer account and overrides, not the writer attributes', async () => {
+        const { service, userAttributesModel } = buildService({
+            connections: [posthogConnection({ accessRule: rule })],
+            userAttributes: { team: ['writer-tenant'] },
+        });
+        const viewer = {
+            ...buildAccount(),
+            user: { ...account.user, id: 'embed-viewer' },
+        };
+        const createAuditedAbility = vi.mocked(
+            (
+                service as unknown as {
+                    createAuditedAbility: (accessAccount: unknown) => unknown;
+                }
+            ).createAuditedAbility,
+        );
+
+        await expect(
+            service.getLiveSource(
+                account,
+                'proj-1',
+                'conn-1',
+                60_000,
+                { team: ['sales'], region: ['emea'] },
+                viewer,
+            ),
+        ).resolves.toBeDefined();
+        expect(createAuditedAbility).toHaveBeenCalledWith(viewer);
+        expect(
+            userAttributesModel.getAttributeValuesForOrgMember,
+        ).not.toHaveBeenCalled();
+    });
+
     it.each([
         ['matches the rule', { team: ['sales'], region: ['emea'] }, true],
         ['misses a required attribute', { region: ['emea'] }, false],
@@ -5490,6 +5529,34 @@ describe('LiveSourceService integration feature flags', () => {
                 ]);
                 expect(init.headers?.Authorization).toBe('Bearer phx_secret');
                 expect(result.body).toBeNull();
+            });
+
+            it('refuses reusing a stored secret in testConnection on a preview project', async () => {
+                const { connectionService, externalConnectionModel } =
+                    buildService({
+                        connections: [sentryConnection()],
+                    });
+                externalConnectionModel.findProjectAbilityContext.mockResolvedValue(
+                    {
+                        organizationUuid: 'org-1',
+                        projectType: 'PREVIEW',
+                        projectCreatedByUserUuid: 'user-1',
+                        upstreamProjectUuid: 'upstream-1',
+                    },
+                );
+
+                await expect(
+                    connectionService.testConnection(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        otherProject,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(mockSecureFetch).not.toHaveBeenCalled();
+                expect(
+                    externalConnectionModel.getDecryptedSecret,
+                ).not.toHaveBeenCalled();
             });
         });
 

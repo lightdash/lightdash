@@ -120,6 +120,7 @@ describe('ExternalQuerySource', () => {
             },
             parameters: {},
             invalidateCache: false,
+            authority: { kind: 'request' },
         });
     });
 

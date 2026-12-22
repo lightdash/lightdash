@@ -1,9 +1,10 @@
 import {
+    createNullPrototypeRecord,
+    getOwnProperty,
     isWarehouseTableType,
     NotFoundError,
     UnexpectedServerError,
     UserWarehouseCredentialPurpose,
-    WarehouseCatalog,
     WarehouseTables,
     WarehouseTablesCatalog,
 } from '@lightdash/common';
@@ -83,25 +84,37 @@ export class WarehouseAvailableTablesModel {
             'database' | 'schema' | 'table' | 'partition_column' | 'table_type'
         >[],
     ): WarehouseTablesCatalog {
-        return rows.reduce((acc, row) => {
+        const catalog =
+            createNullPrototypeRecord<WarehouseTablesCatalog[string]>();
+        rows.forEach((row) => {
             // eslint-disable-next-line @typescript-eslint/naming-convention
             const { database, schema, table, partition_column, table_type } =
                 row;
-            if (!acc[database]) {
-                acc[database] = {};
+            let schemas = getOwnProperty(catalog, database);
+            if (!schemas) {
+                schemas =
+                    createNullPrototypeRecord<
+                        WarehouseTablesCatalog[string][string]
+                    >();
+                catalog[database] = schemas;
             }
-            if (!acc[database][schema]) {
-                acc[database][schema] = {};
+            let tables = getOwnProperty(schemas, schema);
+            if (!tables) {
+                tables =
+                    createNullPrototypeRecord<
+                        WarehouseTablesCatalog[string][string][string]
+                    >();
+                schemas[schema] = tables;
             }
-            acc[database][schema][table] = {
+            tables[table] = {
                 partitionColumn: partition_column || undefined,
                 // Rows cached before the column existed have no type
                 tableType: isWarehouseTableType(table_type)
                     ? table_type
                     : undefined,
             };
-            return acc;
-        }, {} as WarehouseTablesCatalog);
+        });
+        return catalog;
     }
 
     async getTablesForUserWarehouseCredentials(

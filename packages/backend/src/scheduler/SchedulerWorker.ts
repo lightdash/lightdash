@@ -183,6 +183,9 @@ class ForwardingWorkerEvents extends EventEmitter {
 // Fixed for now; the warehouse keeps the long history.
 const AI_USAGE_LEDGER_RETENTION_DAYS = 90;
 
+// Covers a monthly job and the 30 days admins are shown.
+const DEPRECATED_ROUTE_USAGE_RETENTION_DAYS = 35;
+
 export class SchedulerWorker extends SchedulerTask {
     runner: Runner | undefined;
 
@@ -1040,6 +1043,14 @@ export class SchedulerWorker extends SchedulerTask {
                     maxAttempts: 3,
                 },
             },
+            {
+                task: SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE,
+                pattern: '25 2 * * *',
+                options: {
+                    backfillPeriod: 24 * 3600 * 1000,
+                    maxAttempts: 3,
+                },
+            },
             // Scheduled only where a worker can run it, so jobs never queue unclaimed.
             ...(this.enabledTasks.includes(
                 SCHEDULER_TASKS.CLEAN_AGENT_CONNECTION_APPROVAL_REQUESTS,
@@ -1878,42 +1889,6 @@ export class SchedulerWorker extends SchedulerTask {
                     },
                 );
             },
-            [SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY]: async (
-                payload,
-                helpers,
-            ) => {
-                await tryJobOrTimeout(
-                    SchedulerClient.processJob(
-                        SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY,
-                        helpers.job.id,
-                        helpers.job.run_at,
-                        payload,
-                        async () => {
-                            await this.sqlRunnerPivotQuery(
-                                helpers.job.id,
-                                helpers.job.run_at,
-                                payload,
-                            );
-                        },
-                    ),
-                    helpers.job,
-                    this.lightdashConfig.scheduler.jobTimeout,
-                    async (job, e) => {
-                        await this.schedulerService.logSchedulerJob({
-                            task: SCHEDULER_TASKS.SQL_RUNNER_PIVOT_QUERY,
-                            jobId: job.id,
-                            scheduledTime: job.run_at,
-                            status: SchedulerJobStatus.ERROR,
-                            details: {
-                                createdByUserUuid: payload.userUuid,
-                                error: getErrorMessage(e),
-                                projectUuid: payload.projectUuid,
-                                organizationUuid: payload.organizationUuid,
-                            },
-                        });
-                    },
-                );
-            },
             [SCHEDULER_TASKS.INDEX_CATALOG]: async (payload, helpers) => {
                 await tryJobOrTimeout(
                     SchedulerClient.processJob(
@@ -2356,13 +2331,27 @@ export class SchedulerWorker extends SchedulerTask {
                 await this.projectService.clearDueResultsCaches();
             },
             [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]: async () => {
-                const [{ links, rateCounters }, signInCodes] =
+                // Sign-in rate limit events share this hourly run: they hold
+                // email addresses and must go even when nobody signs in
+                const [{ links, rateCounters }, signInCodes, rateLimitEvents] =
                     await Promise.all([
                         this.mobileAppLinkModel.deleteExpired(),
                         this.mobileSignInCodeModel.deleteExpired(),
+                        this.authRateLimitModel.deleteAllExpired(),
                     ]);
                 Logger.info(
-                    `Mobile app links cleanup completed. Deleted links: ${links}, rate counters: ${rateCounters}, sign-in codes: ${signInCodes}`,
+                    `Mobile app links cleanup completed. Deleted links: ${links}, rate counters: ${rateCounters}, sign-in codes: ${signInCodes}, sign-in rate limit events: ${rateLimitEvents}`,
+                );
+            },
+            [SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE]: async () => {
+                Logger.info('Starting deprecated route usage cleanup job');
+                const deletedCount =
+                    await this.deprecatedRouteUsageModel.deleteOlderThan(
+                        DEPRECATED_ROUTE_USAGE_RETENTION_DAYS,
+                        new Date(),
+                    );
+                Logger.info(
+                    `Deprecated route usage cleanup completed. Records deleted: ${deletedCount}`,
                 );
             },
             [SCHEDULER_TASKS.CLEAN_WAREHOUSE_CONNECT_CODES]: async () => {

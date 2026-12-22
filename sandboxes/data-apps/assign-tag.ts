@@ -2,11 +2,6 @@
 /**
  * Stamps a new tag onto an existing E2B template build without rebuilding.
  *
- * Used by the data-app-template GitHub workflow at release time when no
- * template/SDK files changed since the previous release — instead of burning
- * E2B build minutes for a no-op rebuild, we just point the new version's tag
- * at the build that `:latest` (or another source tag) already references.
- *
  * Inputs (env):
  *   E2B_API_KEY               — required
  *   E2B_TEMPLATE_NAME         — required (e.g. lightdash-data-app)

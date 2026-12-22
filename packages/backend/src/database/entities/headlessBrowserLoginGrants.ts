@@ -1,4 +1,5 @@
 import { Knex } from 'knex';
+import { type CapturePurpose } from '../../logging/captureAudit';
 
 export const HeadlessBrowserLoginGrantsTableName =
     'headless_browser_login_grants';
@@ -6,6 +7,7 @@ export const HeadlessBrowserLoginGrantsTableName =
 export type DbHeadlessBrowserLoginGrant = {
     token_hash: string;
     user_uuid: string;
+    capture_purpose: CapturePurpose | null;
     expires_at: Date;
     created_at: Date;
 };

@@ -4,11 +4,13 @@ import {
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type DashboardFilters,
     type FilterOperator,
     type DashboardAvailableFiltersTile,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
 import { v4 as uuidv4 } from 'uuid';
+import { hasSavedFilterValueChanged } from '../../../../features/dashboardFilters/FilterConfiguration/utils';
 import { type SdkFilter } from './types';
 
 export const canUseEmbeddedChartBuilder = ({
@@ -118,5 +120,46 @@ export const convertSdkFilterToDashboardFilter = (
         operator: filter.operator as FilterOperator,
         values: Array.isArray(filter.value) ? filter.value : [filter.value],
         tileTargets,
+    };
+};
+
+// Carry only viewer values across a reload. The latest definition owns labels,
+// targets and locks; untouched filters follow their new defaults.
+export const mergeSdkFilterValues = (
+    current: DashboardFilters,
+    overrides: DashboardFilters,
+    previous: DashboardFilters | null,
+): DashboardFilters => {
+    const restore = (category: keyof DashboardFilters) =>
+        current[category].map((rule) => {
+            const match = overrides[category].find(
+                ({ id, target }) =>
+                    id === rule.id &&
+                    target.fieldId === rule.target.fieldId &&
+                    target.tableName === rule.target.tableName,
+            );
+            if (!match) return rule;
+            if (previous) {
+                const original = previous[category].find(
+                    ({ id }) => id === rule.id,
+                );
+                if (!original || !hasSavedFilterValueChanged(original, match))
+                    return rule;
+            }
+            const { operator, values, settings, includeNull, disabled } = match;
+            const restored = {
+                ...rule,
+                operator,
+                values,
+                settings,
+                includeNull,
+                disabled: rule.required ? rule.disabled : disabled,
+            };
+            return hasSavedFilterValueChanged(rule, restored) ? restored : rule;
+        });
+    return {
+        dimensions: restore('dimensions'),
+        metrics: restore('metrics'),
+        tableCalculations: restore('tableCalculations'),
     };
 };

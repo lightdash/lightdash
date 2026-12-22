@@ -13,11 +13,12 @@ import {
     type PythonSandboxAvailabilityConfig,
 } from '../../../config/appRuntimeAvailability';
 import type { AsyncQueryService } from '../../AsyncQueryService/AsyncQueryService';
-import type {
-    QuerySourceClient,
-    ScanSchemaArgs,
-    SourceQuerySubmissionResult,
-    SubmitSourceQueryArgs,
+import {
+    getOwn,
+    type QuerySourceClient,
+    type ScanSchemaArgs,
+    type SourceQuerySubmissionResult,
+    type SubmitSourceQueryArgs,
 } from '../types';
 import { withoutDocumentAuthority } from './withoutDocumentAuthority';
 
@@ -100,7 +101,7 @@ export class PythonQuerySource implements QuerySourceClient {
             Object.entries(getSourceQueryResultReferences(sourceQuery)).map(
                 ([inputName, reference]) => [
                     inputName,
-                    resolvedReferences[reference] ?? reference,
+                    getOwn(resolvedReferences, reference) ?? reference,
                 ],
             ),
         );

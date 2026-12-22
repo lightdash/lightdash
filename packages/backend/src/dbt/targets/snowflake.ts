@@ -7,7 +7,12 @@ import type {
     DbtTargetPolicy,
     DbtTargetResult,
 } from '../../services/WarehouseClientFactory/CredentialResolver';
-import { DEFAULT_THREADS, envVar, envVarReference } from './helpers';
+import {
+    DEFAULT_THREADS,
+    envVar,
+    envVarReference,
+    SECRET_PLACEHOLDER,
+} from './helpers';
 
 export const snowflakeTarget = (
     credentials: Extract<
@@ -22,7 +27,7 @@ export const snowflakeTarget = (
             type: credentials.type,
             account: credentials.account,
             user: envVarReference('user'),
-            password: envVarReference('password'),
+            password: SECRET_PLACEHOLDER,
             role: credentials.role,
             database: credentials.database,
             warehouse: credentials.warehouse,
@@ -43,17 +48,11 @@ export const snowflakeTarget = (
             credentials.authenticationType === 'password') &&
         credentials.password
     ) {
-        result.target.password = envVarReference('password');
-        result.environment[envVar('password')] = credentials.password;
+        // The base target already carries the password placeholder.
     } else if (credentials.privateKey) {
-        result.target.private_key = envVarReference('privateKey');
-        result.environment[envVar('privateKey')] = credentials.privateKey;
-
+        result.target.private_key = SECRET_PLACEHOLDER;
         if (credentials.privateKeyPass) {
-            result.target.private_key_passphrase =
-                envVarReference('privateKeyPass');
-            result.environment[envVar('privateKeyPass')] =
-                credentials.privateKeyPass;
+            result.target.private_key_passphrase = SECRET_PLACEHOLDER;
         }
     } else {
         throw new Error(

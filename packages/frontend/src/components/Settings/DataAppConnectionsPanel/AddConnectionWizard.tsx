@@ -42,6 +42,10 @@ import {
     validateCustomHeaderRows,
 } from '../../../features/externalConnections/utils/customHeaders';
 import { resolvePathPrefixes } from '../../../features/externalConnections/utils/pathRules';
+import {
+    markdownSanitizeRehypePlugins,
+    markdownUrlTransform,
+} from '../../../utils/markdownUtils';
 import Callout from '../../common/Callout';
 import MantineModal, {
     type MantineModalProps,
@@ -196,6 +200,8 @@ const AuthStep: FC<{
                 <Callout variant="info" title="How to get your credential">
                     <Stack gap="xs" align="flex-start">
                         <MarkdownPreview
+                            urlTransform={markdownUrlTransform}
+                            rehypePlugins={markdownSanitizeRehypePlugins}
                             source={proposal.credentialGuide}
                             className={classes.credentialGuide}
                         />

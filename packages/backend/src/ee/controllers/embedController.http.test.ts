@@ -46,13 +46,6 @@ const routes = [
         status: 200,
     },
     {
-        method: 'PATCH',
-        path: `/api/v1/embed/${projectUuid}/config/dashboards`,
-        body: updateEmbed,
-        serviceMethod: 'updateDashboards',
-        status: 200,
-    },
-    {
         method: 'POST',
         path: `/api/v1/embed/${projectUuid}/get-embed-url`,
         body: { content: { type: 'dashboard', dashboardUuid } },
@@ -66,7 +59,6 @@ const setup = () => {
         getConfig: vi.fn().mockResolvedValue({}),
         createConfig: vi.fn().mockResolvedValue({}),
         updateConfig: vi.fn().mockResolvedValue(undefined),
-        updateDashboards: vi.fn().mockResolvedValue(undefined),
         getEmbedUrl: vi.fn().mockResolvedValue({ url: 'url', expiresAt: '' }),
     };
     const app = express();

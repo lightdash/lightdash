@@ -812,6 +812,11 @@ type VersionSummaryRow = {
     last_name: string | null;
 };
 
+export type SavedChartDeleteOptions = {
+    projectUuid?: string;
+    deleted?: boolean | 'any';
+};
+
 export class SavedChartModel {
     private database: Knex;
 
@@ -1741,25 +1746,42 @@ export class SavedChartModel {
         );
     }
 
-    async permanentDelete(savedChartUuid: string): Promise<SavedChartDAO> {
+    async permanentDelete(
+        savedChartUuid: string,
+        options?: SavedChartDeleteOptions,
+    ): Promise<SavedChartDAO> {
         const savedChart = await this.get(savedChartUuid, undefined, {
-            deleted: 'any',
+            deleted: options?.deleted ?? 'any',
+            projectUuid: options?.projectUuid,
+            uuidOnly: true,
         });
-        await this.database(SavedChartsTableName)
+        const deleteQuery = this.database(SavedChartsTableName)
             .delete()
-            .where('saved_query_uuid', savedChartUuid);
+            .where('saved_query_uuid', savedChart.uuid);
+        if (options?.projectUuid) {
+            void deleteQuery.where('project_uuid', options.projectUuid);
+        }
+        if (options?.deleted === true) {
+            void deleteQuery.whereNotNull('deleted_at');
+        } else if (options?.deleted === false) {
+            void deleteQuery.whereNull('deleted_at');
+        }
+        const deletedCount = await deleteQuery;
+        if (deletedCount !== 1) {
+            throw new NotFoundError('Saved query not found');
+        }
         await dismissOpenContentDrafts(this.database, 'chart', [
-            savedChartUuid,
+            savedChart.uuid,
         ]);
         await cancelPendingContentReviewRequests(
             this.database,
             ContentReviewContentType.CHART,
-            [savedChartUuid],
+            [savedChart.uuid],
         );
 
         await this.boltSearchService.index({
             projectUuid: savedChart.projectUuid,
-            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            items: [{ kind: 'chart', uuid: savedChart.uuid }],
             source: 'SavedChartModel.permanentDelete',
         });
 
@@ -1769,21 +1791,33 @@ export class SavedChartModel {
     async softDelete(
         savedChartUuid: string,
         userUuid: string,
+        options?: { projectUuid?: string },
     ): Promise<SavedChartDAO> {
-        const savedChart = await this.get(savedChartUuid);
-        await this.database(SavedChartsTableName)
+        const savedChart = await this.get(savedChartUuid, undefined, {
+            projectUuid: options?.projectUuid,
+            uuidOnly: true,
+        });
+        const updateQuery = this.database(SavedChartsTableName)
             .update({
                 deleted_at: new Date(),
                 deleted_by_user_uuid: userUuid,
             })
-            .where('saved_query_uuid', savedChartUuid);
+            .where('saved_query_uuid', savedChart.uuid)
+            .whereNull('deleted_at');
+        if (options?.projectUuid) {
+            void updateQuery.where('project_uuid', options.projectUuid);
+        }
+        const updateCount = await updateQuery;
+        if (updateCount !== 1) {
+            throw new NotFoundError('Saved query not found');
+        }
         await dismissOpenContentDrafts(this.database, 'chart', [
-            savedChartUuid,
+            savedChart.uuid,
         ]);
         await cancelPendingContentReviewRequests(
             this.database,
             ContentReviewContentType.CHART,
-            [savedChartUuid],
+            [savedChart.uuid],
         );
         return savedChart;
     }
@@ -2493,7 +2527,11 @@ export class SavedChartModel {
     async get(
         savedChartUuidOrSlug: string,
         versionUuid?: string,
-        options?: { deleted?: boolean | 'any'; projectUuid?: string },
+        options?: {
+            deleted?: boolean | 'any';
+            projectUuid?: string;
+            uuidOnly?: boolean;
+        },
         trx?: Knex,
     ): Promise<SavedChartDAO> {
         const database = trx ?? this.database;
@@ -2504,6 +2542,9 @@ export class SavedChartModel {
             },
             async () => {
                 const isUuid = isValidUuid(savedChartUuidOrSlug);
+                if (options?.uuidOnly && !isUuid) {
+                    throw new NotFoundError('Saved query not found');
+                }
 
                 const chartQuery = database
                     .from<DbSavedChartDetails>(SavedChartsTableName)
@@ -2619,7 +2660,6 @@ export class SavedChartModel {
                         'deleted_by_user.first_name as deleted_by_user_first_name',
                         'deleted_by_user.last_name as deleted_by_user_last_name',
                     ])
-                    .orderBy('saved_queries_versions.created_at', 'desc')
                     .limit(1);
 
                 // Filter by deleted status: deleted=true gets deleted charts, deleted='any' skips filter, default gets non-deleted
@@ -2635,7 +2675,12 @@ export class SavedChartModel {
                     );
                 }
 
-                if (isUuid) {
+                if (options?.uuidOnly) {
+                    void chartQuery.where(
+                        `${SavedChartsTableName}.saved_query_uuid`,
+                        savedChartUuidOrSlug,
+                    );
+                } else if (isUuid) {
                     // ANY(ARRAY(...)) folds the candidate ids into a constant so
                     // the lookup stays an index probe; IN (subquery) plans as a
                     // full-table semi-join instead.
@@ -2649,12 +2694,21 @@ export class SavedChartModel {
                         )
                         .whereRaw(
                             `${SavedChartsTableName}.saved_query_id = ANY(ARRAY(SELECT saved_query_id FROM chart_lookup))`,
+                        )
+                        .orderByRaw(
+                            `CASE WHEN ${SavedChartsTableName}.saved_query_uuid = ? THEN 0 WHEN ${SavedChartsTableName}.slug = ? THEN 1 ELSE 2 END`,
+                            [savedChartUuidOrSlug, savedChartUuidOrSlug],
                         );
                 } else {
                     this.applyChartSlugFilter(chartQuery, [
                         savedChartUuidOrSlug,
                     ]);
                 }
+
+                void chartQuery.orderBy(
+                    'saved_queries_versions.created_at',
+                    'desc',
+                );
 
                 if (options?.projectUuid) {
                     void chartQuery.where(
@@ -3255,15 +3309,22 @@ export class SavedChartModel {
     }
 
     /** uuid → slug for the given charts; deleted charts are omitted. */
-    async getSlugsByUuids(uuids: string[]): Promise<Record<string, string>> {
+    async getSlugsByUuids(
+        uuids: string[],
+        projectUuid?: string,
+    ): Promise<Record<string, string>> {
         if (uuids.length === 0) return {};
-        const charts = await this.database(SavedChartsTableName)
+        const query = this.database(SavedChartsTableName)
             .whereIn(`${SavedChartsTableName}.saved_query_uuid`, uuids)
             .whereNull(`${SavedChartsTableName}.deleted_at`)
             .select({
                 uuid: `${SavedChartsTableName}.saved_query_uuid`,
                 slug: `${SavedChartsTableName}.slug`,
             });
+        if (projectUuid !== undefined) {
+            void query.where('project_uuid', projectUuid);
+        }
+        const charts = await query;
         return Object.fromEntries(
             charts.map((chart) => [chart.uuid, chart.slug]),
         );
@@ -4038,14 +4099,24 @@ export class SavedChartModel {
     /**
      * Restore a soft-deleted chart
      */
-    async restore(savedChartUuid: string): Promise<void> {
-        const updateCount = await this.database(SavedChartsTableName)
+    async restore(
+        savedChartUuid: string,
+        options?: { projectUuid?: string },
+    ): Promise<void> {
+        if (!isValidUuid(savedChartUuid)) {
+            throw new NotFoundError('Deleted chart not found');
+        }
+        const updateQuery = this.database(SavedChartsTableName)
             .update({
                 deleted_at: null,
                 deleted_by_user_uuid: null,
             })
             .where('saved_query_uuid', savedChartUuid)
             .whereNotNull('deleted_at');
+        if (options?.projectUuid) {
+            void updateQuery.where('project_uuid', options.projectUuid);
+        }
+        const updateCount = await updateQuery;
 
         if (updateCount !== 1) {
             throw new NotFoundError('Deleted chart not found');

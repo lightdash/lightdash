@@ -23,4 +23,5 @@ export * from './warehouseClients/snowflakePrivateKey';
 export * from './warehouseClients/TrinoWarehouseClient';
 export * from './warehouseSqlBuilderFromType';
 
+export { sanitizeDuckdbError } from './utils/sanitizeDuckdbError';
 export { createTimeBudgetYield } from './utils/streamRows';

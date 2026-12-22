@@ -574,6 +574,42 @@ export const MODEL_PRESETS: {
             callOptions: { temperature: 0.2 },
             providerOptions: undefined,
         },
+        // No tier: OpenAI models on Bedrock run only when someone picks them.
+        {
+            name: 'gpt-6.1-sol',
+            provider: 'bedrock',
+            modelId: 'openai.gpt-6.1-sol',
+            displayName: 'GPT-6.1 Sol',
+            description: 'Frontier model for complex professional work',
+            contextWindowTokens: 1000000,
+            supportsReasoning: true,
+            callOptions: {},
+            providerOptions: undefined,
+        },
+        {
+            name: 'gpt-6.1-terra',
+            provider: 'bedrock',
+            modelId: 'openai.gpt-6.1-terra',
+            displayName: 'GPT-6.1 Terra',
+            description: 'Balances speed and intelligence',
+            // Cap below the long-context pricing threshold (272K input tokens):
+            // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html
+            contextWindowTokens: 265000,
+            supportsReasoning: true,
+            callOptions: {},
+            providerOptions: undefined,
+        },
+        {
+            name: 'gpt-6-luna',
+            provider: 'bedrock',
+            modelId: 'openai.gpt-6-luna',
+            displayName: 'GPT-6 Luna',
+            description: 'Fast, cost-effective model for lightweight tasks',
+            contextWindowTokens: 1050000,
+            supportsReasoning: true,
+            callOptions: {},
+            providerOptions: undefined,
+        },
     ],
 };
 

@@ -9,6 +9,10 @@ import {
     AiReviewNotificationStatus,
     resolveAiReviewJiraDestination,
     resolveAiReviewLinearDestination,
+    type UpdateAiReviewJiraDestination,
+    type UpdateAiReviewJiraRouting,
+    type UpdateAiReviewLinearDestination,
+    type UpdateAiReviewLinearRouting,
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import {
@@ -82,11 +86,12 @@ export class AiAgentReviewNotificationModel {
     }
 
     async upsertSettings(
-        settings: AiReviewNotificationSettings,
+        organizationUuid: string,
+        settings: Omit<AiReviewNotificationSettings, 'organizationUuid'>,
     ): Promise<AiReviewNotificationSettings> {
         const [row] = await this.database(AiReviewNotificationSettingsTableName)
             .insert({
-                organization_uuid: settings.organizationUuid,
+                organization_uuid: organizationUuid,
                 enabled: settings.enabled,
                 slack_channel_id: settings.slackChannelId,
                 linear_enabled: settings.linearEnabled,
@@ -270,12 +275,14 @@ export class AiAgentReviewNotificationModel {
     }
 
     async upsertLinearDestination(
-        destination: AiReviewLinearDestination,
+        organizationUuid: string,
+        projectUuid: string,
+        destination: UpdateAiReviewLinearDestination,
     ): Promise<AiReviewLinearDestination> {
         const [row] = await this.database(AiReviewLinearDestinationTableName)
             .insert({
-                organization_uuid: destination.organizationUuid,
-                project_uuid: destination.projectUuid,
+                organization_uuid: organizationUuid,
+                project_uuid: projectUuid,
                 enabled: destination.enabled,
                 linear_team_id: destination.linearTeamId,
                 linear_project_id: destination.linearProjectId,
@@ -291,7 +298,7 @@ export class AiAgentReviewNotificationModel {
             .returning('*');
 
         await this.database(AiReviewNotificationSettingsTableName)
-            .where({ organization_uuid: destination.organizationUuid })
+            .where({ organization_uuid: organizationUuid })
             .update({
                 linear_apply_to_all_projects: false,
                 updated_at: new Date(),
@@ -301,16 +308,17 @@ export class AiAgentReviewNotificationModel {
     }
 
     async upsertLinearRouting(
-        routing: AiReviewLinearRouting,
+        organizationUuid: string,
+        routing: UpdateAiReviewLinearRouting,
     ): Promise<AiReviewLinearRouting> {
         return this.database.transaction(async (trx) => {
             const currentSettings = await this.getSettingsRow(
-                routing.organizationUuid,
+                organizationUuid,
                 trx,
             );
             await trx(AiReviewNotificationSettingsTableName)
                 .insert({
-                    organization_uuid: routing.organizationUuid,
+                    organization_uuid: organizationUuid,
                     enabled: currentSettings?.enabled ?? false,
                     slack_channel_id: currentSettings?.slack_channel_id ?? null,
                     linear_enabled: routing.enabled,
@@ -333,11 +341,11 @@ export class AiAgentReviewNotificationModel {
                 routing.projectUuids.length === 0
             ) {
                 await trx(AiReviewLinearDestinationTableName)
-                    .where({ organization_uuid: routing.organizationUuid })
+                    .where({ organization_uuid: organizationUuid })
                     .delete();
             } else {
                 await trx(AiReviewLinearDestinationTableName)
-                    .where({ organization_uuid: routing.organizationUuid })
+                    .where({ organization_uuid: organizationUuid })
                     .whereNotIn('project_uuid', routing.projectUuids)
                     .delete();
 
@@ -345,7 +353,7 @@ export class AiAgentReviewNotificationModel {
                 await trx(AiReviewLinearDestinationTableName)
                     .insert(
                         routing.projectUuids.map((projectUuid) => ({
-                            organization_uuid: routing.organizationUuid,
+                            organization_uuid: organizationUuid,
                             project_uuid: projectUuid,
                             enabled: routing.enabled,
                             linear_team_id: routing.linearTeamId,
@@ -362,7 +370,7 @@ export class AiAgentReviewNotificationModel {
                     });
             }
 
-            return this.getLinearRouting(routing.organizationUuid, trx);
+            return this.getLinearRouting(organizationUuid, trx);
         });
     }
 
@@ -513,12 +521,14 @@ export class AiAgentReviewNotificationModel {
     }
 
     async upsertJiraDestination(
-        destination: AiReviewJiraDestination,
+        organizationUuid: string,
+        projectUuid: string,
+        destination: UpdateAiReviewJiraDestination,
     ): Promise<AiReviewJiraDestination> {
         const [row] = await this.database(AiReviewJiraDestinationTableName)
             .insert({
-                organization_uuid: destination.organizationUuid,
-                project_uuid: destination.projectUuid,
+                organization_uuid: organizationUuid,
+                project_uuid: projectUuid,
                 enabled: destination.enabled,
                 jira_project_id: destination.jiraProjectId,
                 jira_issue_type_id: destination.jiraIssueTypeId,
@@ -533,7 +543,7 @@ export class AiAgentReviewNotificationModel {
             })
             .returning('*');
         await this.database(AiReviewNotificationSettingsTableName)
-            .where({ organization_uuid: destination.organizationUuid })
+            .where({ organization_uuid: organizationUuid })
             .update({
                 jira_apply_to_all_projects: false,
                 updated_at: new Date(),
@@ -542,16 +552,14 @@ export class AiAgentReviewNotificationModel {
     }
 
     async upsertJiraRouting(
-        routing: AiReviewJiraRouting,
+        organizationUuid: string,
+        routing: UpdateAiReviewJiraRouting,
     ): Promise<AiReviewJiraRouting> {
         return this.database.transaction(async (trx) => {
-            const current = await this.getSettingsRow(
-                routing.organizationUuid,
-                trx,
-            );
+            const current = await this.getSettingsRow(organizationUuid, trx);
             await trx(AiReviewNotificationSettingsTableName)
                 .insert({
-                    organization_uuid: routing.organizationUuid,
+                    organization_uuid: organizationUuid,
                     enabled: current?.enabled ?? false,
                     slack_channel_id: current?.slack_channel_id ?? null,
                     linear_enabled: current?.linear_enabled ?? false,
@@ -579,18 +587,18 @@ export class AiAgentReviewNotificationModel {
                 routing.projectUuids.length === 0
             ) {
                 await trx(AiReviewJiraDestinationTableName)
-                    .where({ organization_uuid: routing.organizationUuid })
+                    .where({ organization_uuid: organizationUuid })
                     .delete();
             } else {
                 await trx(AiReviewJiraDestinationTableName)
-                    .where({ organization_uuid: routing.organizationUuid })
+                    .where({ organization_uuid: organizationUuid })
                     .whereNotIn('project_uuid', routing.projectUuids)
                     .delete();
                 const now = new Date();
                 await trx(AiReviewJiraDestinationTableName)
                     .insert(
                         routing.projectUuids.map((projectUuid) => ({
-                            organization_uuid: routing.organizationUuid,
+                            organization_uuid: organizationUuid,
                             project_uuid: projectUuid,
                             enabled: routing.enabled,
                             jira_project_id: routing.jiraProjectId,
@@ -606,7 +614,7 @@ export class AiAgentReviewNotificationModel {
                         updated_at: now,
                     });
             }
-            return this.getJiraRouting(routing.organizationUuid, trx);
+            return this.getJiraRouting(organizationUuid, trx);
         });
     }
 

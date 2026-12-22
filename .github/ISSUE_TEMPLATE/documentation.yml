@@ -3,12 +3,6 @@ description: See some docs that need updating? Add an issue here.
 labels: 📖 documentation
 type: Task
 body:
-    - type: markdown
-      attributes:
-          value: |
-              Quick change? Just OPEN A PR!
-              
-              More substantial change? Submit the issue below:
     - type: input
       id: docs_link
       attributes:

@@ -1,6 +1,7 @@
 import { Ability } from '@casl/ability';
 import {
     ConflictError,
+    ForbiddenError,
     OrganizationMemberRole,
     type PossibleAbilities,
     type SessionUser,
@@ -200,7 +201,9 @@ describe('SavedChartService direct-grant write parity', () => {
         schedulerService: {} as unknown as SchedulerService,
         schedulerClient: {} as unknown as SchedulerClient,
         slackClient: {} as never,
-        dashboardModel: {} as unknown as DashboardModel,
+        dashboardModel: {
+            getByIdOrSlug: vi.fn(async () => ({ spaceUuid: PRIVATE_SPACE })),
+        } as unknown as DashboardModel,
         catalogModel: {} as unknown as CatalogModel,
         permissionsService: {} as unknown as PermissionsService,
         spacePermissionService:
@@ -264,7 +267,7 @@ describe('SavedChartService direct-grant write parity', () => {
                 description: undefined,
                 spaceUuid: 'attacker-space-uuid',
             } as never),
-        ).rejects.toThrow('move this chart out of its space');
+        ).rejects.toThrow(ForbiddenError);
         expect(spacePermissionService.resolveAccess).toHaveBeenCalledWith(
             grantOnlyEditor.userUuid,
             {
@@ -289,7 +292,7 @@ describe('SavedChartService direct-grant write parity', () => {
     it('lets a grant-only editor delete a dashboard-owned chart and audits the grant', async () => {
         await expect(
             service.delete(grantOnlyEditor, ownedChart.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(ownedChart.uuid);
         expect(analyticsMock.track).toHaveBeenCalledWith(
             expect.objectContaining({
                 event: 'saved_chart.deleted',
@@ -350,7 +353,7 @@ describe('SavedChartService direct-grant write parity', () => {
                 description: undefined,
                 spaceUuid: 'attacker-space-uuid',
             } as never),
-        ).rejects.toThrow('move this chart out of its space');
+        ).rejects.toThrow(ForbiddenError);
         expect(spacePermissionService.resolveAccess).toHaveBeenCalledWith(
             grantOnlyEditor.userUuid,
             {
@@ -364,7 +367,7 @@ describe('SavedChartService direct-grant write parity', () => {
         savedChartModel.get.mockResolvedValue(spaceChart as never);
         await expect(
             service.delete(grantOnlyEditor, spaceChart.uuid),
-        ).resolves.toBeUndefined();
+        ).resolves.toBe(spaceChart.uuid);
         expect(analyticsMock.track).toHaveBeenCalledWith(
             expect.objectContaining({
                 event: 'saved_chart.deleted',

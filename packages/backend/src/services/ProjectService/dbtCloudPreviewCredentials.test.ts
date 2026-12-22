@@ -4,6 +4,7 @@ import {
     DatabricksAuthenticationType,
     DbtProjectType,
     ForbiddenError,
+    NotFoundError,
     ProjectType,
     SnowflakeAuthenticationType,
     WarehouseTypes,
@@ -716,6 +717,44 @@ describe('dbt Cloud preview credential resolution', () => {
             expect(refreshDatabricksOAuthToken).not.toHaveBeenCalled();
         },
     );
+
+    it.each([
+        ['has no webhook secret', { webhook_hmac_secret: '' }],
+        ['is not a dbt Cloud IDE project', { type: DbtProjectType.NONE }],
+    ])('rejects webhooks when the project %s', async (_, dbtConnection) => {
+        const f = setup(snowflake());
+        f.projectModel.getWithSensitiveFields.mockResolvedValue({
+            ...f.project,
+            dbtConnection: { ...f.project.dbtConnection, ...dbtConnection },
+        } as typeof f.project);
+        await expect(f.preview()).rejects.toThrow(
+            'Invalid dbt Cloud webhook signature',
+        );
+        await expect(
+            f.service.verifyDbtCloudWebhook(f.project.projectUuid, webhookAuth),
+        ).rejects.toThrow('Invalid dbt Cloud webhook signature');
+        expect(fetch).not.toHaveBeenCalled();
+        expect(warehouseClientFromCredentials).not.toHaveBeenCalled();
+    });
+
+    it('rejects webhooks for an unknown project with the same error', async () => {
+        const f = setup(snowflake());
+        f.projectModel.getWithSensitiveFields.mockRejectedValueOnce(
+            new NotFoundError('Cannot find project'),
+        );
+        await expect(f.preview()).rejects.toThrow(
+            'Invalid dbt Cloud webhook signature',
+        );
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('accepts a signed webhook that does not need a preview', async () => {
+        const f = setup(snowflake());
+        await expect(
+            f.service.verifyDbtCloudWebhook(f.project.projectUuid, webhookAuth),
+        ).resolves.toBeUndefined();
+        expect(fetch).not.toHaveBeenCalled();
+    });
 
     it.each([true, false])(
         'keeps signature validation before resolution with switch %s',
