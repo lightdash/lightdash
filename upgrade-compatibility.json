@@ -5605,5 +5605,6 @@
 {"version":"3.557.0","previousVersion":"3.556.2","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
 {"version":"3.558.0","previousVersion":"3.557.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
 {"version":"3.559.0","previousVersion":"3.558.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
-{"version":"3.560.0","previousVersion":"3.559.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"}
+{"version":"3.560.0","previousVersion":"3.559.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"},
+{"version":"3.561.0","previousVersion":"3.560.0","rollingUpdateSafe":true,"requiredStops":[],"minPreviousVersion":"2.497.1"}
 ]}
