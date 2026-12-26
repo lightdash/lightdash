@@ -13,5 +13,6 @@ export const hydrateDashboard = createAction<{
     parameters: ParametersValuesMap;
     controlPicks: Record<string, ParameterValue | null>;
     tilePicks: Record<string, ParametersValuesMap>;
-    dateZoomGranularity: string | null;
+    /** Undefined keeps the current date zoom; null clears it */
+    dateZoomGranularity: string | null | undefined;
 }>('dashboard/hydrate');

@@ -853,7 +853,7 @@ describe('buildPreAggregateExplore', () => {
                 metrics: ['order_count'],
             }),
         ).toThrow(
-            'Pre-aggregate "invalid_rollup" references ineligible dimension "region_aware_status": dimension "orders_region_aware_status" is not eligible for direct materialization (reason: user_attributes)',
+            'Pre-aggregate "invalid_rollup" references ineligible dimension "region_aware_status": dimension "orders_region_aware_status" is not eligible for direct materialization (reason: query_time_references)',
         );
     });
 

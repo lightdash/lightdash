@@ -391,7 +391,7 @@ type EmbedDashboardExportArgs = {
     dashboardFilters: DashboardFilters | null;
     parameters: ParametersValuesMap | null;
     tileParameters?: ExportContentPayload['tileParameters'];
-    dateZoomGranularity: string | null;
+    dateZoomGranularity: ExportContentPayload['dateZoomGranularity'];
     gridWidth: number | null;
     contextId: string;
 };
@@ -1414,8 +1414,12 @@ export class UnfurlService extends BaseService {
         if (selectedTabs && selectedTabs.length > 0) {
             url.searchParams.set('selectedTabs', JSON.stringify(selectedTabs));
         }
-        if (dateZoomGranularity) {
-            url.searchParams.set('dateZoom', dateZoomGranularity.toLowerCase());
+        if (dateZoomGranularity !== undefined) {
+            // Empty means no date zoom; without the param the default applies
+            url.searchParams.set(
+                'dateZoom',
+                dateZoomGranularity?.toLowerCase() ?? '',
+            );
         }
 
         const renderedTiles = dashboard.tiles.filter((tile) =>

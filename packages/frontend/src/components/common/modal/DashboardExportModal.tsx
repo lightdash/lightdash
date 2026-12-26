@@ -82,7 +82,8 @@ export const DashboardExportModal: FC<DashboardExportModalProps> = ({
             }),
         [controlInputs, dashboard.tiles, tileParameterReferences],
     );
-    const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
+    const dateZoomGranularity =
+        useDashboardSelector(selectDateZoomGranularity) ?? null;
     const parameterValues = useDashboardSelector(
         selectDashboardWideParameterValues,
     );

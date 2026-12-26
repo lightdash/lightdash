@@ -196,13 +196,16 @@ it.each([false, true])(
             });
             return { delay, ready, scheduled };
         });
+        const scheduledDelays: number[] = [];
         const fakeSetTimeout = global.setTimeout;
         vi.spyOn(global, 'setTimeout').mockImplementation(
             (callback, delay, ...args) => {
                 const timer = fakeSetTimeout(callback, delay, ...args);
-                backoffs
-                    .find((backoff) => backoff.delay === delay)
-                    ?.scheduled();
+                const backoff = backoffs.find((entry) => entry.delay === delay);
+                if (backoff) {
+                    scheduledDelays.push(backoff.delay);
+                    backoff.scheduled();
+                }
                 return timer;
             },
         );
@@ -215,7 +218,9 @@ it.each([false, true])(
             await previous;
             await server.waitForRequest(2 + index);
             await backoffs[index].ready;
-            expect(vi.getTimerCount()).toBe(1);
+            expect(scheduledDelays).toEqual(
+                [500, 1000, 2000].slice(0, index + 1),
+            );
             expect(Date.now() - began).toBe([0, 500, 1500][index]);
             await vi.advanceTimersByTimeAsync(delay - 1);
             expect(server.requests.length).toBe(2 + index);

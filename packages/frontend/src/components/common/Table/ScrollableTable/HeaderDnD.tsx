@@ -48,7 +48,7 @@ export const HeaderDnD: FC<HeaderDndProps> = ({
     const [isRemoving, setIsRemoving] = useState(false);
     const sensors = useSortableSensors();
     const portalTarget = usePortalTarget();
-    // Ids stay frozen while dragging so drop targets keep their start-of-drag rects as columns reorder live
+    // Ids stay frozen while dragging, as do the rects (freezeRect), so live reordering can't move the drop targets
     const [drag, setDrag] = useState<HeaderDragState | null>(null);
     const orderedHeaderIds = useMemo(
         () => headerGroup.headers.map(({ id }) => id),
@@ -93,17 +93,26 @@ export const HeaderDnD: FC<HeaderDndProps> = ({
         );
     };
 
-    const handleDragEnd = (event?: DragEndEvent) => {
+    const clearDrag = () => {
         onDragColumnChange();
         setDrag(null);
         setIsRemoving(false);
-        if (drag && event && isDraggedOut(event)) {
-            table.setColumnOrder([ROW_NUMBER_COLUMN_ID, ...drag.colOrder]);
+    };
+
+    const handleDragCancel = () => {
+        clearDrag();
+        if (drag) table.setColumnOrder(drag.colOrder);
+    };
+
+    const handleDragEnd = (event: DragEndEvent) => {
+        if (drag && isDraggedOut(event)) {
+            handleDragCancel();
             onColumnRemove?.(drag.activeId);
             return;
         }
+        clearDrag();
         if (windowed) {
-            if (!event?.over || event.active.id === event.over.id) return;
+            if (!event.over || event.active.id === event.over.id) return;
             const order = table.getAllLeafColumns().map((column) => column.id);
             const from = order.indexOf(String(event.active.id));
             const to = order.indexOf(String(event.over.id));
@@ -133,7 +142,7 @@ export const HeaderDnD: FC<HeaderDndProps> = ({
             onDragOver={handleDragOver}
             onDragMove={(event) => setIsRemoving(isDraggedOut(event))}
             onDragEnd={handleDragEnd}
-            onDragCancel={() => handleDragEnd()}
+            onDragCancel={handleDragCancel}
         >
             <SortableContext
                 items={headerIds}

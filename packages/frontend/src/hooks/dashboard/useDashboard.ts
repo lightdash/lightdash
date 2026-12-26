@@ -282,7 +282,7 @@ const exportDashboardContent = async (
         format: ExportContentFormat;
         options?: SchedulerCsvOptions | SchedulerImageOptions;
         dashboardFilters?: DashboardFilters;
-        dateZoomGranularity?: DateGranularity | string;
+        dateZoomGranularity?: DateGranularity | string | null;
         customViewportWidth?: number;
         selectedTabs?: string[] | null;
         parameters?: ParametersValuesMap;
@@ -323,7 +323,7 @@ export const useExportDashboardContent = () => {
             format: ExportContentFormat;
             options?: SchedulerCsvOptions | SchedulerImageOptions;
             dashboardFilters?: DashboardFilters;
-            dateZoomGranularity?: DateGranularity | string;
+            dateZoomGranularity?: DateGranularity | string | null;
             customViewportWidth?: number;
             selectedTabs?: string[] | null;
             parameters?: ParametersValuesMap;
@@ -448,7 +448,7 @@ export const useExportDashboardContentPreview = () => {
         {
             dashboard: Dashboard;
             dashboardFilters?: DashboardFilters;
-            dateZoomGranularity?: DateGranularity | string;
+            dateZoomGranularity?: DateGranularity | string | null;
             customViewportWidth?: number;
             selectedTabs?: string[] | null;
             parameters?: ParametersValuesMap;

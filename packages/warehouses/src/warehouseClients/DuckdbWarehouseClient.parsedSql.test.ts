@@ -322,6 +322,18 @@ describe('raw user SQL before trusted reference injection', () => {
     const validate = async (sql: string) =>
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
 
+    it('validates several large queries at once', async () => {
+        const values = Array.from({ length: 10_000 }, (_, i) => `'${i}-value'`);
+        const sql = `SELECT status, SUM(amount) FROM orders WHERE status IN (${values.join()}) GROUP BY 1`;
+        const refused = validate("SELECT * FROM read_text('/tmp/canary')");
+        const allowed = Promise.all(
+            Array.from({ length: 8 }, () => validate(sql)),
+        );
+
+        await expect(refused).rejects.toThrow('is not allowed');
+        await expect(allowed).resolves.toHaveLength(8);
+    });
+
     it.each([
         {
             name: 'an escaped E string followed by a line comment',

@@ -100,6 +100,7 @@ const build = ({ targetMarked = false } = {}) => {
                 enabled: false,
             })),
         },
+        userService: { notifyPrimaryEmailOfSecurityChange: vi.fn() },
     } as unknown as ConstructorParameters<
         typeof PersonalAccessTokenService
     >[0]);

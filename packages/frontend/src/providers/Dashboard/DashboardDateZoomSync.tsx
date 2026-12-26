@@ -73,7 +73,8 @@ const DashboardDateZoomSync: FC<Props> = ({
         const currentParams = new URLSearchParams(search);
         const newParams = new URLSearchParams(search);
         if (dateZoomGranularity === undefined) {
-            newParams.delete('dateZoom');
+            // An empty param asks for no zoom instead of the default, so keep it
+            if (newParams.get('dateZoom') !== '') newParams.delete('dateZoom');
         } else {
             newParams.set('dateZoom', dateZoomGranularity.toLowerCase());
         }
@@ -141,7 +142,7 @@ const DashboardDateZoomSync: FC<Props> = ({
             const searchParams = new URLSearchParams(searchRef.current);
             const dateZoomParam = searchParams.get('dateZoom');
             // Only apply default if no URL override is present
-            if (!dateZoomParam) {
+            if (dateZoomParam === null) {
                 dispatch(
                     dashboardDateZoomActions.setGranularity(
                         configDefaultDateZoomGranularity,

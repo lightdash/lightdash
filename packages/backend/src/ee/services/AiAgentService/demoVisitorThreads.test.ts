@@ -70,6 +70,7 @@ const buildService = (mode: LightdashMode) => {
         findThreadMessages: vi.fn().mockResolvedValue([]),
         getAgent: vi.fn().mockResolvedValue(agent),
         getThread: vi.fn().mockResolvedValue(thread),
+        findThread: vi.fn().mockResolvedValue({ projectUuid: PROJECT_UUID }),
         createWebAppThread: vi.fn().mockRejectedValue(stop),
     };
     const service = new AiAgentService({

@@ -4,6 +4,7 @@ import {
     renderFilterRuleSqlFromField,
 } from '../../../compiler/filtersCompiler';
 import { getReservedParameterNames } from '../../../parameters/reservedParameters';
+import { markBracesAsData, unmarkBraces } from '../../../templating/liquidSql';
 import { ParameterError } from '../../../types/errors';
 import type { Explore } from '../../../types/explore';
 import {
@@ -24,6 +25,10 @@ import assertUnreachable from '../../../utils/assertUnreachable';
 import { getDimensionMapFromTables } from '../../../utils/fields';
 import { getFilterRulesFromGroup } from '../../../utils/filters';
 import { getItemId } from '../../../utils/item';
+import {
+    hasLightdashRuntimeReference,
+    hasLightdashVariable,
+} from '../../../utils/lightdashSqlVariables';
 import { buildMaterializationMetricQuery } from './buildMaterializationMetricQuery';
 
 export enum MaterializationColumnRole {
@@ -46,8 +51,6 @@ export type MaterializationSql = {
     columns: MaterializationColumn[];
     payload: MaterializationMetricQueryPayload;
 };
-
-const USER_ATTRIBUTE_PATTERN = /\$\{(?:lightdash|ld)\./;
 
 const getJoinType = (type: 'inner' | 'full' | 'left' | 'right' = 'left') => {
     switch (type) {
@@ -230,7 +233,8 @@ export const renderMaterializationSql = ({
             dimension,
             q,
             warehouseSqlBuilder.getStringQuoteChar(),
-            (value) => warehouseSqlBuilder.escapeString(value),
+            (value) =>
+                markBracesAsData(warehouseSqlBuilder.escapeString(value)),
             warehouseSqlBuilder.getStartOfWeek(),
             warehouseSqlBuilder.getAdapterType(),
             'UTC',
@@ -278,7 +282,7 @@ export const renderMaterializationSql = ({
         ...(filterSqls.length > 0 ? [`(${filterSqls.join(' AND ')})`] : []),
     ];
 
-    const sql = [
+    const markedSql = [
         'SELECT',
         selects.join(',\n'),
         `FROM ${baseTable.sqlTable} AS ${q}${sourceExplore.baseTable}${q}`,
@@ -291,9 +295,12 @@ export const renderMaterializationSql = ({
             : []),
     ].join('\n');
 
-    if (USER_ATTRIBUTE_PATTERN.test(sql)) {
+    const sql = unmarkBraces(markedSql);
+
+    // Liquid in a filter value is plain text, but variables there still resolve
+    if (hasLightdashRuntimeReference(markedSql) || hasLightdashVariable(sql)) {
         throw new ParameterError(
-            `Pre-aggregate "${preAggregateDef.name}" materialization SQL references user attributes or parameters, which cannot be resolved outside the server.`,
+            `Pre-aggregate "${preAggregateDef.name}" materialization SQL references user attributes, parameters or Liquid tags, which cannot be resolved outside the server.`,
         );
     }
 

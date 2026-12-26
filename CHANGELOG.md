@@ -1,3 +1,31 @@
+## [3.555.0] (2026-12-18)
+
+- fix: keep registry details out of release settings and use portable build tags
+- fix: run the headless browser with Node.js 26.15.1
+- feat(charts): add trend lines to cartesian charts
+- fix(backend): reject invite activation that would claim an existing account
+- fix(ai): accept table calculations when the model omits unused format fields
+- fix(frontend): export chart images at 3x so they stay sharp
+- fix(backend): count rejected tokens sent in the URL in the greylist
+- feat: preserve per-PR release safety reports in the private releases API
+- fix(pre-aggregates): check user SQL before adding our own file read
+- feat(auth): email the user when their tokens, sign-in methods or sessions change
+- fix(frontend): stop direct links to SSO and SCIM settings redirecting to Profile
+- fix(explorer): stop columns flickering when dragging a table header
+- fix(explorer): keep custom metric ID when renaming and shorten duplicate IDs
+- fix(explorer): keep custom metric ID when editing without renaming
+- fix(backend): refuse unexpected values before they reach SQL
+- fix(content-table): let the wheel scroll over tables with no scroll of their own
+- fix(projects): stop checking for GitHub after an abandoned sign-in
+- fix(frontend): stop select dropdowns flickering in modals on phones
+- fix(dashboards): export with no date zoom when the viewer picks None
+- feat: show private releases and upgrade changes in Settings
+- fix(embed): stop requesting AI settings in embedded dashboards
+- fix(backend): join referenced tables for bin custom dimensions
+- fix(ai-agents): check thread access against the thread's own project
+- fix(pre-aggregates): skip SQL that depends on query-time values
+- fix(warehouses): make bin custom dimensions work on Trino
+
 ## [3.554.0] (2026-12-17)
 
 - fix(backend): record request metrics when a Sentry DSN is set

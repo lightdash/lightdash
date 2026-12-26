@@ -11,6 +11,7 @@ import {
     SupportedDbtAdapter,
     TableCalculation,
     TableCalculationTemplateType,
+    TimeFrames,
     UnitOfTime,
     VizIndexType,
     WindowFunctionType,
@@ -43,6 +44,120 @@ import {
     emptyTable,
     warehouseClientMock,
 } from './utils/QueryBuilder/MetricQueryBuilder.mock';
+
+describe('values written to SQL without quotes', () => {
+    const payload = '1) FROM t; DROP TABLE t --';
+    const bin = {
+        id: 'bin',
+        name: 'Bin',
+        table: 'table1',
+        type: CustomDimensionType.BIN,
+        dimensionId: 'table1_dim_1',
+    };
+    const calculation = (template: object) => ({
+        tableCalculations: [{ name: 'calc', displayName: 'Calc', template }],
+    });
+    const orderBy = [{ fieldId: 'table1_dim_1', order: 'asc' }];
+    const frame = (value: unknown, frameType = 'rows') =>
+        calculation({
+            type: TableCalculationTemplateType.WINDOW_FUNCTION,
+            windowFunction: WindowFunctionType.ROW_NUMBER,
+            fieldId: null,
+            orderBy,
+            partitionBy: [],
+            frame: { frameType, end: { type: 'preceding', offset: value } },
+        });
+    // Stored charts are JSON, so these values can have any type.
+    const compileUntyped = (changes: object) =>
+        compileMetricQuery({
+            explore: EXPLORE,
+            metricQuery: { ...METRIC_QUERY_NO_CALCS, ...changes },
+            warehouseSqlBuilder: warehouseClientMock,
+            availableParameters: [],
+        });
+
+    test.each<[string, (value: unknown) => object]>([
+        ['limit', (limit) => ({ limit })],
+        [
+            'bin width',
+            (binWidth) => ({
+                customDimensions: [
+                    { ...bin, binType: BinType.FIXED_WIDTH, binWidth },
+                ],
+            }),
+        ],
+        [
+            'bin range',
+            (to) => ({
+                customDimensions: [
+                    {
+                        ...bin,
+                        binType: BinType.CUSTOM_RANGE,
+                        customRange: [{ from: undefined, to }, { from: 5 }],
+                    },
+                ],
+            }),
+        ],
+        [
+            'percentile',
+            (percentile) => ({
+                additionalMetrics: [
+                    {
+                        name: 'p',
+                        table: 'table1',
+                        type: MetricType.PERCENTILE,
+                        sql: '${TABLE}.x',
+                        percentile,
+                    },
+                ],
+            }),
+        ],
+        ['frame offset', (offset) => frame(offset)],
+    ])('%s accepts only numbers', (_, build) => {
+        expect(() => compileUntyped(build(10))).not.toThrow();
+        expect(() => compileUntyped(build('10'))).not.toThrow();
+        expect(() => compileUntyped(build(payload))).toThrow(CompileError);
+        expect(() => compileUntyped(build([payload]))).toThrow(CompileError);
+    });
+
+    test.each(['customDimensions', 'additionalMetrics'])(
+        'stored queries can have null %s',
+        (key) => {
+            expect(() => compileUntyped({ [key]: null })).not.toThrow();
+        },
+    );
+
+    test('period comparisons accept only known granularities', () => {
+        const comparison = (granularity: unknown) => ({
+            additionalMetrics: [
+                {
+                    name: 'previous',
+                    table: 'table1',
+                    type: MetricType.COUNT,
+                    sql: '${TABLE}.x',
+                    granularity,
+                },
+            ],
+        });
+        expect(() =>
+            compileUntyped(comparison(TimeFrames.MONTH)),
+        ).not.toThrow();
+        expect(() => compileUntyped(comparison(payload))).toThrow(CompileError);
+    });
+
+    test('keywords accept only known values', () => {
+        expect(() => compileUntyped(frame(1, payload))).toThrow(CompileError);
+        expect(() =>
+            compileUntyped(
+                calculation({
+                    type: TableCalculationTemplateType.RUNNING_TOTAL,
+                    fieldId: 'table1_dim_1',
+                    orderBy: [{ fieldId: 'table1_dim_1', order: payload }],
+                }),
+            ),
+        ).toThrow(CompileError);
+    });
+});
 
 describe('custom metrics referencing dimensions', () => {
     const explore: Explore = {

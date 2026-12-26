@@ -500,6 +500,7 @@ export class UserService extends BaseService {
         inviteCode: string,
         activateUser: ActivateUser | OpenIdUser,
         context?: AuthAuditContext,
+        ssoOrganizationUuid?: string,
     ): Promise<LightdashUser> {
         const { inviteLink, invitedByUserUuid } =
             await this.inviteLinkModel.getByCodeWithInviter(inviteCode);
@@ -508,6 +509,7 @@ export class UserService extends BaseService {
             invitedByUserUuid,
             activateUser,
             context,
+            ssoOrganizationUuid,
         );
     }
 
@@ -520,6 +522,8 @@ export class UserService extends BaseService {
         const user = await this.activateUserFromInviteLink(
             inviteLink,
             invitedByUserUuid,
+            undefined,
+            context,
         );
         // The invite link was delivered to this address, so opening it proves
         // mailbox ownership — same trust as OpenID email verification.
@@ -568,11 +572,68 @@ export class UserService extends BaseService {
         });
     }
 
+    /**
+     * Grant the project memberships an organization assigns to member accounts
+     * whose email is on one of its allowed domains. Best-effort: the caller has
+     * already joined or activated the user, so a failure here is logged and
+     * swallowed rather than undoing that.
+     */
+    private async applyAllowedDomainProjectMemberships({
+        userUuid,
+        organizationUuid,
+        role,
+        email,
+    }: {
+        userUuid: string;
+        organizationUuid: string | undefined;
+        role: OrganizationMemberRole | undefined;
+        email: string;
+    }): Promise<void> {
+        try {
+            if (!organizationUuid || role !== OrganizationMemberRole.MEMBER) {
+                return;
+            }
+            const allowedEmailDomains =
+                await this.organizationAllowedEmailDomainsModel.findAllowedEmailDomains(
+                    organizationUuid,
+                );
+            if (!allowedEmailDomains) {
+                return;
+            }
+            const emailDomain = getEmailDomain(email);
+            if (
+                allowedEmailDomains.emailDomains.some(
+                    (domain) => domain.toLowerCase() === emailDomain,
+                ) &&
+                allowedEmailDomains.projects.length > 0
+            ) {
+                const projectMemberships = allowedEmailDomains.projects.reduce<
+                    Record<string, ProjectMemberRole>
+                >(
+                    (acc, project) => ({
+                        ...acc,
+                        [project.projectUuid]: project.role,
+                    }),
+                    {},
+                );
+                await this.userModel.addProjectMemberships(
+                    userUuid,
+                    projectMemberships,
+                );
+            }
+        } catch (e) {
+            this.logger.warn(
+                `Failed to apply default project memberships for invited user ${userUuid}: ${e}`,
+            );
+        }
+    }
+
     private async activateUserFromInviteLink(
         inviteLink: InviteLink,
         invitedByUserUuid: string | null,
         activateUser?: ActivateUser | OpenIdUser,
         context?: AuthAuditContext,
+        ssoOrganizationUuid?: string,
     ): Promise<LightdashUser> {
         const userEmail =
             activateUser && isOpenIdUser(activateUser)
@@ -619,6 +680,71 @@ export class UserService extends BaseService {
                 `Provided email ${userEmail} does not match the invited email.`,
             );
         }
+        // SEC-576: an invite can reach an account that someone already uses. A
+        // fresh placeholder is still pending; an account that has been
+        // activated is not. The invite code is a bearer token returned to the
+        // inviter, so it must never set credentials on, or sign in as, an
+        // account that already exists — its owner joins by signing in.
+        const inviteTarget = await this.userModel.getUserDetailsByUuid(
+            inviteLink.userUuid,
+        );
+        const isExistingAccount =
+            activateUser !== undefined && inviteTarget.isPending === false;
+        const isSsoActivation = !!activateUser && isOpenIdUser(activateUser);
+
+        if (isSsoActivation) {
+            // Linking an SSO identity to an account that already exists must
+            // apply the same safeguards as linkOpenIdIdentityToUser: a
+            // deactivated account must not be revived, and a per-organization
+            // SSO method may only link that organization's members.
+            if (isExistingAccount) {
+                if (!inviteTarget.isActive) {
+                    throw new DeactivatedAccountError();
+                }
+                if (
+                    ssoOrganizationUuid !== undefined &&
+                    ssoOrganizationUuid !== inviteLink.organizationUuid
+                ) {
+                    throw new ForbiddenError(
+                        'Unable to sign in with this method.',
+                    );
+                }
+            }
+        } else {
+            // The invite code is a bearer token returned to the inviter, so a
+            // password set or a one-click activation would let its holder claim
+            // an existing account. Reject those: such an account is already a
+            // member once the invite joined it, so its owner accepts by signing
+            // in. A fresh placeholder has no sign-in method and is unaffected.
+            const inviteTargetCanAlreadySignIn =
+                (
+                    await this.emailModel.getPrimaryEmailStatus(
+                        inviteLink.userUuid,
+                    )
+                ).isVerified ||
+                (await this.userModel.hasPassword(inviteLink.userUuid)) ||
+                (await this.userModel.hasOpenIdIdentity(inviteLink.userUuid));
+            if (inviteTargetCanAlreadySignIn) {
+                emitAuthAuditEvent({
+                    actor: createUnknownAuthActor(userEmail.toLowerCase()),
+                    action: 'invite_accepted',
+                    resourceType: 'User',
+                    status: 'denied',
+                    reason: 'Invite targets an existing account; sign in to accept',
+                    organizationUuid: inviteLink.organizationUuid,
+                    metadata: {
+                        email: userEmail.toLowerCase(),
+                        userUuid: inviteLink.userUuid,
+                        invitedByUserUuid,
+                    },
+                    context,
+                });
+                throw new ForbiddenError(
+                    'An account with this email already exists. Sign in to join the organization.',
+                );
+            }
+        }
+
         const user = activateUser
             ? await this.userModel.activateUser(
                   inviteLink.userUuid,
@@ -627,49 +753,28 @@ export class UserService extends BaseService {
             : await this.userModel.activateUserWithoutPassword(
                   inviteLink.userUuid,
               );
+        if (isExistingAccount) {
+            // Only SSO activation reaches here — the guard above rejects a
+            // password or one-click accept of an existing account — so the
+            // change is always a newly linked sign-in method.
+            void this.notifyPrimaryEmailOfSecurityChange(
+                user.userUuid,
+                'sign_in_method_added',
+            );
+        }
         await this.inviteLinkModel.deleteByCode(inviteLink.inviteCode);
 
-        // Apply default project memberships from allowed email domains config.
-        // Wrapped in try-catch because the user is already activated and the
-        // invite link is deleted — a failure here must not break activation.
-        try {
-            if (
-                user.organizationUuid &&
-                user.role === OrganizationMemberRole.MEMBER
-            ) {
-                const allowedEmailDomains =
-                    await this.organizationAllowedEmailDomainsModel.findAllowedEmailDomains(
-                        user.organizationUuid,
-                    );
-                if (allowedEmailDomains) {
-                    const emailDomain = getEmailDomain(userEmail);
-                    if (
-                        allowedEmailDomains.emailDomains.some(
-                            (domain) => domain.toLowerCase() === emailDomain,
-                        ) &&
-                        allowedEmailDomains.projects.length > 0
-                    ) {
-                        const projectMemberships =
-                            allowedEmailDomains.projects.reduce<
-                                Record<string, ProjectMemberRole>
-                            >(
-                                (acc, project) => ({
-                                    ...acc,
-                                    [project.projectUuid]: project.role,
-                                }),
-                                {},
-                            );
-                        await this.userModel.addProjectMemberships(
-                            user.userUuid,
-                            projectMemberships,
-                        );
-                    }
-                }
-            }
-        } catch (e) {
-            this.logger.warn(
-                `Failed to apply default project memberships for invited user ${user.userUuid}: ${e}`,
-            );
+        // A fresh placeholder gets its allowed-domain project memberships here.
+        // An existing account already got them when the invite joined it, and
+        // re-applying would restore any default assignment an admin removed in
+        // the meantime, so skip it.
+        if (!isExistingAccount) {
+            await this.applyAllowedDomainProjectMemberships({
+                userUuid: user.userUuid,
+                organizationUuid: user.organizationUuid,
+                role: user.role,
+                email: userEmail,
+            });
         }
 
         this.identifyUser(user);
@@ -1009,6 +1114,15 @@ export class UserService extends BaseService {
                 userRole,
                 undefined,
             );
+            // An existing account is joined here rather than at invite
+            // activation (which it can no longer self-activate, see SEC-576),
+            // so apply the allowed-domain project defaults at the join instead.
+            await this.applyAllowedDomainProjectMemberships({
+                userUuid: existingUser.userUuid,
+                organizationUuid,
+                role: userRole,
+                email,
+            });
         } else if (existingUser && purpose === InviteLinkPurpose.Setup) {
             await this.organizationMemberProfileModel.updateOrganizationMember(
                 organizationUuid,
@@ -1695,6 +1809,7 @@ export class UserService extends BaseService {
             openIdUser,
             inviteCode,
             context,
+            options?.ssoOrganizationUuid,
         );
         await this.tryVerifyUserEmail(
             createdUser,
@@ -1762,12 +1877,14 @@ export class UserService extends BaseService {
         openIdUser: OpenIdUser,
         inviteCode: string | undefined,
         context: AuthAuditContext | undefined,
+        ssoOrganizationUuid?: string,
     ): Promise<SessionUser> {
         if (inviteCode) {
             const user = await this.activateUserFromInvite(
                 inviteCode,
                 openIdUser,
                 context,
+                ssoOrganizationUuid,
             );
             return this.userModel.findSessionUserByUUID(user.userUuid);
         }
@@ -1813,6 +1930,13 @@ export class UserService extends BaseService {
             refreshToken,
             teamId: openIdUser.openId.teamId,
         });
+        // Slack accounts are linked for the Slack app, not to sign in
+        if (openIdUser.openId.issuerType !== OpenIdIdentityIssuerType.SLACK) {
+            void this.notifyPrimaryEmailOfSecurityChange(
+                sessionUser.userUuid,
+                'sign_in_method_added',
+            );
+        }
         await this.tryVerifyUserEmail(
             sessionUser,
             openIdUser.openId.email,
@@ -2008,6 +2132,12 @@ export class UserService extends BaseService {
             openIdentity.issuer,
             openIdentity.email,
         );
+        if (userIdentity.issuerType !== OpenIdIdentityIssuerType.SLACK) {
+            void this.notifyPrimaryEmailOfSecurityChange(
+                user.userUuid,
+                'sign_in_method_removed',
+            );
+        }
         this.analytics.track({
             userId: user.userUuid,
             event: 'user.identity_removed',
@@ -2202,6 +2332,10 @@ export class UserService extends BaseService {
         context?: AuthAuditContext,
     ): Promise<void> {
         await this.userModel.endSessions(user.userUuid);
+        void this.notifyPrimaryEmailOfSecurityChange(
+            user.userUuid,
+            'signed_out_everywhere',
+        );
         emitAuthAuditEvent({
             actor: createActorFromUser(user),
             action: 'sign_out_everywhere',
@@ -2238,6 +2372,12 @@ export class UserService extends BaseService {
             memberUserUuid,
         );
         await this.userModel.endSessions(memberUserUuid);
+        void this.notifyPrimaryEmailOfSecurityChange(
+            memberUserUuid,
+            memberUserUuid === user.userUuid
+                ? 'signed_out_everywhere'
+                : 'signed_out_by_admin',
+        );
         emitAuthAuditEvent({
             actor: createActorFromUser(user),
             action: 'sign_out_everywhere',
@@ -2399,6 +2539,7 @@ export class UserService extends BaseService {
         userUuid: string,
         recipient: string,
         change: AccountSecurityChange,
+        details: { personalAccessTokenUuid?: string } = {},
     ): Promise<void> {
         if (!this.emailClient.canSendEmail()) {
             return;
@@ -2408,9 +2549,37 @@ export class UserService extends BaseService {
                 recipient,
                 change,
                 changedAt: new Date(),
+                ...details,
             });
         } catch (error) {
             this.logger.error('Failed to send account security email', {
+                error: getErrorMessage(error),
+                userUuid,
+                change,
+            });
+        }
+    }
+
+    /** Reads the address now: a cached session can hold an old one. Never throws. */
+    async notifyPrimaryEmailOfSecurityChange(
+        userUuid: string,
+        change: AccountSecurityChange,
+        details?: { personalAccessTokenUuid?: string },
+    ): Promise<void> {
+        if (!this.emailClient.canSendEmail()) {
+            return;
+        }
+        try {
+            const { email } =
+                await this.emailModel.getPrimaryEmailStatus(userUuid);
+            await this.notifyAccountSecurityChange(
+                userUuid,
+                email,
+                change,
+                details,
+            );
+        } catch (error) {
+            this.logger.error('Failed to find address for security email', {
                 error: getErrorMessage(error),
                 userUuid,
                 change,

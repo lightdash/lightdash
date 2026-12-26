@@ -1051,7 +1051,7 @@ export type ExportContentPayload = TraceTaskBase & {
     format: ExportContentFormat;
     options: SchedulerCsvOptions | SchedulerImageOptions;
     dashboardFilters?: DashboardFilters;
-    dateZoomGranularity?: DateGranularity | string;
+    dateZoomGranularity?: DateGranularity | string | null;
     customViewportWidth?: number;
     selectedTabs?: string[] | null;
     parameters?: ParametersValuesMap;
@@ -1068,7 +1068,8 @@ export type ExportContentRequest = {
     format: ExportContentFormat;
     options?: SchedulerCsvOptions | SchedulerImageOptions;
     dashboardFilters?: DashboardFilters;
-    dateZoomGranularity?: DateGranularity | string;
+    /** Omit to use the dashboard's default date zoom; null for no date zoom */
+    dateZoomGranularity?: DateGranularity | string | null;
     customViewportWidth?: number;
     selectedTabs?: string[] | null;
     parameters?: ParametersValuesMap;

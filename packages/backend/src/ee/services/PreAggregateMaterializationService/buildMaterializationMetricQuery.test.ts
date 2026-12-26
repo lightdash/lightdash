@@ -810,7 +810,7 @@ describe('buildMaterializationMetricQuery', () => {
                 materializationConfig: { maxRows: null },
             }),
         ).toThrow(
-            'Pre-aggregate "orders_rollup" references ineligible dimension "region_aware_status": dimension "orders_region_aware_status" is not eligible for direct materialization (reason: user_attributes)',
+            'Pre-aggregate "orders_rollup" references ineligible dimension "region_aware_status": dimension "orders_region_aware_status" is not eligible for direct materialization (reason: query_time_references)',
         );
     });
 
@@ -1216,6 +1216,56 @@ describe('renderMaterializationSql', () => {
         );
     });
 
+    describe('with template syntax in a filter value', () => {
+        const render = (value: string) =>
+            preAggregateMaterialization.renderMaterializationSql({
+                sourceExplore: getSourceExplore(),
+                preAggregateDef: {
+                    name: 'orders_rollup',
+                    dimensions: ['status'],
+                    metrics: ['total_order_amount'],
+                    filters: [
+                        {
+                            id: 'status-filter',
+                            target: { fieldRef: 'orders.status' },
+                            operator: FilterOperator.EQUALS,
+                            values: [value],
+                        },
+                    ],
+                },
+                warehouseSqlBuilder: warehouseSqlBuilderFromType(
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+            });
+
+        it.each([
+            '{% if ld.parameters.region %}1{% endif %}',
+            '{{ ld.parameters.region }}',
+        ])('keeps %s as plain text, like the managed SQL', (value) => {
+            const { sql, payload } = render(value);
+
+            expect(sql).toContain(`'${value}'`);
+            expect(normalizeSql(sql)).toEqual(
+                normalizeSql(
+                    stripOrderByAndLimit(
+                        composeManagedSql(
+                            getSourceExplore(),
+                            payload.metricQuery,
+                        ),
+                    ),
+                ),
+            );
+        });
+
+        it.each([
+            '${ld.parameters.region}',
+            '${ld.attributes.region}',
+            '${ld.user.email}',
+        ])('rejects %s', (value) => {
+            expect(() => render(value)).toThrow('references user attributes');
+        });
+    });
+
     it('rejects definitions whose SQL references user attributes', () => {
         const sourceExplore = getSourceExplore();
         sourceExplore.tables.orders.dimensions.status.compiledSql =
@@ -1233,7 +1283,7 @@ describe('renderMaterializationSql', () => {
                     SupportedDbtAdapter.POSTGRES,
                 ),
             }),
-        ).toThrow('references user attributes');
+        ).toThrow('query_time_references');
     });
 
     it('matches the managed materialization SQL when the base table has a sql_filter', () => {

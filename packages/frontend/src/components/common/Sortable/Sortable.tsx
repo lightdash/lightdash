@@ -96,12 +96,15 @@ export type SortableItemState = {
 type SortableItemProps = {
     id: UniqueIdentifier;
     disabled?: boolean;
+    // Keep the rect measured at drag start, for items that resize while dragging
+    freezeRect?: boolean;
     children: (state: SortableItemState) => ReactNode;
 };
 
 export const SortableItem: FC<SortableItemProps> = ({
     id,
     disabled,
+    freezeRect = false,
     children,
 }) => {
     const {
@@ -112,7 +115,11 @@ export const SortableItem: FC<SortableItemProps> = ({
         transform,
         transition,
         isDragging,
-    } = useSortable({ id, disabled });
+    } = useSortable({
+        id,
+        disabled,
+        resizeObserverConfig: { disabled: freezeRect },
+    });
 
     return children({
         ref: setNodeRef,

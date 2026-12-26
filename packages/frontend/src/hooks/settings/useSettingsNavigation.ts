@@ -33,6 +33,7 @@ import {
     IconLock,
     IconMailForward,
     IconMessageCircle,
+    IconPackage,
     IconPalette,
     IconPlug,
     IconPlugConnected,
@@ -98,6 +99,7 @@ export const useSettingsNavigation = (
         isOrganizationRoadmapEnabled,
         isBillingPortalEnabled,
         isSecurityContactsEnabled,
+        isReleasesEnabled,
         canAccessAiCredits,
         isCustomRolesEnabled,
         isSsoOrganizationSettingsEnabled,
@@ -878,6 +880,25 @@ export const useSettingsNavigation = (
         }
 
         if (
+            isReleasesEnabled &&
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            organizationItems.push({
+                label: 'Releases',
+                to: '/generalSettings/releases',
+                icon: IconPackage,
+                keywords: ['version', 'changelog', 'upgrade', 'docker'],
+                children: [],
+                exact: true,
+            });
+        }
+
+        if (
             isSecurityContactsEnabled &&
             ability?.can(
                 'manage',
@@ -1492,6 +1513,7 @@ export const useSettingsNavigation = (
         isOrganizationRoadmapEnabled,
         isBillingPortalEnabled,
         isSecurityContactsEnabled,
+        isReleasesEnabled,
         canAccessAiCredits,
         isCustomRolesEnabled,
         isSsoOrganizationSettingsEnabled,

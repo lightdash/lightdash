@@ -49,6 +49,9 @@ const HYPHENATED_TABLE_REFERENCE = new RegExp(
 );
 const REFERENCE_SEGMENT = /`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$-]+/g;
 
+// Lookups that name schemas and tables without FROM or JOIN.
+const SCHEMA_LOOKUP = /^\s*(show|desc|describe)\b/i;
+
 // Keywords that end the FROM clause's table list.
 const FROM_CLAUSE_TERMINATOR =
     /^(WHERE|GROUP|ORDER|HAVING|LIMIT|WINDOW|QUALIFY|UNION|INTERSECT|EXCEPT|JOIN|LEFT|RIGHT|INNER|FULL|CROSS|ON|USING)$/i;
@@ -61,6 +64,7 @@ export type SqlScopeViolation =
     | { kind: 'unqualified'; reference: string }
     | { kind: 'catalog_unqualified'; reference: string }
     | { kind: 'comma_join'; reference: string }
+    | { kind: 'schema_lookup'; reference: string }
     | { kind: 'unparseable'; reference: string }
     | { kind: 'schema'; reference: string; schema: string }
     | { kind: 'catalog'; reference: string; catalog: string }
@@ -260,6 +264,9 @@ export const findSqlScopeViolations = (
 
     const stripped = sql.replace(SQL_COMMENTS_AND_STRINGS, ' ');
 
+    const lookup = SCHEMA_LOOKUP.exec(stripped);
+    if (lookup) return [{ kind: 'schema_lookup', reference: lookup[1] }];
+
     const cteNames = new Set(
         [...stripped.matchAll(CTE_DEFINITION)].map((m) => m[1].toLowerCase()),
     );
@@ -369,6 +376,8 @@ const describeViolation = (violation: SqlScopeViolation): string => {
             return `- \`${violation.reference}\` does not name a catalog, and this project's agent scope allows only specific catalogs. Qualify every table as catalog.schema.table.`;
         case 'comma_join':
             return `- \`${violation.reference}\` uses comma-join syntax. Use explicit JOIN instead.`;
+        case 'schema_lookup':
+            return `- \`${violation.reference}\` can list schemas and tables that are not in scope. Query a table you already know instead.`;
         case 'unparseable':
             return `- \`${violation.reference}\` could not be resolved to a schema-qualified table.`;
         default:

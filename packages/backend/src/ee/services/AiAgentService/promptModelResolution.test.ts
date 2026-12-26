@@ -60,6 +60,7 @@ const buildService = ({
             findThreadUuidBySlackChannelIdAndThreadTs: vi.fn(
                 async () => threadUuid,
             ),
+            findThread: vi.fn(async () => ({ projectUuid })),
             findThreadModelConfig: vi.fn(async () => threadModelConfig),
             getThread: vi.fn(async () => ({
                 uuid: threadUuid,

@@ -250,6 +250,7 @@ export enum FeatureFlags {
      * Off by default.
      */
     BillingPortal = 'billing-portal',
+    PrivateReleases = 'private-releases',
     /**
      * Organization-scoped, on by default: the organization can use the mobile
      * apps. An organization override set to off denies every mobile sign-in

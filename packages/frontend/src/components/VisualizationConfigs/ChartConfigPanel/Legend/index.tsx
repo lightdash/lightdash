@@ -36,6 +36,7 @@ import { UnitInputsGrid } from '../common/UnitInputsGrid';
 import classes from './Legend.module.css';
 import { ReferenceLines } from './ReferenceLines';
 import { TooltipSortConfig } from './TooltipSortConfig';
+import { TrendLines } from './TrendLines';
 
 // Lazy load because it imports heavy module "@monaco-editor/react"
 const TooltipConfig = lazy(() =>
@@ -345,6 +346,7 @@ export const Legend: FC<Props> = ({ items }) => {
             {projectUuid && (
                 <ReferenceLines items={items} projectUuid={projectUuid} />
             )}
+            <TrendLines />
             <Config>
                 <Config.Section>
                     <Config.Heading>Tooltips</Config.Heading>

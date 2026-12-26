@@ -24,6 +24,7 @@ import {
     type DuckdbS3SessionConfig,
 } from '@lightdash/warehouses';
 import * as Sentry from '@sentry/node';
+import { randomUUID } from 'node:crypto';
 import { type LightdashConfig } from '../../../config/parseConfig';
 import Logger from '../../../logging/logger';
 import { type ProjectModel } from '../../../models/ProjectModel/ProjectModel';
@@ -407,6 +408,9 @@ export class PreAggregationDuckDbClient {
             );
         }
 
+        // User SQL is part of this query, so our own file read goes in only after
+        // the rest is checked. The name is random so user SQL cannot contain it.
+        const tablePlaceholder = `pre_aggregate_${randomUUID().replaceAll('-', '')}`;
         const patchedPreAggExplore = {
             ...preAggExplore,
             tables: Object.fromEntries(
@@ -415,7 +419,7 @@ export class PreAggregationDuckDbClient {
                         tableName,
                         {
                             ...table,
-                            sqlTable,
+                            sqlTable: tablePlaceholder,
                         },
                     ],
                 ),
@@ -454,7 +458,7 @@ export class PreAggregationDuckDbClient {
             },
         );
 
-        const query = traceSpan(
+        const userQuery = traceSpan(
             {
                 op: 'function',
                 name: 'preagg.compileQuery',
@@ -465,9 +469,11 @@ export class PreAggregationDuckDbClient {
                 }),
         );
 
+        await DuckdbWarehouseClient.validateUserSqlFileAccess(userQuery);
+
         return {
             resolved: true,
-            query,
+            query: userQuery.replaceAll(tablePlaceholder, () => sqlTable),
         };
     }
 }

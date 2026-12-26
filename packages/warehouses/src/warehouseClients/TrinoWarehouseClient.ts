@@ -338,6 +338,11 @@ const resultHandler = (
     });
 };
 
+// CAST(double AS VARCHAR) gives scientific notation, so go through DECIMAL.
+// NaN and values of 1e32 or more don't fit and become NULL.
+const numberToVarcharSql = (sql: string): string =>
+    `REGEXP_REPLACE(CAST(TRY_CAST(${sql} AS DECIMAL(38, 6)) AS VARCHAR), '\\.?0+$')`;
+
 export class TrinoSqlBuilder extends WarehouseBaseSqlBuilder {
     readonly type = WarehouseTypes.TRINO;
 
@@ -369,6 +374,16 @@ export class TrinoSqlBuilder extends WarehouseBaseSqlBuilder {
 
     getFloatingType(): string {
         return 'DOUBLE';
+    }
+
+    // Trino only concatenates varchar, so numeric args need a cast
+    concatString(...args: string[]): string {
+        const quoteChar = this.getStringQuoteChar();
+        return `(${args
+            .map((arg) =>
+                arg.startsWith(quoteChar) ? arg : numberToVarcharSql(arg),
+            )
+            .join(' || ')})`;
     }
 
     escapeString(value: string): string {

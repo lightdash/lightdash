@@ -120,11 +120,9 @@ const reconcileInitialState = (
                 : null,
         ...reconcileParameters(dashboard, request),
         dateZoomGranularity:
-            dashboard.canDateZoom &&
-            !dashboard.config?.isDateZoomDisabled &&
-            request.dateZoomGranularity
+            dashboard.canDateZoom && !dashboard.config?.isDateZoomDisabled
                 ? request.dateZoomGranularity
-                : null,
+                : undefined,
     };
 };
 

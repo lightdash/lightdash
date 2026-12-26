@@ -1,6 +1,7 @@
-// Serving a model whose sql_filter references a joined table's field: the
-// filter must target the materialized column, not the source join alias.
+// Compiles real pre-aggregate queries. A sql_filter on a joined table's field
+// must target the materialized column, not the source join alias.
 import {
+    CustomDimensionType,
     DEFAULT_SPOTLIGHT_CONFIG,
     DimensionType,
     ExploreCompiler,
@@ -13,9 +14,12 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { type ProjectModel } from '../../../models/ProjectModel/ProjectModel';
-import { QueryComposer } from '../../../utils/QueryBuilder/QueryComposer';
 import { buildPreAggregateExplore } from '../../preAggregates/buildPreAggregateExplore';
-import { type ResolvePreAggregationDuckDbArgs } from './PreAggregationDuckDbClient';
+import {
+    PreAggregationDuckDbClient,
+    PreAggregationDuckDbResolveReason,
+    type ResolvePreAggregationDuckDbArgs,
+} from './PreAggregationDuckDbClient';
 import { PreAggregationExternalResolver } from './PreAggregationExternalResolver';
 
 const EXTERNAL_TABLE = '`analytics`.`orders_rollup_mv`';
@@ -216,70 +220,141 @@ describe('external pre-aggregate + sql_filter referencing a joined field', () =>
     });
 });
 
-describe('managed pre-aggregate + sql_filter referencing a joined field', () => {
-    test('serves from the materialization with the user-attribute filter', () => {
-        const compiler = new ExploreCompiler(
-            warehouseSqlBuilderFromType(SupportedDbtAdapter.BIGQUERY),
+const resolveManaged = (query: Partial<MetricQuery>) => {
+    const sourceExplore = new ExploreCompiler(
+        warehouseSqlBuilderFromType(SupportedDbtAdapter.BIGQUERY),
+    ).compileExplore(
+        uncompiledSourceExplore(
+            '${customers.segment} = ${lightdash.attributes.segment}',
+        ),
+    );
+    const preAggExplore = buildPreAggregateExplore(
+        sourceExplore,
+        {
+            name: 'orders_rollup',
+            dimensions: ['status', 'customers.segment'],
+            metrics: ['total_order_amount'],
+        },
+        null,
+    );
+    const client = new PreAggregationDuckDbClient({
+        lightdashConfig: {
+            ...lightdashConfigMock,
+            preAggregates: {
+                ...lightdashConfigMock.preAggregates,
+                enabled: true,
+            },
+        },
+        preAggregateModel: {
+            getActiveMaterialization: vi.fn().mockResolvedValue({
+                materializationUuid: 'materialization',
+                queryUuid: 'query',
+                materializationUri: 's3://bucket/own.parquet',
+                format: 'parquet',
+                columns: null,
+                materializedAt: new Date(),
+                totalBytes: 1,
+            }),
+            findMaterializationUrisForProject: vi.fn(),
+        },
+        projectModel: {
+            getExploreFromCache: vi.fn().mockResolvedValue(preAggExplore),
+        },
+    });
+    return client.resolve({
+        projectUuid: 'projectUuid',
+        metricQuery: { ...metricQuery, ...query },
+        timezone: 'UTC',
+        dateZoom: undefined,
+        parameters: undefined,
+        preAggregationRoute: {
+            sourceExploreName: 'orders',
+            preAggregateName: 'orders_rollup',
+            mode: 'opportunistic',
+        },
+        fieldsMap: {},
+        pivotConfiguration: undefined,
+        startOfWeek: undefined,
+        userAccessControls: {
+            userAttributes: { segment: ['gold'] },
+            intrinsicUserAttributes: {},
+        },
+        availableParameterDefinitions: {},
+    });
+};
+
+const withCalculation = (sql: string): Partial<MetricQuery> => ({
+    tableCalculations: [{ name: 'calc', displayName: 'Calc', sql }],
+});
+
+describe('managed pre-aggregate', () => {
+    test('serves a joined-field sql_filter from the materialization', async () => {
+        const result = await resolveManaged({});
+
+        if (!result.resolved) throw new Error(result.reason);
+        expect(result.query).toContain(
+            `FROM read_parquet('s3://bucket/own.parquet') AS "orders"`,
         );
-        const sourceExplore = compiler.compileExplore(
-            uncompiledSourceExplore(
-                '${customers.segment} = ${lightdash.attributes.segment}',
+        expect(result.query).toContain(`"orders"."customers_segment" = 'gold'`);
+        expect(result.query).not.toContain('JOIN');
+        expect(result.query).not.toMatch(/"customers"\./);
+    });
+
+    test.each([
+        'SUM(${orders.total_order_amount}) OVER (ORDER BY ${orders.status})',
+        "CASE WHEN ${orders.status} = 'read_parquet(x)' THEN 1 ELSE 0 END",
+        '(SELECT max(i) FROM generate_series(1, 3) AS t(i))',
+    ])('serves user SQL that reads no files: %s', async (sql) => {
+        const result = await resolveManaged(withCalculation(sql));
+
+        expect(result.resolved).toBe(true);
+    });
+
+    test.each<[string, Partial<MetricQuery>]>([
+        [
+            'another materialization',
+            withCalculation(
+                "(SELECT count(*) FROM read_parquet('s3://bucket/other.parquet'))",
             ),
-        );
-
-        const preAggExplore = buildPreAggregateExplore(
-            sourceExplore,
-            {
-                name: 'orders_rollup',
-                dimensions: ['status', 'customers.segment'],
-                metrics: ['total_order_amount'],
-            },
-            null,
-        );
-
-        // Same sqlTable patch PreAggregationDuckDbClient applies before serving
-        const materializationSqlTable =
-            "read_json_auto('s3://bucket/materialization.jsonl')";
-        const patchedExplore = {
-            ...preAggExplore,
-            tables: Object.fromEntries(
-                Object.entries(preAggExplore.tables).map(([name, table]) => [
-                    name,
-                    { ...table, sqlTable: materializationSqlTable },
-                ]),
+        ],
+        [
+            'its own materialization, without the filter',
+            withCalculation(
+                "(SELECT count(*) FROM read_parquet('s3://bucket/own.parquet'))",
             ),
-        };
-
-        const composer = new QueryComposer(
+        ],
+        [
+            'a quoted function name',
+            withCalculation(
+                `(SELECT count(*) FROM "read_parquet"/**/('s3://bucket/other.parquet'))`,
+            ),
+        ],
+        [
+            'a file path as a table',
+            withCalculation(
+                "(SELECT count(*) FROM 's3://bucket/other.parquet')",
+            ),
+        ],
+        [
+            'a custom SQL dimension',
             {
-                metricQuery,
-                pivotConfiguration: undefined,
+                dimensions: ['custom'],
+                customDimensions: [
+                    {
+                        id: 'custom',
+                        name: 'Custom',
+                        table: 'orders',
+                        type: CustomDimensionType.SQL,
+                        dimensionType: DimensionType.STRING,
+                        sql: "(SELECT max(x) FROM read_csv('s3://bucket/other.csv') AS t(x))",
+                    },
+                ],
             },
-            {
-                explore: patchedExplore,
-                warehouseSqlBuilder: warehouseSqlBuilderFromType(
-                    SupportedDbtAdapter.DUCKDB,
-                ),
-                intrinsicUserAttributes: {},
-                userAttributes: { segment: ['gold'] },
-                timezone: 'UTC',
-                availableParameterDefinitions: {},
-                parameters: undefined,
-                dateZoom: undefined,
-                pivotDimensions: undefined,
-                pivotItemsMap: {},
-                continueOnError: undefined,
-                useTimezoneAwareDateTrunc: undefined,
-                columnTimezone: undefined,
-                applyDateZoomToFilters: undefined,
-            },
-        );
-
-        const sql = composer.getSql({ columnLimit: 100 });
-
-        expect(sql).toContain(`FROM ${materializationSqlTable} AS "orders"`);
-        expect(sql).toContain(`"orders"."customers_segment" = 'gold'`);
-        expect(sql).not.toContain('JOIN');
-        expect(sql).not.toMatch(/"customers"\./);
+        ],
+    ])('refuses user SQL that reads %s', async (_, query) => {
+        expect(await resolveManaged(query)).toEqual({
+            resolved: false,
+            reason: PreAggregationDuckDbResolveReason.RESOLVE_ERROR,
+        });
     });
 });

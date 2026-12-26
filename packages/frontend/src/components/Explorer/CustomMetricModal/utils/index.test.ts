@@ -11,6 +11,7 @@ import {
     formatItemValue,
     type Dimension,
     type Metric,
+    type AdditionalMetric,
     type CustomSqlDimension,
     type Explore,
 } from '@lightdash/common';
@@ -18,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import {
     buildNewAdditionalMetric,
     getCustomMetricLabelError,
+    getDuplicateCustomMetricName,
     getCustomMetricSourceDimension,
     getFilterRulesFromMetricBaseFilters,
     getFormatFromBaseField,
@@ -216,7 +218,7 @@ describe('prepareCustomMetricData from an explore metric', () => {
         });
     });
 
-    it('keeps the name derived from baseMetricName when editing a clone', () => {
+    it('keeps the name when renaming a clone', () => {
         const data = prepareCustomMetricData({
             item: {
                 table: 'orders',
@@ -232,7 +234,7 @@ describe('prepareCustomMetricData from an explore metric', () => {
             isEditingCustomMetric: true,
         });
 
-        expect(data.name).toBe('total_revenue_revenue_gb');
+        expect(data.name).toBe('total_revenue_copy_of_total_revenue');
     });
 });
 
@@ -396,6 +398,26 @@ describe('buildNewAdditionalMetric', () => {
         }
     });
 
+    it('keeps the ID of a long-named metric when editing or renaming it', () => {
+        const metric = {
+            name: 'adjusted_total_1700000000000',
+            label: 'Adjusted total for orders placed through the mobile application',
+            table: 'orders',
+            type: MetricType.SUM,
+            sql: '${orders.amount}',
+        };
+        const getEditedName = (customMetricLabel: string) =>
+            prepareCustomMetricData({
+                item: metric,
+                type: MetricType.SUM,
+                customMetricLabel,
+                customMetricFiltersWithIds: [],
+                isEditingCustomMetric: true,
+            }).name;
+        expect(getEditedName(metric.label)).toBe(metric.name);
+        expect(getEditedName(`${metric.label} v2`)).toBe(metric.name);
+    });
+
     it('rejects creating a metric from a custom dimension shadowed by a model dimension', () => {
         expect(
             getCustomMetricLabelError({
@@ -410,6 +432,109 @@ describe('buildNewAdditionalMetric', () => {
                 } as unknown as Explore,
             }),
         ).toContain('matches a model dimension');
+    });
+
+    describe('after renaming "Revenue" to "Sales"', () => {
+        const create = (
+            customMetricLabel: string,
+            additionalMetrics: AdditionalMetric[],
+        ) =>
+            buildNewAdditionalMetric({
+                item: usdDimension,
+                type: MetricType.SUM,
+                customMetricLabel,
+                customMetricFiltersWithIds: [],
+                additionalMetrics,
+            });
+        const renamed = { ...create('Revenue', []), label: 'Sales' };
+        const getError = (label: string) =>
+            getCustomMetricLabelError({
+                label,
+                item: usdDimension,
+                isEditing: false,
+                exploreData: undefined,
+                additionalMetrics: [renamed],
+            });
+
+        it('allows a new "Revenue" and gives it its own ID', () => {
+            expect(getError('Revenue')).toBeNull();
+            expect(create('Revenue', [renamed]).name).not.toBe(renamed.name);
+        });
+
+        it('rejects a new "Sales"', () => {
+            expect(getError('Sales')).toContain('label already exists');
+        });
+    });
+
+    it('gives a metric a new ID on rename when its ID matches a model metric', () => {
+        const metric = {
+            name: 'amount_revenue',
+            label: 'Revenue',
+            table: 'orders',
+            type: MetricType.SUM,
+            sql: '${orders.amount}',
+            baseDimensionName: 'amount',
+        };
+        const exploreData = {
+            tables: {
+                orders: {
+                    metrics: {
+                        amount_revenue: { ...baseMetric, ...metric },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        const getError = (label: string) =>
+            getCustomMetricLabelError({
+                label,
+                item: metric,
+                isEditing: true,
+                exploreData,
+                additionalMetrics: [metric],
+            });
+        expect(getError('Revenue')).toContain('ID already exists');
+        expect(getError('Sales')).toBeNull();
+        expect(
+            prepareCustomMetricData({
+                item: metric,
+                type: MetricType.SUM,
+                customMetricLabel: 'Sales',
+                customMetricFiltersWithIds: [],
+                isEditingCustomMetric: true,
+                exploreData: {
+                    tables: {
+                        orders: {
+                            ...exploreData.tables.orders,
+                            label: 'Orders',
+                        },
+                    },
+                } as unknown as Explore,
+                additionalMetrics: [metric],
+            }).name,
+        ).toBe('amount_sales');
+    });
+});
+
+describe('getDuplicateCustomMetricName', () => {
+    const duplicate = (name: string) =>
+        getDuplicateCustomMetricName(
+            { name, table: 'orders', type: MetricType.SUM, sql: '' },
+            '0c11c9e2-3e5e-45cf-8000-000000000000',
+        );
+
+    it('replaces the suffix of a short name that is already a duplicate', () => {
+        expect(duplicate('amount_revenue')).toBe(
+            'amount_revenue_8id9_0c11c9e23e5e45cf',
+        );
+        expect(duplicate('amount_revenue_8id9_aaaaaaaaaaaaaaaa')).toBe(
+            'amount_revenue_8id9_0c11c9e23e5e45cf',
+        );
+    });
+
+    it('keeps the ID of a long-named duplicate within 63 characters', () => {
+        const name = duplicate('amount_'.repeat(10));
+        expect(`orders_${name}`).toHaveLength(63);
+        expect(name).toMatch(/_8id9_0c11c9e23e5e45cf$/);
     });
 });
 

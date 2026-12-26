@@ -33,6 +33,9 @@ const liquidSqlEngine = new Liquid({
 const LIGHTDASH_LIQUID_PATTERN =
     /\{%[^%]*(?:ld|lightdash)\.(?:parameters|query)\b/;
 
+export const isLightdashLiquidSql = (sql: string): boolean =>
+    LIGHTDASH_LIQUID_PATTERN.test(sql);
+
 const UNSAFE_PARAMETER_KEY_PARTS = new Set([
     '__proto__',
     'constructor',
@@ -178,7 +181,7 @@ export const renderLiquidSql = (
 ): string => {
     // Only process SQL that contains Lightdash parameter or field references in Liquid tags.
     // This avoids accidentally processing unrelated {% %} syntax.
-    if (!LIGHTDASH_LIQUID_PATTERN.test(sql)) {
+    if (!isLightdashLiquidSql(sql)) {
         return sql;
     }
 

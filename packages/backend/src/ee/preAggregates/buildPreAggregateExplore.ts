@@ -1,13 +1,18 @@
 import {
     assertUnreachable,
+    convertFieldRefToFieldId,
     ExploreType,
+    getDimensionMapFromTables,
+    getIntrinsicUserAttributeRegex,
     getItemId,
     getParsedReference,
     getPreAggregateExploreName,
     getPreAggregateMetricColumnName,
     getPreAggregateMetricComponentColumnName,
     getReferencedDimension,
-    hasLightdashUserContextVariableReference,
+    getUserAttributeRegex,
+    hasLightdashRuntimeReference,
+    hasLightdashVariable,
     lightdashVariablePattern,
     MetricType,
     PRE_AGGREGATE_MATERIALIZED_TABLE_PLACEHOLDER,
@@ -441,18 +446,20 @@ const rewriteSqlWhereForPreAggregate = ({
     );
 };
 
-// Materializations are built once, so table SQL and join conditions can't depend on user attributes.
-export const exploreUsesUserAttributesInTableSql = (explore: {
-    tables: Record<string, Pick<CompiledTable, 'sqlTable'>>;
+// Materializations are built once, so table SQL, primary keys and join conditions can't depend on query-time values.
+export const exploreUsesRuntimeReferencesInTableSql = (explore: {
+    tables: Record<string, Pick<CompiledTable, 'sqlTable' | 'primaryKey'>>;
     joinedTables: Pick<CompiledExploreJoin, 'sqlOn' | 'compiledSqlOn'>[];
 }): boolean =>
     Object.values(explore.tables).some((table) =>
-        hasLightdashUserContextVariableReference(table.sqlTable),
+        [table.sqlTable, ...(table.primaryKey ?? [])].some(
+            hasLightdashRuntimeReference,
+        ),
     ) ||
     explore.joinedTables.some(
         (join) =>
-            hasLightdashUserContextVariableReference(join.sqlOn) ||
-            hasLightdashUserContextVariableReference(join.compiledSqlOn),
+            hasLightdashRuntimeReference(join.sqlOn) ||
+            hasLightdashRuntimeReference(join.compiledSqlOn),
     );
 
 const getEmptyTable = (
@@ -465,16 +472,101 @@ const getEmptyTable = (
     metrics: {},
 });
 
+const selectSupportedFields = (
+    sourceExplore: Explore,
+    preAggregateDef: PreAggregateDef,
+) => {
+    if (exploreUsesRuntimeReferencesInTableSql(sourceExplore)) {
+        throw new Error(
+            `Pre-aggregate "${preAggregateDef.name}" cannot be used: pre-aggregates don't support user attributes, parameters or Liquid tags in table SQL, primary keys or join conditions`,
+        );
+    }
+
+    // External tables apply sql_filter at serve time; managed ones bake it in once.
+    // User attributes are supported there.
+    const sqlWhere = sourceExplore.tables[sourceExplore.baseTable]?.sqlWhere;
+    if (
+        !preAggregateDef.table &&
+        sqlWhere &&
+        hasLightdashRuntimeReference(
+            sqlWhere
+                .replace(getUserAttributeRegex(), '')
+                .replace(getIntrinsicUserAttributeRegex(), ''),
+        )
+    ) {
+        throw new Error(
+            `Pre-aggregate "${preAggregateDef.name}" cannot be used: pre-aggregates don't support parameters or Liquid tags in sql_filter`,
+        );
+    }
+
+    if (
+        preAggregateDef.filters?.some(({ values }) =>
+            values?.map(String).some(hasLightdashVariable),
+        )
+    ) {
+        throw new Error(
+            `Pre-aggregate "${preAggregateDef.name}" cannot be used: pre-aggregates don't support user attributes or parameters in their filters`,
+        );
+    }
+
+    // Filters can target dimensions the definition doesn't select
+    if (preAggregateDef.filters?.length) {
+        const dimensions = getDimensionMapFromTables(sourceExplore.tables);
+        preAggregateDef.filters.forEach(({ target }) => {
+            const dimension =
+                dimensions[
+                    convertFieldRefToFieldId(
+                        target.fieldRef,
+                        sourceExplore.baseTable,
+                    )
+                ];
+            if (dimension) {
+                assertDimensionEligibleForDirectMaterialization({
+                    sourceExplore,
+                    preAggregateDef,
+                    dimensionReference: target.fieldRef,
+                    dimension,
+                });
+            }
+        });
+    }
+
+    return {
+        includedDimensions: getIncludedDimensions(
+            sourceExplore,
+            preAggregateDef,
+        ),
+        ...selectPreAggregateMetrics({ sourceExplore, preAggregateDef }),
+    };
+};
+
+// Stored explores may predate a check, so reads repeat the ones that run at compile time.
+export const getSupportedPreAggregates = (
+    sourceExplore: Explore,
+): PreAggregateDef[] =>
+    (Array.isArray(sourceExplore.preAggregates)
+        ? sourceExplore.preAggregates
+        : []
+    ).filter((preAggregateDef) => {
+        try {
+            selectSupportedFields(sourceExplore, preAggregateDef);
+            return true;
+        } catch {
+            return false;
+        }
+    });
+
 export const buildPreAggregateExplore = (
     sourceExplore: Explore,
     preAggregateDef: PreAggregateDef,
     startOfWeek: WeekDay | null,
 ): Explore => {
-    if (exploreUsesUserAttributesInTableSql(sourceExplore)) {
-        throw new Error(
-            `Pre-aggregate "${preAggregateDef.name}" cannot be used: pre-aggregates don't support user attributes in table SQL or join conditions`,
-        );
-    }
+    const {
+        includedDimensions,
+        materializedMetrics,
+        derivedNumberMetrics,
+        metricsByReference,
+    } = selectSupportedFields(sourceExplore, preAggregateDef);
 
     // Managed pre-aggregates serve via DuckDB; external ones serve from the
     // customer table on the project warehouse, so SQL is compiled in its dialect.
@@ -483,16 +575,6 @@ export const buildPreAggregateExplore = (
         : SupportedDbtAdapter.DUCKDB;
     const sqlTable =
         preAggregateDef.table ?? PRE_AGGREGATE_MATERIALIZED_TABLE_PLACEHOLDER;
-
-    const includedDimensions = getIncludedDimensions(
-        sourceExplore,
-        preAggregateDef,
-    );
-    const { materializedMetrics, derivedNumberMetrics, metricsByReference } =
-        selectPreAggregateMetrics({
-            sourceExplore,
-            preAggregateDef,
-        });
 
     const includedTableNames = new Set<string>([
         sourceExplore.baseTable,

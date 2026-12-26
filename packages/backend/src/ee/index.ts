@@ -144,6 +144,7 @@ import { seedPlaygroundContent } from './services/ProjectService/seedPlaygroundC
 import { seedTrainingCopyDeepResearchDocument } from './services/ProjectService/seedPlaygroundDeepResearchDocument';
 import { seedPlaygroundMetricsTrees } from './services/ProjectService/seedPlaygroundMetricsTrees';
 import { ReleaseHighlightsService } from './services/ReleaseHighlightsService/ReleaseHighlightsService';
+import { ReleasesService } from './services/ReleasesService/ReleasesService';
 import { RoadmapService } from './services/RoadmapService/RoadmapService';
 import { SchedulerAiAugmentationService } from './services/SchedulerAiAugmentationService/SchedulerAiAugmentationService';
 import { ScimService } from './services/ScimService/ScimService';
@@ -776,6 +777,11 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     analytics: context.lightdashAnalytics,
                     lightdashConfig: context.lightdashConfig,
                     featureFlagModel: models.getFeatureFlagModel(),
+                }),
+            releasesService: ({ context, models }) =>
+                new ReleasesService({
+                    featureFlagModel: models.getFeatureFlagModel(),
+                    lightdashConfig: context.lightdashConfig,
                 }),
             securityContactsService: ({ context }) =>
                 new SecurityContactsService({

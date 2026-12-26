@@ -25,6 +25,8 @@ const producer: QueryResultProducer = {
     agentIdentity: null,
     entitlementFingerprint: 'build-without-reader-attributes',
 };
+const { a: table } = preAggregateExplore.tables;
+
 const fixture = () => {
     const files = new Map<string, string>();
     const uploadResults = vi.fn(async (key: string, body: string) => {
@@ -58,7 +60,19 @@ const fixture = () => {
         tables: {
             ...preAggregateExplore.tables,
             a: {
-                ...preAggregateExplore.tables.a,
+                ...table,
+                dimensions: {
+                    dim1: {
+                        ...table.dimensions.dim1,
+                        compiledSql: '"a"."a_dim1"',
+                    },
+                },
+                metrics: {
+                    met1: {
+                        ...table.metrics.met1,
+                        compiledSql: 'MAX("a"."a_met1")',
+                    },
+                },
                 sqlWhere:
                     '"a"."a_dim1" = ${lightdash.attributes.region} AND ${lightdash.user.email} = \'allowed@example.test\'',
                 uncompiledSqlWhere:

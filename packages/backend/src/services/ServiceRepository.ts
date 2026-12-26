@@ -273,6 +273,7 @@ interface ServiceManifest {
     projectContextService: unknown;
     roadmapService: unknown;
     billingService: unknown;
+    releasesService: unknown;
     securityContactsService: unknown;
     scimService: unknown;
     releaseHighlightsService: unknown;
@@ -1056,6 +1057,7 @@ export class ServiceRepository
                     personalAccessTokenModel:
                         this.models.getPersonalAccessTokenModel(),
                     featureFlagModel: this.models.getFeatureFlagModel(),
+                    userService: this.getUserService(),
                 }),
         );
     }
@@ -2313,6 +2315,10 @@ export class ServiceRepository
 
     public getBillingService<BillingServiceImplT>(): BillingServiceImplT {
         return this.getService('billingService');
+    }
+
+    public getReleasesService<ReleasesServiceImplT>(): ReleasesServiceImplT {
+        return this.getService('releasesService');
     }
 
     public getSecurityContactsService<

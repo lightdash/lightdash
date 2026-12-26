@@ -77,10 +77,9 @@ export const dashboardDateZoomReducer = (
 ): DashboardDateZoomState => {
     if (hydrateDashboard.match(action)) {
         const { dateZoomGranularity } = action.payload;
-        return dateZoomGranularity === null ||
-            dateZoomGranularity === state.granularity
+        return dateZoomGranularity === undefined
             ? state
-            : { ...state, granularity: dateZoomGranularity };
+            : { ...state, granularity: dateZoomGranularity ?? undefined };
     }
     if (dashboardDateZoomActions.setGranularity.match(action)) {
         return state.granularity === action.payload

@@ -20,7 +20,7 @@ import {
 } from '../../EChartsReactWrapper';
 import MantineIcon from '../MantineIcon';
 import {
-    base64SvgToBase64Image,
+    chartToBase64Image,
     downloadImage,
     downloadJson,
     downloadPdf,
@@ -139,33 +139,28 @@ const ChartDownloadOptions: React.FC<DownloadOptions> = ({
         }
 
         try {
-            const svgBase64 = chartInstance.getDataURL();
-            const width = chartInstance.getWidth();
-            const height = chartInstance.getHeight();
-
             switch (type) {
                 case DownloadType.PDF:
                     downloadPdf(
-                        await base64SvgToBase64Image(svgBase64, width),
-                        width,
-                        height,
+                        await chartToBase64Image(chartInstance),
+                        chartInstance.getWidth(),
+                        chartInstance.getHeight(),
                         chartName,
                     );
                     break;
                 case DownloadType.SVG:
-                    downloadImage(svgBase64, chartName);
+                    downloadImage(chartInstance.getDataURL(), chartName);
                     break;
                 case DownloadType.JPEG:
                     downloadImage(
-                        await base64SvgToBase64Image(svgBase64, width, 'jpeg'),
+                        await chartToBase64Image(chartInstance, 'jpeg'),
                         chartName,
                     );
                     break;
                 case DownloadType.PNG:
                     downloadImage(
-                        await base64SvgToBase64Image(
-                            svgBase64,
-                            width,
+                        await chartToBase64Image(
+                            chartInstance,
                             'png',
                             isBackgroundTransparent,
                         ),
@@ -207,11 +202,8 @@ const ChartDownloadOptions: React.FC<DownloadOptions> = ({
         }
 
         try {
-            const svgBase64 = chartInstance.getDataURL();
-            const width = chartInstance.getWidth();
-            const base64Image = await base64SvgToBase64Image(
-                svgBase64,
-                width,
+            const base64Image = await chartToBase64Image(
+                chartInstance,
                 'png',
                 isBackgroundTransparent,
             );

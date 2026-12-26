@@ -198,7 +198,7 @@ describe('analyzePreAggregateDerivedDimensionEligibility', () => {
             }),
         ).toEqual({
             isEligible: false,
-            reason: PreAggregateDerivedDimensionIneligibilityReason.USER_ATTRIBUTES,
+            reason: PreAggregateDerivedDimensionIneligibilityReason.QUERY_TIME_REFERENCES,
             ineligibleDimensionFieldId: getItemId(regionAwareStatus),
             referencedDimensionFieldIds: [getItemId(regionAwareStatus)],
         });
@@ -217,9 +217,34 @@ describe('analyzePreAggregateDerivedDimensionEligibility', () => {
             }),
         ).toEqual({
             isEligible: false,
-            reason: PreAggregateDerivedDimensionIneligibilityReason.USER_ATTRIBUTES,
+            reason: PreAggregateDerivedDimensionIneligibilityReason.QUERY_TIME_REFERENCES,
             ineligibleDimensionFieldId: getItemId(emailAwareStatus),
             referencedDimensionFieldIds: [getItemId(emailAwareStatus)],
+        });
+    });
+
+    it('rejects when a referenced dimension completes a Liquid tag', () => {
+        const range = makeDimension({
+            name: 'range',
+            sql: '1..ld.query.fields.size',
+        });
+        const loop = makeDimension({
+            name: 'loop',
+            sql: "'{% for i in ${range} %}x{% endfor %}'",
+            compiledSql:
+                "'{% for i in (1..ld.query.fields.size) %}x{% endfor %}'",
+        });
+
+        expect(
+            analyzePreAggregateDerivedDimensionEligibility({
+                dimension: loop,
+                tables: makeTables([range, loop]),
+            }),
+        ).toEqual({
+            isEligible: false,
+            reason: PreAggregateDerivedDimensionIneligibilityReason.QUERY_TIME_REFERENCES,
+            ineligibleDimensionFieldId: getItemId(loop),
+            referencedDimensionFieldIds: [getItemId(loop)],
         });
     });
 

@@ -56,6 +56,8 @@ const renderSettings = (
     isAnalyticsProject = false,
     isChartStudioAvailable = false,
     isDemoMode = false,
+    // Left out of the cache, so the page has to request it.
+    unloadedFlagId?: string,
 ) => {
     const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -107,6 +109,9 @@ const renderSettings = (
     ].forEach((id) => {
         queryClient.setQueryData(['feature-flag', id], { id, enabled: false });
     });
+    if (unloadedFlagId) {
+        queryClient.removeQueries(['feature-flag', unloadedFlagId]);
+    }
     if (isAnalyticsProject) {
         queryClient.setQueryData(['analytics-project'], { project: null });
     }
@@ -626,6 +631,71 @@ describe('Agent identity settings routes', () => {
             screen.queryByRole('link', { name: 'Warehouse credentials' }),
         ).not.toBeInTheDocument();
     });
+});
+
+describe('Flag-gated organization settings routes', () => {
+    let viewport: ReturnType<typeof mockViewport>;
+    beforeEach(() => {
+        localStorage.clear();
+        viewport = mockViewport(1280);
+    });
+    afterEach(() => viewport.restore());
+
+    it.each([
+        ['scimAccessTokens', CommercialFeatureFlags.Scim],
+        ['sso', FeatureFlags.SsoOrganizationSettings],
+        ['verifiedDomains', FeatureFlags.SsoOrganizationSettings],
+        ['emailWhitelabel', FeatureFlags.EmailWhitelabel],
+        ['customRoles', CommercialFeatureFlags.CustomRoles],
+        ['customRoles/create', CommercialFeatureFlags.CustomRoles],
+    ])(
+        'keeps a direct visit to /%s while its flag loads, then redirects if it is off',
+        async (page, flagId) => {
+            let resolveFlag: () => void = () => {};
+            const flagRequested = new Promise<void>((resolve) => {
+                resolveFlag = resolve;
+            });
+            nock(BASE_API_URL)
+                .get(`/api/v2/feature-flag/${flagId}`)
+                .reply(200, async () => {
+                    await flagRequested;
+                    return {
+                        status: 'ok',
+                        results: { id: flagId, enabled: false },
+                    };
+                });
+            const path = `/generalSettings/${page}`;
+            renderSettings(
+                page,
+                [{ action: 'manage', subject: 'all' }],
+                true,
+                path,
+                false,
+                { isCopilotEnabled: false, isTrial: false },
+                true,
+                false,
+                false,
+                false,
+                false,
+                flagId,
+            );
+            await act(async () => {
+                await new Promise((resolve) => {
+                    setTimeout(resolve, 50);
+                });
+            });
+            expect(
+                screen.getByRole('status', { name: 'Current URL' }),
+            ).toHaveTextContent(path);
+
+            resolveFlag();
+            await waitFor(() =>
+                expect(
+                    screen.getByRole('status', { name: 'Current URL' }),
+                ).toHaveTextContent('/generalSettings/profile'),
+            );
+        },
+    );
 });
 
 describe('Mobile settings route', () => {

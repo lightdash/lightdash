@@ -1541,6 +1541,14 @@ describe('SDK dashboard initial state', () => {
         expect(result.current.dateZoomGranularity).toBe('Month');
     });
 
+    it.each([
+        ['null clears the default', { dateZoomGranularity: null }, undefined],
+        ['omitted keeps the default', {}, 'Month'],
+    ])('restores date zoom: %s', (_, initialState, expected) => {
+        const { result } = mount(initialState);
+        expect(result.current.dateZoomGranularity).toBe(expected);
+    });
+
     it('round trips a cleared control while leaving excluded tiles alone', () => {
         const { result } = mount({
             tileParameters: {
@@ -2607,6 +2615,18 @@ describe('date zoom: default granularity', () => {
             '/dashboard/dashboard-uuid?dateZoom=week',
         );
         expect(result.current.dateZoomGranularity).toBe('Week');
+    });
+
+    it('keeps no zoom over the default when the URL param is empty', () => {
+        const { result, rerender } = renderDashboard(
+            '/dashboard/dashboard-uuid?dateZoom=',
+        );
+        mocks.dashboard = makeDashboard({
+            config: zoomConfig({ defaultDateZoomGranularity: 'Month' }),
+        });
+        rerender();
+        expect(result.current.dateZoomGranularity).toBeUndefined();
+        expect(searchParam(result.current.search, 'dateZoom')).toBe('');
     });
 
     it('does not apply the default in edit mode', () => {

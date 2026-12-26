@@ -111,6 +111,7 @@ import { CustomRoleCreate } from '../ee/pages/customRoles/CustomRoleCreate';
 import { CustomRoleDuplicate } from '../ee/pages/customRoles/CustomRoleDuplicate';
 import { CustomRoleEdit } from '../ee/pages/customRoles/CustomRoleEdit';
 import { CustomRoles } from '../ee/pages/customRoles/CustomRoles';
+import Releases from '../ee/pages/Releases';
 import Roadmap from '../ee/pages/Roadmap';
 import Security from '../ee/pages/Security';
 import { AgentIdentitySettingsPage } from '../features/aiAccess/AgentIdentitySettingsPage';
@@ -205,6 +206,7 @@ const Settings: FC = () => {
         organization,
         project,
         isScimTokenManagementEnabled,
+        isScimFlagLoading,
         dataAppsFlag,
         isDataAppsFlagLoading,
         isChartStudioAvailable,
@@ -215,16 +217,21 @@ const Settings: FC = () => {
         isAiOrganizationSettingsLoading,
         showImpersonationPanel,
         isCustomRolesEnabled,
+        isCustomRolesFlagLoading,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,
         isOrganizationRoadmapEnabled,
         isBillingPortalEnabled,
         isBillingPortalFlagLoading,
+        isReleasesFlagLoading,
         isSecurityContactsEnabled,
+        isReleasesEnabled,
         canAccessAiCredits,
         isAiCreditsLoading,
         isSsoOrganizationSettingsEnabled,
+        isSsoOrganizationSettingsFlagLoading,
         isEmailWhitelabelEnabled,
+        isEmailWhitelabelFlagLoading,
         isServiceAccountsEnabled,
         isAgentIdentityEnabled,
         isAgentIdentityFlagLoading,
@@ -798,6 +805,25 @@ const Settings: FC = () => {
         }
 
         if (
+            isReleasesEnabled &&
+            user?.ability.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            allowedRoutes.push({
+                path: '/releases',
+                element: (
+                    <TrackPage name={PageName.RELEASES}>
+                        <Releases />
+                    </TrackPage>
+                ),
+            });
+        }
+
+        if (
             isSecurityContactsEnabled &&
             user?.ability.can(
                 'manage',
@@ -1039,6 +1065,7 @@ const Settings: FC = () => {
         isOrganizationRoadmapEnabled,
         isBillingPortalEnabled,
         isSecurityContactsEnabled,
+        isReleasesEnabled,
         canAccessAiCredits,
         isSsoOrganizationSettingsEnabled,
         isEmailWhitelabelEnabled,
@@ -1193,9 +1220,36 @@ const Settings: FC = () => {
             matchPath('/generalSettings/lightdashAnalytics', location.pathname),
         );
 
+    const isAwaitingReleasesRoute =
+        isReleasesFlagLoading &&
+        Boolean(matchPath('/generalSettings/releases', location.pathname));
+
     const isAwaitingBillingRoute =
         isBillingPortalFlagLoading &&
         Boolean(matchPath('/generalSettings/billing', location.pathname));
+
+    const isAwaitingScimRoute =
+        isScimFlagLoading &&
+        Boolean(
+            matchPath('/generalSettings/scimAccessTokens', location.pathname),
+        );
+
+    const isAwaitingSsoRoute =
+        isSsoOrganizationSettingsFlagLoading &&
+        Boolean(
+            matchPath('/generalSettings/sso', location.pathname) ||
+            matchPath('/generalSettings/verifiedDomains', location.pathname),
+        );
+
+    const isAwaitingEmailWhitelabelRoute =
+        isEmailWhitelabelFlagLoading &&
+        Boolean(
+            matchPath('/generalSettings/emailWhitelabel', location.pathname),
+        );
+
+    const isAwaitingCustomRolesRoute =
+        isCustomRolesFlagLoading &&
+        Boolean(matchPath('/generalSettings/customRoles/*', location.pathname));
 
     const isAwaitingAiCreditsRoute =
         isAiCreditsLoading &&
@@ -1233,6 +1287,11 @@ const Settings: FC = () => {
         isAwaitingDataAppsRoute ||
         isAwaitingAnalyticsRoute ||
         isAwaitingBillingRoute ||
+        isAwaitingReleasesRoute ||
+        isAwaitingScimRoute ||
+        isAwaitingSsoRoute ||
+        isAwaitingEmailWhitelabelRoute ||
+        isAwaitingCustomRolesRoute ||
         isAwaitingAiCreditsRoute
     ) {
         return <PageSpinner />;

@@ -32,6 +32,7 @@ const buildService = () => {
             })),
             createWebAppThread,
             createWebAppPrompt,
+            findThread: vi.fn(async () => ({ projectUuid })),
             findThreadModelConfig: vi.fn(async () => null),
             getThread,
             findThreadMessage,

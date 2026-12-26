@@ -104,6 +104,7 @@ const CustomMetricQuickCreate: FC<Props> = ({ item, type, onClose }) => {
                     customMetricLabel: label,
                     customMetricFiltersWithIds: [],
                     exploreData,
+                    additionalMetrics,
                     percentile,
                     formatOptions: inheritedFormat,
                 }),

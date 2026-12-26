@@ -1326,6 +1326,84 @@ describe('PDF content export', () => {
         );
     });
 
+    // The payload goes through the job queue as JSON
+    const queued = (
+        dateZoomGranularity: ExportContentPayload['dateZoomGranularity'],
+    ): ExportContentPayload =>
+        JSON.parse(
+            JSON.stringify({
+                ...payload,
+                format: SchedulerFormat.IMAGE,
+                dateZoomGranularity,
+            }),
+        );
+
+    it.each([
+        ['omitted', undefined, null],
+        ['null', null, ''],
+        ['a granularity', 'Quarter', 'quarter'],
+    ])(
+        'renders with date zoom %s',
+        async (_, dateZoomGranularity, expected) => {
+            const unfurlImage = vi
+                .fn()
+                .mockResolvedValue({ imageUrl: 'http://image' });
+            const task = makeTaskWithDeps({
+                schedulerService: asDep<'schedulerService'>({
+                    logSchedulerJob: vi.fn(),
+                }),
+                unfurlService: asDep<'unfurlService'>({ unfurlImage }),
+                fileStorageClient: asDep<'fileStorageClient'>({
+                    isEnabled: () => false,
+                }),
+                lightdashConfig: asDep<'lightdashConfig'>({
+                    scheduler: lightdashConfigMock.scheduler,
+                    siteUrl: 'http://localhost:8090',
+                }),
+            });
+            Object.assign(task, {
+                getChartOrDashboard: vi.fn().mockResolvedValue({
+                    url: 'http://localhost:8090/dashboard',
+                    minimalUrl: 'http://localhost:8090/minimal',
+                    pageType: LightdashPage.DASHBOARD,
+                    details: { name: 'Dashboard' },
+                    organizationUuid: 'org-1',
+                    projectUuid: 'project-1',
+                }),
+            });
+
+            await task.exportContentForTest(queued(dateZoomGranularity));
+
+            expect(
+                new URL(unfurlImage.mock.calls[0][0].url).searchParams.get(
+                    'dateZoom',
+                ),
+            ).toBe(expected);
+        },
+    );
+
+    it.each([undefined, null, 'Quarter'])(
+        'passes date zoom %s on to embed exports',
+        async (dateZoomGranularity) => {
+            const { task } = setup();
+            const exportEmbedDashboardImage = vi
+                .fn()
+                .mockResolvedValue('embed.png');
+            Object.assign(task, {
+                unfurlService: { exportEmbedDashboardImage },
+            });
+
+            await task.exportContentForTest(
+                { ...queued(dateZoomGranularity), encodedJwt: 'jwt' },
+                { isJwtUser: () => true } as unknown as Account,
+            );
+
+            expect(
+                exportEmbedDashboardImage.mock.calls[0][0].dateZoomGranularity,
+            ).toBe(dateZoomGranularity);
+        },
+    );
+
     it('renders embed image exports with the embed token instead of a user session', async () => {
         const {
             task,

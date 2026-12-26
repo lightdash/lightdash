@@ -409,10 +409,23 @@ export type EChartsImagePattern = {
     repeat: 'repeat';
 };
 
+/** The straight line a trend line series draws, for reading it as numbers */
+export type TrendLineFit = {
+    uuid: string;
+    /** Field whose values the line fits */
+    fieldId: string | undefined;
+    /** What one step along x means: a millisecond, a number or a category */
+    xScale: 'time' | 'value' | 'category';
+    /** Change in y per step along x */
+    slope: number;
+};
+
 export type EChartsSeries = {
     id?: string;
     silent?: boolean;
-    symbol?: string;
+    symbol?:
+        | string
+        | ((value: unknown, params: { dataIndex: number }) => string);
     type: Series['type'];
     connectNulls?: boolean;
     stack?: string;
@@ -441,9 +454,13 @@ export type EChartsSeries = {
         show?: boolean;
         color?: string;
         fontSize?: number;
-        fontWeight?: string;
+        fontWeight?: string | number;
         position?: EChartsLabelPosition;
-        formatter?: (param: { data: Record<string, unknown> }) => string;
+        align?: 'left' | 'center' | 'right';
+        formatter?: (param: {
+            data: Record<string, unknown>;
+            dataIndex?: number;
+        }) => string;
         textBorderColor?: string;
         textBorderWidth?: number;
         showOverlappingLabels?: boolean;
@@ -505,6 +522,8 @@ export type EChartsSeries = {
         /** The field ID of the base metric this PoP series compares against */
         baseFieldId: string;
     };
+    // Metadata for trend line series
+    trendLineFit?: TrendLineFit;
     clip?: boolean;
     // Paint order, derived from series-list position by assignSeriesZByOrder
     z?: number;

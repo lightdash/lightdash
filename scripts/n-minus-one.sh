@@ -44,6 +44,7 @@ SMOKE_TESTS="${N1_SMOKE_TESTS:-}"
 EXCLUDED_API_TESTS=(
     "tests/async-query.test.ts|it queries the jaffle tables in database postgres on port 5432, not the database this run seeds"
     "tests/composerCharts.test.ts|it queries the jaffle tables in database postgres, not the database this run seeds"
+    "tests/savedChartGet.test.ts|release 3.554.0 ships outdated lookup assertions; remove this entry after the next release"
 )
 PREVIEW_FEATURE_ENV=(
     # Same flag defaults as a preview, which the API tests are written for.

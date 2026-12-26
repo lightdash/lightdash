@@ -112,6 +112,7 @@ const buildService = ({
             userAccess: [],
         }),
         getThread: vi.fn().mockResolvedValue({ user: approverUser }),
+        findThread: vi.fn().mockResolvedValue({ projectUuid: PROJECT_UUID }),
         setThreadSqlAutoApproved: vi.fn().mockResolvedValue(undefined),
         recordSqlApproval: vi.fn().mockResolvedValue(recorded),
         findSlackPrompt: vi.fn().mockResolvedValue({
@@ -676,4 +677,58 @@ describe('SQL approval approver permissions', () => {
         ).rejects.toThrow('permission to save SQL charts');
         expect(aiAgentModel.recordSqlApproval).not.toHaveBeenCalled();
     });
+});
+
+describe('SQL approval in a thread whose agent moved to another project', () => {
+    const THREAD_PROJECT_UUID = 'thread-project-uuid';
+    const sqlRunnerIn = (projectUuid: string) =>
+        ({
+            ...approverUser,
+            ability: new Ability([
+                { action: 'manage', subject: 'AiAgent' },
+                {
+                    action: 'manage',
+                    subject: 'SqlRunner',
+                    conditions: { projectUuid },
+                },
+            ]),
+        }) as unknown as SessionUser;
+
+    const decide = async (source: 'web' | 'slack', projectUuid: string) => {
+        const sessionUser = sqlRunnerIn(projectUuid);
+        const { service, handler, aiAgentModel } = buildService({
+            sessionUser,
+        });
+        aiAgentModel.findThread.mockResolvedValue({
+            projectUuid: THREAD_PROJECT_UUID,
+        });
+        const { recordSqlApproval } = aiAgentModel;
+        if (source === 'slack') {
+            const { respond } = await clickButton(handler);
+            return { recordSqlApproval, message: respond.mock.lastCall?.[0] };
+        }
+        const message = await service
+            .decideSqlApproval(sessionUser, {
+                agentUuid: AGENT_UUID,
+                threadUuid: THREAD_UUID,
+                toolCallId: TOOL_CALL_ID,
+                decision: 'approved',
+            })
+            .catch((error: Error) => ({ text: error.message }));
+        return { recordSqlApproval, message };
+    };
+
+    it.each(['web', 'slack'] as const)(
+        "needs SQL access in the thread's project (%s)",
+        async (source) => {
+            const refused = await decide(source, PROJECT_UUID);
+            expect(refused.message).toMatchObject({
+                text: expect.stringMatching(/permission/i),
+            });
+            expect(refused.recordSqlApproval).not.toHaveBeenCalled();
+
+            const allowed = await decide(source, THREAD_PROJECT_UUID);
+            expect(allowed.recordSqlApproval).toHaveBeenCalledOnce();
+        },
+    );
 });

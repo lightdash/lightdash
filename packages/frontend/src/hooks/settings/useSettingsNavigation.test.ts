@@ -22,17 +22,23 @@ const settingsContext = (
     project: undefined,
     showImpersonationPanel: false,
     isCustomRolesEnabled: false,
+    isCustomRolesFlagLoading: false,
     canAccessAnalyticsSettings: false,
     isAnalyticsProjectLoading: false,
     isOrganizationRoadmapEnabled: false,
     isBillingPortalEnabled: false,
     isBillingPortalFlagLoading: false,
     isSecurityContactsEnabled: false,
+    isReleasesEnabled: false,
+    isReleasesFlagLoading: false,
     canAccessAiCredits: false,
     isAiCreditsLoading: false,
     isSsoOrganizationSettingsEnabled: false,
+    isSsoOrganizationSettingsFlagLoading: false,
     isEmailWhitelabelEnabled: false,
+    isEmailWhitelabelFlagLoading: false,
     isScimTokenManagementEnabled: undefined,
+    isScimFlagLoading: false,
     isServiceAccountsEnabled: false,
     isAiCopilotEnabledOrTrial: true,
     shouldShowAiAgentReviews: false,
@@ -73,6 +79,25 @@ const organizationNavigation = (overrides: Partial<SettingsContext> = {}) => {
     return result.current.find((section) => section.id === 'organization')
         ?.items;
 };
+
+describe('Release settings navigation', () => {
+    it('requires a licensed self-hosted instance and an organization admin', () => {
+        const user = {
+            ability: new Ability([
+                { action: 'manage', subject: 'Organization' },
+            ]),
+        } as unknown as SettingsContext['user'];
+        const findRelease = (overrides: Partial<SettingsContext>) =>
+            organizationNavigation(overrides)?.find(
+                (item) => item.label === 'Releases',
+            );
+        expect(findRelease({ user })).toBeUndefined();
+        expect(findRelease({ isReleasesEnabled: true })).toBeUndefined();
+        expect(findRelease({ user, isReleasesEnabled: true })?.to).toBe(
+            '/generalSettings/releases',
+        );
+    });
+});
 
 describe('MCP settings navigation', () => {
     it('shows Connect before General and Analytics for organization AI admins', () => {

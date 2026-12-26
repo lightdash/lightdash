@@ -55,6 +55,13 @@ const chartAsCodeSchema = z.object({
                                     }),
                                 )
                                 .optional(),
+                            trendLines: z
+                                .array(
+                                    z.object({
+                                        name: z.string().optional(),
+                                    }),
+                                )
+                                .optional(),
                         })
                         .optional(),
                 })

@@ -45,13 +45,23 @@ export type AccountSecurityChange =
     | 'email_changed'
     | 'password_added'
     | 'password_changed'
-    | 'password_reset';
+    | 'password_reset'
+    | 'password_set_by_invite'
+    | 'personal_access_token_created'
+    | 'personal_access_token_rotated'
+    | 'sign_in_method_added'
+    | 'sign_in_method_removed'
+    | 'signed_out_everywhere'
+    | 'signed_out_by_admin';
 
 const CONTACT_ADMIN_ADVICE =
     "If this wasn't you, contact your organization's Lightdash admin right away.";
 // Single sign-on policies can turn off password resets
 const RESET_PASSWORD_ADVICE =
     "If this wasn't you, reset your password from the sign-in page, if available, and contact your organization's Lightdash admin right away.";
+
+const REMOVE_TOKEN_ADVICE =
+    "If this wasn't you, delete the token in your Lightdash settings and contact your organization's Lightdash admin right away.";
 
 const ACCOUNT_SECURITY_EMAILS: Record<
     AccountSecurityChange,
@@ -79,6 +89,47 @@ const ACCOUNT_SECURITY_EMAILS: Record<
             'A reset link sent to this email address was used to set a new password. All your sessions were signed out.',
         // Whoever used the link could read this mailbox
         advice: "If this wasn't you, someone may have access to your email. Secure your email account first, then reset your password from the sign-in page and contact your organization's Lightdash admin right away.",
+    },
+    password_set_by_invite: {
+        title: 'A new password was set for your Lightdash account',
+        description:
+            'An invitation to join an organization was accepted with a new password.',
+        advice: RESET_PASSWORD_ADVICE,
+    },
+    personal_access_token_created: {
+        title: 'A personal access token was created for your Lightdash account',
+        description: 'Anyone who has the token can use Lightdash as you.',
+        advice: REMOVE_TOKEN_ADVICE,
+    },
+    personal_access_token_rotated: {
+        title: 'A personal access token for your Lightdash account was replaced',
+        description:
+            'The old token no longer works. Anyone who has the new one can use Lightdash as you.',
+        advice: REMOVE_TOKEN_ADVICE,
+    },
+    sign_in_method_added: {
+        title: 'A sign-in method was added to your Lightdash account',
+        description:
+            'A single sign-on account, such as Google or Okta, was connected and can now be used to sign in.',
+        advice: "If this wasn't you, remove the sign-in method in your Lightdash settings and contact your organization's Lightdash admin right away.",
+    },
+    sign_in_method_removed: {
+        title: 'A sign-in method was removed from your Lightdash account',
+        description:
+            'A single sign-on account was disconnected from your Lightdash account.',
+        advice: CONTACT_ADMIN_ADVICE,
+    },
+    signed_out_everywhere: {
+        title: 'You were signed out of Lightdash everywhere',
+        description:
+            'All your sessions were signed out. Personal access tokens still work.',
+        advice: CONTACT_ADMIN_ADVICE,
+    },
+    signed_out_by_admin: {
+        title: 'An admin signed you out of Lightdash everywhere',
+        description:
+            'All your sessions were signed out. Personal access tokens still work. You can sign in again as usual.',
+        advice: "If you have questions, contact your organization's Lightdash admin.",
     },
 };
 
@@ -1289,16 +1340,21 @@ export default class EmailClient {
         recipient,
         change,
         changedAt,
+        personalAccessTokenUuid,
     }: {
         recipient: string;
         change: AccountSecurityChange;
         changedAt: Date;
+        personalAccessTokenUuid?: string;
     }): Promise<void> {
         const { title, description, advice } = ACCOUNT_SECURITY_EMAILS[change];
         const { host } = new URL(this.lightdashConfig.siteUrl);
         const time = `${changedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
         const message = [
             `${description} The change was made on ${host} at ${time}.`,
+            ...(personalAccessTokenUuid
+                ? [`Token UUID: ${personalAccessTokenUuid}`]
+                : []),
             advice,
         ].join('\n\n');
         return this.sendGenericNotificationEmail(

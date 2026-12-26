@@ -101,6 +101,7 @@ const build = ({
         })),
     };
     const analytics = { track: vi.fn() };
+    const userService = { notifyPrimaryEmailOfSecurityChange: vi.fn() };
     const pat = new PersonalAccessTokenService({
         lightdashConfig,
         analytics,
@@ -110,6 +111,7 @@ const build = ({
             getUserToken: write,
         },
         featureFlagModel,
+        userService,
     } as unknown as ConstructorParameters<
         typeof PersonalAccessTokenService
     >[0]);
@@ -122,7 +124,15 @@ const build = ({
         lightdashConfig,
         oauthModel: { createClient: write },
     } as unknown as ConstructorParameters<typeof OAuthService>[0]);
-    return { pat, serviceAccount, oauth, create, write, featureFlagModel };
+    return {
+        pat,
+        serviceAccount,
+        oauth,
+        create,
+        write,
+        featureFlagModel,
+        userService,
+    };
 };
 
 const createPat = (
@@ -186,6 +196,14 @@ describe('CLI browser-login personal access token exception', () => {
             );
         },
     );
+
+    it('does not email the user about the token of each browser login', async () => {
+        const { pat, userService } = build();
+        await createPat(pat, oauthAccount(), null);
+        expect(
+            userService.notifyPrimaryEmailOfSecurityChange,
+        ).not.toHaveBeenCalled();
+    });
 
     it('creates the token the 3.87.0 CLI requests and reads a CLI user agent', async () => {
         const { pat, create } = build();

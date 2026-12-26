@@ -6,14 +6,14 @@ import { getReferencedDimension } from '../../compiler/referenceLookup';
 import type { CompiledTable } from '../../types/explore';
 import type { CompiledDimension, FieldId } from '../../types/field';
 import { getItemId } from '../../utils/item';
-import { hasLightdashUserContextVariableReference } from '../../utils/lightdashSqlVariables';
+import { hasLightdashRuntimeReference } from '../../utils/lightdashSqlVariables';
 
 export enum PreAggregateDerivedDimensionIneligibilityReason {
     CIRCULAR_DEPENDENCY = 'circular_dependency',
     COMPILATION_ERROR = 'compilation_error',
     MISSING_DEPENDENCY = 'missing_dependency',
     PARAMETER_REFERENCES = 'parameter_references',
-    USER_ATTRIBUTES = 'user_attributes',
+    QUERY_TIME_REFERENCES = 'query_time_references',
 }
 
 type PreAggregateDerivedDimensionEligibilityBase = {
@@ -47,9 +47,6 @@ const mergeReferencedFieldIds = (
 
 const hasParameterReferences = (dimension: CompiledDimension): boolean =>
     (dimension.parameterReferences?.length ?? 0) > 0;
-
-const hasExplicitUserAttributeReference = (sql: string): boolean =>
-    hasLightdashUserContextVariableReference(sql);
 
 const getReferencedDimensionForEligibility = ({
     dimension,
@@ -132,10 +129,15 @@ const analyzeDimensionEligibility = ({
             return result;
         }
 
-        if (hasExplicitUserAttributeReference(dimension.sql)) {
+        // Liquid can span references, so it may only show once they are compiled in
+        if (
+            [dimension.sql, dimension.compiledSql].some(
+                hasLightdashRuntimeReference,
+            )
+        ) {
             result = getIneligibleResult({
                 fieldId: currentFieldId,
-                reason: PreAggregateDerivedDimensionIneligibilityReason.USER_ATTRIBUTES,
+                reason: PreAggregateDerivedDimensionIneligibilityReason.QUERY_TIME_REFERENCES,
                 referencedDimensionFieldIds: [currentFieldId],
             });
             return result;

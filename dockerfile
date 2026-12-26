@@ -548,6 +548,9 @@ COPY --link --from=node-runtime /opt /opt
 
 EXPOSE 8080
 
+ARG LIGHTDASH_PRIVATE_VERSION
+ENV LIGHTDASH_PRIVATE_VERSION=$LIGHTDASH_PRIVATE_VERSION
+
 USER 1000:1000
 
 ENTRYPOINT ["dumb-init", "--", "/usr/bin/prod-entrypoint.sh"]

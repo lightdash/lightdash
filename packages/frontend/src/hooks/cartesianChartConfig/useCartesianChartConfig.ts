@@ -12,6 +12,7 @@ import {
     type SeriesMetadata,
     type StackType,
     type TooltipSortBy,
+    type TrendLine,
     type XAxis,
     type XAxisSort,
 } from '@lightdash/common';
@@ -117,6 +118,7 @@ export type CartesianEditorActions = {
     addReferenceLine: (uuid: string) => void;
     removeReferenceLine: (lineId: string) => void;
     updateReferenceLine: (update: ReferenceLineUpdate) => void;
+    setTrendLines: (trendLines: TrendLine[]) => void;
     setTooltip: (tooltip: string | undefined) => void;
     setTooltipSort: (tooltipSort: TooltipSortBy | undefined) => void;
     mergeMetadata: (metadata: Record<string, SeriesMetadata>) => void;
@@ -263,6 +265,7 @@ export const useCartesianEditorActions = (): CartesianEditorActions => {
                 dispatch(cartesianEditorActions.referenceLineRemove(lineId)),
             updateReferenceLine: (update) =>
                 dispatch(cartesianEditorActions.referenceLineUpdate(update)),
+            setTrendLines: (trendLines) => echarts({ trendLines }),
             setTooltip: (tooltip) => set('tooltip', tooltip),
             setTooltipSort: (tooltipSort) => set('tooltipSort', tooltipSort),
             mergeMetadata: (metadata) =>

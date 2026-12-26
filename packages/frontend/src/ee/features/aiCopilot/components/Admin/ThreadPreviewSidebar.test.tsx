@@ -12,7 +12,20 @@ vi.mock('../../../../../hooks/useProjects', () => ({
 
 vi.mock('../../hooks/useAiAgentAdmin', () => ({
     useAiAgentAdminAgents: () => ({
-        data: [{ uuid: 'agent-1', name: 'Support copilot', imageUrl: null }],
+        data: [
+            {
+                uuid: 'agent-1',
+                name: 'Support copilot',
+                imageUrl: null,
+                projectUuid: 'project-1',
+            },
+            {
+                uuid: 'moved-agent',
+                name: 'Moved agent',
+                imageUrl: null,
+                projectUuid: 'project-2',
+            },
+        ],
     }),
     useAiAgentAdminReviewItems: () => ({
         data: [
@@ -188,6 +201,33 @@ describe('ThreadPreviewSidebar', () => {
         ).toHaveAttribute(
             'href',
             '/projects/project-1/ai-agents/agent-1/threads/thread-1',
+        );
+    });
+
+    it('opens a moved agent under its current project', () => {
+        renderWithProviders(
+            <MemoryRouter>
+                <ThreadPreviewSidebar
+                    projectUuid="project-1"
+                    agentUuid="moved-agent"
+                    threadUuid="thread-1"
+                    isOpen
+                    onClose={vi.fn()}
+                />
+            </MemoryRouter>,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'Open full thread' }),
+        ).toHaveAttribute(
+            'href',
+            '/projects/project-2/ai-agents/moved-agent/threads/thread-1',
+        );
+        expect(
+            screen.getByRole('link', { name: 'Open agent settings' }),
+        ).toHaveAttribute(
+            'href',
+            '/projects/project-2/ai-agents/moved-agent/edit',
         );
     });
 

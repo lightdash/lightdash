@@ -1,5 +1,5 @@
 import { DefaultSupportedDbtVersion, WarehouseTypes } from '@lightdash/common';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders } from '../../../testing/testUtils';
@@ -10,12 +10,16 @@ import { githubDefaultValues } from './defaultValues';
 import GithubForm from './GithubForm';
 import { dbtFormValidators } from './validators';
 
+const { checkInstallation } = vi.hoisted(() => ({
+    checkInstallation: vi.fn(),
+}));
+
 // An org without a GitHub App installation: /api/v1/github/config 404s.
 vi.mock('../../common/GithubIntegration/hooks/useGithubIntegration', () => ({
     useGithubConfig: () => ({
         data: undefined,
         isError: true,
-        refetch: vi.fn(),
+        refetch: checkInstallation,
     }),
     useGitHubRepositories: () => ({
         data: undefined,
@@ -97,6 +101,31 @@ describe('GithubForm without a GitHub App installation', () => {
         await user.click(screen.getByRole('button', { name: 'Submit' }));
 
         await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    });
+
+    it('stops checking for GitHub when the sign-in is abandoned', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(window, 'open').mockReturnValue(null);
+        checkInstallation.mockResolvedValue({ status: 'error' });
+        renderWithProviders(<Harness dbt={githubDefaultValues} />);
+        const signIn = () =>
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Sign in with GitHub' }),
+            );
+        const waitAnHour = () =>
+            act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
+
+        signIn();
+        await waitAnHour();
+        const checks = checkInstallation.mock.calls.length;
+        expect(checks).toBeGreaterThan(0);
+        expect(checks).toBeLessThanOrEqual(60);
+
+        signIn();
+        await waitAnHour();
+        expect(checkInstallation).toHaveBeenCalledTimes(checks * 2);
+
+        vi.useRealTimers();
     });
 });
 

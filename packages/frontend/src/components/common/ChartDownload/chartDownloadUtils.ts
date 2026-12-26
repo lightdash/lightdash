@@ -1,6 +1,7 @@
 import { ChartType, type ParametersValuesMap } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
 import JsPDF from 'jspdf';
+import { type EChartsInstance } from '../../EChartsReactWrapper';
 
 const FILE_NAME = 'lightdash_chart';
 export const CHART_TYPES_WITHOUT_IMAGE_EXPORT = [
@@ -81,24 +82,37 @@ export enum DownloadType {
     JSON = 'JSON',
 }
 
-export const base64SvgToBase64Image = async (
-    originalBase64: string,
-    width: number,
+const IMAGE_EXPORT_SCALE = 3;
+// Largest canvas iOS Safari can draw; other browsers allow more.
+const MAX_CANVAS_PIXELS = 4096 * 4096;
+
+const getImageExportScale = (width: number, height: number): number =>
+    Math.max(
+        1,
+        Math.min(
+            IMAGE_EXPORT_SCALE,
+            Math.sqrt(MAX_CANVAS_PIXELS / (width * height)),
+        ),
+    );
+
+export const chartToBase64Image = async (
+    chartInstance: EChartsInstance,
     type: 'jpeg' | 'png' = 'png',
     isBackgroundTransparent: boolean = false,
 ): Promise<string> => {
+    const width = chartInstance.getWidth();
+    const height = chartInstance.getHeight();
+    const scale = getImageExportScale(width, height);
+
     return new Promise((resolve, reject) => {
         const img = document.createElement('img');
         img.onerror = () => {
-            reject(new Error('Unable to load chart SVG for rasterization'));
+            reject(new Error('Unable to load chart for rasterization'));
         };
         img.onload = () => {
-            document.body.appendChild(img);
-            const ratio = img.clientWidth / img.clientHeight || 1;
-            document.body.removeChild(img);
             const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = width / ratio;
+            canvas.width = Math.floor(width * scale);
+            canvas.height = Math.floor(height * scale);
             const ctx = canvas.getContext('2d');
             if (ctx) {
                 if (
@@ -119,7 +133,9 @@ export const base64SvgToBase64Image = async (
                 reject(new Error('Could not get canvas context'));
             }
         };
-        img.src = originalBase64;
+        // Large charts use the canvas renderer, which returns a bitmap here
+        // and needs the scale; the SVG renderer ignores it.
+        img.src = chartInstance.getDataURL({ pixelRatio: scale });
     });
 };
 
@@ -176,6 +192,8 @@ export function downloadPdf(
         y: padding,
         width,
         height,
+        // Without this, jsPDF embeds the image as uncompressed pixels.
+        compression: 'FAST',
     });
     doc.save(name || FILE_NAME);
 }

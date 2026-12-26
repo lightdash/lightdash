@@ -120,6 +120,7 @@ import {
     resolveAxisTimezone,
     TIME_INTERVALS_FOR_CATEGORY_AXIS,
 } from './timezoneShift';
+import { getTrendLineSeries } from './trendLines';
 
 dayjs.extend(quarterOfYear);
 
@@ -4905,11 +4906,50 @@ export const buildCartesianEchartsOptionFromData = (
                   })
                 : { series: orderedSeries, rows: dataToRender, tooltip };
 
+        const dimensionAxisType = (
+            flipAxes ? data.axes.yAxis : data.axes.xAxis
+        )[0]?.type;
+        const xFieldId = validCartesianConfig?.layout?.xField;
+        const xField = xFieldId ? itemsMap?.[xFieldId] : undefined;
+        const trendLines = validCartesianConfig?.eChartsConfig.trendLines;
+        const trendLineSeries =
+            trendLines?.length &&
+            itemsMap &&
+            // Every stack adds up to 100%, so there is no total to follow
+            validCartesianConfig?.layout.stack !== StackType.PERCENT
+                ? getTrendLineSeries({
+                      trendLines,
+                      series: orderedSeries,
+                      rows: dataToRender,
+                      xField,
+                      // Weeks, months, quarters and years draw on a category
+                      // axis, but still fit against real time
+                      xScale:
+                          getAxisTypeFromField(xField) === 'time'
+                              ? 'time'
+                              : dimensionAxisType === 'value'
+                                ? 'value'
+                                : 'category',
+                      flipAxes: !!flipAxes,
+                      getStack: getValidStack,
+                      legendSelected: validCartesianConfigLegend,
+                      // A custom name wins in the legend ECharts draws
+                      getSeriesName: (serie) =>
+                          serie.name ?? getSeriesLegendName(serie),
+                      itemsMap,
+                      theme,
+                      timezone: resolvedTimezone,
+                      now,
+                  })
+                : [];
+
         const baseOptions = {
             xAxis: resolvedLabels.xAxis,
             yAxis: resolvedLabels.yAxis,
             useUTC: true,
-            series: incompletePeriod.series,
+            series: trendLineSeries.length
+                ? [...(incompletePeriod.series ?? []), ...trendLineSeries]
+                : incompletePeriod.series,
             animation,
             legend: legendAndGrid.legend,
             dataset: {

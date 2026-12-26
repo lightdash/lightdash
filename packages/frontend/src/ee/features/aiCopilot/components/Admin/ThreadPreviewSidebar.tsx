@@ -180,6 +180,10 @@ export const ThreadPreviewSidebar: FC<ThreadPreviewSidebarProps> = ({
             agentUuid;
         return agents.find((agent) => agent.uuid === reviewAgentUuid) ?? null;
     }, [agentUuid, agents, selectedReviewItem]);
+    // Agent pages open under the agent's project, which can differ from the thread's.
+    const agentProjectUuid =
+        agents.find((agent) => agent.uuid === agentUuid)?.projectUuid ??
+        projectUuid;
     const selectedProject = useMemo(() => {
         const reviewProjectUuid =
             selectedReviewItem?.latestFinding?.projectUuid ??
@@ -241,7 +245,7 @@ export const ThreadPreviewSidebar: FC<ThreadPreviewSidebarProps> = ({
                             aria-label="Open full thread"
                             component={Link}
                             target="_blank"
-                            to={`/projects/${projectUuid}/ai-agents/${agentUuid}/threads/${threadUuid}`}
+                            to={`/projects/${agentProjectUuid}/ai-agents/${agentUuid}/threads/${threadUuid}`}
                         >
                             <MantineIcon icon={IconExternalLink} />
                         </ActionIcon>
@@ -260,7 +264,7 @@ export const ThreadPreviewSidebar: FC<ThreadPreviewSidebarProps> = ({
                             aria-label="Open agent settings"
                             component={Link}
                             target="_blank"
-                            to={`/projects/${projectUuid}/ai-agents/${agentUuid}/edit`}
+                            to={`/projects/${agentProjectUuid}/ai-agents/${agentUuid}/edit`}
                         >
                             <MantineIcon icon={IconSettings} />
                         </ActionIcon>

@@ -1,7 +1,10 @@
 import { getAllReferences } from '../../compiler/exploreCompiler';
 import type { CompiledMetric, FieldId } from '../../types/field';
 import { getItemId } from '../../utils/item';
-import { hasLightdashUserContextVariableReference } from '../../utils/lightdashSqlVariables';
+import {
+    hasLightdashRuntimeReference,
+    hasLightdashVariable,
+} from '../../utils/lightdashSqlVariables';
 import {
     analyzePreAggregateDerivedDimensionEligibility,
     type PreAggregateDerivedDimensionEligibility,
@@ -22,7 +25,7 @@ export enum PreAggregateDerivedMetricIneligibilityReason {
     METRIC_DEPENDENCY_INELIGIBLE = 'metric_dependency_ineligible',
     MISSING_DEPENDENCY = 'missing_dependency',
     PARAMETER_REFERENCES = 'parameter_references',
-    USER_ATTRIBUTES = 'user_attributes',
+    QUERY_TIME_REFERENCES = 'query_time_references',
 }
 
 type PreAggregateDerivedMetricEligibilityBase = {
@@ -53,8 +56,16 @@ const mergeFieldIds = (current: FieldId[], next: FieldId[]): FieldId[] =>
 const hasParameterReferences = (metric: CompiledMetric): boolean =>
     (metric.parameterReferences?.length ?? 0) > 0;
 
-const hasExplicitUserAttributeReference = (sql: string): boolean =>
-    hasLightdashUserContextVariableReference(sql);
+const hasQueryTimeReferences = (metric: CompiledMetric): boolean =>
+    [
+        metric.sql,
+        metric.compiledSql,
+        ...(metric.compiledDistinctKeys ?? []),
+    ].some(hasLightdashRuntimeReference) ||
+    // Date filters are rendered again from these values at query time
+    (metric.filters ?? []).some(({ values }) =>
+        values?.map(String).some(hasLightdashVariable),
+    );
 
 const getIneligibleMetricResult = ({
     metricFieldId,
@@ -147,10 +158,10 @@ const analyzeMetricEligibility = ({
             return result;
         }
 
-        if (hasExplicitUserAttributeReference(metric.sql)) {
+        if (hasQueryTimeReferences(metric)) {
             result = getIneligibleMetricResult({
                 metricFieldId: currentFieldId,
-                reason: PreAggregateDerivedMetricIneligibilityReason.USER_ATTRIBUTES,
+                reason: PreAggregateDerivedMetricIneligibilityReason.QUERY_TIME_REFERENCES,
                 referencedDimensionFieldIds: [],
                 referencedMetricFieldIds: [currentFieldId],
             });

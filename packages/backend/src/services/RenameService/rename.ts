@@ -371,6 +371,24 @@ export const renameChartConfigType = (
                                 },
                             }),
                         ),
+                        trendLines:
+                            chartConfig.config?.eChartsConfig?.trendLines?.map(
+                                (trendLine) => ({
+                                    ...trendLine,
+                                    fieldRef: {
+                                        field: replaceId(
+                                            trendLine.fieldRef.field,
+                                        ),
+                                        pivotValues:
+                                            trendLine.fieldRef.pivotValues?.map(
+                                                (pv) => ({
+                                                    ...pv,
+                                                    field: replaceId(pv.field),
+                                                }),
+                                            ),
+                                    },
+                                }),
+                            ),
                         tooltip: chartConfig.config?.eChartsConfig?.tooltip
                             ? replaceString(
                                   chartConfig.config?.eChartsConfig?.tooltip,

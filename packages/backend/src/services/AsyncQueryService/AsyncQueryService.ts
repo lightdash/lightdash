@@ -277,7 +277,6 @@ import { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClie
 import { type DbExternalSourceTable } from '../../database/entities/externalSources';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { QueryHistoryCacheOutcome } from '../../database/entities/queryHistory';
-import { exploreUsesUserAttributesInTableSql } from '../../ee/preAggregates/buildPreAggregateExplore';
 import { isAgentScopedQueryContext } from '../../ee/services/ai/utils/scopedSqlContexts';
 import {
     findSqlScopeViolations,
@@ -6956,7 +6955,7 @@ export class AsyncQueryService extends ProjectService {
             );
         }
 
-        // The explore may have changed since queueing, so don't serve a pre-aggregate it no longer supports
+        // The explore may have changed since queueing; reading it leaves out pre-aggregates it no longer supports
         if (query.projectUuid && query.metricQuery.exploreName) {
             const explore = await this.projectModel
                 .getExploreFromCache(
@@ -6970,7 +6969,8 @@ export class AsyncQueryService extends ProjectService {
             if (
                 !explore ||
                 isExploreError(explore) ||
-                exploreUsesUserAttributesInTableSql(explore)
+                (explore.type !== ExploreType.PRE_AGGREGATE &&
+                    !explore.preAggregates?.length)
             ) {
                 throw new NotFoundError(
                     "This query used a pre-aggregate that's no longer available for this model. Run the query again.",

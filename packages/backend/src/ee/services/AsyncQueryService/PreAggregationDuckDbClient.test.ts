@@ -23,14 +23,13 @@ import {
 } from './PreAggregationDuckDbClient';
 
 vi.mock('../../../utils/QueryBuilder/QueryComposer', () => ({
-    QueryComposer: vi.fn(function MockQueryComposer(this: {
-        getSql: () => string;
-    }) {
-        this.getSql = vi.fn().mockReturnValue('SELECT * FROM test');
-    }),
+    QueryComposer: vi.fn(),
 }));
 
 const QueryComposerMock = vi.mocked(QueryComposer);
+
+const withTable = (sqlTable: string) =>
+    `SELECT * FROM ${sqlTable} AS a, ${sqlTable} AS b`;
 
 describe('PreAggregationDuckDbClient', () => {
     const getClient = ({
@@ -137,12 +136,17 @@ describe('PreAggregationDuckDbClient', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        QueryComposerMock.mockImplementation(function MockQueryComposer(this: {
-            getSql: () => string;
-        }) {
-            this.getSql = vi.fn().mockReturnValue('SELECT * FROM test');
+        QueryComposerMock.mockImplementation(function MockQueryComposer(
+            this: Pick<QueryComposer, 'getSql'>,
+            ...[, { explore }]: ConstructorParameters<typeof QueryComposer>
+        ) {
+            const { a, b } = explore.tables;
+            this.getSql = () =>
+                `SELECT * FROM ${a.sqlTable} AS a, ${b.sqlTable} AS b`;
             return this;
-        } as unknown as () => QueryComposer);
+        } as unknown as (
+            ...args: ConstructorParameters<typeof QueryComposer>
+        ) => QueryComposer);
     });
 
     afterEach(() => {
@@ -329,38 +333,24 @@ describe('PreAggregationDuckDbClient', () => {
 
         expect(result).toEqual({
             resolved: true,
-            query: 'SELECT * FROM test',
+            query: withTable(
+                "read_json_auto('s3://mock_preagg_bucket/abc123.jsonl')",
+            ),
         });
         expect(QueryComposerMock).toHaveBeenCalledTimes(1);
     });
 
-    test('returns resolved DuckDB query and patches pre-aggregate sqlTable', async () => {
+    test('returns resolved DuckDB query and reads the materialization for every table', async () => {
         const { client, createDuckdbWarehouseClient } = getClient();
 
         const result = await client.resolve(baseResolveArgs);
 
         expect(result).toEqual({
             resolved: true,
-            query: 'SELECT * FROM test',
+            query: withTable(
+                "read_json_auto('s3://mock_preagg_bucket/abc123.jsonl')",
+            ),
         });
-        expect(QueryComposerMock).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-                explore: expect.objectContaining({
-                    name: '__preagg__valid_explore__rollup',
-                    tables: expect.objectContaining({
-                        a: expect.objectContaining({
-                            sqlTable:
-                                "read_json_auto('s3://mock_preagg_bucket/abc123.jsonl')",
-                        }),
-                        b: expect.objectContaining({
-                            sqlTable:
-                                "read_json_auto('s3://mock_preagg_bucket/abc123.jsonl')",
-                        }),
-                    }),
-                }),
-            }),
-        );
         // The serve client is built at execution time, not at resolve time
         expect(createDuckdbWarehouseClient).not.toHaveBeenCalled();
     });
@@ -439,23 +429,14 @@ describe('PreAggregationDuckDbClient', () => {
             },
         });
 
-        await client.resolve(baseResolveArgs);
+        const result = await client.resolve(baseResolveArgs);
 
-        expect(QueryComposerMock).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-                explore: expect.objectContaining({
-                    tables: expect.objectContaining({
-                        a: expect.objectContaining({
-                            sqlTable: `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_dim1": 'VARCHAR', "a_met_count": 'DOUBLE', "a_created_at": 'TIMESTAMP'}, format='newline_delimited')`,
-                        }),
-                        b: expect.objectContaining({
-                            sqlTable: `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_dim1": 'VARCHAR', "a_met_count": 'DOUBLE', "a_created_at": 'TIMESTAMP'}, format='newline_delimited')`,
-                        }),
-                    }),
-                }),
-            }),
-        );
+        expect(result).toEqual({
+            resolved: true,
+            query: withTable(
+                `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_dim1": 'VARCHAR', "a_met_count": 'DOUBLE', "a_created_at": 'TIMESTAMP'}, format='newline_delimited')`,
+            ),
+        });
     });
 
     test('preserves decomposed average component columns in DuckDB JSON schema', async () => {
@@ -480,22 +461,13 @@ describe('PreAggregationDuckDbClient', () => {
             },
         });
 
-        await client.resolve(baseResolveArgs);
+        const result = await client.resolve(baseResolveArgs);
 
-        expect(QueryComposerMock).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-                explore: expect.objectContaining({
-                    tables: expect.objectContaining({
-                        a: expect.objectContaining({
-                            sqlTable: `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_avg_revenue__sum": 'DOUBLE', "a_avg_revenue__count": 'DOUBLE'}, format='newline_delimited')`,
-                        }),
-                        b: expect.objectContaining({
-                            sqlTable: `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_avg_revenue__sum": 'DOUBLE', "a_avg_revenue__count": 'DOUBLE'}, format='newline_delimited')`,
-                        }),
-                    }),
-                }),
-            }),
-        );
+        expect(result).toEqual({
+            resolved: true,
+            query: withTable(
+                `read_json('s3://mock_preagg_bucket/abc123.jsonl', columns={"a_avg_revenue__sum": 'DOUBLE', "a_avg_revenue__count": 'DOUBLE'}, format='newline_delimited')`,
+            ),
+        });
     });
 });

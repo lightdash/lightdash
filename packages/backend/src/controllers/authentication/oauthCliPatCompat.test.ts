@@ -66,6 +66,7 @@ const post = async ({
         analytics: { track: vi.fn() },
         personalAccessTokenModel: { create },
         featureFlagModel: { get: vi.fn(async () => ({ enabled: false })) },
+        userService: { notifyPrimaryEmailOfSecurityChange: vi.fn() },
     } as unknown as ConstructorParameters<
         typeof PersonalAccessTokenService
     >[0]);

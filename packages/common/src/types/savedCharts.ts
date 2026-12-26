@@ -600,6 +600,22 @@ export type Series = {
     isFilteredOut?: boolean;
 };
 
+/** A line of best fit, recalculated from the chart's current rows whenever it draws */
+export type TrendLine = {
+    /** Unique identifier for this trend line */
+    uuid: string;
+    /** Series the line fits. Without pivot values it fits every series of the field; stacked series fit the stack total */
+    fieldRef: PivotReference;
+    /** Label drawn on the line. No label when omitted */
+    name?: string;
+    /** Line color (hex code). Follows the series color when omitted */
+    color?: string;
+    /** Line pattern. Dashed when omitted */
+    lineType?: 'solid' | 'dashed' | 'dotted';
+    /** Where the label sits along the line. At the end when omitted */
+    labelPosition?: 'start' | 'middle' | 'end';
+};
+
 /** High-level legend placement preset. Set to 'outsideRight' or 'outsideLeft' to
  * render the legend beside the plot with reserved grid space. Undefined behaves
  * like 'custom' (no override of the existing legend position fields). */
@@ -677,6 +693,8 @@ export type CompleteEChartsConfig = {
     grid?: EchartsGrid;
     /** Chart series configuration */
     series: Series[];
+    /** Trend lines drawn over the series */
+    trendLines?: TrendLine[];
     /** X axis configuration */
     xAxis: XAxis[];
     /** Y axis configuration */

@@ -482,9 +482,7 @@ export const CustomMetricModal = memo(() => {
 
             // When the user picked a different source field on edit, swap
             // sql + table on the item handed to prepareCustomMetricData so the
-            // resulting metric aggregates the new column. The metric's internal
-            // `name` stays stable because prepareCustomMetricData derives it
-            // from item.baseDimensionName, which we leave untouched here.
+            // resulting metric aggregates the new column.
             const effectiveItem =
                 isEditing &&
                 isAdditionalMetric(item) &&
@@ -504,6 +502,7 @@ export const CustomMetricModal = memo(() => {
                 customMetricFiltersWithIds,
                 isEditingCustomMetric: !!isEditing,
                 exploreData,
+                additionalMetrics,
                 percentile,
                 formatOptions: format,
             });
@@ -581,6 +580,7 @@ export const CustomMetricModal = memo(() => {
                     customMetricLabel,
                     customMetricFiltersWithIds,
                     exploreData,
+                    additionalMetrics,
                     percentile,
                     formatOptions: format,
                 });

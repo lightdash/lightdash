@@ -177,6 +177,7 @@ const openIdIdentityModel = {
     createIdentity: vi.fn(async () => {}),
     updateIdentityByOpenId: vi.fn(async () => {}),
     getIdentity: vi.fn(async () => openIdIdentity),
+    deleteIdentity: vi.fn(async () => undefined),
 };
 
 const emailModel = {
@@ -478,6 +479,20 @@ describe('UserService', () => {
 
     afterEach(() => {
         vi.clearAllMocks();
+    });
+
+    // vi.clearAllMocks (afterEach) does not drain mock*Once queues, so a value
+    // left unconsumed by one test would leak into the next. Reset the email
+    // status mock each test and restore its default (a verified primary email)
+    // so per-test overrides apply deterministically.
+    beforeEach(() => {
+        emailModel.getPrimaryEmailStatus.mockReset();
+        emailModel.getPrimaryEmailStatus.mockResolvedValue(<EmailStatus>{
+            email: 'example',
+            isVerified: true,
+        });
+        userModel.getUserDetailsByUuid.mockReset();
+        userModel.getUserDetailsByUuid.mockResolvedValue(userWithoutOrg);
     });
 
     describe('deleteWarehouseCredentials', () => {
@@ -988,6 +1003,10 @@ describe('UserService', () => {
                 service,
                 'sendOneTimePasscodeToPrimaryEmail',
             ).mockResolvedValue({ email: inviteLink.email, isVerified: false });
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: inviteLink.email,
+                isVerified: false,
+            });
 
             await service.registerOrActivateUser({
                 inviteCode: inviteLink.inviteCode,
@@ -1100,6 +1119,10 @@ describe('UserService', () => {
             userModel.findSessionUserByPrimaryEmail.mockResolvedValueOnce(
                 undefined,
             );
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: openIdUser.openId.email,
+                isVerified: false,
+            });
 
             await createClosedService().loginWithOpenId(
                 openIdUser,
@@ -2065,6 +2088,10 @@ describe('UserService', () => {
                     ).mockRejectedValueOnce(failure);
                 }
 
+                emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                    email: inviteLink.email,
+                    isVerified: false,
+                });
                 const accepted = service.activateUserFromInviteWithoutPassword(
                     inviteLink.inviteCode,
                     context,
@@ -3033,6 +3060,10 @@ describe('UserService', () => {
                 },
                 invitedByUserUuid: null,
             });
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: 'user@gmail.com',
+                isVerified: false,
+            });
 
             await createService(true).registerOrActivateUser({
                 inviteCode: inviteLink.inviteCode,
@@ -3076,6 +3107,10 @@ describe('UserService', () => {
             const loginMethodAllowedSpy = vi
                 .spyOn(service, 'isLoginMethodAllowed')
                 .mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: false,
+            });
 
             await expect(
                 service.activateUserFromInviteWithoutPassword(
@@ -3179,6 +3214,10 @@ describe('UserService', () => {
             ).mockResolvedValueOnce(memberUser);
             const service = createUserService(lightdashConfigMock);
             vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: false,
+            });
 
             await service.activateUserFromInviteWithoutPassword(
                 validInviteLink.inviteCode,
@@ -3226,6 +3265,10 @@ describe('UserService', () => {
                 organizationAllowedEmailDomainsModel: allowedEmailDomainsModel,
             });
             vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: false,
+            });
 
             await service.activateUserFromInviteWithoutPassword(
                 validInviteLink.inviteCode,
@@ -3256,6 +3299,10 @@ describe('UserService', () => {
             );
             const service = createUserService(lightdashConfigMock);
             vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: false,
+            });
 
             await expect(
                 service.activateUserFromInviteWithoutPassword(
@@ -3267,6 +3314,156 @@ describe('UserService', () => {
                 organizationAllowedEmailDomainsModel.findAllowedEmailDomains,
             ).not.toHaveBeenCalled();
             expect(userModel.addProjectMemberships).not.toHaveBeenCalled();
+        });
+
+        test('rejects one-click activation when the invite targets an account that can already sign in', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: validInviteLink,
+                invitedByUserUuid: null,
+            });
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: true,
+            });
+            const context = { ip: '203.0.113.7', userAgent: 'agent' };
+
+            await expect(
+                service.activateUserFromInviteWithoutPassword(
+                    validInviteLink.inviteCode,
+                    context,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+
+            expect(
+                userModel.activateUserWithoutPassword,
+            ).not.toHaveBeenCalled();
+            expect(inviteLinkModel.deleteByCode).not.toHaveBeenCalled();
+            expect(auditLogSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'invite_accepted',
+                    status: 'denied',
+                    context: expect.objectContaining(context),
+                }),
+            );
+        });
+
+        const ssoActivation = {
+            openId: {
+                ...openIdUser.openId,
+                email: validInviteLink.email,
+            },
+        };
+
+        test('allows SSO activation when the invite targets an existing active account', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: validInviteLink,
+                invitedByUserUuid: null,
+            });
+            userModel.getUserDetailsByUuid.mockResolvedValue({
+                ...userWithoutOrg,
+                isPending: false,
+                isActive: true,
+            });
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            // A password or one-click accept would be blocked here; SSO is
+            // exempt because the identity provider proves ownership.
+
+            await service.activateUserFromInvite(
+                validInviteLink.inviteCode,
+                ssoActivation,
+            );
+
+            expect(userModel.activateUser).toHaveBeenCalledWith(
+                validInviteLink.userUuid,
+                expect.objectContaining({
+                    openId: expect.objectContaining({
+                        email: validInviteLink.email,
+                    }),
+                }),
+            );
+        });
+
+        test('rejects SSO activation when the existing account is deactivated', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: validInviteLink,
+                invitedByUserUuid: null,
+            });
+            userModel.getUserDetailsByUuid.mockResolvedValue({
+                ...userWithoutOrg,
+                isPending: false,
+                isActive: false,
+            });
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+
+            await expect(
+                service.activateUserFromInvite(
+                    validInviteLink.inviteCode,
+                    ssoActivation,
+                ),
+            ).rejects.toThrow(DeactivatedAccountError);
+            expect(userModel.activateUser).not.toHaveBeenCalled();
+        });
+
+        test('rejects SSO activation when the method belongs to a different organization', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: validInviteLink,
+                invitedByUserUuid: null,
+            });
+            userModel.getUserDetailsByUuid.mockResolvedValue({
+                ...userWithoutOrg,
+                isPending: false,
+                isActive: true,
+            });
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+
+            await expect(
+                service.activateUserFromInvite(
+                    validInviteLink.inviteCode,
+                    ssoActivation,
+                    undefined,
+                    'a-different-organization-uuid',
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(userModel.activateUser).not.toHaveBeenCalled();
+        });
+
+        test('rejects one-click activation when the invited account already has a password', async () => {
+            vi.mocked(
+                inviteLinkModel.getByCodeWithInviter,
+            ).mockResolvedValueOnce({
+                inviteLink: validInviteLink,
+                invitedByUserUuid: null,
+            });
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+            emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+                email: validInviteLink.email,
+                isVerified: false,
+            });
+            vi.mocked(userModel.hasPassword).mockResolvedValueOnce(true);
+
+            await expect(
+                service.activateUserFromInviteWithoutPassword(
+                    validInviteLink.inviteCode,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+
+            expect(
+                userModel.activateUserWithoutPassword,
+            ).not.toHaveBeenCalled();
         });
     });
 
@@ -3319,6 +3516,10 @@ describe('UserService', () => {
         };
 
         const context = { ip: '203.0.113.7', userAgent: 'agent' };
+        emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+            email: inviteLink.email,
+            isVerified: false,
+        });
         await service.activateUserFromInvite(
             inviteLink.inviteCode,
             activation,
@@ -3381,6 +3582,10 @@ describe('UserService', () => {
             isVerified: false,
         });
 
+        emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+            email: inviteLink.email,
+            isVerified: false,
+        });
         await service.activateUserFromInvite(inviteLink.inviteCode, {
             firstName: 'Invite',
             lastName: 'User',
@@ -3395,6 +3600,30 @@ describe('UserService', () => {
                 }),
             }),
         );
+    });
+
+    test('rejects password-based activation when the invite targets an existing verified account', async () => {
+        vi.mocked(inviteLinkModel.getByCodeWithInviter).mockResolvedValueOnce({
+            inviteLink: { ...inviteLink, expiresAt: new Date('2099-01-01') },
+            invitedByUserUuid: null,
+        });
+        const service = createUserService(lightdashConfigMock);
+        vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+        emailModel.getPrimaryEmailStatus.mockResolvedValueOnce({
+            email: inviteLink.email,
+            isVerified: true,
+        });
+
+        await expect(
+            service.activateUserFromInvite(inviteLink.inviteCode, {
+                firstName: 'Attacker',
+                lastName: 'User',
+                password: 'password1!',
+            }),
+        ).rejects.toThrow(ForbiddenError);
+
+        expect(userModel.activateUser).not.toHaveBeenCalled();
+        expect(inviteLinkModel.deleteByCode).not.toHaveBeenCalled();
     });
 
     describe('email OTP login', () => {
@@ -4409,6 +4638,213 @@ describe('UserService', () => {
             ).rejects.toBeInstanceOf(ForbiddenError);
 
             expect(userModel.endSessionsOfOrganization).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('emails about other sign-in changes', () => {
+        const admin: SessionUser = {
+            ...sessionUser,
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'OrganizationMemberProfile', action: ['manage'] },
+            ]),
+        };
+        const memberUuid = 'c1f0a3a2-6f0a-4b62-9c57-3c5a3b1d8e10';
+
+        beforeEach(() => {
+            emailClient.sendAccountSecurityEmail.mockClear();
+            emailModel.getPrimaryEmailStatus.mockClear();
+        });
+
+        test.each<
+            [string, string, string, (service: UserService) => Promise<unknown>]
+        >([
+            [
+                'sign_in_method_added',
+                'an identity is linked',
+                sessionUser.userUuid,
+                (service) =>
+                    service.linkOpenIdIdentityToUser(sessionUser, openIdUser),
+            ],
+            [
+                'sign_in_method_removed',
+                'an identity is unlinked',
+                sessionUser.userUuid,
+                (service) =>
+                    service.deleteLinkedIdentity(sessionUser, {
+                        issuer: 'https://idp.example.com',
+                        email: 'user@example.com',
+                    }),
+            ],
+            [
+                'signed_out_everywhere',
+                'the user signs out everywhere',
+                sessionUser.userUuid,
+                (service) => service.signOutEverywhere(sessionUser),
+            ],
+            [
+                'signed_out_by_admin',
+                'an admin signs a member out',
+                memberUuid,
+                (service) =>
+                    service.signOutOrganizationMember(admin, memberUuid),
+            ],
+            [
+                'signed_out_everywhere',
+                'an admin signs themselves out as a member',
+                admin.userUuid,
+                (service) =>
+                    service.signOutOrganizationMember(admin, admin.userUuid),
+            ],
+        ])('sends %s when %s', async (change, _when, userUuid, act) => {
+            await act(createUserService(lightdashConfigMock));
+
+            await vi.waitFor(() =>
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    recipient: 'example',
+                    change,
+                    changedAt: expect.any(Date),
+                }),
+            );
+            expect(emailModel.getPrimaryEmailStatus).toHaveBeenCalledWith(
+                userUuid,
+            );
+        });
+
+        describe('accepting an invite', () => {
+            const password = {
+                firstName: 'Invite',
+                lastName: 'User',
+                password: 'password1!',
+            };
+            const accept = async (
+                isPending: boolean,
+                activation: OpenIdUser | typeof password,
+            ) => {
+                vi.mocked(
+                    inviteLinkModel.getByCodeWithInviter,
+                ).mockResolvedValueOnce({
+                    inviteLink: {
+                        ...inviteLink,
+                        expiresAt: new Date('2099-01-01'),
+                    },
+                    invitedByUserUuid: null,
+                });
+                userModel.getUserDetailsByUuid.mockResolvedValueOnce({
+                    ...userWithoutOrg,
+                    isPending,
+                });
+                // A fresh invite placeholder is unverified; an existing account
+                // has a verified email. This status is also what the SEC-576
+                // guard reads to recognise an existing account.
+                emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                    email: 'example',
+                    isVerified: !isPending,
+                });
+                const service = createUserService(lightdashConfigMock);
+                vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(
+                    true,
+                );
+                vi.spyOn(
+                    service,
+                    'sendOneTimePasscodeToPrimaryEmail',
+                ).mockResolvedValue({
+                    email: inviteLink.email,
+                    isVerified: false,
+                });
+                return service.activateUserFromInvite(
+                    inviteLink.inviteCode,
+                    activation,
+                );
+            };
+
+            test('sends sign_in_method_added when an existing account accepts with single sign-on', async () => {
+                await accept(false, openIdUser);
+
+                await vi.waitFor(() =>
+                    expect(
+                        emailClient.sendAccountSecurityEmail,
+                    ).toHaveBeenCalledExactlyOnceWith({
+                        recipient: 'example',
+                        change: 'sign_in_method_added',
+                        changedAt: expect.any(Date),
+                    }),
+                );
+            });
+
+            test('rejects an existing account that accepts with a password', async () => {
+                await expect(accept(false, password)).rejects.toThrow(
+                    ForbiddenError,
+                );
+
+                expect(
+                    emailClient.sendAccountSecurityEmail,
+                ).not.toHaveBeenCalled();
+            });
+
+            test.each([
+                ['single sign-on', openIdUser],
+                ['a password', password],
+            ])(
+                'sends nothing when a new user accepts with %s',
+                async (_method, activation) => {
+                    await accept(true, activation);
+
+                    expect(
+                        emailClient.sendAccountSecurityEmail,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+        });
+
+        test('sends nothing when a Slack account is linked or unlinked', async () => {
+            const service = createUserService(lightdashConfigMock);
+            openIdIdentityModel.getIdentity.mockResolvedValueOnce({
+                ...openIdIdentity,
+                issuerType: OpenIdIdentityIssuerType.SLACK,
+            });
+
+            await service.linkOpenIdIdentityToUser(sessionUser, {
+                openId: {
+                    ...openIdUser.openId,
+                    issuer: 'slack-oauth2',
+                    issuerType: OpenIdIdentityIssuerType.SLACK,
+                },
+            });
+            await service.deleteLinkedIdentity(sessionUser, {
+                issuer: 'slack-oauth2',
+                email: 'user@example.com',
+            });
+
+            expect(openIdIdentityModel.createIdentity).toHaveBeenCalled();
+            expect(openIdIdentityModel.deleteIdentity).toHaveBeenCalled();
+            expect(emailModel.getPrimaryEmailStatus).not.toHaveBeenCalled();
+            expect(emailClient.sendAccountSecurityEmail).not.toHaveBeenCalled();
+        });
+
+        test('does not fail the change when the address cannot be read', async () => {
+            emailModel.getPrimaryEmailStatus.mockRejectedValueOnce(
+                new NotFoundError('no email'),
+            );
+            const service = createUserService(lightdashConfigMock);
+
+            await expect(
+                service.notifyPrimaryEmailOfSecurityChange(
+                    sessionUser.userUuid,
+                    'signed_out_everywhere',
+                ),
+            ).resolves.toBeUndefined();
+            expect(emailClient.sendAccountSecurityEmail).not.toHaveBeenCalled();
+        });
+
+        test('sends nothing when every member is signed out at once', async () => {
+            const service = createUserService(lightdashConfigMock);
+
+            await service.signOutAllOrganizationMembers(admin);
+
+            expect(emailModel.getPrimaryEmailStatus).not.toHaveBeenCalled();
+            expect(emailClient.sendAccountSecurityEmail).not.toHaveBeenCalled();
         });
     });
 
@@ -7281,6 +7717,10 @@ describe('UserService', () => {
             ).toHaveBeenCalledTimes(0);
         });
         test('should activate invited user', async () => {
+            emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                email: openIdUser.openId.email,
+                isVerified: false,
+            });
             await userService.loginWithOpenId(
                 openIdUser,
                 undefined,

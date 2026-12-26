@@ -32,9 +32,10 @@ export const useSettingsContext = (): SettingsContext => {
         CommercialFeatureFlags.Embedding,
     );
 
-    const { data: isScimTokenManagementEnabled } = useServerFeatureFlag(
-        CommercialFeatureFlags.Scim,
-    );
+    const {
+        data: isScimTokenManagementEnabled,
+        isInitialLoading: isScimFlagLoading,
+    } = useServerFeatureFlag(CommercialFeatureFlags.Scim);
 
     const {
         data: agentIdentityFlag,
@@ -67,9 +68,10 @@ export const useSettingsContext = (): SettingsContext => {
         isUserImpersonationEnabled?.enabled &&
         user?.ability?.can('update', 'Organization');
 
-    const { data: customRolesFlag } = useServerFeatureFlag(
-        CommercialFeatureFlags.CustomRoles,
-    );
+    const {
+        data: customRolesFlag,
+        isInitialLoading: isCustomRolesFlagLoading,
+    } = useServerFeatureFlag(CommercialFeatureFlags.CustomRoles);
     const isCustomRolesEnabled =
         health?.isCustomRolesEnabled || customRolesFlag?.enabled;
 
@@ -88,23 +90,28 @@ export const useSettingsContext = (): SettingsContext => {
             health?.mode === LightdashMode.DEV) &&
         health.license?.valid === true &&
         (billingPortalFlag?.enabled ?? false);
-    // Advisory contacts belong to a self-hosted license; cloud is excluded.
-    const isSecurityContactsEnabled =
+    const isLicensedSelfHosted =
         (health?.mode === LightdashMode.DEFAULT ||
             health?.mode === LightdashMode.DEV) &&
         health.license?.valid === true;
+    const { data: releasesFlag, isInitialLoading: isReleasesFlagLoading } =
+        useServerFeatureFlag(FeatureFlags.PrivateReleases);
+    const isReleasesEnabled =
+        isLicensedSelfHosted && releasesFlag?.enabled === true;
     const isResultsCacheAvailable = health?.license?.valid === true;
     const isServiceAccountsEnabled = health?.license?.valid === true;
 
-    const { data: ssoOrganizationSettingsFlag } = useServerFeatureFlag(
-        FeatureFlags.SsoOrganizationSettings,
-    );
+    const {
+        data: ssoOrganizationSettingsFlag,
+        isInitialLoading: isSsoOrganizationSettingsFlagLoading,
+    } = useServerFeatureFlag(FeatureFlags.SsoOrganizationSettings);
     const isSsoOrganizationSettingsEnabled =
         ssoOrganizationSettingsFlag?.enabled ?? false;
 
-    const { data: emailWhitelabelFlag } = useServerFeatureFlag(
-        FeatureFlags.EmailWhitelabel,
-    );
+    const {
+        data: emailWhitelabelFlag,
+        isInitialLoading: isEmailWhitelabelFlagLoading,
+    } = useServerFeatureFlag(FeatureFlags.EmailWhitelabel);
     // Instance must be configured for whitelabelling (health) AND the org must
     // have the feature flag.
     const isEmailWhitelabelEnabled =
@@ -210,17 +217,23 @@ export const useSettingsContext = (): SettingsContext => {
         project,
         showImpersonationPanel,
         isCustomRolesEnabled,
+        isCustomRolesFlagLoading,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,
         isOrganizationRoadmapEnabled,
         isBillingPortalEnabled,
         isBillingPortalFlagLoading,
-        isSecurityContactsEnabled,
+        isSecurityContactsEnabled: isLicensedSelfHosted,
+        isReleasesEnabled,
+        isReleasesFlagLoading,
         canAccessAiCredits,
         isAiCreditsLoading: isAiCreditUsageLoading,
         isSsoOrganizationSettingsEnabled,
+        isSsoOrganizationSettingsFlagLoading,
         isEmailWhitelabelEnabled,
+        isEmailWhitelabelFlagLoading,
         isScimTokenManagementEnabled,
+        isScimFlagLoading,
         isServiceAccountsEnabled,
         isAiCopilotEnabledOrTrial,
         shouldShowAiAgentReviews,

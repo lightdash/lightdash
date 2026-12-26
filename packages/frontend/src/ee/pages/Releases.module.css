@@ -1,0 +1,45 @@
+.table {
+    overflow-x: auto;
+}
+
+.row {
+    position: relative;
+}
+
+.row:hover,
+.row:has(:focus-visible),
+.details {
+    background: var(--mantine-color-default-hover);
+}
+
+.toggle {
+    text-align: start;
+}
+
+.toggle::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+.action,
+.compare {
+    position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .row:not(:hover, :has(:focus-visible)) .compare {
+        opacity: 0;
+        pointer-events: none;
+    }
+}
+
+.identifier {
+    overflow-wrap: anywhere;
+    font-family: var(--mantine-font-family-monospace);
+}
+
+.version {
+    composes: identifier;
+    min-width: 13rem;
+}

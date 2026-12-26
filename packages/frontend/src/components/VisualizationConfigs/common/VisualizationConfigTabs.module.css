@@ -1,0 +1,7 @@
+.list {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding-bottom: var(--mantine-spacing-sm);
+    background: var(--mantine-color-body);
+}

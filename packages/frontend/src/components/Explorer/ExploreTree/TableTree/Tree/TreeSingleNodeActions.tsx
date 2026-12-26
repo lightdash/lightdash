@@ -50,6 +50,7 @@ import { useRequestRegistryMetricDelete } from '../../../../../providers/Explore
 import useTracking from '../../../../../providers/Tracking/useTracking';
 import { EventName } from '../../../../../types/Events';
 import MantineIcon from '../../../../common/MantineIcon';
+import { getDuplicateCustomMetricName } from '../../../CustomMetricModal/utils';
 import { useCustomMetricSourceId } from '../../CustomMetricSourceContext';
 import { useFieldFilterTarget } from '../../FieldFilterTargetContext';
 
@@ -109,20 +110,12 @@ const TreeSingleNodeActions: FC<Props> = ({
     const duplicateCustomMetric = (customMetric: AdditionalMetric) => {
         const newDeepCopyItem = JSON.parse(JSON.stringify(customMetric));
         let newId = uuidv4();
-        let newIdSubstring = newId.replace(/-/g, '').substring(0, 16);
-        let currentName = newDeepCopyItem.name;
-        const pattern = '_8id9_';
-        const patternIndex = currentName.indexOf(pattern);
-        if (patternIndex !== -1) {
-            currentName =
-                currentName.substring(0, patternIndex + pattern.length) +
-                newIdSubstring;
-        } else {
-            currentName = currentName + pattern + newIdSubstring;
-        }
         newDeepCopyItem.label = 'Copy ' + newDeepCopyItem.label;
         newDeepCopyItem.uuid = newId;
-        newDeepCopyItem.name = currentName;
+        newDeepCopyItem.name = getDuplicateCustomMetricName(
+            customMetric,
+            newId,
+        );
         dispatch(explorerActions.addAdditionalMetric(newDeepCopyItem));
     };
     const duplicateCustomDimension = (customDimension: CustomDimension) => {

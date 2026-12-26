@@ -174,7 +174,7 @@ describe('QueryHistoryModel', () => {
         expect(first).toBe(
             createHash('sha256')
                 .update(
-                    'v3.project.SELECT 1.connection:connection.principal:first',
+                    'v4.project.SELECT 1.connection:connection.principal:first',
                 )
                 .digest('hex'),
         );
@@ -407,7 +407,7 @@ describe('QueryHistoryModel', () => {
             ).toBe(
                 createHash('sha256')
                     .update(
-                        'v3.pins-project-uuid.pins-user-uuid.SELECT 1.Europe/London.dtz:America/New_York.source-v7.connection:connection-b',
+                        'v4.pins-project-uuid.pins-user-uuid.SELECT 1.Europe/London.dtz:America/New_York.source-v7.connection:connection-b',
                     )
                     .digest('hex'),
             );
@@ -433,7 +433,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: null,
                 }),
             ).toBe(
-                '1430c9929f676db55079f555b8ce10a50bac3604fe1b2f952dc27341d293cd06',
+                '0def4d8ccbaf670b68e7aa35ecb15bbbfa381f5bc14216a8ffa7f76214b70d65',
             );
         });
 
@@ -445,7 +445,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: null,
                 }),
             ).toBe(
-                '89150ecbc7c6ab1d0b10b4d689fabf6181c0cea7b63ad312ae16ca56bca02eff',
+                '01067ea13e12857fcfea84e1db28ea25f948907d16987f987896af612342b640',
             );
         });
 
@@ -457,7 +457,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: pinsUserUuid,
                 }),
             ).toBe(
-                '8bb4c2eafe2c2d6b6ea84b2b53386981de2c2c5d2c385ca1157bc724bf05c5e0',
+                'c42e391e8db4689b397134b8e2dcd3b57e07549039b93e770eed75373f1c65e9',
             );
         });
 
@@ -470,7 +470,7 @@ describe('QueryHistoryModel', () => {
                     dataTimezone: pinsDataTimezone,
                 }),
             ).toBe(
-                '5a61eedb1d4e4dc1709a1c08843bed0748269b4e54ed81bc80d9412195c8b9a1',
+                '3b120905bb4ed72a14bc2f4cb3354494ea04b26abf4fad986c142634b8a8df4f',
             );
         });
 
@@ -481,7 +481,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: null,
                 }),
             ).toBe(
-                '8bea5d57fa57ee86d7e095a94a0c09ea881f040c8daac80eefcda180396b9575',
+                'e9940be3e3528631f045017b728bf04cef91030845067b98cabdf12351049ef0',
             );
         });
 
@@ -493,7 +493,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: null,
                 }),
             ).toBe(
-                'f2f76d7d2c2261285310f88b73a422a26c227258cb5d1e5f572f425a5ad95c6d',
+                'd03b46d3bf1b6aa040cc570b30369408b7c2914c1b14300cc4f9f4bfb42a89f3',
             );
         });
 
@@ -505,7 +505,7 @@ describe('QueryHistoryModel', () => {
                     userUuid: null,
                 }),
             ).toBe(
-                'a3308188e99033ff9f0ae9150242c0ea136775600c7ce1bf5111cae2f73b77c6',
+                '0fae32122aafbb6b55bec6f612c81b47a3bf8ccd0755bae448abfa423ae9e5a6',
             );
         });
 
@@ -518,7 +518,7 @@ describe('QueryHistoryModel', () => {
                     externalSourceSalt: pinsExternalSourceSalt,
                 }),
             ).toBe(
-                '33efccf84fba3974bb81a93e5267e0e8ef6b31a514d963997b435640d3ae23e4',
+                '33ba589e14dd42fce83cd35b33fad2f3b0ab115a4b13ac5a99dd623b726901b8',
             );
         });
     });
@@ -732,7 +732,7 @@ test('a first-party claim and its cache identity match main exactly', () => {
         }),
     ).toBe(
         createHash('sha256')
-            .update(`v3.project.SELECT 1.result-identity-v1:${identity}`)
+            .update(`v4.project.SELECT 1.result-identity-v1:${identity}`)
             .digest('hex'),
     );
 });

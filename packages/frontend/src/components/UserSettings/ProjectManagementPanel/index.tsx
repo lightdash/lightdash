@@ -645,6 +645,9 @@ const ProjectManagementPanel: FC = () => {
         enableSorting: true,
         enableTopToolbar: true,
         enableBottomToolbar: false,
+        mantineTableContainerProps: {
+            mah: 'max(18rem, calc(100dvh - 240px))',
+        },
         mantineTableBodyCellProps: { py: 'sm' },
         mantineTableProps: {
             highlightOnHover: true,

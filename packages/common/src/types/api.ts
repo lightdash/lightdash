@@ -419,6 +419,7 @@ import {
     type ApiPreviewExpirationProjectSettingsResponse,
     type ApiPreviewExpiresAtResponse,
 } from './previewExpirationProjectSettings';
+import { type ApiPrivateReleasesResponse } from './privateReleases';
 import {
     type ApiProjectCompileLogResponse,
     type ApiProjectCompileLogsResponse,
@@ -1660,6 +1661,7 @@ type ApiResults =
     | ApiRoadmapProjectResponse['results']
     | ApiRoadmapFollowProjectResponse['results']
     | ApiBillingPortalLinkResponse['results']
+    | ApiPrivateReleasesResponse['results']
     | ApiSecurityContactsResponse['results']
     | ChartHistory
     | ChartVersion

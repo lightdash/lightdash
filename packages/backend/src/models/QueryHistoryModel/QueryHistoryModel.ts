@@ -219,7 +219,7 @@ export class QueryHistoryModel {
             } | null;
         },
     ) {
-        const CACHE_VERSION = 'v3'; // change when we want to force invalidation
+        const CACHE_VERSION = 'v4'; // change when we want to force invalidation
         let queryHashKey = `${CACHE_VERSION}.${projectUuid}`;
 
         // Include user UUID in cache key to prevent sharing cache between users

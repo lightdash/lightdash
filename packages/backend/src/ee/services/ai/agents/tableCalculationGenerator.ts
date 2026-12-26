@@ -19,6 +19,11 @@ import {
 import { GeneratorModelOptions } from '../models/types';
 import { getGeneratorTelemetry } from '../utils/aiCallTelemetry';
 
+// `.nullish().default(null)` would drop the key from `required`, which strict
+// OpenAI structured output rejects.
+export const nullWhenOmitted = <T extends z.ZodType>(schema: T) =>
+    z.preprocess((value) => value ?? null, schema.nullable());
+
 export const CustomFormatSchema = z.object({
     type: z
         .enum([
@@ -35,42 +40,31 @@ export const CustomFormatSchema = z.object({
                 CustomFormatType,
             ).join(', ')})`,
         ),
-    round: z
-        .number()
-        .nullable()
-        .describe('Number of decimal places to round to'),
-    separator: z
-        .string()
-        .nullable()
-        .describe(
-            `Number separator style (available separators: ${Object.values(
-                NumberSeparator,
-            ).join(', ')})`,
-        ),
-    currency: z
-        .string()
-        .nullable()
-        .describe(
-            `Currency code (available currencies: ${currencies.join(
-                ', ',
-            )}) when type is currency`,
-        ),
-    compact: z
-        .string()
-        .nullable()
-        .describe(
-            `Compact notation (available compacts: ${Object.values(
-                Compact,
-            ).join(', ')})`,
-        ),
-    prefix: z.string().nullable().describe('Text to prepend to the value'),
-    suffix: z.string().nullable().describe('Text to append to the value'),
-    custom: z
-        .string()
-        .nullable()
-        .describe(
-            'Custom format string when type is custom, following customformats.com syntax (e.g., "#,##0.00" for numbers, "0.00%" for percentages)',
-        ),
+    round: nullWhenOmitted(z.number()).describe(
+        'Number of decimal places to round to',
+    ),
+    separator: nullWhenOmitted(z.string()).describe(
+        `Number separator style (available separators: ${Object.values(
+            NumberSeparator,
+        ).join(', ')})`,
+    ),
+    currency: nullWhenOmitted(z.string()).describe(
+        `Currency code (available currencies: ${currencies.join(
+            ', ',
+        )}) when type is currency`,
+    ),
+    compact: nullWhenOmitted(z.string()).describe(
+        `Compact notation (available compacts: ${Object.values(Compact).join(
+            ', ',
+        )})`,
+    ),
+    prefix: nullWhenOmitted(z.string()).describe(
+        'Text to prepend to the value',
+    ),
+    suffix: nullWhenOmitted(z.string()).describe('Text to append to the value'),
+    custom: nullWhenOmitted(z.string()).describe(
+        'Custom format string when type is custom, following customformats.com syntax (e.g., "#,##0.00" for numbers, "0.00%" for percentages)',
+    ),
 });
 
 /**
@@ -180,7 +174,7 @@ const TableCalculationSchema = z.object({
         .describe(
             'The result type of the calculation: number for numeric calculations, string for text, date/timestamp for date operations, boolean for true/false',
         ),
-    format: CustomFormatSchema.nullable().describe(
+    format: nullWhenOmitted(CustomFormatSchema).describe(
         'Display formatting options for the calculated value',
     ),
 });

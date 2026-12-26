@@ -34,6 +34,7 @@ import {
     resolveAdditionalMetricsSql,
     TableCalculation,
     TableCalculationTemplate,
+    TimeFrames,
     type Metric,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
@@ -599,6 +600,65 @@ const assertSafeSortFieldId = (fieldId: string): void => {
     assertSafeGeneratedIdentifier(fieldId, 'sort field');
 };
 
+// Charts saved as JSON can hold any value where the types promise a number or a keyword.
+const assertSafeUnquotedValues = ({
+    limit,
+    customDimensions,
+    additionalMetrics,
+    tableCalculations,
+}: MetricQuery): void => {
+    const windows = tableCalculations.flatMap((calculation) =>
+        isTemplateTableCalculation(calculation) ? [calculation.template] : [],
+    );
+    const frames = windows.flatMap((template) =>
+        'frame' in template && template.frame ? [template.frame] : [],
+    );
+    const numbers = [
+        limit,
+        ...(customDimensions || []).flatMap((dimension) => [
+            'binWidth' in dimension ? dimension.binWidth : undefined,
+            ...('customRange' in dimension
+                ? (dimension.customRange || []).flatMap(({ from, to }) => [
+                      from,
+                      to,
+                  ])
+                : []),
+        ]),
+        ...(additionalMetrics || []).map(({ percentile }) => percentile),
+        ...frames.flatMap(({ start, end }) => [start?.offset, end.offset]),
+    ];
+    const keywords = [
+        ...frames.map(({ frameType }) => frameType),
+        ...windows.flatMap((template) =>
+            'orderBy' in template
+                ? (template.orderBy ?? []).map(({ order }) => order)
+                : [],
+        ),
+    ];
+    const granularities = (additionalMetrics || []).flatMap(
+        ({ granularity }) => granularity ?? [],
+    );
+    if (
+        granularities.some(
+            (value) => !Object.values(TimeFrames).includes(value),
+        )
+    ) {
+        throw new CompileError('Unknown period comparison granularity.');
+    }
+    if (
+        numbers.some(
+            (value) => value !== undefined && !Number.isFinite(Number(value)),
+        ) ||
+        keywords.some(
+            (value) => value && !/^(asc|desc|rows|range)$/i.test(value),
+        )
+    ) {
+        throw new CompileError(
+            'Limits, bins, percentiles and window frames must be numbers, and sort orders must be "asc" or "desc".',
+        );
+    }
+};
+
 export const compileMetricQuery = ({
     explore,
     metricQuery,
@@ -606,6 +666,7 @@ export const compileMetricQuery = ({
     availableParameters,
     isLiveParameter = () => false,
 }: CompileMetricQueryArgs): CompiledMetricQuery => {
+    assertSafeUnquotedValues(metricQuery);
     metricQuery.sorts.forEach((sort) => assertSafeSortFieldId(sort.fieldId));
     (metricQuery.customDimensions || []).forEach((customDimension) =>
         assertSafeGeneratedIdentifier(

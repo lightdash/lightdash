@@ -55,7 +55,9 @@
     -webkit-overflow-scrolling: touch;
     flex: 1 1 auto;
     min-height: 0;
-    overscroll-behavior: contain;
+    /* x only: containing y stops the wheel reaching the page when the table has
+       no vertical scroll of its own. */
+    overscroll-behavior-x: contain;
     overflow: auto;
     touch-action: pan-x pan-y pinch-zoom;
 }

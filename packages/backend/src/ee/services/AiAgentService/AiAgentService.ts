@@ -3871,6 +3871,44 @@ export class AiAgentService extends BaseService {
     }
 
     /**
+     * The agent as it stood for this thread. The agent may have moved to
+     * another project since; its threads stay with the project they ran in.
+     */
+    private async withThreadProject(
+        agent: AiAgent,
+        threadUuid: string,
+    ): Promise<AiAgent> {
+        const thread = await this.aiAgentModel.findThread(threadUuid);
+        if (!thread) {
+            throw new AiAgentNotFoundError(
+                `AI agent thread not found for uuid: ${agent.uuid}/${threadUuid}`,
+            );
+        }
+        return { ...agent, projectUuid: thread.projectUuid };
+    }
+
+    /**
+     * Whether the user still reaches the project a thread ran in. Only matters
+     * once the agent moved: its access lists say nothing about that project.
+     */
+    private canUseThreadProject(
+        user: SessionUser,
+        agent: AiAgent,
+        threadProjectUuid: string,
+    ): boolean {
+        if (threadProjectUuid === agent.projectUuid) return true;
+        // An embed token covers one project, so it never follows a moved agent.
+        if (user.embedActorAccess) return false;
+        return this.createAuditedAbility(user).can(
+            agent.adminOnly ? 'manage' : 'view',
+            subject('AiAgent', {
+                organizationUuid: agent.organizationUuid,
+                projectUuid: threadProjectUuid,
+            }),
+        );
+    }
+
+    /**
      * The one access check for reading or acting on a thread. Resolves to
      * false when the user may not use the thread. In demo mode it first
      * throws not found for a thread from another visitor's session.
@@ -3882,8 +3920,12 @@ export class AiAgentService extends BaseService {
         threadUuid: string,
     ): Promise<boolean> {
         await this.assertDemoVisitorThreadAccess(user, agent.uuid, threadUuid);
-        if (await this.isAnalyticsAgentDenied(user, agent)) return false;
-        return canAccessAiAgentThread(user, agent, threadUserUuid, {
+        const threadAgent = await this.withThreadProject(agent, threadUuid);
+        if (!this.canUseThreadProject(user, agent, threadAgent.projectUuid)) {
+            return false;
+        }
+        if (await this.isAnalyticsAgentDenied(user, threadAgent)) return false;
+        return canAccessAiAgentThread(user, threadAgent, threadUserUuid, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
         });
@@ -5747,7 +5789,7 @@ export class AiAgentService extends BaseService {
         });
         const [visibleThread] = this.withVisibleThreadContext(
             user,
-            { organizationUuid, projectUuid: agent.projectUuid },
+            await this.withThreadProject(agent, threadUuid),
             [thread],
         );
 
@@ -5876,16 +5918,18 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        // The SQL runs in the thread's project, which a moved agent has left.
+        const { projectUuid } = await this.withThreadProject(agent, threadUuid);
         this.assertCanApproveSql(user, {
             toolName,
             organizationUuid,
-            projectUuid: agent.projectUuid,
+            projectUuid,
             metadata: { agentUuid, threadUuid, toolCallId },
         });
 
         const recorded = await this.recordSqlApprovalDecision({
             organizationUuid,
-            projectUuid: agent.projectUuid,
+            projectUuid,
             agentUuid,
             threadUuid,
             toolCallId,
@@ -6123,13 +6167,15 @@ export class AiAgentService extends BaseService {
             agentUuid,
             threadUuid,
         });
+        const threadAgent = await this.withThreadProject(agent, threadUuid);
+        await this.assertAnalyticsAgentAccess(user, threadAgent);
 
         if (
             this.createAuditedAbility(user).cannot(
                 'manage',
                 subject('AiAgentThread', {
                     organizationUuid,
-                    projectUuid: agent.projectUuid,
+                    projectUuid: threadAgent.projectUuid,
                     userUuid: thread.user.uuid,
                 }),
             )
@@ -6250,13 +6296,15 @@ export class AiAgentService extends BaseService {
         if (!thread) {
             throw new NotFoundError(`Thread not found: ${threadUuid}`);
         }
+        const threadAgent = await this.withThreadProject(agent, threadUuid);
+        await this.assertAnalyticsAgentAccess(user, threadAgent);
 
         if (
             this.createAuditedAbility(user).cannot(
                 'manage',
                 subject('AiAgentThread', {
                     organizationUuid,
-                    projectUuid: agent.projectUuid,
+                    projectUuid: threadAgent.projectUuid,
                     userUuid: thread.user.uuid,
                 }),
             )
@@ -6643,6 +6691,15 @@ export class AiAgentService extends BaseService {
         if (!hasAccess) {
             throw new ForbiddenError(
                 'Insufficient permissions to create messages for this thread',
+            );
+        }
+        const { projectUuid: threadProjectUuid } = await this.withThreadProject(
+            agent,
+            threadUuid,
+        );
+        if (threadProjectUuid !== agent.projectUuid) {
+            throw new ParameterError(
+                'This agent has moved to another project. Start a new thread to continue.',
             );
         }
 
@@ -8812,32 +8869,13 @@ export class AiAgentService extends BaseService {
         const { organizationUuid, agent } =
             await this.getManageableAgentOrThrow(user, agentUuid);
 
-        // Moving an agent needs the same right on the project it lands in;
-        // managing it where it is says nothing about the destination.
+        // Agents belong to one project: a request under another one is refused.
         if (body.projectUuid && body.projectUuid !== agent.projectUuid) {
-            const destination = await this.projectModel.getSummary(
-                body.projectUuid,
+            throw new ParameterError(
+                'This agent belongs to another project. Agents cannot be moved between projects.',
             );
-            if (
-                destination.organizationUuid !== organizationUuid ||
-                this.createAuditedAbility(user).cannot(
-                    'manage',
-                    subject('AiAgent', {
-                        organizationUuid,
-                        projectUuid: body.projectUuid,
-                        metadata: { agentUuid, agentName: agent.name },
-                    }),
-                )
-            ) {
-                throw new ForbiddenError(
-                    'You cannot move an agent into that project',
-                );
-            }
         }
-        await this.assertAgentStaysInsideTraining(
-            body.projectUuid ?? agent.projectUuid,
-            body,
-        );
+        await this.assertAgentStaysInsideTraining(agent.projectUuid, body);
         await this.assertSlackServiceAccountChangesAllowed(
             user,
             organizationUuid,
@@ -19708,7 +19746,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 );
         }
 
-        await this.userModel.findSessionUserAndOrgByUuid(
+        const user = await this.userModel.findSessionUserAndOrgByUuid(
             data.userUuid,
             data.organizationUuid,
         );
@@ -19720,6 +19758,17 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                   agentUuid: data.agentUuid,
               })
             : undefined;
+        if (agent && threadUuid) {
+            const thread = await this.aiAgentModel.findThread(threadUuid);
+            if (
+                thread?.agentUuid === agent.uuid &&
+                !this.canUseThreadProject(user, agent, thread.projectUuid)
+            ) {
+                throw new ForbiddenError(
+                    'Insufficient permissions to access this thread',
+                );
+            }
+        }
         const modelConfig = await this.resolvePromptModelConfig({
             organizationUuid: data.organizationUuid,
             projectUuid: data.projectUuid,
@@ -22268,10 +22317,14 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                             `Agent not found: ${approvalContext.agentUuid}`,
                         );
                     }
+                    const { projectUuid } = await this.withThreadProject(
+                        agent,
+                        approvalContext.threadUuid,
+                    );
                     this.assertCanApproveSql(decidedBy, {
                         toolName,
                         organizationUuid,
-                        projectUuid: agent.projectUuid,
+                        projectUuid,
                         metadata: {
                             agentUuid: approvalContext.agentUuid,
                             threadUuid,
@@ -22280,7 +22333,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     });
                     decisionRecord = {
                         organizationUuid,
-                        projectUuid: agent.projectUuid,
+                        projectUuid,
                         agentUuid: approvalContext.agentUuid,
                         threadUuid,
                         toolCallId,
@@ -24491,6 +24544,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 organizationUuid: prompt.organizationUuid,
                 slackChannelId: prompt.slackChannelId,
             });
+        let agent: AiAgent;
         if (
             serviceAccount === null ||
             serviceAccount.isExpired ||
@@ -24498,18 +24552,25 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 prompt.createdByUserUuid ||
             serviceAccount.agentUuid !== agentUuid
         ) {
-            return this.getAgent(user, agentUuid, projectUuid);
+            agent = await this.getAgent(user, agentUuid, projectUuid);
+        } else {
+            if (!(await this.getIsCopilotEnabled(user))) {
+                throw new ForbiddenError('Copilot is not enabled');
+            }
+            agent = await this.aiAgentModel.getAgent({
+                organizationUuid: prompt.organizationUuid,
+                agentUuid,
+                projectUuid,
+            });
+            if (!agent) {
+                throw new NotFoundError(`Agent not found: ${agentUuid}`);
+            }
         }
-        if (!(await this.getIsCopilotEnabled(user))) {
-            throw new ForbiddenError('Copilot is not enabled');
-        }
-        const agent = await this.aiAgentModel.getAgent({
-            organizationUuid: prompt.organizationUuid,
-            agentUuid,
-            projectUuid,
-        });
-        if (!agent) {
-            throw new NotFoundError(`Agent not found: ${agentUuid}`);
+        // A moved agent still answers old Slack threads from their project.
+        if (!this.canUseThreadProject(user, agent, prompt.projectUuid)) {
+            throw new ForbiddenError(
+                'Insufficient permissions to access this thread',
+            );
         }
         return agent;
     }
@@ -25020,6 +25081,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         } catch (e) {
             if (e instanceof AiDuplicateSlackPromptError) {
                 Logger.debug('Prompt already exists, skipping');
+                return;
+            }
+            if (e instanceof ForbiddenError) {
+                Logger.error('User does not have access to thread:', e);
                 return;
             }
             throw e;

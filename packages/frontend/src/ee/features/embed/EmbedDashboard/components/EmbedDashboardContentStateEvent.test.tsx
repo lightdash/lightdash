@@ -208,6 +208,27 @@ describe('EmbedDashboardContentStateEvent', () => {
             }),
         );
     });
+
+    it('reports a cleared date zoom as null', () => {
+        const store = createDashboardTestStore({
+            ...withFilterInteractivity,
+            dashboardFilters: filters([]),
+        });
+        renderEmitter(store);
+        act(() => {
+            vi.advanceTimersByTime(CONTENT_STATE_DEBOUNCE_MS);
+        });
+
+        expect(dispatchEmbedEvent).toHaveBeenLastCalledWith(
+            LightdashEventType.ContentStateChanged,
+            expect.objectContaining({
+                exportRequest: expect.objectContaining({
+                    dateZoomGranularity: null,
+                }),
+            }),
+        );
+    });
+
     describe('with parameter controls', () => {
         const storeWith = (
             controls: DashboardParameterControl[],

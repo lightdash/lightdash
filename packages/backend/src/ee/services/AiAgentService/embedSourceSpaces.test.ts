@@ -97,6 +97,7 @@ const buildService = (agent: AiAgent) => {
         createWebAppThread: vi.fn(async () => THREAD_UUID),
         createWebAppPrompt: vi.fn(async () => 'prompt-1'),
         findThreadMessage: vi.fn(async () => ({ uuid: 'prompt-1' })),
+        findThread: vi.fn(async () => ({ projectUuid: PROJECT_UUID })),
         findThreadModelConfig: vi.fn(async () => null),
         findThreads: vi.fn(async () => []),
     };

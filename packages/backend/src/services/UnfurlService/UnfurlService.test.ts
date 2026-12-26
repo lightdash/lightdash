@@ -345,6 +345,30 @@ describe('UnfurlService', () => {
             expect(page.pageContext.addCookies).not.toHaveBeenCalled();
         });
 
+        it.each([
+            ['omitted', undefined, null],
+            ['null', null, ''],
+            ['a granularity', 'Quarter', 'quarter'],
+        ])(
+            'renders with date zoom %s',
+            async (_, dateZoomGranularity, expected) => {
+                const { service, page } = setup();
+
+                await expect(
+                    service.exportEmbedDashboardPdf({
+                        ...exportArgs,
+                        dateZoomGranularity,
+                    }),
+                ).rejects.toThrow();
+
+                expect(
+                    new URL(page.goto.mock.calls[0][0]).searchParams.get(
+                        'dateZoom',
+                    ),
+                ).toBe(expected);
+            },
+        );
+
         it('sends the configured headers when connecting to the browser', async () => {
             const { service } = setup();
 

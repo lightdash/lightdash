@@ -72,6 +72,7 @@ export type SettingsContext = {
     project: Project | undefined;
     showImpersonationPanel: boolean | undefined;
     isCustomRolesEnabled: boolean | undefined;
+    isCustomRolesFlagLoading: boolean;
     canAccessAnalyticsSettings: boolean;
     isAnalyticsProjectLoading: boolean;
     isOrganizationRoadmapEnabled: boolean;
@@ -79,12 +80,17 @@ export type SettingsContext = {
     isBillingPortalFlagLoading: boolean;
     // Self-hosted instance with a valid enterprise license.
     isSecurityContactsEnabled: boolean;
+    isReleasesEnabled: boolean;
+    isReleasesFlagLoading: boolean;
     // Org admin and a contract in force.
     canAccessAiCredits: boolean;
     isAiCreditsLoading: boolean;
     isSsoOrganizationSettingsEnabled: boolean;
+    isSsoOrganizationSettingsFlagLoading: boolean;
     isEmailWhitelabelEnabled: boolean;
+    isEmailWhitelabelFlagLoading: boolean;
     isScimTokenManagementEnabled: FeatureFlag | undefined;
+    isScimFlagLoading: boolean;
     isServiceAccountsEnabled: boolean;
     isAiCopilotEnabledOrTrial: boolean;
     shouldShowAiAgentReviews: boolean;

@@ -156,10 +156,14 @@ const getCustomMetricName = (
     table: string,
     label: string,
     dimensionName: string,
+    additionalMetrics: AdditionalMetric[] | undefined,
 ) => {
+    const name = `${dimensionName}_${snakeCaseName(label)}`;
+    // A renamed metric keeps its original name, so the name can be taken by a metric with another label
+    const isTaken = additionalMetrics?.some((metric) => metric.name === name);
     // Some warehouses don't support long names, so we need to truncate these custom metrics if the name is too long
-    if (table.length + dimensionName.length + label.length <= 62) {
-        return `${dimensionName}_${snakeCaseName(label)}`;
+    if (!isTaken && table.length + dimensionName.length + label.length <= 62) {
+        return name;
     }
 
     // 64 (max characters in postgres) - 3 (underscores) - 14 (timestamp length) = 47
@@ -169,6 +173,32 @@ const getCustomMetricName = (
         label,
     ).slice(0, maxPartLength)}_${new Date().getTime()}`;
 };
+
+export const getDuplicateCustomMetricName = (
+    { table, name }: AdditionalMetric,
+    uuid: string,
+) => {
+    const suffix = `_8id9_${uuid.replace(/-/g, '').substring(0, 16)}`;
+    // Postgres identifiers are limited to 63 characters, including the table name and an underscore
+    const maxBaseLength = Math.max(0, 62 - table.length - suffix.length);
+    return name.split('_8id9_')[0].slice(0, maxBaseLength) + suffix;
+};
+
+const getBaseFieldName = (
+    item: Dimension | AdditionalMetric | CustomDimension | Metric,
+) => {
+    if (isCustomDimension(item)) return item.id; // Custom dimensions have ids instead of names
+    return isAdditionalMetric(item)
+        ? (item.baseDimensionName ?? item.baseMetricName ?? item.name)
+        : item.name;
+};
+
+const isModelMetricId = (
+    exploreData: Explore | undefined,
+    metric: Pick<AdditionalMetric, 'table' | 'name'>,
+) =>
+    !!exploreData &&
+    getMetrics(exploreData).map(getItemId).includes(getItemId(metric));
 
 export const getCustomMetricLabelError = ({
     label,
@@ -193,24 +223,35 @@ export const getCustomMetricLabelError = ({
         return 'This ID matches a model dimension. Create a custom dimension with a different name before creating the metric';
     }
 
+    const baseFieldName = getBaseFieldName(item);
     const metricName = getCustomMetricName(
         item.table,
         label,
-        isEditing && isAdditionalMetric(item)
-            ? (item.baseDimensionName ?? item.baseMetricName ?? item.name)
-            : item.name,
+        baseFieldName,
+        undefined,
     );
+    const keepsName =
+        isEditing &&
+        isAdditionalMetric(item) &&
+        !isModelMetricId(exploreData, item);
 
-    const metricIds = exploreData ? getMetrics(exploreData).map(getItemId) : [];
     if (
-        metricIds.includes(getItemId({ table: item.table, name: metricName }))
+        !keepsName &&
+        isModelMetricId(exploreData, { table: item.table, name: metricName })
     ) {
         return 'Metric with this ID already exists';
     }
 
-    if (isEditing && metricName === item.name) return null;
+    if (isEditing && isAdditionalMetric(item) && item.label === label) {
+        return null;
+    }
 
-    return additionalMetrics?.some((metric) => metric.name === metricName)
+    return additionalMetrics?.some(
+        (metric) =>
+            metric.label === label &&
+            (metric.name === metricName ||
+                getBaseFieldName(metric) === baseFieldName),
+    )
         ? 'Metric with this label already exists'
         : null;
 };
@@ -286,6 +327,7 @@ export const prepareCustomMetricData = ({
     customMetricFiltersWithIds,
     isEditingCustomMetric,
     exploreData,
+    additionalMetrics,
     percentile: metricPercentile,
     formatOptions,
 }: {
@@ -295,6 +337,7 @@ export const prepareCustomMetricData = ({
     customMetricFiltersWithIds: MetricFilterRuleWithFieldId[];
     isEditingCustomMetric: boolean;
     exploreData?: Explore;
+    additionalMetrics?: AdditionalMetric[];
     percentile?: number;
     formatOptions?: CustomFormat;
 }): AdditionalMetric => {
@@ -351,15 +394,18 @@ export const prepareCustomMetricData = ({
         percentile,
         filters: customMetricFilters.length > 0 ? customMetricFilters : [],
         label: customMetricLabel,
-        name: getCustomMetricName(
-            item.table,
-            customMetricLabel,
-            isEditingCustomMetric && isAdditionalMetric(item)
-                ? (item.baseDimensionName ?? item.baseMetricName ?? item.name)
-                : isCustomDimension(item)
-                  ? item.id // Custom dimensions have ids instead of names
-                  : item.name,
-        ),
+        name:
+            isEditingCustomMetric &&
+            isAdditionalMetric(item) &&
+            (item.label === customMetricLabel ||
+                !isModelMetricId(exploreData, item))
+                ? item.name // Formulas and chart config reference the metric by name
+                : getCustomMetricName(
+                      item.table,
+                      customMetricLabel,
+                      getBaseFieldName(item),
+                      additionalMetrics,
+                  ),
         ...(isEditingCustomMetric &&
             label &&
             tableLabel && {

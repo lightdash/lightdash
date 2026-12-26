@@ -133,7 +133,7 @@ export const refreshFixture = async (database: Knex) => {
         schedulerClient: scheduler as never,
     });
     const reference = new PreAggregateRefreshReference(
-        f.projects,
+        database,
         preAggregateModel,
     );
     const save = (explores: Explore[]) =>

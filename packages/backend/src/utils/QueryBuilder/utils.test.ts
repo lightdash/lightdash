@@ -6,6 +6,7 @@ import {
     DimensionType,
     Explore,
     ForbiddenError,
+    GroupValueMatchType,
     isCustomBinDimension,
     JoinRelationship,
     MAX_FIXED_NUMBER_BINS,
@@ -495,6 +496,55 @@ ELSE 2
             tables: ['table1'],
         });
     });
+
+    it.each([
+        {
+            binType: BinType.CUSTOM_GROUP as const,
+            customGroups: [
+                {
+                    name: 'One',
+                    values: [
+                        { matchType: GroupValueMatchType.EXACT, value: '1' },
+                    ],
+                },
+            ],
+        },
+        { binType: BinType.FIXED_WIDTH as const, binWidth: 10 },
+        {
+            binType: BinType.CUSTOM_RANGE as const,
+            customRange: [
+                { from: undefined, to: 10 },
+                { from: 10, to: undefined },
+            ],
+        },
+    ])(
+        'getCustomDimensionSql returns the joined tables its base dimension references for $binType',
+        (bin) => {
+            const getTables = (dimensionId: string) =>
+                getCustomBinDimensionSql({
+                    warehouseSqlBuilder: bigqueryClientMock,
+                    explore: EXPLORE,
+                    customDimensions: [
+                        {
+                            id: 'bin',
+                            name: 'Bin',
+                            type: CustomDimensionType.BIN,
+                            dimensionId,
+                            table: 'table1',
+                            ...bin,
+                        },
+                    ],
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                })?.tables;
+
+            expect(getTables('table1_with_reference')).toStrictEqual([
+                'table1',
+                'table2',
+            ]);
+            expect(getTables('table1_dim1')).toStrictEqual(['table1']);
+        },
+    );
 
     it('getCustomDimensionSql with only 1 bin', () => {
         expect(

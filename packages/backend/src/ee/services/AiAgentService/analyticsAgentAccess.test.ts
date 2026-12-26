@@ -89,6 +89,9 @@ const buildService = () => {
             createdFrom: 'web_app',
             user: { uuid: OWNER_UUID, name: 'Owner' },
         }),
+        findThread: vi
+            .fn()
+            .mockResolvedValue({ projectUuid: ANALYTICS_PROJECT_UUID }),
         findThreads: vi.fn().mockResolvedValue([]),
         findThreadMessages: vi.fn().mockResolvedValue([]),
         findThreadCompactions: vi.fn().mockResolvedValue([]),

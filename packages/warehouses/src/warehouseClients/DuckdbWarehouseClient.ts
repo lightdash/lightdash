@@ -3656,7 +3656,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 allow_community_extensions: 'false',
                 lock_configuration: 'true',
                 threads: '1',
-                memory_limit: '32MB',
+                memory_limit: '256MB',
             },
         ).catch((error) => {
             DuckdbWarehouseClient.userSqlParser = null;
@@ -3665,8 +3665,21 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         return DuckdbWarehouseClient.userSqlParser;
     }
 
+    // Validations share one parser's memory, so they run one at a time.
+    private static lastUserSqlValidation: Promise<void> = Promise.resolve();
+
     // Public so callers can validate raw user SQL before injecting trusted reads.
-    static async validateUserSqlFileAccess(sql: string): Promise<void> {
+    static validateUserSqlFileAccess(sql: string): Promise<void> {
+        const validation = DuckdbWarehouseClient.lastUserSqlValidation.then(
+            () => DuckdbWarehouseClient.parseUserSqlFileAccess(sql),
+        );
+        DuckdbWarehouseClient.lastUserSqlValidation = validation.catch(
+            () => {},
+        );
+        return validation;
+    }
+
+    private static async parseUserSqlFileAccess(sql: string): Promise<void> {
         const parser = await DuckdbWarehouseClient.getUserSqlParser();
         const db = await parser.connect();
         // Execution substitutes values and identifiers; use an inert token to parse both.

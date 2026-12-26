@@ -361,6 +361,22 @@ describe('TrinoSqlBuilder temporal literals', () => {
     });
 });
 
+describe('TrinoSqlBuilder concatString', () => {
+    it('casts numeric expressions to plain varchar and leaves string literals alone', () => {
+        expect(
+            new TrinoSqlBuilder().concatString(
+                'FLOOR(price / 10) * 10',
+                "' - '",
+                '0.5',
+            ),
+        ).toBe(
+            "(REGEXP_REPLACE(CAST(TRY_CAST(FLOOR(price / 10) * 10 AS DECIMAL(38, 6)) AS VARCHAR), '\\.?0+$')" +
+                " || ' - ' || " +
+                "REGEXP_REPLACE(CAST(TRY_CAST(0.5 AS DECIMAL(38, 6)) AS VARCHAR), '\\.?0+$'))",
+        );
+    });
+});
+
 describe('TrinoWarehouseClient getAllTables', () => {
     it('lists tables and views', async () => {
         const warehouse = new TrinoWarehouseClient(credentials);

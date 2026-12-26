@@ -131,6 +131,10 @@ describe('EmailClient', () => {
             ],
             ['password_changed', 'Your Lightdash password was changed'],
             ['password_reset', 'Your Lightdash password was reset'],
+            [
+                'password_set_by_invite',
+                'A new password was set for your Lightdash account',
+            ],
         ] as const)(
             'should say how to recover in the %s email',
             async (change, subject) => {
@@ -157,6 +161,49 @@ describe('EmailClient', () => {
                 );
             },
         );
+
+        test.each([
+            ['personal_access_token_created', 'delete the token'],
+            ['personal_access_token_rotated', 'delete the token'],
+            ['sign_in_method_added', 'remove the sign-in method'],
+            ['sign_in_method_removed', "contact your organization's"],
+            ['signed_out_everywhere', "contact your organization's"],
+            ['signed_out_by_admin', 'You can sign in again as usual'],
+        ] as const)(
+            'should say what to do in the %s email',
+            async (change, advice) => {
+                const client = new EmailClient({
+                    fileStorageClient: { getFileStream: vi.fn() },
+                    lightdashConfig: lightdashConfigWithBasicSMTP,
+                });
+                await client.sendAccountSecurityEmail({
+                    recipient: 'user@example.com',
+                    change,
+                    changedAt: new Date('2026-12-16T12:45:30Z'),
+                });
+                const [mail] = vi.mocked(client.transporter!.sendMail).mock
+                    .calls[0];
+                expect(mail.text).toContain(advice);
+            },
+        );
+
+        test('should say which token an account security email is about', async () => {
+            const client = new EmailClient({
+                fileStorageClient: { getFileStream: vi.fn() },
+                lightdashConfig: lightdashConfigWithBasicSMTP,
+            });
+            await client.sendAccountSecurityEmail({
+                recipient: 'user@example.com',
+                change: 'personal_access_token_rotated',
+                changedAt: new Date('2026-12-16T12:45:30Z'),
+                personalAccessTokenUuid: 'f2b50028-c3ab-41ff-9ee7-66148a5ce880',
+            });
+            const [mail] = vi.mocked(client.transporter!.sendMail).mock
+                .calls[0];
+            expect(mail.text).toContain(
+                'Token UUID: f2b50028-c3ab-41ff-9ee7-66148a5ce880',
+            );
+        });
 
         test('should sanitize scheduler name in delivery failure emails', async () => {
             const client = new EmailClient({

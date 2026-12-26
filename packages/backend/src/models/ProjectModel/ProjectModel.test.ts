@@ -31,6 +31,7 @@ import {
     NotFoundError,
     OrganizationMemberRole,
     ParameterError,
+    PreAggregateDef,
     ProjectMemberRole,
     RedshiftAuthenticationType,
     ServiceAccountScope,
@@ -70,6 +71,7 @@ import {
     SpaceUserAccessTableName,
 } from '../../database/entities/spaces';
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
+import { getSupportedPreAggregates } from '../../ee/preAggregates/buildPreAggregateExplore';
 import { newExploreCacheReadContext } from '../../logging/exploreCacheReadMetrics';
 import {
     LIVE_SOURCE_ONLY_CREDENTIALS,
@@ -96,6 +98,22 @@ import {
 const { chunkAsyncRowsByBytesMock } = vi.hoisted(() => ({
     chunkAsyncRowsByBytesMock: vi.fn(),
 }));
+
+vi.mock(
+    '../../ee/preAggregates/buildPreAggregateExplore',
+    async (importOriginal) => {
+        const original =
+            await importOriginal<
+                typeof import('../../ee/preAggregates/buildPreAggregateExplore')
+            >();
+        return {
+            ...original,
+            getSupportedPreAggregates: vi.fn(
+                original.getSupportedPreAggregates,
+            ),
+        };
+    },
+);
 
 vi.mock('../../utils/chunkRowsByBytes', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../utils/chunkRowsByBytes')>()),
@@ -814,19 +832,59 @@ describe('ProjectModel', () => {
         });
     });
 
-    describe('pre-aggregates on explores with user attributes in table SQL', () => {
+    describe('pre-aggregates on explores with query-time references in table SQL', () => {
         const preAggregate = {
             name: 'orders_rollup',
             dimensions: ['status'],
             metrics: ['order_count'],
         };
-        const sourceExplore = (sqlTable: string) =>
+        const sourceExplore = (
+            sqlTable: string,
+            {
+                statusSql = '${TABLE}.status',
+                preAggregates = [preAggregate],
+            }: {
+                statusSql?: string;
+                preAggregates?: PreAggregateDef[];
+            } = {},
+        ) =>
             ({
                 name: 'orders',
                 baseTable: 'orders',
                 joinedTables: [],
-                tables: { orders: { name: 'orders', sqlTable, metrics: {} } },
-                preAggregates: [preAggregate],
+                tables: {
+                    orders: {
+                        name: 'orders',
+                        sqlTable,
+                        dimensions: {
+                            status: {
+                                name: 'status',
+                                table: 'orders',
+                                fieldType: FieldType.DIMENSION,
+                                sql: statusSql,
+                                compiledSql: statusSql,
+                            },
+                            priority: {
+                                name: 'priority',
+                                table: 'orders',
+                                fieldType: FieldType.DIMENSION,
+                                sql: '${TABLE}.priority',
+                                compiledSql: '"orders".priority',
+                            },
+                        },
+                        metrics: {
+                            order_count: {
+                                name: 'order_count',
+                                table: 'orders',
+                                fieldType: FieldType.METRIC,
+                                type: MetricType.COUNT,
+                                sql: '${TABLE}.order_id',
+                                compiledSql: 'COUNT("orders".order_id)',
+                            },
+                        },
+                    },
+                },
+                preAggregates,
             }) as unknown as Explore;
         const preAggregateExplore = {
             name: '__preagg__orders__orders_rollup',
@@ -865,34 +923,54 @@ describe('ProjectModel', () => {
                 );
         };
 
-        test('reads source explores with user attributes without pre-aggregates', async () => {
-            mockCache([unsupported]);
-            expect(
-                await model.getExploreFromCache(projectUuid, 'orders'),
-            ).toEqual({ ...unsupported, preAggregates: [] });
-        });
+        test.each([
+            ['a user attribute', unsupported],
+            [
+                'a parameter',
+                sourceExplore('analytics_${ld.parameters.region}.orders'),
+            ],
+        ])(
+            'reads source explores with %s without pre-aggregates',
+            async (_, source) => {
+                mockCache([source]);
+                expect(
+                    await model.getExploreFromCache(projectUuid, 'orders'),
+                ).toEqual({ ...source, preAggregates: [] });
+            },
+        );
 
-        test('hides stored pre-aggregate explores of such sources from single and list reads', async () => {
-            mockCache([unsupported, preAggregateExplore]);
-            vi.spyOn(model, 'getMissingExploreError').mockResolvedValue(
-                new NotFoundError('missing'),
-            );
+        test.each([
+            ['a user attribute', unsupported],
+            [
+                'a parameter',
+                sourceExplore('analytics_${ld.parameters.region}.orders'),
+            ],
+        ])(
+            'hides stored pre-aggregate explores of sources with %s from single and list reads',
+            async (_, source) => {
+                mockCache([source, preAggregateExplore]);
+                vi.spyOn(model, 'getMissingExploreError').mockResolvedValue(
+                    new NotFoundError('missing'),
+                );
 
-            await expect(
-                model.getExploreFromCache(
-                    projectUuid,
-                    preAggregateExplore.name,
-                ),
-            ).rejects.toThrow(NotFoundError);
-            expect(
-                Object.keys(
-                    await model.findExploresFromCache(projectUuid, 'name'),
-                ),
-            ).toEqual(['orders']);
-            expect(
-                Object.keys(await model.getAllExploresFromCache(projectUuid)),
-            ).toEqual(['orders']);
-        });
+                await expect(
+                    model.getExploreFromCache(
+                        projectUuid,
+                        preAggregateExplore.name,
+                    ),
+                ).rejects.toThrow(NotFoundError);
+                expect(
+                    Object.keys(
+                        await model.findExploresFromCache(projectUuid, 'name'),
+                    ),
+                ).toEqual(['orders']);
+                expect(
+                    Object.keys(
+                        await model.getAllExploresFromCache(projectUuid),
+                    ),
+                ).toEqual(['orders']);
+            },
+        );
 
         test.each<[string, Explore[]]>([
             ['missing', []],
@@ -1045,6 +1123,84 @@ describe('ProjectModel', () => {
                     ),
                 ).toEqual(['orders']);
             });
+        });
+
+        test('drops only the definitions that read an unsupported field', async () => {
+            const byPriority = {
+                name: 'orders_by_priority',
+                dimensions: ['priority'],
+                metrics: ['order_count'],
+            };
+            const source = sourceExplore('analytics.orders', {
+                statusSql: '{% if ld.query.fields %}1{% endif %}',
+                preAggregates: [preAggregate, byPriority],
+            });
+            const byPriorityExplore = {
+                ...preAggregateExplore,
+                name: '__preagg__orders__orders_by_priority',
+                preAggregateSource: {
+                    sourceExploreName: 'orders',
+                    preAggregateName: byPriority.name,
+                },
+            };
+            mockCache([source, preAggregateExplore, byPriorityExplore]);
+            expect(
+                await model.findExploresFromCache(projectUuid, 'name'),
+            ).toEqual({
+                orders: { ...source, preAggregates: [byPriority] },
+                [byPriorityExplore.name]: byPriorityExplore,
+            });
+        });
+
+        test('checks only the definition a stored pre-aggregate explore was built from', async () => {
+            const sibling = { ...preAggregate, name: 'sibling' };
+            mockCache([
+                sourceExplore('analytics.orders', {
+                    preAggregates: [preAggregate, sibling],
+                }),
+                preAggregateExplore,
+            ]);
+            expect(
+                await model.getExploreFromCache(
+                    projectUuid,
+                    preAggregateExplore.name,
+                ),
+            ).toEqual(preAggregateExplore);
+            expect(
+                vi
+                    .mocked(getSupportedPreAggregates)
+                    .mock.lastCall?.[0].preAggregates?.map(({ name }) => name),
+            ).toEqual(['orders_rollup']);
+        });
+
+        test.each(['abc', {}])(
+            'treats stored pre-aggregates that are not a list as none: %j',
+            async (preAggregates) => {
+                mockCache([
+                    { ...supported, preAggregates } as unknown as Explore,
+                ]);
+                expect(
+                    await model.getExploreFromCache(projectUuid, 'orders'),
+                ).toEqual({ ...supported, preAggregates: [] });
+            },
+        );
+
+        test('opens a stored pre-aggregate explore beside an empty definition', async () => {
+            mockCache([
+                sourceExplore('analytics.orders', {
+                    preAggregates: [
+                        null as unknown as PreAggregateDef,
+                        preAggregate,
+                    ],
+                }),
+                preAggregateExplore,
+            ]);
+            expect(
+                await model.getExploreFromCache(
+                    projectUuid,
+                    preAggregateExplore.name,
+                ),
+            ).toEqual(preAggregateExplore);
         });
 
         test('leaves explores without user attributes unchanged', async () => {

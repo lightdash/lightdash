@@ -342,6 +342,11 @@ export const themeComponents: MantineThemeOverride['components'] = {
     }),
 
     Combobox: Combobox.extend({
+        defaultProps: {
+            // Centring uses the dropdown's width, which is 0 while it is hidden,
+            // so it opens off-screen and mobile browsers widen the page to fit.
+            position: 'bottom-start',
+        },
         classNames: comboboxClasses,
     }),
 

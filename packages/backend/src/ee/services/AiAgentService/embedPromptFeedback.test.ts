@@ -144,6 +144,7 @@ const buildService = ({
                     user: { uuid: threadOwnerUuid },
                 }) as Awaited<ReturnType<AiAgentModel['getThread']>>,
         ),
+        findThread: vi.fn().mockResolvedValue({ projectUuid: PROJECT_UUID }),
         findThreadMessage: vi.fn<FindAssistantThreadMessage>(
             async () =>
                 ({

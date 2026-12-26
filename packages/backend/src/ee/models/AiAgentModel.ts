@@ -4243,6 +4243,12 @@ export class AiAgentModel {
                 `${AiThreadTableName}.ai_thread_uuid`,
                 threadUuid,
             );
+        } else {
+            // A moved agent leaves its threads in the project they ran in.
+            void query.whereRaw('?? = ??', [
+                `${AiThreadTableName}.project_uuid`,
+                `${AiAgentTableName}.project_uuid`,
+            ]);
         }
 
         if (userUuid) {
@@ -4445,7 +4451,7 @@ export class AiAgentModel {
             )
             .join(
                 ProjectTableName,
-                `${AiAgentTableName}.project_uuid`,
+                `${AiThreadTableName}.project_uuid`,
                 `${ProjectTableName}.project_uuid`,
             )
             .leftJoin(

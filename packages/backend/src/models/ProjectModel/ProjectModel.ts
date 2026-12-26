@@ -208,7 +208,10 @@ import {
 } from '../../ee/database/entities/aiDeepResearch';
 import { ExternalConnectionsTableName } from '../../ee/database/entities/externalConnections';
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
-import { exploreUsesUserAttributesInTableSql } from '../../ee/preAggregates/buildPreAggregateExplore';
+import {
+    exploreUsesRuntimeReferencesInTableSql,
+    getSupportedPreAggregates,
+} from '../../ee/preAggregates/buildPreAggregateExplore';
 import {
     newExploreCacheReadContext,
     summarizeExploreCacheRead,
@@ -3086,7 +3089,7 @@ export class ProjectModel {
         return convertedExplore;
     };
 
-    // Explores cached before pre-aggregates rejected user attributes in table SQL can still carry them.
+    // Explores cached before pre-aggregates rejected query-time references can still carry them.
     private async withoutUnsupportedPreAggregates(
         projectUuid: string,
         explores: Record<string, Explore | ExploreError>,
@@ -3107,36 +3110,57 @@ export class ProjectModel {
                 .select<{ explore: Explore | ExploreError }[]>('explore')
                 .where('project_uuid', projectUuid)
                 .whereIn('name', missingSources);
-            rows.forEach(({ explore }) => byName.set(explore.name, explore));
+            // These sources are only read for their requested definitions, so skip checking the rest
+            const requested = new Set(
+                Object.values(explores).map(
+                    (explore) => explore.preAggregateSource?.preAggregateName,
+                ),
+            );
+            rows.forEach(({ explore }) =>
+                byName.set(explore.name, {
+                    ...explore,
+                    preAggregates: Array.isArray(explore.preAggregates)
+                        ? explore.preAggregates.filter((definition) =>
+                              requested.has(definition?.name),
+                          )
+                        : [],
+                }),
+            );
         }
-        const isUnsupported = (explore: Explore | ExploreError | undefined) =>
-            !!explore &&
-            !isExploreError(explore) &&
-            exploreUsesUserAttributesInTableSql(explore);
+        const supportedBySource = new Map(
+            [...byName].flatMap(([name, explore]) =>
+                explore.preAggregates && !isExploreError(explore)
+                    ? [[name, getSupportedPreAggregates(explore)] as const]
+                    : [],
+            ),
+        );
 
         return Object.entries(explores).reduce<
             Record<string, Explore | ExploreError>
         >((acc, [key, explore]) => {
             const source = sourceName(explore);
+            const supported = supportedBySource.get(source ?? explore.name);
             if (source) {
-                const sourceExplore = byName.get(source);
                 if (
-                    sourceExplore &&
-                    !isExploreError(sourceExplore) &&
-                    !exploreUsesUserAttributesInTableSql(sourceExplore)
+                    supported?.some(
+                        ({ name }) =>
+                            name ===
+                            explore.preAggregateSource?.preAggregateName,
+                    )
                 )
                     acc[key] = explore;
             } else {
                 acc[key] =
-                    explore.preAggregates?.length && isUnsupported(explore)
-                        ? { ...explore, preAggregates: [] }
+                    supported &&
+                    supported.length !== explore.preAggregates?.length
+                        ? { ...explore, preAggregates: supported }
                         : explore;
             }
             return acc;
         }, Object.create(null));
     }
 
-    // Summary projections lack the fields the check needs, so read just those for the returned pre-aggregates
+    // Summaries only check table SQL and joins; reading the explore itself runs the full check
     private async getHiddenPreAggregateExploreNames(
         projectUuid: string,
         names: string[],
@@ -3147,7 +3171,9 @@ export class ProjectModel {
                 ({
                     name: string;
                     unavailable: boolean;
-                } & Parameters<typeof exploreUsesUserAttributesInTableSql>[0])[]
+                } & Parameters<
+                    typeof exploreUsesRuntimeReferencesInTableSql
+                >[0])[]
             >(
                 this.database.raw(`
                     pre.name,
@@ -3177,7 +3203,7 @@ export class ProjectModel {
                 .filter(
                     (row) =>
                         row.unavailable ||
-                        exploreUsesUserAttributesInTableSql(row),
+                        exploreUsesRuntimeReferencesInTableSql(row),
                 )
                 .map(({ name }) => name),
         );

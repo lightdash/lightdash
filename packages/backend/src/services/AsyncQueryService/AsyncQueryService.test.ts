@@ -1138,6 +1138,11 @@ const oldResultEntitlementFingerprint = (
     ]);
 };
 
+const preAggregatedExplore: Explore = {
+    ...validExplore,
+    preAggregates: [{ name: 'rollup', dimensions: [], metrics: [] }],
+};
+
 describe('underlying data dimension selection', () => {
     it.each([
         [50, 50, undefined],
@@ -13319,14 +13324,12 @@ describe('AsyncQueryService', () => {
                 .catch((error: unknown) => error);
             return { service, warehouse, preAggregate, result };
         };
-        const affected: Explore = {
+        // Explore reads leave out the definitions that are no longer supported
+        const affected: Explore = { ...validExplore, preAggregates: [] };
+        const storedRollup: Explore = {
             ...validExplore,
-            tables: {
-                a: {
-                    ...validExplore.tables.a,
-                    sqlTable: 'db_${lightdash.attribute.region}.a',
-                },
-            },
+            type: ExploreType.PRE_AGGREGATE,
+            preAggregates: [],
         };
         const errored: ExploreError = {
             name: validExplore.name,
@@ -13360,15 +13363,21 @@ describe('AsyncQueryService', () => {
             },
         );
 
-        test('still runs the pre-aggregate SQL for supported explores', async () => {
-            const { warehouse, preAggregate } = await runQueued(validExplore);
-            expect(warehouse).not.toHaveBeenCalled();
-            expect(preAggregate).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    preAggregateQuery: 'SELECT * FROM rollup',
-                }),
-            );
-        });
+        test.each([
+            { name: 'a supported source', explore: preAggregatedExplore },
+            { name: 'a pre-aggregate explore', explore: storedRollup },
+        ])(
+            'still runs the pre-aggregate SQL for $name',
+            async ({ explore }) => {
+                const { warehouse, preAggregate } = await runQueued(explore);
+                expect(warehouse).not.toHaveBeenCalled();
+                expect(preAggregate).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        preAggregateQuery: 'SELECT * FROM rollup',
+                    }),
+                );
+            },
+        );
     });
 
     describe('prepareQueuedQueryForExecution', () => {
@@ -33574,6 +33583,9 @@ describe('fresh execution producer to result reader', () => {
                 ).mockResolvedValue(explore);
             }
             if (entry.startsWith('pre-aggregate')) {
+                vi.mocked(
+                    service.projectModel.getExploreFromCache,
+                ).mockResolvedValue(preAggregatedExplore);
                 const execution = entry.endsWith('duckdb')
                     ? 'duckdb'
                     : 'project_warehouse';
@@ -35467,6 +35479,9 @@ describe('fresh execution producer to result reader', () => {
                 const row = f.rows.get(queryUuid)!;
                 row.status = QueryHistoryStatus.QUEUED;
                 row.preAggregateCompiledSql = 'SELECT 999';
+                vi.mocked(
+                    f.service.projectModel.getExploreFromCache,
+                ).mockResolvedValue(preAggregatedExplore);
                 const error = new Error(`failed ${failure}`);
                 f.execute.mockClear();
                 const duckdb = vi.spyOn(
@@ -35703,6 +35718,9 @@ describe('fresh execution producer to result reader', () => {
                 row.status = QueryHistoryStatus.QUEUED;
                 if (preAggregate) {
                     row.preAggregateCompiledSql = 'SELECT 999 AS cached';
+                    vi.mocked(
+                        f.service.projectModel.getExploreFromCache,
+                    ).mockResolvedValue(preAggregatedExplore);
                     row.preAggregateExecution = 'duckdb';
                 }
                 delete row.requestParameters.resultProducer;

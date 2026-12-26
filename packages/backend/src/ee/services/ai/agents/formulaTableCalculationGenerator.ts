@@ -17,6 +17,7 @@ import { GeneratorModelOptions } from '../models/types';
 import { getGeneratorTelemetry } from '../utils/aiCallTelemetry';
 import {
     CustomFormatSchema,
+    nullWhenOmitted,
     sanitizeCustomFormat,
 } from './tableCalculationGenerator';
 
@@ -37,7 +38,7 @@ const FormulaTableCalculationSchema = z.object({
         .describe(
             'The result type of the calculation: number for numeric calculations, string for text, date/timestamp for date operations, boolean for true/false',
         ),
-    format: CustomFormatSchema.nullable().describe(
+    format: nullWhenOmitted(CustomFormatSchema).describe(
         'Display formatting options for the calculated value',
     ),
 });

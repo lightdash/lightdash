@@ -3,16 +3,14 @@ import {
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
+import { type Knex } from 'knex';
+import { CachedExploreTableName } from '../../database/entities/projects';
 import { type PreAggregateModel } from '../../ee/models/PreAggregateModel';
-import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { agentExecutionContext } from '../AiAccessService/agentExecutionContext';
 
 export class PreAggregateRefreshReference {
     constructor(
-        private readonly projectModel: Pick<
-            ProjectModel,
-            'getAllExploresFromCache'
-        >,
+        private readonly database: Knex,
         private readonly preAggregateModel: Pick<
             PreAggregateModel,
             'getPreAggregateDefinitionsForProject'
@@ -28,11 +26,15 @@ export class PreAggregateRefreshReference {
             await this.preAggregateModel.getPreAggregateDefinitionsForProject(
                 projectUuid,
             );
-        const cachedExplores =
-            await this.projectModel.getAllExploresFromCache(projectUuid);
+        // Reads the stored rows, as the model drops unsupported definitions.
+        const cachedExplores: (Explore | ExploreError)[] = await this.database(
+            CachedExploreTableName,
+        )
+            .where('project_uuid', projectUuid)
+            .pluck('explore');
         if (
             definitions.some((definition) => definition.refreshCron !== null) ||
-            Object.values(cachedExplores).some(
+            cachedExplores.some(
                 (explore) =>
                     'preAggregates' in explore &&
                     explore.preAggregates?.some(

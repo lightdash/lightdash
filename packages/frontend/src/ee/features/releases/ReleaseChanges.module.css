@@ -1,0 +1,24 @@
+.change {
+    display: flex;
+    align-items: baseline;
+    gap: var(--mantine-spacing-xs);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.pr {
+    color: var(--mantine-color-dimmed);
+    font-size: var(--mantine-font-size-xs);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.pr:hover,
+.pr:focus-visible {
+    color: var(--mantine-color-text);
+    text-decoration: underline;
+}
+
+.risk {
+    flex-shrink: 0;
+}

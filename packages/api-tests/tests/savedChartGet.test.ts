@@ -261,9 +261,9 @@ describe('Saved chart get API behavior', () => {
             expect(resp.body.results.slug).toBe(uuidShapedName);
         });
 
-        it('resolves a uuid/slug collision to the chart with the latest version', async () => {
+        it('resolves a uuid/slug collision to the chart with that uuid', async () => {
             // Naming a chart after another chart's uuid makes its slug
-            // collide with that uuid; the most recently updated chart wins
+            // collide with that uuid; the uuid match wins over a newer chart
             const chartA = await createChart({
                 ...chartPayload(uniqueName('Chart get behavior collision')),
                 spaceUuid: testSpaceUuid,
@@ -274,21 +274,11 @@ describe('Saved chart get API behavior', () => {
             });
             expect(chartB.slug).toBe(chartA.uuid);
 
-            // B has the latest version
-            const respB = await admin.get<Body<SavedChart>>(
+            const resp = await admin.get<Body<SavedChart>>(
                 `${apiUrl}/saved/${chartA.uuid}`,
             );
-            expect(respB.body.results.uuid).toBe(chartB.uuid);
-
-            // After updating A, A has the latest version
-            await admin.post(
-                `${apiUrl}/saved/${chartA.uuid}/version`,
-                chartPayload('', 600),
-            );
-            const respA = await admin.get<Body<SavedChart>>(
-                `${apiUrl}/saved/${chartA.uuid}`,
-            );
-            expect(respA.body.results.uuid).toBe(chartA.uuid);
+            expect(resp.status).toBe(200);
+            expect(resp.body.results.uuid).toBe(chartA.uuid);
         });
 
         it('returns 404 for a uuid that does not exist', async () => {
@@ -420,7 +410,7 @@ describe('Saved chart get API behavior', () => {
     });
 
     describe('unscoped v1 resolution', () => {
-        it('prefers the newest matching chart across projects when lookup is unscoped', async () => {
+        it('prefers a uuid match over a newer slug match in another project when lookup is unscoped', async () => {
             const secondProjectName = uniqueName(
                 'Chart get behavior unscoped second project',
             );
@@ -447,16 +437,16 @@ describe('Saved chart get API behavior', () => {
                     },
                 );
                 expect(secondProjectChart.status).toBe(200);
+                expect(secondProjectChart.body.results.slug).toBe(
+                    mainChart.uuid,
+                );
 
                 const resp = await admin.get<Body<SavedChart>>(
                     `${apiUrl}/saved/${mainChart.uuid}`,
                 );
                 expect(resp.status).toBe(200);
-                expect(resp.body.results.uuid).toBe(
-                    secondProjectChart.body.results.uuid,
-                );
-                expect(resp.body.results.projectUuid).toBe(secondProjectUuid);
-                expect(resp.body.results.slug).toBe(mainChart.uuid);
+                expect(resp.body.results.uuid).toBe(mainChart.uuid);
+                expect(resp.body.results.projectUuid).toBe(projectUuid);
             } finally {
                 await admin.delete(
                     `/api/v1/org/projects/${secondProjectUuid}`,

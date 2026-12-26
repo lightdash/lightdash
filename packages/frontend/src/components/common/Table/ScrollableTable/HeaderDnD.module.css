@@ -3,7 +3,15 @@
 }
 
 .overlay {
+    font-size: 12px;
     cursor: grabbing;
+}
+
+/* Portaled out of the table, so the header's own icon styles don't reach it */
+.overlay svg {
+    display: inline-block !important;
+    margin-right: 6px;
+    vertical-align: -1px;
 }
 
 /* Past the table's edge: letting go removes the column */

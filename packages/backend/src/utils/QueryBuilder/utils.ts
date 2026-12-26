@@ -890,10 +890,7 @@ export const getCustomBinDimensionSql = ({
         }
     }, []);
 
-    const tables = customDimensions.map(
-        (customDimension) => customDimension.table,
-    );
-
+    const tables: string[] = [];
     const selects: Record<string, string> = {};
     const exprs: Record<string, string> = {};
 
@@ -911,6 +908,7 @@ export const getCustomBinDimensionSql = ({
             userAttributes,
             `custom dimension: "${customDimension.name}"`,
         );
+        tables.push(...(dimension.tablesReferences || [customDimension.table]));
 
         const dimensionId = getItemId(customDimension);
         const orderDimensionId = `${dimensionId}_order`;

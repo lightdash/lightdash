@@ -81,7 +81,8 @@ const EmbedDashboardExportPdf: FC<Props> = ({ projectUuid, dashboard }) => {
     const exportDashboardContentMutation = useExportDashboardContent();
     const allFilters = useDashboardAllFilters();
     const dashboardStore = useDashboardStore();
-    const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
+    const dateZoomGranularity =
+        useDashboardSelector(selectDateZoomGranularity) ?? null;
     const parameterValues = useDashboardSelector(
         selectDashboardWideParameterValues,
     );

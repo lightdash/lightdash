@@ -1,2 +1,7 @@
+FROM node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS node-runtime
+
 # rainbow.toml installs the same browserless version for preview environments: bump both together.
-FROM ghcr.io/browserless/chromium:v2.66.0
+FROM ghcr.io/browserless/chromium:v2.66.0@sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429
+
+COPY --from=node-runtime /usr/local/bin/node /usr/src/.nvm/versions/node/v26.15.0/bin/node
+ENV NODE_VERSION=v26.15.1

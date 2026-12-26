@@ -23,7 +23,7 @@ const AiAgentsLauncher = lazy(() =>
     })),
 );
 
-const AiAgentsLauncherGate: FC = () => {
+const AiAgentsMountedLauncher: FC = () => {
     const { activeProjectUuid } = useActiveProjectUuid();
     const homepage = useMatch('/projects/:projectUuid/home');
     const { data: project } = useProject(
@@ -47,6 +47,11 @@ const AiAgentsLauncherGate: FC = () => {
         </Suspense>
     );
 };
+
+// Deciding whether to mount loads the AI settings, which embed viewers cannot
+// read, so a route that hides the launcher skips the decision.
+export const AiAgentsLauncherGate: FC = () =>
+    useIsLauncherHidden() ? null : <AiAgentsMountedLauncher />;
 
 // Keep this tiny tracker eager so full-page AI routes can always restore to
 // the last non-agent URL without loading the launcher bundle.

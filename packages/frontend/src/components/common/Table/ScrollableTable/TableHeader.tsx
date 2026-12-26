@@ -168,6 +168,7 @@ const TableHeader: FC<TableHeaderProps> = ({
                                     <SortableItem
                                         id={header.id}
                                         disabled={isDragDisabled}
+                                        freezeRect
                                     >
                                         {(sortable) => (
                                             <ThContainer ref={sortable.ref}>

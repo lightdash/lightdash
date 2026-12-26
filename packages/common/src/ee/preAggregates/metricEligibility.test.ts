@@ -245,7 +245,7 @@ describe('analyzePreAggregateDerivedMetricEligibility', () => {
             }),
         ).toEqual({
             isEligible: false,
-            reason: PreAggregateDerivedMetricIneligibilityReason.USER_ATTRIBUTES,
+            reason: PreAggregateDerivedMetricIneligibilityReason.QUERY_TIME_REFERENCES,
             ineligibleMetricFieldId: getItemId(regionAwareRevenue),
             referencedDimensionFieldIds: [],
             referencedMetricFieldIds: [getItemId(regionAwareRevenue)],
@@ -274,10 +274,62 @@ describe('analyzePreAggregateDerivedMetricEligibility', () => {
             }),
         ).toEqual({
             isEligible: false,
-            reason: PreAggregateDerivedMetricIneligibilityReason.USER_ATTRIBUTES,
+            reason: PreAggregateDerivedMetricIneligibilityReason.QUERY_TIME_REFERENCES,
             ineligibleMetricFieldId: getItemId(emailAwareRevenue),
             referencedDimensionFieldIds: [],
             referencedMetricFieldIds: [getItemId(emailAwareRevenue)],
+        });
+    });
+
+    it.each([
+        [
+            'compiled SQL',
+            {
+                compiledSql:
+                    "SUM(CASE WHEN '${ld.parameters.region}' = 'a' THEN 1 END)",
+            },
+        ],
+        [
+            'a metric filter value rendered again at query time',
+            {
+                filters: [
+                    {
+                        id: 'metric-filter',
+                        target: { fieldRef: 'ordered_at' },
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: ['${ld.parameters.days}'],
+                    },
+                ],
+            },
+        ],
+        [
+            'a distinct key',
+            { compiledDistinctKeys: ["CONCAT(id, '${ld.attr.region}')"] },
+        ],
+        [
+            'a Liquid tag',
+            { sql: '{% if ld.parameters.region %}${TABLE}.amount{% endif %}' },
+        ],
+    ])('rejects a metric with a query-time reference in %s', (_, overrides) => {
+        const orderedAt = makeDimension({ name: 'ordered_at' });
+        const metric = makeMetric({
+            name: 'runtime_revenue',
+            type: MetricType.SUM,
+            parameterReferences: [],
+            ...overrides,
+        });
+
+        expect(
+            analyzePreAggregateDerivedMetricEligibility({
+                metric,
+                tables: makeTables({
+                    dimensions: [orderedAt],
+                    metrics: [metric],
+                }),
+            }),
+        ).toMatchObject({
+            isEligible: false,
+            reason: PreAggregateDerivedMetricIneligibilityReason.QUERY_TIME_REFERENCES,
         });
     });
 

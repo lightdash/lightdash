@@ -41,6 +41,17 @@ const describeFailure = (req: Request, { statusCode, method }: Outcome) => {
     return `${statusCode} ${method} ${area} (route ${route})`;
 };
 
+// OAuth also accepts a token in the URL. Keyed as if it came in the header, so
+// moving a token there does not give it a fresh start.
+const getPresentedToken = (req: Request): string | undefined => {
+    const { access_token: urlToken } = req.query;
+    return (
+        req.get('authorization') ??
+        req.get(JWT_HEADER_NAME) ??
+        (urlToken ? `Bearer ${urlToken}` : undefined)
+    );
+};
+
 const isSignedIn = (req: Request): boolean =>
     Boolean(req.user) || req.account?.isAuthenticated() === true;
 
@@ -142,7 +153,7 @@ export const createCreditGreylistMiddleware = ({
     ).unref();
 
     return (req, res, next) => {
-        const presented = req.get('authorization') ?? req.get(JWT_HEADER_NAME);
+        const presented = getPresentedToken(req);
         const tokenHash = presented ? hash(presented) : undefined;
         const arrival: Arrival = {
             ip: getClientAddress(req, trustProxy, trustProxyHops),

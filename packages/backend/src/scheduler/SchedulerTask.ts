@@ -1114,10 +1114,11 @@ export default class SchedulerTask {
             schedulerUuid ?? getSourceSchedulerUuid(scheduler),
         );
         const minimalRenderUrl = new URL(minimalUrl);
-        if (exportOptions?.dateZoomGranularity) {
+        if (exportOptions?.dateZoomGranularity !== undefined) {
+            // Empty means no date zoom; without the param the default applies
             minimalRenderUrl.searchParams.set(
                 'dateZoom',
-                exportOptions.dateZoomGranularity.toLowerCase(),
+                exportOptions.dateZoomGranularity?.toLowerCase() ?? '',
             );
         }
         if (useCachedResults) {
@@ -7197,8 +7198,7 @@ export default class SchedulerTask {
                         dashboardFilters: payload.dashboardFilters ?? null,
                         parameters: payload.parameters ?? null,
                         tileParameters,
-                        dateZoomGranularity:
-                            payload.dateZoomGranularity ?? null,
+                        dateZoomGranularity: payload.dateZoomGranularity,
                         gridWidth: payload.customViewportWidth ?? null,
                         contextId: jobId,
                     };

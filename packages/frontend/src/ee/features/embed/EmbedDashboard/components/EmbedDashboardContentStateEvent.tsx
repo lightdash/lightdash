@@ -80,7 +80,8 @@ const EmbedDashboardContentStateEvent: FC<{
     const tileParameterReferences = useDashboardSelector(
         selectTileParameterReferences,
     );
-    const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
+    const dateZoomGranularity =
+        useDashboardSelector(selectDateZoomGranularity) ?? null;
     const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
 
     const state = useMemo<DashboardContentState | null>(() => {
@@ -133,7 +134,7 @@ const EmbedDashboardContentStateEvent: FC<{
                 dashboardFilters: dashboardVersion.filters,
                 parameters: withPicked(parameters, (_key, value) => value),
                 ...(tileParameters && { tileParameters }),
-                ...(dateZoomGranularity && { dateZoomGranularity }),
+                dateZoomGranularity,
             },
         };
     }, [

@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { useInterval } from '@mantine/hooks';
 import { IconCheck, IconRefresh } from '@tabler/icons-react';
-import React, { useEffect, type FC } from 'react';
+import React, { useEffect, useRef, type FC } from 'react';
 import useToaster from '../../../hooks/toaster/useToaster';
 import githubIcon from '../../../svgs/github-icon.svg';
 import {
@@ -31,6 +31,10 @@ import styles from './GithubForm.module.css';
 import { useAwaitingGithubSignIn } from './useAwaitingGithubSignIn';
 
 const GITHUB_INSTALL_URL = `/api/v1/github/install`;
+// Every check fails until GitHub is connected, and nothing tells us that the
+// user gave up, so checking has to end on its own.
+const INSTALLATION_CHECK_INTERVAL_MS = 5_000;
+const INSTALLATION_CHECK_DURATION_MS = 5 * 60 * 1_000;
 
 const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const form = useFormContext();
@@ -54,7 +58,12 @@ const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     }, [config?.installationId, form]);
 
     const { showToastSuccess } = useToaster();
+    const stopCheckingAtRef = useRef(0);
     const installationPolling = useInterval(() => {
+        if (Date.now() > stopCheckingAtRef.current) {
+            installationPolling.stop();
+            return;
+        }
         void refetch()
             .then((status) => {
                 if (status.status === 'success' && status.data.installationId) {
@@ -66,7 +75,7 @@ const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                 }
             })
             .catch(() => {});
-    }, 2000);
+    }, INSTALLATION_CHECK_INTERVAL_MS);
 
     const repositoryField = form.getInputProps('dbt.repository');
 
@@ -159,6 +168,8 @@ const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                         '_blank',
                         'popup=true,width=600,height=700',
                     );
+                    stopCheckingAtRef.current =
+                        Date.now() + INSTALLATION_CHECK_DURATION_MS;
                     installationPolling.start();
                 }}
             >

@@ -185,3 +185,19 @@ export const getReadableColor = (
         return foregroundColor;
     }
 };
+
+/** Mixes `ratio` (0-1) of `target` into `color`. Returns `color` when either can't be parsed. */
+export const mixColors = (
+    color: string,
+    target: string,
+    ratio: number,
+): string => {
+    try {
+        return new Color(color)
+            .mix(target, ratio, { space: 'lab' })
+            .to('srgb')
+            .toString({ format: 'hex' });
+    } catch {
+        return color;
+    }
+};

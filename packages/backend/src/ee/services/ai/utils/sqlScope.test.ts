@@ -294,6 +294,14 @@ describe('findSqlScopeViolations', () => {
             ).toEqual(['comma_join']);
         });
 
+        it.each([
+            'SHOW SCHEMAS',
+            'DESCRIBE secret.orders',
+            '/* columns */ desc secret.orders',
+        ])('blocks %s, which names schemas without FROM', (sql) => {
+            expect(kinds(sql)).toEqual(['schema_lookup']);
+        });
+
         it('does not mistake a comma in the SELECT list for a comma join', () => {
             expect(kinds('SELECT a, b FROM jaffle.orders')).toEqual([]);
         });

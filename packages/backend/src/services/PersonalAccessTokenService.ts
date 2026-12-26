@@ -22,6 +22,7 @@ import { LightdashConfig } from '../config/parseConfig';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
 import { type FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
 import { BaseService } from './BaseService';
+import { type UserService } from './UserService';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -31,6 +32,7 @@ type PersonalAccessTokenServiceArguments = {
     analytics: LightdashAnalytics;
     personalAccessTokenModel: PersonalAccessTokenModel;
     featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+    userService: Pick<UserService, 'notifyPrimaryEmailOfSecurityChange'>;
 };
 
 export class PersonalAccessTokenService extends BaseService {
@@ -42,12 +44,15 @@ export class PersonalAccessTokenService extends BaseService {
 
     private readonly featureFlagModel: Pick<FeatureFlagModel, 'get'>;
 
+    private readonly userService: PersonalAccessTokenServiceArguments['userService'];
+
     constructor(args: PersonalAccessTokenServiceArguments) {
         super();
         this.lightdashConfig = args.lightdashConfig;
         this.analytics = args.analytics;
         this.personalAccessTokenModel = args.personalAccessTokenModel;
         this.featureFlagModel = args.featureFlagModel;
+        this.userService = args.userService;
     }
 
     private async isCliOAuthPatCompat(account: Account): Promise<boolean> {
@@ -101,6 +106,9 @@ export class PersonalAccessTokenService extends BaseService {
         account: Account,
         data: CreatePersonalAccessToken,
         method: RequestMethod,
+        // Only for tokens Lightdash makes for itself. Never set it from a
+        // request: the caller could hide the new token from the owner.
+        { notifyUser = true }: { notifyUser?: boolean } = {},
     ): Promise<PersonalAccessTokenWithToken> {
         const cliPatCompat = await this.isCliOAuthPatCompat(account);
         if (!cliPatCompat)
@@ -141,6 +149,14 @@ export class PersonalAccessTokenService extends BaseService {
         );
         if (cliPatCompat && tokenData.expiresAt)
             logCliOAuthPatCompatUsed(account, tokenData.expiresAt);
+        // Older CLIs make a short-lived token at every browser login
+        if (notifyUser && !cliPatCompat) {
+            void this.userService.notifyPrimaryEmailOfSecurityChange(
+                account.user.id,
+                'personal_access_token_created',
+                { personalAccessTokenUuid: result.uuid },
+            );
+        }
         this.analytics.track({
             userId: account.user.id,
             event: 'personal_access_token.created',
@@ -267,6 +283,17 @@ export class PersonalAccessTokenService extends BaseService {
             personalAccessTokenUuid,
             expiresAt: data.expiresAt,
         });
+        // A token that rotates itself is usually automation
+        const rotatesItself =
+            account.authentication.type === 'pat' &&
+            account.authentication.reference?.uuid === personalAccessTokenUuid;
+        if (!rotatesItself) {
+            void this.userService.notifyPrimaryEmailOfSecurityChange(
+                account.user.id,
+                'personal_access_token_rotated',
+                { personalAccessTokenUuid },
+            );
+        }
         this.analytics.track({
             userId: account.user.id,
             event: 'personal_access_token.rotated',

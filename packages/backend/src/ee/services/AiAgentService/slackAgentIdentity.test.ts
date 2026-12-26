@@ -91,6 +91,7 @@ describe('Slack agent identity', () => {
             } as unknown as ConstructorParameters<typeof AiAgentService>[0]);
             vi.spyOn(service, 'getAgent').mockResolvedValue({
                 uuid: 'stored-agent',
+                projectUuid: 'project',
             } as AiAgent);
             const reply = vi
                 .spyOn(
