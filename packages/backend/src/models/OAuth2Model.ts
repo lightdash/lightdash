@@ -130,15 +130,14 @@ export class OAuth2Model implements AuthorizationCodeModel {
         );
     }
 
+    // Reached by unauthenticated requests, so it must only read stored clients.
+    // Signed-in consent uses resolveClient.
     async getClient(
         clientId: string,
         clientSecret?: string | null,
     ): Promise<Client | false> {
-        if (isClientIdMetadataDocumentUrl(clientId)) {
-            return clientSecret
-                ? false
-                : this.getClientIdMetadataDocumentClient(clientId);
-        }
+        const isDocumentClient = isClientIdMetadataDocumentUrl(clientId);
+        if (isDocumentClient && clientSecret) return false;
         const query = this.database('oauth2_clients')
             .select('*')
             .where('client_id', clientId);
@@ -159,44 +158,29 @@ export class OAuth2Model implements AuthorizationCodeModel {
             organizationUuid: client.organization_uuid ?? null,
             id: client.client_id,
             redirectUris: client.redirect_uris,
-            grants: OAuth2Model.withTokenExchangeGrant(
-                client.grants,
-                client.redirect_uris,
-            ),
-            refreshTokenLifetime: this.getRefreshTokenLifetime(
-                client.redirect_uris,
-            ),
+            grants: isDocumentClient
+                ? (client.grants ?? [])
+                : OAuth2Model.withTokenExchangeGrant(
+                      client.grants,
+                      client.redirect_uris,
+                  ),
+            refreshTokenLifetime: isDocumentClient
+                ? undefined
+                : this.getRefreshTokenLifetime(client.redirect_uris),
         };
     }
 
     // CIMD clients are public clients described by the document at their client_id URL.
-    // The document is materialised as an oauth2_clients row so token foreign keys resolve.
-    private async getClientIdMetadataDocumentClient(
-        clientId: string,
-    ): Promise<Client | false> {
+    // Fetches that document, so only call this for a signed-in user.
+    async resolveClient(clientId: string): Promise<Client | false> {
+        if (!isClientIdMetadataDocumentUrl(clientId))
+            return this.getClient(clientId);
         const document =
             await this.clientIdMetadataDocumentResolver.resolve(clientId);
         if (document === null) return false;
-        await this.database('oauth2_clients')
-            .insert({
-                client_id: document.clientId,
-                client_secret: null,
-                redirect_uris: document.redirectUris,
-                grants: document.grantTypes,
-                scopes: [],
-                client_name: document.clientName,
-                organization_uuid: null,
-                created_by_user_uuid: null,
-            })
-            .onConflict('client_id')
-            .merge({
-                redirect_uris: document.redirectUris,
-                grants: document.grantTypes,
-                client_name: document.clientName,
-                updated_at: this.database.fn.now(),
-            });
         return {
             clientId: document.clientId,
+            clientName: document.clientName,
             scopes: [],
             organizationUuid: null,
             id: document.clientId,
@@ -204,6 +188,36 @@ export class OAuth2Model implements AuthorizationCodeModel {
             grants: document.grantTypes,
             refreshTokenLifetime: undefined,
         };
+    }
+
+    // Materialised as an oauth2_clients row so code and token foreign keys resolve.
+    private async saveDocumentClient(
+        client: Client,
+        user: UserWithOrganizationUuid & { userUuid?: string },
+    ): Promise<void> {
+        await this.database('oauth2_clients')
+            .insert({
+                client_id: client.id,
+                client_secret: null,
+                redirect_uris: client.redirectUris,
+                grants: client.grants,
+                scopes: [],
+                client_name: client.clientName,
+                organization_uuid: null,
+                created_by_user_uuid: null,
+            })
+            .onConflict('client_id')
+            .merge({
+                redirect_uris: client.redirectUris,
+                grants: client.grants,
+                client_name: client.clientName,
+                updated_at: this.database.fn.now(),
+            });
+        Logger.info('oauth_document_client_saved', {
+            clientId: clientIdForOAuthRecord(client.id),
+            userUuid: user.userUuid ?? null,
+            organizationUuid: user.organizationUuid,
+        });
     }
 
     async findClientName(clientId: string): Promise<string | undefined> {
@@ -235,6 +249,8 @@ export class OAuth2Model implements AuthorizationCodeModel {
                       Date.now() + CLI_PERSONAL_SESSION_LIFETIME_SECONDS * 1000,
                   )
                 : null;
+        if (isClientIdMetadataDocumentUrl(client.id))
+            await this.saveDocumentClient(client, user);
         await this.database('oauth2_authorization_codes').insert({
             authorization_code: code.authorizationCode,
             expires_at: code.expiresAt,

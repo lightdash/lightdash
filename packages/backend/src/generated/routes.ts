@@ -79453,6 +79453,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                accountAlreadyExists: { dataType: 'boolean', required: true },
                 ssoProviders: {
                     dataType: 'array',
                     array: {

@@ -717,13 +717,7 @@ export class UserService extends BaseService {
             // member once the invite joined it, so its owner accepts by signing
             // in. A fresh placeholder has no sign-in method and is unaffected.
             const inviteTargetCanAlreadySignIn =
-                (
-                    await this.emailModel.getPrimaryEmailStatus(
-                        inviteLink.userUuid,
-                    )
-                ).isVerified ||
-                (await this.userModel.hasPassword(inviteLink.userUuid)) ||
-                (await this.userModel.hasOpenIdIdentity(inviteLink.userUuid));
+                await this.inviteTargetCanAlreadySignIn(inviteLink.userUuid);
             if (inviteTargetCanAlreadySignIn) {
                 emitAuthAuditEvent({
                     actor: createUnknownAuthActor(userEmail.toLowerCase()),
@@ -2159,14 +2153,40 @@ export class UserService extends BaseService {
         return this.isLoginMethodAllowed(email, LocalIssuerTypes.EMAIL);
     }
 
+    // The invited user already has an account that can sign in: a verified
+    // primary email, a password, or an SSO identity. Setting credentials on, or
+    // signing in as, such an account from the bearer invite code is rejected in
+    // activateUserFromInviteLink, so the invite page uses this to offer sign-in
+    // instead of a failing one-click / password action.
+    private async inviteTargetCanAlreadySignIn(
+        userUuid: string,
+    ): Promise<boolean> {
+        const [emailStatus, hasPassword, hasOpenIdIdentity] = await Promise.all(
+            [
+                this.emailModel.getPrimaryEmailStatus(userUuid),
+                this.userModel.hasPassword(userUuid),
+                this.userModel.hasOpenIdIdentity(userUuid),
+            ],
+        );
+        return emailStatus.isVerified || hasPassword || hasOpenIdIdentity;
+    }
+
     async getInviteLinkWithAuthenticationOptions(
         inviteCode: string,
     ): Promise<InviteLinkWithAuthenticationOptions> {
         const inviteLink = await this.getInviteLink(inviteCode);
-        const [loginOptions, allowPasswordSignup] = await Promise.all([
-            this.getLoginOptions(inviteLink.email),
-            this.isLoginMethodAllowed(inviteLink.email, LocalIssuerTypes.EMAIL),
-        ]);
+        const [loginOptions, localLoginAllowed, accountAlreadyExists] =
+            await Promise.all([
+                this.getLoginOptions(inviteLink.email),
+                this.isLoginMethodAllowed(
+                    inviteLink.email,
+                    LocalIssuerTypes.EMAIL,
+                ),
+                this.inviteTargetCanAlreadySignIn(inviteLink.userUuid),
+            ]);
+        // An existing account can only accept by signing in (SSO still works),
+        // so password signup and one-click activation would 403: hide them.
+        const allowPasswordSignup = localLoginAllowed && !accountAlreadyExists;
         const allowOneClickActivation = allowPasswordSignup;
 
         return {
@@ -2174,6 +2194,7 @@ export class UserService extends BaseService {
             authentication: {
                 allowOneClickActivation,
                 allowPasswordSignup,
+                accountAlreadyExists,
                 ssoProviders: loginOptions.showOptions.filter(
                     isOpenIdIdentityIssuerType,
                 ),

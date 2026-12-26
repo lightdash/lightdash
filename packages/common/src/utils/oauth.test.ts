@@ -6,6 +6,7 @@ import {
     getOAuthRedirectDestination,
     isSafeRedirectScheme,
     parseScopeString,
+    type OAuthConsentClientIdentity,
 } from './oauth';
 
 const VIEWPORT_META =
@@ -17,11 +18,16 @@ const JAVASCRIPT_REDIRECT_URI = `${JAVASCRIPT_SCHEME}alert(1)`;
 
 const authorizePage = (
     redirectUri: string = 'https://client.example/callback',
+    client: OAuthConsentClientIdentity = {
+        type: 'known',
+        name: 'Test Client',
+        onDevice: false,
+    },
 ) =>
     generateOAuthAuthorizePage({
         action: '/api/v1/oauth/authorize',
         client_id: 'test-client',
-        client_name: 'Test Client',
+        client,
         redirect_uri: redirectUri,
         scope: 'read',
         scopes: parseScopeString('read'),
@@ -73,6 +79,123 @@ describe('getOAuthRedirectDestination', () => {
         ['not a URL', 'not a URL'],
     ])('shows %s as %s', (redirectUri, expected) => {
         expect(getOAuthRedirectDestination(redirectUri)).toBe(expected);
+    });
+});
+
+describe('OAuth authorize page client identity', () => {
+    const page = (client: OAuthConsentClientIdentity) =>
+        authorizePage('https://client.example/callback', client);
+    const title = (text: string) =>
+        `<h1>${text} wants to access your Lightdash account</h1>`;
+    const badge = '<span class="oauth-unverified-label">Unverified app</span>';
+
+    it('names a known client in the title with no badge', () => {
+        const html = page({ type: 'known', name: 'Claude', onDevice: false });
+        expect(html).toContain(title('Claude'));
+        expect(html).not.toContain(badge);
+        expect(html).not.toContain('Authorize only if');
+    });
+
+    it('asks the user to confirm they started a known app on the device', () => {
+        expect(
+            page({ type: 'known', name: 'Claude Code', onDevice: true }),
+        ).toContain('Authorize only if you started this on this device.');
+    });
+
+    it('says who added an organization client', () => {
+        const html = page({ type: 'organization', name: 'Reporting' });
+        expect(html).toContain(title('Reporting'));
+        expect(html).toContain(
+            'Added by an administrator in your organization.',
+        );
+        expect(html).not.toContain(badge);
+    });
+
+    it('titles an unverified app by its host and shows its name as a claim', () => {
+        const html = page({
+            type: 'unverifiedHost',
+            host: 'gateway.example',
+            claimedName: 'Claude',
+            otherRedirectHost: null,
+        });
+        expect(html).toContain(title('An app at gateway.example'));
+        expect(html).toContain(badge);
+        expect(html).toContain('It calls itself &quot;Claude&quot;.');
+        expect(html).toContain(
+            'Authorize only if you trust <strong>gateway.example</strong>.',
+        );
+        expect(html).not.toContain(title('Claude'));
+    });
+
+    it('says when the app is at one site and sends the user to another', () => {
+        expect(
+            page({
+                type: 'unverifiedHost',
+                host: 'docs.example',
+                claimedName: null,
+                otherRedirectHost: 'elsewhere.example',
+            }),
+        ).toContain(
+            'This app is at <strong>docs.example</strong> but sends you to <strong>elsewhere.example</strong>.',
+        );
+    });
+
+    it('names no one for an unverified app on the device', () => {
+        const html = page({ type: 'unverifiedDevice', claimedName: null });
+        expect(html).toContain(title('An app on this device'));
+        expect(html).toContain(badge);
+        expect(html).toContain(
+            'Authorize only if you started this on this device.',
+        );
+        expect(html).not.toContain('It calls itself');
+    });
+
+    it('escapes a claimed name', () => {
+        const html = page({
+            type: 'unverifiedDevice',
+            claimedName: '<script>alert(1)</script>',
+        });
+        expect(html).not.toContain('<script>alert(1)</script>');
+    });
+
+    it('describes a redirect to the device as a return to a local app', () => {
+        expect(
+            authorizePage('http://localhost:8787/callback', {
+                type: 'unverifiedDevice',
+                claimedName: null,
+            }),
+        ).toContain(
+            'You will return to an app on this device (<strong>http://localhost:8787</strong>) after you authorize.',
+        );
+    });
+
+    it.each<[OAuthConsentClientIdentity, string]>([
+        [{ type: 'known', name: 'Claude', onDevice: false }, 'Claude'],
+        [{ type: 'organization', name: 'Reporting' }, 'Reporting'],
+        [
+            {
+                type: 'unverifiedHost',
+                host: 'gateway.example',
+                claimedName: 'Claude',
+                otherRedirectHost: null,
+            },
+            'The app at gateway.example',
+        ],
+        [{ type: 'unverifiedDevice', claimedName: 'Claude' }, 'This app'],
+    ])('heads the permissions with who gets them: %j', (client, subject) => {
+        expect(page(client)).toContain(
+            `${subject} will have the following access:`,
+        );
+    });
+
+    it('puts the redirect line directly above the buttons', () => {
+        const html = page({ type: 'known', name: 'Claude', onDevice: false });
+        expect(html.indexOf('You will be redirected to')).toBeGreaterThan(
+            html.indexOf('Claude will have the following access:'),
+        );
+        expect(html.indexOf('You will be redirected to')).toBeLessThan(
+            html.indexOf('class="oauth-btn-row"'),
+        );
     });
 });
 

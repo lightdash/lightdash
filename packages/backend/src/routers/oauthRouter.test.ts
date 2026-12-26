@@ -34,7 +34,7 @@ type OAuthServiceStub = Pick<
     OAuthService,
     | 'authorize'
     | 'validateRedirectUri'
-    | 'getClientDisplayName'
+    | 'getConsentClientIdentity'
     | 'resolveAuthorizationScope'
     | 'getSiteUrl'
     | 'token'
@@ -72,9 +72,13 @@ const createOAuthService = () => ({
         .mockResolvedValue(null),
     authorize: vi.fn<OAuthServiceStub['authorize']>(),
     validateRedirectUri: vi.fn<OAuthServiceStub['validateRedirectUri']>(),
-    getClientDisplayName: vi
-        .fn<OAuthServiceStub['getClientDisplayName']>()
-        .mockResolvedValue('Lightdash Mobile'),
+    getConsentClientIdentity: vi
+        .fn<OAuthServiceStub['getConsentClientIdentity']>()
+        .mockResolvedValue({
+            type: 'known',
+            name: 'Lightdash Mobile',
+            onDevice: false,
+        }),
     resolveAuthorizationScope: vi
         .fn<OAuthServiceStub['resolveAuthorizationScope']>()
         .mockImplementation(async (_clientId, scope) =>
@@ -374,27 +378,43 @@ describe('POST /register', () => {
         });
     });
 
-    it('keeps empty redirect arrays and omitted optional metadata valid', async () => {
+    it('logs who registered a client and what they asked for', async () => {
         const oauthService = createOAuthService();
-        oauthService.registerClient.mockResolvedValue({
-            ...client,
-            redirectUris: [],
-            scopes: [],
-        });
+        oauthService.registerClient.mockResolvedValue(client);
 
-        const response = await requestOAuthPost(
+        await requestOAuthPost('register', metadata, oauthService);
+
+        expect(Logger.info).toHaveBeenCalledWith('oauth_client_registered', {
+            clientId: client.clientId,
+            clientName: metadata.client_name,
+            redirectUris: metadata.redirect_uris,
+            ip: '127.0.0.1',
+            userAgent: null,
+        });
+    });
+
+    it('logs a refused registration with the reason', async () => {
+        const oauthService = createOAuthService();
+        oauthService.registerClient.mockRejectedValue(
+            new InvalidRedirectUriError('https://*.example.com/cb'),
+        );
+
+        await requestOAuthPost(
             'register',
-            { client_name: metadata.client_name, redirect_uris: [] },
+            { ...metadata, redirect_uris: ['https://*.example.com/cb'] },
             oauthService,
         );
 
-        expect(response.status).toBe(201);
-        expect(oauthService.registerClient).toHaveBeenCalledWith({
-            clientName: metadata.client_name,
-            redirectUris: [],
-            grantTypes: undefined,
-            scopes: [],
-        });
+        expect(Logger.info).toHaveBeenCalledWith(
+            'oauth_client_registration_refused',
+            {
+                clientName: metadata.client_name,
+                redirectUris: ['https://*.example.com/cb'],
+                ip: '127.0.0.1',
+                userAgent: null,
+                reason: 'Invalid redirect URI https://*.example.com/cb',
+            },
+        );
     });
 });
 
@@ -715,7 +735,7 @@ describe('OAuth authorize redirects', () => {
         expect(response.body).not.toContain('http://example.com/cb');
         expect(response.body).not.toContain('http-equiv="refresh"');
         expect(oauthService.authorize).not.toHaveBeenCalled();
-        expect(oauthService.getClientDisplayName).not.toHaveBeenCalled();
+        expect(oauthService.getConsentClientIdentity).not.toHaveBeenCalled();
         expect(oauthService.validateRedirectUri).toHaveBeenCalledWith(
             'client',
             'http://example.com/cb',
@@ -916,7 +936,7 @@ describe('OAuth authorize redirects', () => {
             missingOrganizationMessage,
         );
         expect(location.searchParams.get('state')).toBe('request-state');
-        expect(oauthService.getClientDisplayName).not.toHaveBeenCalled();
+        expect(oauthService.getConsentClientIdentity).not.toHaveBeenCalled();
     });
 
     it('renders the approve page when the user has an organization', async () => {
@@ -939,10 +959,12 @@ describe('OAuth authorize redirects', () => {
         expect(response.body).toContain('Write access');
         expect(response.body).toContain('name="scope" value="read write"');
         expect(createHash('sha256').update(response.body).digest('hex')).toBe(
-            'ec0a08ec3bb7eccbb1d1d335877dde07f3e2a05fed4027dc403bad6c1e2c4dfc',
+            '722329525a9c737da40e295caea11b71894f844d1f21a81285cca9d1ea5138e8',
         );
-        expect(oauthService.getClientDisplayName).toHaveBeenCalledWith(
+        expect(oauthService.getConsentClientIdentity).toHaveBeenCalledWith(
             'client-id',
+            'https://registered.example/callback',
+            expect.objectContaining({ organizationUuid: 'organization-uuid' }),
         );
         expect(oauthService.resolveAuthorizationScope).toHaveBeenCalledWith(
             'client-id',
@@ -1004,7 +1026,7 @@ describe('OAuth authorize redirects', () => {
         expect(redirect.searchParams.get('error')).toBe('invalid_scope');
         expect(redirect.searchParams.get('state')).toBe('request-state');
         expect(response.body).not.toContain('action="/api/v1/oauth/authorize"');
-        expect(oauthService.getClientDisplayName).not.toHaveBeenCalled();
+        expect(oauthService.getConsentClientIdentity).not.toHaveBeenCalled();
     });
 
     it('shows the redirect destination on the approve page', async () => {
@@ -1034,7 +1056,7 @@ describe('OAuth authorize redirects', () => {
         });
 
         expect(response.status).toBe(400);
-        expect(oauthService.getClientDisplayName).not.toHaveBeenCalled();
+        expect(oauthService.getConsentClientIdentity).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -1635,7 +1657,7 @@ describe('strict OAuth redirects and consent', () => {
         expect(redirect.searchParams.get('iss')).toBe(
             oauthService.getSiteUrl(),
         );
-        expect(oauthService.getClientDisplayName).not.toHaveBeenCalled();
+        expect(oauthService.getConsentClientIdentity).not.toHaveBeenCalled();
     });
     it('returns status 400 for invalid_target token errors', async () => {
         expect(await requestToken(new InvalidTargetError())).toMatchObject({

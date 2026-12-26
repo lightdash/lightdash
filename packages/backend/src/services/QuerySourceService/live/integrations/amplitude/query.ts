@@ -32,8 +32,9 @@ export const amplitudeQuery: LiveQuery<
         }),
     run: runAmplitudeQuery,
     toError: (response) => toAmplitudeError(response),
-    // Reports take one date range in the project's time zone, by day, week or
-    // month, and segments of `is` and `is not` on user properties, ANDed.
+    // Reports take one date range in the project's time zone, by hour (event
+    // segmentation only), day, week or month, and `is` and `is not` filters
+    // on user properties, or on event properties (event segmentation only), ANDed.
     capabilities: {
         filters: {
             operators: {
@@ -49,7 +50,12 @@ export const amplitudeQuery: LiveQuery<
         dates: {
             rangeRequired: true,
             operators: AMPLITUDE_DATE_FILTERS,
-            grains: [TimeFrames.DAY, TimeFrames.WEEK, TimeFrames.MONTH],
+            grains: [
+                TimeFrames.HOUR,
+                TimeFrames.DAY,
+                TimeFrames.WEEK,
+                TimeFrames.MONTH,
+            ],
             timezone: 'fixed',
         },
         pushdown: REPORTS_PUSHDOWN,

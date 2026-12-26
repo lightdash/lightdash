@@ -386,6 +386,11 @@ const Login: FC<{}> = () => {
 
     const queryParams = new URLSearchParams(location.search);
     const redirectParam = queryParams.get('redirect');
+    // An invite link for an email that already has an account sends its owner
+    // here to sign in; prefill the email it carried. It travels in router state,
+    // not the query string, so it never reaches analytics for a signed-out user.
+    const emailHint =
+        (location.state as { email?: string } | null)?.email ?? undefined;
 
     const [preCheckEmail, setPreCheckEmail] = useState<string>();
     const [isLoginOptionsLoadingDebounced, setIsLoginOptionsLoadingDebounced] =
@@ -414,7 +419,7 @@ const Login: FC<{}> = () => {
 
     const form = useForm<LoginParams>({
         initialValues: {
-            email: lastLoginMethod?.email ?? '',
+            email: emailHint ?? lastLoginMethod?.email ?? '',
             password: '',
         },
         validate: zodResolver(
@@ -631,7 +636,7 @@ const Login: FC<{}> = () => {
             formStatus={isFormLoading ? 'loading' : 'idle'}
             formStage={formStage}
             lastUsedSsoProvider={lastUsedSsoProvider}
-            loginHint={preCheckEmail ?? lastLoginMethod?.email}
+            loginHint={preCheckEmail ?? emailHint ?? lastLoginMethod?.email}
             mobileLoginIntent={mobileLoginIntent}
             needsVerification={loginOptions?.needsVerification}
             onRetryVerification={() => {

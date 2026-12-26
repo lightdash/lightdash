@@ -13,6 +13,7 @@ import {
     type LiveConnection,
     type LiveTestSummary,
 } from '../../sdk';
+import { AMPLITUDE_SAVED_CHART_PATH } from './api';
 
 // The setup test lists the project's events, with this week's totals
 const testResponseSchema = z.object({
@@ -41,9 +42,12 @@ export const amplitudeConnection: LiveConnection<ApiConnectorType.AMPLITUDE> = {
     settings: CATALOG.settings,
     origins: [AMPLITUDE_REGION_ORIGINS.us, AMPLITUDE_REGION_ORIGINS.eu],
     access: () => ({
-        rules: Object.values(AMPLITUDE_PATHS).map((path) =>
-            readRule('GET', path),
-        ),
+        rules: [
+            ...Object.values(AMPLITUDE_PATHS).map((path) =>
+                readRule('GET', path),
+            ),
+            readRule('GET', AMPLITUDE_SAVED_CHART_PATH, { exact: true }),
+        ],
     }),
     checkAuth: ({ type }) => {
         if (type !== 'api_key') {

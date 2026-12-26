@@ -820,9 +820,9 @@ describe.each(modes)('scope issuance in %s flag state', (mode) => {
     it.each([
         ['foo', null, ['read']],
         ['openid profile', null, ['read', 'write']],
-        ['foo', 'client-organization', ['read']],
-        ['write', 'client-organization', ['read']],
-        ['openid write', 'client-organization', ['read']],
+        ['foo', user.organizationUuid, ['read']],
+        ['write', user.organizationUuid, ['read']],
+        ['openid write', user.organizationUuid, ['read']],
     ])(
         'refuses scope %j at authorize for client organization %s',
         async (scope, organizationUuid, scopes) => {
@@ -871,7 +871,7 @@ describe.each(modes)('scope issuance in %s flag state', (mode) => {
         [
             'openid read',
             ['read', 'write', 'mcp:read', 'mcp:write'],
-            'client-organization',
+            user.organizationUuid,
             ['read'],
         ],
     ])(
@@ -917,7 +917,7 @@ describe.each(modes)('scope issuance in %s flag state', (mode) => {
         },
     );
 
-    it.each([null, 'client-organization'])(
+    it.each([null, user.organizationUuid])(
         'refuses an authorize request without a scope when the client registered none, organization %s',
         async (organizationUuid) => {
             await setScopeMode(mode);

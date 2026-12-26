@@ -493,6 +493,10 @@ describe('UserService', () => {
         });
         userModel.getUserDetailsByUuid.mockReset();
         userModel.getUserDetailsByUuid.mockResolvedValue(userWithoutOrg);
+        userModel.hasPassword.mockReset();
+        userModel.hasPassword.mockResolvedValue(false);
+        userModel.hasOpenIdIdentity.mockReset();
+        userModel.hasOpenIdIdentity.mockResolvedValue(false);
     });
 
     describe('deleteWarehouseCredentials', () => {
@@ -3468,7 +3472,18 @@ describe('UserService', () => {
     });
 
     describe('getInviteLinkWithAuthenticationOptions', () => {
+        // A fresh placeholder has no verified email, password, or SSO identity.
+        const freshPlaceholder = () => {
+            emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                email: inviteLink.email,
+                isVerified: false,
+            });
+            userModel.hasPassword.mockResolvedValue(false);
+            userModel.hasOpenIdIdentity.mockResolvedValue(false);
+        };
+
         test('returns the SSO provider and disables local invite flows when SSO is required', async () => {
+            freshPlaceholder();
             vi.mocked(inviteLinkModel.getByCode).mockResolvedValueOnce(
                 inviteLink,
             );
@@ -3489,10 +3504,90 @@ describe('UserService', () => {
                 authentication: {
                     allowOneClickActivation: false,
                     allowPasswordSignup: false,
+                    accountAlreadyExists: false,
                     ssoProviders: [OpenIdIdentityIssuerType.GOOGLE],
                 },
             });
         });
+
+        test('allows one-click and password signup for a fresh placeholder when local login is enabled', async () => {
+            freshPlaceholder();
+            vi.mocked(inviteLinkModel.getByCode).mockResolvedValueOnce(
+                inviteLink,
+            );
+            const service = createUserService(lightdashConfigMock);
+            vi.spyOn(service, 'getLoginOptions').mockResolvedValue({
+                showOptions: [],
+                forceRedirect: false,
+                redirectUri: undefined,
+            });
+            vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(true);
+
+            await expect(
+                service.getInviteLinkWithAuthenticationOptions(
+                    inviteLink.inviteCode,
+                ),
+            ).resolves.toEqual({
+                ...inviteLink,
+                authentication: {
+                    allowOneClickActivation: true,
+                    allowPasswordSignup: true,
+                    accountAlreadyExists: false,
+                    ssoProviders: [],
+                },
+            });
+        });
+
+        test.each([
+            [
+                'a verified primary email',
+                () =>
+                    emailModel.getPrimaryEmailStatus.mockResolvedValue({
+                        email: inviteLink.email,
+                        isVerified: true,
+                    }),
+            ],
+            [
+                'an existing password',
+                () => userModel.hasPassword.mockResolvedValue(true),
+            ],
+            [
+                'an existing SSO identity',
+                () => userModel.hasOpenIdIdentity.mockResolvedValue(true),
+            ],
+        ])(
+            'flags accountAlreadyExists and hides local invite flows when the invited user has %s',
+            async (_label, setup) => {
+                freshPlaceholder();
+                setup();
+                vi.mocked(inviteLinkModel.getByCode).mockResolvedValueOnce(
+                    inviteLink,
+                );
+                const service = createUserService(lightdashConfigMock);
+                vi.spyOn(service, 'getLoginOptions').mockResolvedValue({
+                    showOptions: [OpenIdIdentityIssuerType.GOOGLE],
+                    forceRedirect: false,
+                    redirectUri: undefined,
+                });
+                vi.spyOn(service, 'isLoginMethodAllowed').mockResolvedValue(
+                    true,
+                );
+
+                await expect(
+                    service.getInviteLinkWithAuthenticationOptions(
+                        inviteLink.inviteCode,
+                    ),
+                ).resolves.toEqual({
+                    ...inviteLink,
+                    authentication: {
+                        allowOneClickActivation: false,
+                        allowPasswordSignup: false,
+                        accountAlreadyExists: true,
+                        ssoProviders: [OpenIdIdentityIssuerType.GOOGLE],
+                    },
+                });
+            },
+        );
     });
 
     test('keeps password-based invite activation unchanged', async () => {

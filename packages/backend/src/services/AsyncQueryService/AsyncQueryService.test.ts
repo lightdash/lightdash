@@ -15,6 +15,7 @@ import {
     BigqueryTokenError,
     BinType,
     buildAgentIdentityClaim,
+    buildPivotRowTotalKey,
     ChartType,
     CreateWarehouseCredentials,
     CustomDimensionType,
@@ -11571,6 +11572,7 @@ describe('AsyncQueryService', () => {
             downloadAsyncQueryResultsAsFormattedFile: (
                 ...args: unknown[]
             ) => Promise<{ fileUrl: string; truncated: boolean }>;
+            executeCalculateTotalAndGetResults: () => Promise<unknown>;
         };
         const asInternals = (service: AsyncQueryService) =>
             service as unknown as DownloadInternals;
@@ -11932,6 +11934,73 @@ describe('AsyncQueryService', () => {
                 }),
             );
             expect(flatSpy).not.toHaveBeenCalled();
+        });
+
+        it('matches pivot row totals for date dimensions with a display timezone', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const internals = asInternals(service);
+            service.queryHistoryModel.get = vi.fn().mockResolvedValue(
+                baseReadyQueryHistory({
+                    metricQuery: {
+                        ...metricQueryMock,
+                        timezone: 'America/New_York',
+                    },
+                    pivotConfiguration: {
+                        indexColumn: {
+                            reference: 'order_date',
+                            type: VizIndexType.TIME,
+                        },
+                        valuesColumns: [
+                            {
+                                reference: 'amount',
+                                aggregation: VizAggregationOptions.SUM,
+                            },
+                        ],
+                        groupByColumns: [{ reference: 'user_id' }],
+                        sortBy: [],
+                    },
+                    pivotValuesColumns: {},
+                }),
+            );
+            const dateField = {
+                ...Object.values(validExplore.tables.a.dimensions)[0],
+                type: DimensionType.DATE,
+            };
+            vi.spyOn(
+                internals,
+                'executeCalculateTotalAndGetResults',
+            ).mockResolvedValue({
+                rows: [{ order_date: '2023-03-15', amount: 7 }],
+                fields: { order_date: dateField },
+            });
+            const pivotSpy = vi
+                .spyOn(service.pivotTableService, 'downloadAsyncPivotTableCsv')
+                .mockResolvedValue({ fileUrl: 'pivot-url', truncated: false });
+
+            await internals.downloadAsyncQueryResults({
+                account: sessionAccount,
+                accessMode:
+                    PersistentDownloadFileAccessMode.AUTHENTICATED_CREATOR,
+                projectUuid,
+                queryUuid: 'test-query-uuid',
+                type: DownloadFileType.CSV,
+                pivotConfig: {
+                    pivotDimensions: ['user_id'],
+                    metricsAsRows: false,
+                    rowTotals: true,
+                },
+                exportPivotedData: true,
+            });
+
+            expect(pivotSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    timezone: 'America/New_York',
+                    warehouseRowTotals: {
+                        [buildPivotRowTotalKey([['order_date', '2023-03-15']])]:
+                            { amount: 7 },
+                    },
+                }),
+            );
         });
 
         it('pivots based on stored pivot details even when the request omits pivotConfig', async () => {

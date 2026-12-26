@@ -1498,13 +1498,78 @@ describe('OAuth2Model.getClient client id metadata documents', () => {
         resolver.resolve.mockReset();
     });
 
-    it('materialises the document as a public client', async () => {
-        tracker.on.insert('oauth2_clients').responseOnce([]);
+    it.each([
+        ['an unknown', undefined, false],
+        [
+            'an approved',
+            {
+                client_id: clientId,
+                client_secret: null,
+                redirect_uris: [mobileRedirectUri],
+                grants: ['authorization_code', 'refresh_token'],
+                scopes: [],
+                client_name: 'Claude Code',
+            },
+            {
+                clientId,
+                id: clientId,
+                scopes: [],
+                organizationUuid: null,
+                redirectUris: [mobileRedirectUri],
+                grants: ['authorization_code', 'refresh_token'],
+                refreshTokenLifetime: undefined,
+            },
+        ],
+    ])(
+        'only reads the database when looking up %s document client',
+        async (_, row, expected) => {
+            tracker.on.select('oauth2_clients').responseOnce(row);
 
-        const client = await model.getClient(clientId);
+            await expect(model.getClient(clientId)).resolves.toEqual(expected);
 
-        expect(client).toEqual({
+            expect(resolver.resolve).not.toHaveBeenCalled();
+            expect(tracker.history.insert).toHaveLength(0);
+        },
+    );
+
+    it('refuses an unknown document client at the token endpoint without fetching or saving it', async () => {
+        tracker.on.select('oauth2_clients').responseOnce(undefined);
+        const server = new OAuth2Server({ model });
+
+        await expect(
+            server.token(
+                new OAuth2Server.Request({
+                    method: 'POST',
+                    query: {},
+                    headers: {
+                        'content-type': 'application/x-www-form-urlencoded',
+                        'content-length': '1',
+                    },
+                    body: {
+                        grant_type: 'authorization_code',
+                        client_id: clientId,
+                        code: 'unknown',
+                        code_verifier: 'a'.repeat(43),
+                    },
+                }),
+                new OAuth2Server.Response({}),
+            ),
+        ).rejects.toThrow('Invalid client: client is invalid');
+
+        expect(resolver.resolve).not.toHaveBeenCalled();
+        expect(tracker.history.insert).toHaveLength(0);
+    });
+
+    it('refuses a client secret for a document client', async () => {
+        await expect(model.getClient(clientId, 'secret')).resolves.toBe(false);
+        expect(resolver.resolve).not.toHaveBeenCalled();
+        expect(tracker.history.select).toHaveLength(0);
+    });
+
+    it('resolves the document for consent without saving it', async () => {
+        await expect(model.resolveClient(clientId)).resolves.toEqual({
             clientId,
+            clientName: 'Claude Code',
             id: clientId,
             scopes: [],
             organizationUuid: null,
@@ -1513,33 +1578,45 @@ describe('OAuth2Model.getClient client id metadata documents', () => {
             refreshTokenLifetime: undefined,
         });
         expect(resolver.resolve).toHaveBeenCalledExactlyOnceWith(clientId);
-        expect(tracker.history.select).toHaveLength(0);
-        const [upsert] = tracker.history.insert;
-        expect(upsert.sql).toContain('on conflict ("client_id") do update');
-        expect(upsert.bindings).toContain(clientId);
-        expect(upsert.bindings).toContain('Claude Code');
-    });
-
-    it('refuses a client secret for a document client', async () => {
-        await expect(model.getClient(clientId, 'secret')).resolves.toBe(false);
-        expect(resolver.resolve).not.toHaveBeenCalled();
         expect(tracker.history.insert).toHaveLength(0);
-    });
-
-    it('resolves document clients without the strict security flag', async () => {
-        featureFlagModel.get.mockResolvedValue({ enabled: false } as Awaited<
-            ReturnType<FeatureFlagModel['get']>
-        >);
-        tracker.on.insert('oauth2_clients').responseOnce([]);
-        const client = await model.getClient(clientId);
-        expect(client && client.id).toBe(clientId);
         expect(featureFlagModel.get).not.toHaveBeenCalled();
     });
 
     it('refuses unresolvable documents without touching the database', async () => {
         resolver.resolve.mockResolvedValue(null);
-        await expect(model.getClient(clientId)).resolves.toBe(false);
+        await expect(model.resolveClient(clientId)).resolves.toBe(false);
         expect(tracker.history.insert).toHaveLength(0);
+    });
+
+    it('saves the document client before its authorization code', async () => {
+        tracker.on.insert('oauth2_clients').responseOnce([]);
+        tracker.on.insert('oauth2_authorization_codes').responseOnce([]);
+        const info = vi.spyOn(Logger, 'info').mockImplementation(() => Logger);
+        const client = await model.resolveClient(clientId);
+        if (!client) throw new Error('Expected a client');
+
+        await model.saveAuthorizationCode(
+            {
+                authorizationCode: 'code',
+                expiresAt: new Date(),
+                redirectUri: 'http://localhost/callback',
+                resource: null,
+            },
+            client,
+            { userId: 1, organizationUuid: 'org' },
+        );
+
+        const [upsert, code] = tracker.history.insert;
+        expect(upsert.sql).toContain('on conflict ("client_id") do update');
+        expect(upsert.bindings).toContain(clientId);
+        expect(upsert.bindings).toContain('Claude Code');
+        expect(code.sql).toContain('oauth2_authorization_codes');
+        expect(info).toHaveBeenCalledWith('oauth_document_client_saved', {
+            clientId,
+            userUuid: null,
+            organizationUuid: 'org',
+        });
+        info.mockRestore();
     });
 
     it('keeps looking up stored clients by id', async () => {

@@ -129,6 +129,76 @@ describe('amplitudeIntegration run', () => {
         expect(result.hasMoreRows).toBe(false);
     });
 
+    it('reads hourly segmentation as one timestamp row per hour', async () => {
+        const { send, source } = connect(
+            jsonResponse({
+                data: {
+                    series: [[3, 0, 2]],
+                    seriesLabels: [0],
+                    seriesCollapsed: [[{ setId: '', value: 5 }]],
+                    xValues: [
+                        '2026-10-20T00:00:00',
+                        '2026-10-20T01:00:00',
+                        '2026-10-20T02:00:00',
+                    ],
+                },
+            }),
+        );
+
+        const result = await source.run({
+            query: JSON.stringify({
+                endpoint: 'segmentation',
+                start: '2026-10-20',
+                end: '2026-10-20',
+                interval: -3_600_000,
+                events: ['Page Viewed'],
+                metrics: ['totals'],
+                groupBy: null,
+            }),
+            limit: 100,
+        });
+
+        expect(paramsOf(send)).toContainEqual(['i', '-3600000']);
+        expect(result.columns).toEqual([
+            { name: 'hour', type: 'timestamp' },
+            { name: 'event_type', type: 'string' },
+            { name: 'event_count', type: 'number' },
+        ]);
+        expect(result.rows).toEqual([
+            {
+                hour: '2026-10-20T00:00:00',
+                event_type: 'Page Viewed',
+                event_count: 3,
+            },
+            {
+                hour: '2026-10-20T01:00:00',
+                event_type: 'Page Viewed',
+                event_count: 0,
+            },
+            {
+                hour: '2026-10-20T02:00:00',
+                event_type: 'Page Viewed',
+                event_count: 2,
+            },
+        ]);
+    });
+
+    it('refuses an hourly interval for active users', async () => {
+        const { source } = connect();
+        await expect(
+            source.run({
+                query: JSON.stringify({
+                    endpoint: 'users',
+                    ...RANGE,
+                    interval: -3_600_000,
+                    metrics: ['active'],
+                    groupBy: null,
+                }),
+                limit: 10,
+            }),
+        ).rejects.toThrow(/interval/);
+    });
+
     it("uses Amplitude's collapsed value for a whole-range total", async () => {
         const { source } = connect(
             jsonResponse({
@@ -234,6 +304,191 @@ describe('amplitudeIntegration run', () => {
                 average_time_to_convert_seconds: 3_600,
             },
         ]);
+    });
+
+    it('reads a funnel grouped by a user property as each step per group', async () => {
+        const group = (groupValue: string, users: [number, number]) => ({
+            groupValue,
+            meta: { segment: groupValue, segments: [groupValue] },
+            events: ['Sign Up', 'Purchase'],
+            cumulativeRaw: users,
+            cumulative: [1, users[1] / users[0]],
+            stepByStep: [1, users[1] / users[0]],
+            avgTransTimes: [0, 60_000],
+        });
+        const { send, source } = connect(
+            jsonResponse({
+                data: [group('Web', [80, 20]), group('iOS', [40, 30])],
+            }),
+        );
+        const result = await source.run({
+            query: JSON.stringify({
+                endpoint: 'funnel',
+                ...RANGE,
+                steps: ['Sign Up', 'Purchase'],
+                conversionWindowDays: 30,
+                groupBy: 'platform',
+            }),
+            limit: 100,
+        });
+        expect(paramsOf(send)).toEqual(
+            expect.arrayContaining([
+                ['g', 'platform'],
+                ['limit', '1000'],
+            ]),
+        );
+        expect(result.columns.map(({ name }) => name)).toEqual([
+            'platform',
+            'step_number',
+            'step_event',
+            'users',
+            'conversion_rate',
+            'step_conversion_rate',
+            'average_time_to_convert_seconds',
+        ]);
+        expect(
+            result.rows.map(({ platform, step_number: step, users }) => [
+                platform,
+                step,
+                users,
+            ]),
+        ).toEqual([
+            ['Web', 1, 80],
+            ['Web', 2, 20],
+            ['iOS', 1, 40],
+            ['iOS', 2, 30],
+        ]);
+        expect(result.rows[3]).toMatchObject({
+            conversion_rate: 0.75,
+            average_time_to_convert_seconds: 60,
+        });
+    });
+
+    it("filters a funnel's steps by their own event properties and groups by one step's", async () => {
+        const group = (byProp: string, users: [number, number]) => ({
+            groupValue: '',
+            meta: { segmentIndex: 0, byProp },
+            events: ['Signed Up', 'Chart Created (≠ table)'],
+            cumulativeRaw: users,
+            cumulative: [1, users[1] / users[0]],
+            stepByStep: [1, users[1] / users[0]],
+            avgTransTimes: [0, 60_000],
+        });
+        const { send, source } = connect(
+            jsonResponse({
+                data: [
+                    group('Did Not Reach Step', [69, 0]),
+                    group('bar', [19, 19]),
+                ],
+            }),
+        );
+        const result = await source.run({
+            query: JSON.stringify({
+                endpoint: 'funnel',
+                ...RANGE,
+                steps: ['Signed Up', 'Chart Created'],
+                conversionWindowDays: 7,
+                stepFilters: [
+                    { step: 1, prop: 'plan', op: 'is', values: ['pro'] },
+                    {
+                        step: 2,
+                        prop: 'chart_type',
+                        op: 'is not',
+                        values: ['table'],
+                    },
+                ],
+                stepGroupBy: { step: 2, prop: 'chart_type' },
+            }),
+            limit: 100,
+        });
+        expect(paramsOf(send)).toEqual([
+            [
+                'e',
+                '{"event_type":"Signed Up","filters":[{"subprop_type":"event","subprop_key":"plan","subprop_op":"is","subprop_value":["pro"]}]}',
+            ],
+            [
+                'e',
+                '{"event_type":"Chart Created","filters":[{"subprop_type":"event","subprop_key":"chart_type","subprop_op":"is not","subprop_value":["table"]}],"group_by":[{"type":"event","value":"chart_type"}]}',
+            ],
+            ['start', '20261001'],
+            ['end', '20261003'],
+            ['mode', 'ordered'],
+            ['n', 'active'],
+            ['cs', '604800'],
+            ['limit', '1000'],
+        ]);
+        expect(result.columns[0]).toEqual({
+            name: 'event.chart_type',
+            type: 'string',
+        });
+        expect(
+            result.rows.map((row) => [
+                row['event.chart_type'],
+                row.step_number,
+                row.users,
+            ]),
+        ).toEqual([
+            ['Did Not Reach Step', 1, 69],
+            ['Did Not Reach Step', 2, 0],
+            ['bar', 1, 19],
+            ['bar', 2, 19],
+        ]);
+    });
+
+    it('refuses a funnel step filter on a step the funnel lacks', async () => {
+        const { send, source } = connect();
+        await expect(
+            source.run({
+                query: JSON.stringify({
+                    endpoint: 'funnel',
+                    ...RANGE,
+                    steps: ['Sign Up', 'Purchase'],
+                    conversionWindowDays: 7,
+                    stepFilters: [
+                        { step: 3, prop: 'path', op: 'is', values: ['/'] },
+                    ],
+                }),
+                limit: 100,
+            }),
+        ).rejects.toThrow('name a step the funnel has');
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it('refuses grouping a funnel by a user and an event property together', async () => {
+        const { source } = connect();
+        await expect(
+            source.run({
+                query: JSON.stringify({
+                    endpoint: 'funnel',
+                    ...RANGE,
+                    steps: ['Sign Up', 'Purchase'],
+                    conversionWindowDays: 7,
+                    groupBy: 'country',
+                    stepGroupBy: { step: 1, prop: 'path' },
+                }),
+                limit: 100,
+            }),
+        ).rejects.toThrow('one user or event property, not both');
+    });
+
+    it('refuses a funnel group without a value instead of merging it', async () => {
+        const { source } = connect(
+            jsonResponse({
+                data: [{ cumulativeRaw: [1, 0] }],
+            }),
+        );
+        await expect(
+            source.run({
+                query: JSON.stringify({
+                    endpoint: 'funnel',
+                    ...RANGE,
+                    steps: ['Sign Up', 'Purchase'],
+                    conversionWindowDays: 30,
+                    groupBy: 'platform',
+                }),
+                limit: 100,
+            }),
+        ).rejects.toThrow(/without a platform value/);
     });
 
     it('reads retention cohorts by their datetimes, skipping the cohort size', async () => {
@@ -342,6 +597,42 @@ describe('amplitudeIntegration run', () => {
                 average_session_length_seconds: 240,
                 sessions_per_user: 2,
             },
+        ]);
+    });
+
+    it("lists the project's event names for an event field's suggestions", async () => {
+        const { send, source } = connect(
+            jsonResponse({
+                data: [
+                    {
+                        value: 'Signed Up',
+                        display: 'Signed Up',
+                        deleted: false,
+                    },
+                    { value: 'ce:Checkout', display: 'Checkout' },
+                    { value: 'Old Event', deleted: true },
+                    { value: 'Add To Cart', hidden: true },
+                ],
+            }),
+        );
+
+        const result = await source.run({
+            query: JSON.stringify({
+                endpoint: 'event_names',
+                column: 'step_event',
+            }),
+            limit: 100,
+        });
+
+        const request = send.mock.calls[0][0] as LiveHttpRequest;
+        expect(request.path).toBe('/api/2/events/list');
+        expect(result.columns).toEqual([
+            { name: 'step_event', type: 'string' },
+        ]);
+        expect(result.rows).toEqual([
+            { step_event: 'Add To Cart' },
+            { step_event: 'ce:Checkout' },
+            { step_event: 'Signed Up' },
         ]);
     });
 
@@ -601,6 +892,357 @@ describe('amplitudeIntegration run', () => {
         await expect(run).rejects.toThrow(
             'Amplitude has no user property "country" in this project.',
         );
+    });
+
+    it('filters and groups every event by an event property', async () => {
+        const grouped = (event: string) =>
+            jsonResponse({
+                data: {
+                    series: [[46], [13]],
+                    seriesLabels: [
+                        [0, '/onboarding'],
+                        [0, '(none)'],
+                    ],
+                    seriesCollapsed: [[{ value: 46 }], [{ value: 13 }]],
+                    xValues: [event],
+                },
+            });
+        const { send, source } = connect(
+            grouped('2026-10-01'),
+            grouped('2026-10-01'),
+        );
+
+        const result = await source.run({
+            query: JSON.stringify({
+                endpoint: 'segmentation',
+                ...RANGE,
+                interval: null,
+                events: ['Page Viewed', 'Signed Up'],
+                metrics: ['totals'],
+                groupBy: null,
+                eventFilters: [
+                    { prop: 'browser', op: 'is', values: ['Chrome'] },
+                ],
+                eventGroupBy: 'path',
+            }),
+            limit: 100,
+        });
+
+        const filters =
+            '"filters":[{"subprop_type":"event","subprop_key":"browser","subprop_op":"is","subprop_value":["Chrome"]}]';
+        const groupBy = '"group_by":[{"type":"event","value":"path"}]';
+        expect(paramsOf(send, 0)[0]).toEqual([
+            'e',
+            `{"event_type":"Page Viewed",${filters},${groupBy}}`,
+        ]);
+        expect(paramsOf(send, 1)[0]).toEqual([
+            'e',
+            `{"event_type":"Signed Up",${filters},${groupBy}}`,
+        ]);
+        expect(paramsOf(send, 0)).toContainEqual(['limit', '1000']);
+        expect(result.columns.map(({ name }) => name)).toEqual([
+            'event_type',
+            'event.path',
+            'event_count',
+        ]);
+        expect(result.rows).toEqual([
+            {
+                event_type: 'Page Viewed',
+                'event.path': '/onboarding',
+                event_count: 46,
+            },
+            {
+                event_type: 'Page Viewed',
+                'event.path': '(none)',
+                event_count: 13,
+            },
+            {
+                event_type: 'Signed Up',
+                'event.path': '/onboarding',
+                event_count: 46,
+            },
+            {
+                event_type: 'Signed Up',
+                'event.path': '(none)',
+                event_count: 13,
+            },
+        ]);
+    });
+
+    it('refuses grouping by a user and an event property together', async () => {
+        const { source } = connect();
+        await expect(
+            source.run({
+                query: JSON.stringify({
+                    endpoint: 'segmentation',
+                    ...RANGE,
+                    interval: 1,
+                    events: ['_all'],
+                    metrics: ['totals'],
+                    groupBy: 'country',
+                    eventGroupBy: 'path',
+                }),
+                limit: 10,
+            }),
+        ).rejects.toThrow('Group by one user or event property, not both');
+    });
+
+    it('refuses an event property the project lacks', async () => {
+        const { source } = connect(
+            jsonResponse(
+                {
+                    error: {
+                        message: 'Invalid chart definition',
+                        metadata: {
+                            details:
+                                "Invalid event property 'nope'. This property does not exist on this event type",
+                        },
+                    },
+                },
+                400,
+            ),
+        );
+        const run = source.run({
+            query: JSON.stringify({
+                endpoint: 'segmentation',
+                ...RANGE,
+                interval: 1,
+                events: ['_all'],
+                metrics: ['totals'],
+                groupBy: null,
+                eventGroupBy: 'nope',
+            }),
+            limit: 10,
+        });
+        const error = await run.catch((e: unknown) => e);
+        expect((error as Error).message).toBe(
+            'Amplitude has no event property "nope" in this project. Property names are case-sensitive raw names: copy them from Data > Properties in Amplitude, or Refresh the source.',
+        );
+        expect(getLiveQueryFailure(error).errorCode).toBe(
+            'live_source.refused.unknown_value',
+        );
+    });
+
+    describe('saved charts', () => {
+        const saved = (queryType: string, data: unknown): LiveHttpResponse =>
+            jsonResponse({ data, perQueryMetadata: [{ queryType }] });
+        const segmentation = saved('MULTI_SEGMENTATION', {
+            series: [
+                [
+                    { setId: '', value: 4 },
+                    { setId: '', value: 6 },
+                ],
+            ],
+            seriesCollapsed: [[{ setId: '', value: 9 }]],
+            seriesLabels: [0],
+            seriesMeta: [{ segmentIndex: 0, eventIndex: 0 }],
+            xValues: ['2026-10-01', '2026-10-02'],
+        });
+        const request = (overrides: Record<string, unknown>) =>
+            JSON.stringify({
+                endpoint: 'saved_chart',
+                chartId: 'yw8qnhzr',
+                chartType: 'segmentation',
+                dimensions: ['date'],
+                metrics: ['value'],
+                ...overrides,
+            });
+
+        it("reads a saved segmentation's points by date from the chart's id", async () => {
+            const { send, source } = connect(segmentation);
+            const result = await source.run({ query: request({}), limit: 100 });
+            expect(send.mock.calls[0][0]).toMatchObject({
+                method: 'GET',
+                path: '/api/3/chart/yw8qnhzr/query',
+            });
+            expect(result.columns).toEqual([
+                { name: 'date', type: 'date' },
+                { name: 'value', type: 'number' },
+            ]);
+            expect(result.rows).toEqual([
+                { date: '2026-10-01', value: 4 },
+                { date: '2026-10-02', value: 6 },
+            ]);
+        });
+
+        it("reads a saved segmentation's collapsed total without Date", async () => {
+            const { source } = connect(segmentation);
+            const result = await source.run({
+                query: request({ dimensions: [] }),
+                limit: 100,
+            });
+            expect(result.rows).toEqual([{ value: 9 }]);
+        });
+
+        it('refuses dropping a grouping the chart has several values of', async () => {
+            const { source } = connect(
+                saved('MULTI_SEGMENTATION', {
+                    series: [[1], [2]],
+                    seriesLabels: [
+                        [0, 'Web'],
+                        [0, 'iOS'],
+                    ],
+                    xValues: ['2026-10-01'],
+                }),
+            );
+            await expect(
+                source.run({ query: request({}), limit: 100 }),
+            ).rejects.toThrow(
+                'Amplitude chart yw8qnhzr has several values of Series, Series label: add them to the dimensions, or rows would repeat.',
+            );
+        });
+
+        it('reads a saved funnel per segment, group and step', async () => {
+            const { source } = connect(
+                saved('FUNNEL', [
+                    {
+                        groupValue: '',
+                        meta: { segmentIndex: 0 },
+                        events: ['Sign Up', 'Purchase'],
+                        cumulativeRaw: [94, 25],
+                        cumulative: [1, 0.266],
+                        stepByStep: [1, 0.266],
+                        avgTransTimes: [10, 60_000],
+                    },
+                ]),
+            );
+            const result = await source.run({
+                query: request({
+                    chartId: '1np5syil',
+                    chartType: 'funnel',
+                    dimensions: ['segment_index', 'step_number', 'step_event'],
+                    metrics: ['users', 'average_time_to_convert_seconds'],
+                }),
+                limit: 100,
+            });
+            expect(result.rows).toEqual([
+                {
+                    segment_index: 1,
+                    step_number: 1,
+                    step_event: 'Sign Up',
+                    users: 94,
+                    average_time_to_convert_seconds: null,
+                },
+                {
+                    segment_index: 1,
+                    step_number: 2,
+                    step_event: 'Purchase',
+                    users: 25,
+                    average_time_to_convert_seconds: 60,
+                },
+            ]);
+        });
+
+        it('reads saved retention as the combined curve, or per cohort', async () => {
+            const entry = (count: number) => ({ count, outof: 4 });
+            const retention = () =>
+                saved('RETENTION', {
+                    series: [
+                        {
+                            dates: ['Oct 2, 2026', 'Oct 1, 2026'],
+                            datetimes: ['2026-10-02', '2026-10-01'],
+                            values: {
+                                'Oct 2, 2026': [entry(2), entry(2), entry(1)],
+                                'Oct 1, 2026': [entry(2), entry(2), entry(0)],
+                            },
+                            combined: [entry(4), entry(4), entry(1)],
+                        },
+                    ],
+                    seriesLabels: [''],
+                });
+            const { source } = connect(retention(), retention());
+            const combined = await source.run({
+                query: request({
+                    chartId: '9tsdo7bi',
+                    chartType: 'retention',
+                    dimensions: ['period'],
+                    metrics: ['retention_rate'],
+                }),
+                limit: 100,
+            });
+            expect(combined.rows).toEqual([
+                { period: 0, retention_rate: 1 },
+                { period: 1, retention_rate: 0.25 },
+            ]);
+            const cohorts = await source.run({
+                query: request({
+                    chartId: '9tsdo7bi',
+                    chartType: 'retention',
+                    dimensions: ['date', 'period'],
+                    metrics: ['retained_users'],
+                }),
+                limit: 100,
+            });
+            expect(cohorts.rows).toEqual([
+                { date: '2026-10-01', period: 0, retained_users: 2 },
+                { date: '2026-10-01', period: 1, retained_users: 0 },
+                { date: '2026-10-02', period: 0, retained_users: 2 },
+                { date: '2026-10-02', period: 1, retained_users: 1 },
+            ]);
+        });
+
+        it('refuses a chart of another type, naming the explore to use', async () => {
+            const { source } = connect(segmentation);
+            await expect(
+                source.run({
+                    query: request({
+                        chartType: 'funnel',
+                        dimensions: ['step_number'],
+                        metrics: ['users'],
+                    }),
+                    limit: 100,
+                }),
+            ).rejects.toThrow(
+                'Amplitude chart yw8qnhzr is saved as Event Segmentation: read it from Saved segmentation, not Saved funnel.',
+            );
+        });
+
+        it('refuses chart types saved chart explores do not read', async () => {
+            const { source } = connect(saved('STICKINESS', {}));
+            await expect(
+                source.run({ query: request({}), limit: 100 }),
+            ).rejects.toThrow('is a STICKINESS chart');
+        });
+
+        it('refuses a chart the project lacks', async () => {
+            const { source } = connect(
+                jsonResponse(
+                    {
+                        error: {
+                            message: 'Unspecified Error',
+                            metadata: { details: 'Chart not found' },
+                        },
+                    },
+                    404,
+                ),
+            );
+            const error = await source
+                .run({ query: request({}), limit: 100 })
+                .catch((e: unknown) => e);
+            expect((error as Error).message).toMatch(
+                /^Amplitude has no chart yw8qnhzr in this project/,
+            );
+            expect(getLiveQueryFailure(error).errorCode).toBe(
+                'live_source.refused.unknown_value',
+            );
+        });
+
+        it("refuses columns outside the chart type's and malformed ids before calling", async () => {
+            const { send, source } = connect();
+            await expect(
+                source.run({
+                    query: request({ metrics: ['users'] }),
+                    limit: 100,
+                }),
+            ).rejects.toThrow("Read only the columns of the chart's type");
+            await expect(
+                source.run({
+                    query: request({ chartId: '../users' }),
+                    limit: 100,
+                }),
+            ).rejects.toThrow('Unknown chart id');
+            expect(send).not.toHaveBeenCalled();
+        });
     });
 
     it('passes on how long to wait after a 429', async () => {

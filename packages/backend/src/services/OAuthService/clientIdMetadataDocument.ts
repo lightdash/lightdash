@@ -1,4 +1,6 @@
 import { isIP } from 'node:net';
+import { clientIdForOAuthRecord } from '../../auth/oauthScopes/mode';
+import Logger from '../../logging/logger';
 import { isAllowedStrictRedirectUri } from '../../models/oauthStrictRedirectUri';
 import { secureFetch } from '../../utils/secureFetch/secureFetch';
 
@@ -195,6 +197,10 @@ export class ClientIdMetadataDocumentResolver {
         } catch {
             document = null;
         }
+        Logger.info('oauth_client_document_fetched', {
+            clientId: clientIdForOAuthRecord(clientId),
+            accepted: document !== null,
+        });
         this.remember(clientId, document);
         return document;
     }

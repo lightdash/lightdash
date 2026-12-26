@@ -17,6 +17,7 @@ import {
     Text,
     Tooltip,
 } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
 import {
     IconArrowRight,
     IconBox,
@@ -372,6 +373,8 @@ const FindingCell = ({
     </Text>
 );
 
+const ROOT_CAUSE_FILTER_STORAGE_KEY = 'lightdash-ai-issues-root-cause-filter';
+
 const AiAgentAdminReviewItemsTable = ({
     onReviewItemSelect,
     selectedReviewItemUuid,
@@ -388,9 +391,13 @@ const AiAgentAdminReviewItemsTable = ({
     const [selectedAgentUuids, setSelectedAgentUuids] = useState<string[]>(
         () => initialAgentUuids,
     );
-    const [selectedRootCauses, setSelectedRootCauses] = useState<
+    const [selectedRootCauses, setSelectedRootCauses] = useLocalStorage<
         AiAgentRootCause[]
-    >(DEFAULT_VISIBLE_ROOT_CAUSES);
+    >({
+        key: ROOT_CAUSE_FILTER_STORAGE_KEY,
+        defaultValue: DEFAULT_VISIBLE_ROOT_CAUSES,
+        getInitialValueInEffect: false,
+    });
     const [selectedSignals, setSelectedSignals] = useState<AiAgentTurnSignal[]>(
         [],
     );
@@ -744,7 +751,7 @@ const AiAgentAdminReviewItemsTable = ({
         setSelectedSignals([]);
         setSelectedAssignees([]);
         setSelectedStatuses([]);
-    }, []);
+    }, [setSelectedRootCauses]);
 
     const handleRowSelectionChange = useCallback(
         (

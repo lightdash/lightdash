@@ -16,7 +16,7 @@ import {
 } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState, type FC } from 'react';
-import { Navigate, useLocation, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { type LightdashApi } from '../api';
 import AuthLayout from '../components/common/AuthLayout';
 import { ThirdPartySignInButton } from '../components/common/ThirdPartySignInButton';
@@ -181,6 +181,33 @@ const OneClickCard: FC<OneClickCardProps> = ({
     return <Box data-cy="one-click-invite">{content}</Box>;
 };
 
+interface SignInCardProps {
+    email: string;
+    loginTo: { pathname: string; search: string };
+}
+
+// An invite to an email that already has an account can only be accepted by
+// signing in (SSO still works); password and one-click acceptance 403. Offer
+// sign-in instead of a button that fails. The organization name needs an
+// authenticated request we cannot make here, so the copy stays generic.
+const SignInCard: FC<SignInCardProps> = ({ email, loginTo }) => (
+    <Box data-cy="invite-sign-in">
+        <Stack gap="md" align="stretch">
+            <Title order={3} ta="left">
+                You already have an account
+            </Title>
+            <Text c="dimmed" ta="left">
+                {`${email} already has a Lightdash account. Sign in to join your organization.`}
+            </Text>
+            {/* email travels in router state, set by the Link below, so it
+                never reaches analytics for a signed-out user */}
+            <Button component={Link} to={loginTo} state={{ email }} fullWidth>
+                Sign in to join
+            </Button>
+        </Stack>
+    </Box>
+);
+
 const createUserQuery = async (
     lightdashApi: LightdashApi,
     data: ActivateUserWithInviteCode,
@@ -247,6 +274,14 @@ const Invite: FC = () => {
         inviteLinkQuery.data?.authentication.allowOneClickActivation &&
         Boolean(inviteCode);
 
+    const accountAlreadyExists = Boolean(
+        inviteLinkQuery.data?.authentication.accountAlreadyExists,
+    );
+    const loginTo = {
+        pathname: '/login',
+        search: `?redirect=${encodeURIComponent(redirectUrl)}`,
+    };
+
     useEffect(() => {
         const searchParams = new URLSearchParams(search);
         const fromParam = searchParams.get('from');
@@ -274,7 +309,7 @@ const Invite: FC = () => {
                     inviteCode={inviteCode}
                     loginHint={inviteLinkQuery.data?.email}
                     forceShow
-                    intent="signup"
+                    intent={accountAlreadyExists ? 'signin' : 'signup'}
                     redirect={redirectUrl}
                 />
             ))}
@@ -349,6 +384,27 @@ const Invite: FC = () => {
                             : inviteLinkQuery.error.error.message
                     }
                 />
+            ) : accountAlreadyExists && inviteLinkQuery.data ? (
+                <>
+                    <SignInCard
+                        email={inviteLinkQuery.data.email}
+                        loginTo={loginTo}
+                    />
+                    {ssoLogins && (
+                        <>
+                            <Divider
+                                my="md"
+                                labelPosition="center"
+                                label={
+                                    <Text c="dimmed" size="sm" fw={500}>
+                                        OR
+                                    </Text>
+                                }
+                            />
+                            {ssoLogins}
+                        </>
+                    )}
+                </>
             ) : showOneClick && inviteLinkQuery.data ? (
                 <>
                     <OneClickCard

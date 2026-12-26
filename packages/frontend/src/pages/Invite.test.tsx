@@ -4,11 +4,22 @@ import {
     type OpenIdIdentityIssuerType,
 } from '@lightdash/common';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
-import { type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { type FC, type ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import MantineProvider from '../providers/MantineProvider';
 import Invite from './Invite';
+
+// Surfaces the router state the invite page hands to /login, so a test can
+// assert the email survives navigation (it travels in state, not the URL).
+const LoginLocationProbe: FC = () => {
+    const location = useLocation();
+    return (
+        <div data-testid="login-state">
+            {(location.state as { email?: string } | null)?.email ?? 'no-email'}
+        </div>
+    );
+};
 
 const mocks = vi.hoisted(() => ({
     activateInvite: vi.fn(),
@@ -23,6 +34,7 @@ const mocks = vi.hoisted(() => ({
         authentication: {
             allowOneClickActivation: false,
             allowPasswordSignup: false,
+            accountAlreadyExists: false,
             ssoProviders: ['azuread' as OpenIdIdentityIssuerType],
         } as InviteLinkWithAuthenticationOptions['authentication'],
     } satisfies InviteLinkWithAuthenticationOptions,
@@ -104,6 +116,7 @@ const renderInvite = () => {
                             path="/invite/:inviteCode"
                             element={<Invite />}
                         />
+                        <Route path="/login" element={<LoginLocationProbe />} />
                     </Routes>
                 </MemoryRouter>
             </MantineProvider>
@@ -116,6 +129,7 @@ describe('Invite', () => {
         mocks.inviteLink.authentication = {
             allowOneClickActivation: false,
             allowPasswordSignup: false,
+            accountAlreadyExists: false,
             ssoProviders: ['azuread' as OpenIdIdentityIssuerType],
         };
     });
@@ -163,5 +177,37 @@ describe('Invite', () => {
             screen.getByRole('link', { name: /Sign up with Google/ }),
         ).toBeInTheDocument();
         expect(screen.queryByTestId('password-signup')).not.toBeInTheDocument();
+    });
+
+    test('offers a sign-in link instead of signup when the account already exists', async () => {
+        mocks.inviteLink.authentication.accountAlreadyExists = true;
+        mocks.inviteLink.authentication.ssoProviders = [
+            'google' as OpenIdIdentityIssuerType,
+        ];
+        renderInvite();
+
+        const signIn = await screen.findByRole('link', {
+            name: /Sign in to join/,
+        });
+        // Email travels in router state, not the query string, to keep it out
+        // of analytics for a signed-out user.
+        expect(signIn).toHaveAttribute('href', '/login?redirect=%2F');
+        // SSO still works for an existing account; its label matches sign-in.
+        expect(
+            screen.getByRole('link', { name: /Sign in with Google/ }),
+        ).toBeInTheDocument();
+        // No failing one-click / password action.
+        expect(
+            screen.queryByRole('button', {
+                name: 'Continue as invitee@lightdash.com',
+            }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByTestId('password-signup')).not.toBeInTheDocument();
+
+        // Navigate and confirm the email actually arrives in location.state.
+        fireEvent.click(signIn);
+        expect(await screen.findByTestId('login-state')).toHaveTextContent(
+            'invitee@lightdash.com',
+        );
     });
 });

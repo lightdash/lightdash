@@ -16,23 +16,33 @@ import {
     toLiveQueryError,
     type LiveCompiledRequest,
 } from '../../sdk';
-import { isAmplitudeUserProperty } from './api';
+import {
+    AMPLITUDE_CHART_ID,
+    AMPLITUDE_INTERVALS,
+    AMPLITUDE_MAX_HOURLY_DAYS,
+    isAmplitudeUserProperty,
+    toAmplitudeEventProperty,
+} from './api';
 import {
     AMPLITUDE_CALLS_PER_QUERY,
+    AMPLITUDE_EVENT_COLUMNS,
     AMPLITUDE_MAX_EVENTS,
     AMPLITUDE_MAX_FUNNEL_STEPS,
     AMPLITUDE_SEGMENTATION_METRICS,
     AMPLITUDE_SESSION_METRICS,
     AMPLITUDE_USER_METRICS,
     DEFAULT_CONVERSION_WINDOW_DAYS,
+    type AmplitudeEventColumn,
     type AmplitudeRequest,
+    type AmplitudeSavedChartType,
 } from './run';
 
 const refuse = (fieldId: FieldId | null, message: string) =>
     toLiveQueryError([toFieldCombinationIssue(fieldId, message)]);
 
-const INTERVALS = { date: 1, week: 7, month: 30 } as const;
+const INTERVALS = AMPLITUDE_INTERVALS;
 type Interval = (typeof INTERVALS)[keyof typeof INTERVALS];
+const HOURLY = INTERVALS.hour;
 
 const toApiKey = <T extends Record<string, string>>(
     columns: T,
@@ -62,6 +72,7 @@ const readQuery = (
     });
     const rules = getActiveFilterRules(otherFilters);
     const segments: Segment[] = [];
+    const eventPropertyFilters: Segment[] = [];
     const eventFilters = new Map<
         string,
         { rule: FilterRule; values: string[] }
@@ -69,15 +80,15 @@ const readQuery = (
     rules.forEach((rule) => {
         const name = apiName(rule.target.fieldId);
         const values = (rule.values ?? []).map(String);
+        const op =
+            rule.operator === FilterOperator.NOT_EQUALS ? 'is not' : 'is';
         if (isAmplitudeUserProperty(name)) {
-            segments.push({
-                prop: name,
-                op:
-                    rule.operator === FilterOperator.NOT_EQUALS
-                        ? 'is not'
-                        : 'is',
-                values,
-            });
+            segments.push({ prop: name, op, values });
+            return;
+        }
+        const eventProperty = toAmplitudeEventProperty(name);
+        if (eventProperty !== null) {
+            eventPropertyFilters.push({ prop: eventProperty, op, values });
             return;
         }
         if (eventFilters.has(name)) {
@@ -102,15 +113,18 @@ const readQuery = (
             `"${dateGrains[0].fieldId}" can't be combined with "${dateGrains[1].fieldId}": Amplitude reports one date grain per query.`,
         );
     }
-    const properties = dimensions.filter(({ name }) =>
-        isAmplitudeUserProperty(name),
+    const properties = dimensions.filter(
+        ({ name }) =>
+            isAmplitudeUserProperty(name) ||
+            toAmplitudeEventProperty(name) !== null,
     );
     if (properties.length > 1) {
         throw refuse(
             properties[1].fieldId,
-            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": a query groups by one user property at a time.`,
+            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": a query groups by one user or event property at a time.`,
         );
     }
+    const property = properties[0]?.name ?? null;
     const metrics = metricQuery.metrics.map(apiName);
     if (metrics.length === 0) {
         throw new ParameterError('Pick at least one Amplitude metric.');
@@ -126,7 +140,13 @@ const readQuery = (
         interval: grain
             ? (INTERVALS[grain.name as keyof typeof INTERVALS] as Interval)
             : null,
-        groupBy: properties[0]?.name ?? null,
+        groupBy:
+            property !== null && isAmplitudeUserProperty(property)
+                ? property
+                : null,
+        eventPropertyFilters,
+        eventGroupBy:
+            property === null ? null : toAmplitudeEventProperty(property),
     };
 };
 
@@ -137,6 +157,26 @@ const rangeOf = ({ start, end, segments }: ReadQuery) => ({
     end,
     ...(segments.length > 0 ? { segments } : {}),
 });
+
+/** Days from start to end, both included. */
+const countDays = (start: string, end: string) =>
+    Math.round(
+        (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
+            86_400_000,
+    ) + 1;
+
+/** Refuses a range longer than Amplitude reads by hour. */
+const assertHourlyRange = (query: ReadQuery) => {
+    if (query.interval !== HOURLY) return;
+    const hour = query.dimensions.find(({ name }) => name === 'hour');
+    const days = countDays(query.start, query.end);
+    if (days > AMPLITUDE_MAX_HOURLY_DAYS) {
+        throw refuse(
+            hour?.fieldId ?? null,
+            `Amplitude reads at most ${AMPLITUDE_MAX_HOURLY_DAYS} days by hour, and the Date filter covers ${days}: filter Date to ${AMPLITUDE_MAX_HOURLY_DAYS} days or fewer, or use Date instead of Date hour.`,
+        );
+    }
+};
 
 /** Refuses selected fields the report can't group by. */
 const assertDimensions = (
@@ -156,9 +196,11 @@ const toSegmentation = (query: ReadQuery): AmplitudeRequest => {
         (name) =>
             name === 'event_type' ||
             Object.hasOwn(INTERVALS, name) ||
-            isAmplitudeUserProperty(name),
+            isAmplitudeUserProperty(name) ||
+            toAmplitudeEventProperty(name) !== null,
         "can't be grouped by in Amplitude event segmentation.",
     );
+    assertHourlyRange(query);
     const events = query.eventFilters.get('event_type')?.values ?? ['_all'];
     if (events.length > AMPLITUDE_MAX_EVENTS) {
         throw refuse(
@@ -192,11 +234,25 @@ const toSegmentation = (query: ReadQuery): AmplitudeRequest => {
             return key;
         }),
         groupBy: query.groupBy,
+        ...(query.eventPropertyFilters.length > 0
+            ? { eventFilters: query.eventPropertyFilters }
+            : {}),
+        ...(query.eventGroupBy ? { eventGroupBy: query.eventGroupBy } : {}),
     };
 };
 
+/** Refuses event properties outside event segmentation and funnels, which alone read them. */
+const assertNoEventProperties = (query: ReadQuery) => {
+    if (query.eventPropertyFilters.length > 0 || query.eventGroupBy) {
+        throw refuse(
+            null,
+            'Event properties filter and group Amplitude Events and Funnel only.',
+        );
+    }
+};
+
 const toUsers = (query: ReadQuery): AmplitudeRequest => {
-    if (query.interval === null) {
+    if (query.interval === null || query.interval === HOURLY) {
         throw refuse(
             null,
             'Add Date, Date week or Date month: Amplitude counts active users per day, week or month.',
@@ -215,10 +271,36 @@ const toUsers = (query: ReadQuery): AmplitudeRequest => {
     };
 };
 
+/**
+ * The step event property fields apply to: the Event property step filter,
+ * or step 1 without one.
+ */
+const toPropertyStep = (query: ReadQuery, steps: string[]): number => {
+    const filter = query.eventFilters.get('property_step');
+    if (!filter) return 1;
+    const step = Number(filter.values[0]);
+    if (
+        filter.values.length !== 1 ||
+        !Number.isInteger(step) ||
+        step < 1 ||
+        step > steps.length
+    ) {
+        throw refuse(
+            filter.rule.target.fieldId,
+            `Set Event property step to one step of the funnel, from 1 to ${steps.length}.`,
+        );
+    }
+    return step;
+};
+
 const toFunnel = (query: ReadQuery): AmplitudeRequest => {
     assertDimensions(
         query,
-        (name) => name === 'step_number' || name === 'step_event',
+        (name) =>
+            name === 'step_number' ||
+            name === 'step_event' ||
+            isAmplitudeUserProperty(name) ||
+            toAmplitudeEventProperty(name) !== null,
         'only filters a funnel: Amplitude computes it over the whole date range.',
     );
     const steps = query.eventFilters.get('step_event')?.values ?? [];
@@ -243,11 +325,32 @@ const toFunnel = (query: ReadQuery): AmplitudeRequest => {
             'Set the conversion window to one whole number of days, from 1 to 366.',
         );
     }
+    const usesEventProperties =
+        query.eventPropertyFilters.length > 0 || query.eventGroupBy !== null;
+    if (!usesEventProperties && query.eventFilters.has('property_step')) {
+        throw refuse(
+            query.eventFilters.get('property_step')!.rule.target.fieldId,
+            'Event property step only says which step the event property filters and dimension apply to: add an event property filter or dimension, or remove it.',
+        );
+    }
+    const step = usesEventProperties ? toPropertyStep(query, steps) : null;
     return {
         endpoint: 'funnel',
         ...rangeOf(query),
         steps,
         conversionWindowDays,
+        groupBy: query.groupBy,
+        ...(step !== null && query.eventPropertyFilters.length > 0
+            ? {
+                  stepFilters: query.eventPropertyFilters.map((filter) => ({
+                      step,
+                      ...filter,
+                  })),
+              }
+            : {}),
+        ...(step !== null && query.eventGroupBy
+            ? { stepGroupBy: { step, prop: query.eventGroupBy } }
+            : {}),
     };
 };
 
@@ -256,6 +359,7 @@ const RETENTION_UNITS = {
     weeks_after: 7,
     months_after: 30,
 } as const;
+type RetentionUnit = (typeof RETENTION_UNITS)[keyof typeof RETENTION_UNITS];
 
 const toRetention = (
     query: ReadQuery,
@@ -282,7 +386,7 @@ const toRetention = (
             'Add one of Days, Weeks or Months after start: it sets the retention grain.',
         );
     }
-    const interval = unitOf(periodIds[0]) as Interval;
+    const interval = unitOf(periodIds[0]) as RetentionUnit;
     if (query.interval !== null && query.interval !== interval) {
         throw refuse(
             periodIds[0],
@@ -331,6 +435,92 @@ const toSessions = (query: ReadQuery): AmplitudeRequest => {
     };
 };
 
+const SAVED_CHART_TYPES = {
+    saved_segmentation: 'segmentation',
+    saved_funnel: 'funnel',
+    saved_retention: 'retention',
+} as const;
+
+/**
+ * A saved chart query: the chart its Chart ID filter names, and the
+ * columns to read. Amplitude computes the chart as saved, so only the
+ * chart id filters it.
+ */
+const toSavedChart = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+    chartType: AmplitudeSavedChartType,
+): AmplitudeRequest => {
+    const apiSource = getLiveExplore(explore);
+    const apiName = (fieldId: FieldId) => getApiName(apiSource, fieldId);
+    const rules = getActiveFilterRules(metricQuery.filters.dimensions);
+    const chartRules = rules.filter(
+        (rule) => apiName(rule.target.fieldId) === 'chart_id',
+    );
+    const chartIds = chartRules.flatMap((rule) =>
+        (rule.values ?? []).map(String),
+    );
+    if (
+        chartRules.length !== 1 ||
+        chartIds.length !== 1 ||
+        !AMPLITUDE_CHART_ID.test(chartIds[0])
+    ) {
+        throw refuse(
+            chartRules[0]?.target.fieldId ?? null,
+            "Filter Chart ID (equals) to one saved chart: the last part of the chart's URL in Amplitude, such as yw8qnhzr.",
+        );
+    }
+    const other = rules.find((rule) => !chartRules.includes(rule));
+    if (other) {
+        throw refuse(
+            other.target.fieldId,
+            `"${other.target.fieldId}" can't filter a saved chart: Amplitude computes it as saved. Change the chart in Amplitude instead.`,
+        );
+    }
+    const dimensions = metricQuery.dimensions.map((fieldId) => ({
+        fieldId,
+        name: apiName(fieldId),
+    }));
+    const chartIdDimension = dimensions.find(({ name }) => name === 'chart_id');
+    if (chartIdDimension) {
+        throw refuse(
+            chartIdDimension.fieldId,
+            `"${chartIdDimension.fieldId}" only filters a saved chart.`,
+        );
+    }
+    if (metricQuery.metrics.length === 0) {
+        throw new ParameterError('Pick at least one Amplitude metric.');
+    }
+    return {
+        endpoint: 'saved_chart',
+        chartId: chartIds[0],
+        chartType,
+        dimensions: dimensions.map(({ name }) => name),
+        metrics: metricQuery.metrics.map(apiName),
+    };
+};
+
+const isEventColumn = (name: string): name is AmplitudeEventColumn =>
+    (AMPLITUDE_EVENT_COLUMNS as readonly string[]).includes(name);
+
+/**
+ * The event field a metric-less query reads alone, as a filter's value
+ * search does: Amplitude's reports need a metric, so its event list
+ * answers instead. Null for any other query.
+ */
+const toEventNames = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): AmplitudeRequest | null => {
+    if (metricQuery.metrics.length > 0 || metricQuery.dimensions.length !== 1) {
+        return null;
+    }
+    const name = getApiName(getLiveExplore(explore), metricQuery.dimensions[0]);
+    return isEventColumn(name)
+        ? { endpoint: 'event_names', column: name }
+        : null;
+};
+
 /**
  * Compiles a metric query on an Amplitude explore into one Dashboard API
  * report. Amplitude can't sort, so every sort runs on the returned rows.
@@ -344,9 +534,33 @@ export const compileAmplitudeQuery = ({
     metricQuery: MetricQuery;
     today: string;
 }): LiveCompiledRequest => {
+    const eventNames = toEventNames(explore, metricQuery);
+    if (eventNames) {
+        return {
+            query: JSON.stringify(eventNames),
+            localSorts: metricQuery.sorts,
+        };
+    }
+    const definition = getLiveDefinitionName(explore);
+    if (Object.hasOwn(SAVED_CHART_TYPES, definition)) {
+        return {
+            query: JSON.stringify(
+                toSavedChart(
+                    explore,
+                    metricQuery,
+                    SAVED_CHART_TYPES[
+                        definition as keyof typeof SAVED_CHART_TYPES
+                    ],
+                ),
+            ),
+            localSorts: metricQuery.sorts,
+        };
+    }
     const query = readQuery(explore, metricQuery, today);
     const request = (() => {
-        const definition = getLiveDefinitionName(explore);
+        if (definition !== 'events' && definition !== 'funnel') {
+            assertNoEventProperties(query);
+        }
         switch (definition) {
             case 'events':
                 return toSegmentation(query);

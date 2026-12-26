@@ -3922,12 +3922,14 @@ export class AsyncQueryService extends ProjectService {
         sourceQueryUuid,
         pivotConfig,
         pivotDetails,
+        displayTimezone,
     }: {
         account: Account;
         projectUuid: string;
         sourceQueryUuid: string;
         pivotConfig: PivotConfig;
         pivotDetails: NonNullable<ReadyQueryResultsPage['pivotDetails']>;
+        displayTimezone: string | null;
     }): Promise<{
         warehouseRowTotals?: PivotRowTotalsByIndex;
         warehouseColumnTotals?: Record<string, number>;
@@ -3960,8 +3962,15 @@ export class AsyncQueryService extends ProjectService {
                         queryUuid: sourceQueryUuid,
                         kind: 'rowTotal',
                     });
+                // Same timezone as the pivot rows, so date index values match.
                 warehouseRowTotals = buildWarehouseRowTotals(
-                    formatRows(rows, fields),
+                    formatRows(
+                        rows,
+                        fields,
+                        undefined,
+                        undefined,
+                        displayTimezone ?? undefined,
+                    ),
                     indexFieldIds,
                 );
             } catch (error) {
@@ -4302,6 +4311,7 @@ export class AsyncQueryService extends ProjectService {
                       sourceQueryUuid: queryUuid,
                       pivotConfig: downloadPivotConfig,
                       pivotDetails,
+                      displayTimezone,
                   })
                 : {
                       warehouseRowTotals: undefined,

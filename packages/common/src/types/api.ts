@@ -1497,6 +1497,10 @@ export type InviteLinkAuthenticationOptions = {
     allowOneClickActivation: boolean;
     allowPasswordSignup: boolean;
     ssoProviders: OpenIdIdentityIssuerType[];
+    // The invited email already has an account that can sign in. Password and
+    // one-click acceptance are rejected for these recipients; they join by
+    // signing in (SSO still works), so the page offers that instead.
+    accountAlreadyExists: boolean;
 };
 export interface InviteLinkWithAuthenticationOptions extends InviteLink {
     authentication: InviteLinkAuthenticationOptions;

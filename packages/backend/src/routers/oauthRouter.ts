@@ -374,8 +374,10 @@ oauthRouter.get('/authorize', refuseCaptureGrant, async (req, res, next) => {
 
         // Render authorize page using Handlebars template
         const scopeString = resolvedScope.join(' ');
-        const clientName = await getOAuthService(req).getClientDisplayName(
-            client_id as string,
+        const client = await getOAuthService(req).getConsentClientIdentity(
+            client_id,
+            redirect_uri,
+            identity,
         );
         const prompt = await req.services
             .getAiAccessService()
@@ -403,7 +405,7 @@ oauthRouter.get('/authorize', refuseCaptureGrant, async (req, res, next) => {
             generateOAuthAuthorizePage({
                 action: '/api/v1/oauth/authorize',
                 client_id: client_id as string,
-                client_name: clientName,
+                client,
                 redirect_uri,
                 scope: scopeString,
                 scopes: parseScopeString(scopeString),
@@ -795,6 +797,20 @@ oauthRouter.post('/revoke', async (req, res) => {
     return res.status(200).send();
 });
 
+// Registration is open to anyone, so each attempt is logged with who made it.
+const describeRegistrationRequest = (req: express.Request) => {
+    const { client_name: clientName, redirect_uris: redirectUris } =
+        req.body ?? {};
+    return {
+        clientName: String(clientName ?? '').slice(0, 255),
+        redirectUris: (Array.isArray(redirectUris) ? redirectUris : [])
+            .slice(0, 10)
+            .map((uri) => String(uri).slice(0, 255)),
+        ip: getRequestClientAddress(req) ?? null,
+        userAgent: req.get('user-agent')?.slice(0, 255) ?? null,
+    };
+};
+
 // Dynamic Client Registration endpoint (RFC 7591)
 // Used by MCP clients to self-register — must remain unauthenticated
 oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
@@ -813,6 +829,7 @@ oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
             );
         }
 
+        // Security alerts match this line, so keep its wording.
         Logger.info(
             `Registering Oauth client ${client_name} with redirect_uris ${redirect_uris} and scopes ${scope}`,
         );
@@ -826,6 +843,11 @@ oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
             scopes,
         });
 
+        Logger.info('oauth_client_registered', {
+            ...describeRegistrationRequest(req),
+            clientId: client.clientId,
+        });
+
         return res.status(201).json({
             client_id: client.clientId,
             client_secret: client.clientSecret,
@@ -837,7 +859,10 @@ oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
         });
     } catch (error) {
         if (error instanceof ParameterError) {
-            Logger.info(`Client registration refused: ${error.message}`);
+            Logger.info('oauth_client_registration_refused', {
+                ...describeRegistrationRequest(req),
+                reason: error.message,
+            });
             return res.status(400).json({
                 error:
                     error instanceof InvalidRedirectUriError

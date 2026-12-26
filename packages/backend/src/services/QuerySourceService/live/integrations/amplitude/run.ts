@@ -14,6 +14,12 @@ import {
     type LiveRunResult,
     type LiveRuntime,
 } from '../../sdk';
+import {
+    AMPLITUDE_CHART_ID,
+    AMPLITUDE_EVENT_PROPERTY_PREFIX,
+    AMPLITUDE_PROPERTY_NAME,
+    toAmplitudeSavedChartPath,
+} from './api';
 
 const LABEL = LIVE_INTEGRATION_CATALOG[ApiConnectorType.AMPLITUDE].messageLabel;
 
@@ -30,10 +36,13 @@ const DEFAULT_CONVERSION_WINDOW_DAYS = 30;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const dateSchema = z.string().regex(ISO_DATE, 'Use YYYY-MM-DD');
 const intervalSchema = z.union([z.literal(1), z.literal(7), z.literal(30)]);
+/** Event segmentation also reads by hour. */
+const HOURLY = -3_600_000;
+const segmentationIntervalSchema = z.union([z.literal(HOURLY), intervalSchema]);
 const eventSchema = z.string().min(1).max(1_024);
 const propertySchema = z
     .string()
-    .regex(/^(gp:)?[A-Za-z0-9_ .$-]{1,200}$/, 'Unknown user property');
+    .regex(AMPLITUDE_PROPERTY_NAME, 'Unknown user property');
 
 const segmentSchema = z
     .object({
@@ -42,6 +51,11 @@ const segmentSchema = z
         values: z.array(z.string()).min(1),
     })
     .strict();
+
+/** A funnel step, counted from 1. */
+const stepSchema = z.number().int().min(1).max(AMPLITUDE_MAX_FUNNEL_STEPS);
+
+const stepFilterSchema = segmentSchema.extend({ step: stepSchema }).strict();
 
 const rangeFields = {
     start: dateSchema,
@@ -63,10 +77,47 @@ export const AMPLITUDE_USER_METRICS = {
     new: 'new_users',
 } as const;
 
+/** The fields that hold an event name, which suggest the project's events. */
+export const AMPLITUDE_EVENT_COLUMNS = [
+    'event_type',
+    'step_event',
+    'start_event',
+    'return_event',
+] as const;
+export type AmplitudeEventColumn = (typeof AMPLITUDE_EVENT_COLUMNS)[number];
+
 export const AMPLITUDE_SESSION_METRICS = {
     average: 'average_session_length_seconds',
     peruser: 'sessions_per_user',
 } as const;
+
+/** The columns each kind of saved chart reads, as dimensions and metrics. */
+export const AMPLITUDE_SAVED_CHART_COLUMNS = {
+    segmentation: {
+        dimensions: ['date', 'series_index', 'series_label'],
+        metrics: ['value'],
+    },
+    funnel: {
+        dimensions: [
+            'segment_index',
+            'group_value',
+            'step_number',
+            'step_event',
+        ],
+        metrics: [
+            'users',
+            'conversion_rate',
+            'step_conversion_rate',
+            'average_time_to_convert_seconds',
+        ],
+    },
+    retention: {
+        dimensions: ['segment_index', 'date', 'period'],
+        metrics: ['retained_users', 'cohort_users', 'retention_rate'],
+    },
+} as const;
+export type AmplitudeSavedChartType =
+    keyof typeof AMPLITUDE_SAVED_CHART_COLUMNS;
 
 /** One Amplitude Dashboard API report, as compile writes it and agents send it. */
 export const amplitudeRequestSchema = z
@@ -76,7 +127,7 @@ export const amplitudeRequestSchema = z
                 endpoint: z.literal('segmentation'),
                 ...rangeFields,
                 /** Null reads totals over the whole range. */
-                interval: intervalSchema.nullable(),
+                interval: segmentationIntervalSchema.nullable(),
                 /** `_all` counts every event, `_active` every active one. */
                 events: z.array(eventSchema).min(1).max(AMPLITUDE_MAX_EVENTS),
                 metrics: z
@@ -90,6 +141,10 @@ export const amplitudeRequestSchema = z
                     )
                     .min(1),
                 groupBy: propertySchema.nullable(),
+                /** Event property filters, applied to every event. */
+                eventFilters: z.array(segmentSchema).max(10).optional(),
+                /** One event property to group every event by, instead of a user property. */
+                eventGroupBy: propertySchema.nullable().optional(),
             })
             .strict(),
         z
@@ -110,6 +165,19 @@ export const amplitudeRequestSchema = z
                     .min(2, 'A funnel needs at least two steps')
                     .max(AMPLITUDE_MAX_FUNNEL_STEPS),
                 conversionWindowDays: z.number().int().min(1).max(366),
+                /** One user property to break each step down by. */
+                groupBy: propertySchema.nullable().optional(),
+                /** Event property filters on one step each, ANDed per step. */
+                stepFilters: z
+                    .array(stepFilterSchema)
+                    .max(AMPLITUDE_MAX_FUNNEL_STEPS * 10)
+                    .optional(),
+                /** One step's event property to break the funnel down by, instead of a user property. */
+                stepGroupBy: z
+                    .object({ step: stepSchema, prop: propertySchema })
+                    .strict()
+                    .nullable()
+                    .optional(),
             })
             .strict(),
         z
@@ -133,10 +201,84 @@ export const amplitudeRequestSchema = z
                 metrics: z.array(z.enum(['average', 'peruser'])).min(1),
             })
             .strict(),
+        z
+            .object({
+                /** A chart saved in Amplitude, computed as saved. */
+                endpoint: z.literal('saved_chart'),
+                /** The id in the chart's URL. */
+                chartId: z
+                    .string()
+                    .regex(AMPLITUDE_CHART_ID, 'Unknown chart id'),
+                /** The kind of chart the explore reads; another kind is refused. */
+                chartType: z.enum(['segmentation', 'funnel', 'retention']),
+                /** The columns to group rows by; the chart's other groupings must be single. */
+                dimensions: z.array(z.string()).max(4),
+                metrics: z.array(z.string()).min(1).max(4),
+            })
+            .strict(),
+        z
+            .object({
+                /** The project's event names, as filter value suggestions. */
+                endpoint: z.literal('event_names'),
+                /** The event field the names fill. */
+                column: z.enum(AMPLITUDE_EVENT_COLUMNS),
+            })
+            .strict(),
     ])
-    .refine((request) => request.start <= request.end, {
-        message: 'The date range starts after it ends',
-    })
+    .refine(
+        (request) =>
+            request.endpoint !== 'saved_chart' ||
+            [
+                ...request.dimensions.map((name) =>
+                    (
+                        AMPLITUDE_SAVED_CHART_COLUMNS[request.chartType]
+                            .dimensions as readonly string[]
+                    ).includes(name),
+                ),
+                ...request.metrics.map((name) =>
+                    (
+                        AMPLITUDE_SAVED_CHART_COLUMNS[request.chartType]
+                            .metrics as readonly string[]
+                    ).includes(name),
+                ),
+            ].every(Boolean),
+        { message: "Read only the columns of the chart's type" },
+    )
+    .refine(
+        (request) =>
+            request.endpoint === 'event_names' ||
+            request.endpoint === 'saved_chart' ||
+            request.start <= request.end,
+        {
+            message: 'The date range starts after it ends',
+        },
+    )
+    .refine(
+        (request) =>
+            request.endpoint !== 'segmentation' ||
+            !request.groupBy ||
+            !request.eventGroupBy,
+        { message: 'Group by one user or event property, not both' },
+    )
+    .refine(
+        (request) =>
+            request.endpoint !== 'funnel' ||
+            [
+                ...(request.stepFilters ?? []),
+                ...(request.stepGroupBy ? [request.stepGroupBy] : []),
+            ].every(({ step }) => step <= request.steps.length),
+        {
+            message:
+                'Event property filters and groups name a step the funnel has',
+        },
+    )
+    .refine(
+        (request) =>
+            request.endpoint !== 'funnel' ||
+            !request.groupBy ||
+            !request.stepGroupBy,
+        { message: 'Group a funnel by one user or event property, not both' },
+    )
     .refine(
         (request) =>
             request.endpoint !== 'segmentation' ||
@@ -152,9 +294,33 @@ export type AmplitudeRequest = z.infer<typeof amplitudeRequestSchema>;
 /** Amplitude takes dates as YYYYMMDD. */
 const toAmplitudeDate = (date: string) => date.replaceAll('-', '');
 
-const toEventObject = (eventType: string, groupBy?: string | null) => ({
+const toEventObject = (
+    eventType: string,
+    {
+        groupBy,
+        eventFilters,
+        eventGroupBy,
+    }: {
+        groupBy?: string | null;
+        eventFilters?: z.infer<typeof segmentSchema>[];
+        eventGroupBy?: string | null;
+    } = {},
+) => ({
     event_type: eventType,
+    ...(eventFilters?.length
+        ? {
+              filters: eventFilters.map(({ prop, op, values }) => ({
+                  subprop_type: 'event',
+                  subprop_key: prop,
+                  subprop_op: op,
+                  subprop_value: values,
+              })),
+          }
+        : {}),
     ...(groupBy ? { group_by: [{ type: 'user', value: groupBy }] } : {}),
+    ...(eventGroupBy
+        ? { group_by: [{ type: 'event', value: eventGroupBy }] }
+        : {}),
 });
 
 /** Every Dashboard API parameter is a query parameter; funnels repeat `e`. */
@@ -217,6 +383,13 @@ type SeriesData = z.infer<typeof seriesResponseSchema>['data'];
 const funnelResponseSchema = z.object({
     data: z.array(
         z.object({
+            /** The group's user property value, when grouped by `g`. */
+            groupValue: z.unknown().optional(),
+            /** `byProp` is the group's event property value, when a step groups. */
+            meta: z
+                .object({ byProp: z.unknown().optional() })
+                .passthrough()
+                .optional(),
             events: z.array(z.string()).optional(),
             cumulativeRaw: z.array(numberSchema),
             cumulative: z.array(numberSchema).optional(),
@@ -364,7 +537,18 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const toEventLabel = (event: string) => EVENT_LABELS[event] ?? event;
 
-export const AMPLITUDE_DATE_COLUMNS = { 1: 'date', 7: 'week', 30: 'month' };
+export const AMPLITUDE_DATE_COLUMNS = {
+    [HOURLY]: 'hour',
+    1: 'date',
+    7: 'week',
+    30: 'month',
+} as const;
+
+const ISO_HOUR = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+
+/** An hourly x value, `2026-10-20T05:00:00` in the project time zone, as is. */
+const toIsoHour = (value: string): string | null =>
+    ISO_HOUR.test(value) ? value : null;
 
 type Row = Record<string, unknown>;
 
@@ -390,6 +574,12 @@ const runSegmentation = async (
         request.interval === null
             ? null
             : AMPLITUDE_DATE_COLUMNS[request.interval];
+    // A row column per group: the user property, or `event.<name>`
+    const groupColumn =
+        request.groupBy ??
+        (request.eventGroupBy
+            ? `${AMPLITUDE_EVENT_PROPERTY_PREFIX}${request.eventGroupBy}`
+            : null);
     const merged = mergeRows();
     const pairs = request.events.flatMap((event) =>
         request.metrics.map((metric) => ({ event, metric })),
@@ -404,15 +594,13 @@ const runSegmentation = async (
                         [
                             [
                                 'e',
-                                JSON.stringify(
-                                    toEventObject(event, request.groupBy),
-                                ),
+                                JSON.stringify(toEventObject(event, request)),
                             ],
                             ['m', metric],
                             ...rangeParams(request),
                             // Without a date grain, read daily and keep the collapsed totals
                             ['i', request.interval ?? 1],
-                            ...(request.groupBy
+                            ...(groupColumn
                                 ? [
                                       ['limit', SEGMENTATION_GROUP_LIMIT] as [
                                           string,
@@ -428,14 +616,12 @@ const runSegmentation = async (
     responses.forEach(({ data }, index) => {
         const { event, metric } = pairs[index];
         const column = AMPLITUDE_SEGMENTATION_METRICS[metric];
-        const labels = getGroupLabels(data, request.groupBy);
+        const labels = getGroupLabels(data, groupColumn);
         data.series.forEach((values, seriesIndex) => {
             if (isEmptyGroup(labels, seriesIndex)) return;
             const base: Row = {
                 event_type: toEventLabel(event),
-                ...(request.groupBy
-                    ? { [request.groupBy]: labels[seriesIndex] }
-                    : {}),
+                ...(groupColumn ? { [groupColumn]: labels[seriesIndex] } : {}),
             };
             if (!dateColumn) {
                 merged.set(
@@ -445,9 +631,10 @@ const runSegmentation = async (
                 );
                 return;
             }
+            const toX = request.interval === HOURLY ? toIsoHour : toIsoDate;
             values.forEach((value, x) => {
                 merged.set(
-                    { [dateColumn]: toIsoDate(data.xValues[x] ?? ''), ...base },
+                    { [dateColumn]: toX(data.xValues[x] ?? ''), ...base },
                     column,
                     value,
                 );
@@ -457,17 +644,25 @@ const runSegmentation = async (
     return {
         // Amplitude drops the groups past its limit without saying so
         truncated:
-            request.groupBy !== null &&
+            groupColumn !== null &&
             responses.some(
                 ({ data }) => data.series.length >= SEGMENTATION_GROUP_LIMIT,
             ),
         columns: [
             ...(dateColumn
-                ? [{ name: dateColumn, type: DimensionType.DATE }]
+                ? [
+                      {
+                          name: dateColumn,
+                          type:
+                              request.interval === HOURLY
+                                  ? DimensionType.TIMESTAMP
+                                  : DimensionType.DATE,
+                      },
+                  ]
                 : []),
             { name: 'event_type', type: DimensionType.STRING },
-            ...(request.groupBy
-                ? [{ name: request.groupBy, type: DimensionType.STRING }]
+            ...(groupColumn
+                ? [{ name: groupColumn, type: DimensionType.STRING }]
                 : []),
             ...request.metrics.map((metric) => ({
                 name: AMPLITUDE_SEGMENTATION_METRICS[metric],
@@ -536,6 +731,9 @@ const runUsers = async (
     };
 };
 
+/** Group values Amplitude returns per funnel; also its maximum. */
+const FUNNEL_GROUP_LIMIT = 1_000;
+
 const FUNNEL_COLUMNS: LiveColumn[] = [
     { name: 'step_number', type: DimensionType.NUMBER },
     { name: 'step_event', type: DimensionType.STRING },
@@ -550,27 +748,16 @@ const toSeconds = (milliseconds: number | null | undefined) =>
         ? null
         : milliseconds / 1_000;
 
-const runFunnel = async (
-    request: Extract<AmplitudeRequest, { endpoint: 'funnel' }>,
-    runtime: LiveRuntime,
-) => {
-    const { data } = await get(
-        runtime,
-        AMPLITUDE_PATHS.funnels,
-        [
-            ...request.steps.map((step): [string, string] => [
-                'e',
-                JSON.stringify(toEventObject(step)),
-            ]),
-            ...rangeParams(request),
-            ['mode', 'ordered'],
-            ['n', 'active'],
-            ['cs', request.conversionWindowDays * 86_400],
-        ],
-        funnelResponseSchema,
-    );
-    const [funnel] = data;
-    const rows = request.steps.map((step, index) => ({
+type FunnelGroup = z.infer<typeof funnelResponseSchema>['data'][number];
+
+/** One row per step of one funnel, or of one group's funnel. */
+const toFunnelRows = (
+    steps: string[],
+    funnel: FunnelGroup | undefined,
+    base: Row,
+): Row[] =>
+    steps.map((step, index) => ({
+        ...base,
         step_number: index + 1,
         step_event: step,
         users: funnel?.cumulativeRaw[index] ?? null,
@@ -580,7 +767,81 @@ const runFunnel = async (
         average_time_to_convert_seconds:
             index === 0 ? null : toSeconds(funnel?.avgTransTimes?.[index]),
     }));
-    return { columns: FUNNEL_COLUMNS, rows };
+
+const runFunnel = async (
+    request: Extract<AmplitudeRequest, { endpoint: 'funnel' }>,
+    runtime: LiveRuntime,
+) => {
+    const { stepGroupBy } = request;
+    // `g` takes user properties only; a step's event object groups by its
+    // event property, and labels each group in `meta.byProp`
+    const groupBy =
+        request.groupBy ??
+        (stepGroupBy
+            ? `${AMPLITUDE_EVENT_PROPERTY_PREFIX}${stepGroupBy.prop}`
+            : null);
+    const { data } = await get(
+        runtime,
+        AMPLITUDE_PATHS.funnels,
+        [
+            ...request.steps.map((step, index): [string, string] => [
+                'e',
+                JSON.stringify(
+                    toEventObject(step, {
+                        eventFilters: (request.stepFilters ?? [])
+                            .filter((filter) => filter.step === index + 1)
+                            .map(({ prop, op, values }) => ({
+                                prop,
+                                op,
+                                values,
+                            })),
+                        eventGroupBy:
+                            stepGroupBy?.step === index + 1
+                                ? stepGroupBy.prop
+                                : null,
+                    }),
+                ),
+            ]),
+            ...rangeParams(request),
+            ['mode', 'ordered'],
+            ['n', 'active'],
+            ['cs', request.conversionWindowDays * 86_400],
+            ...(request.groupBy
+                ? [['g', request.groupBy] as [string, string]]
+                : []),
+            ...(groupBy
+                ? [['limit', FUNNEL_GROUP_LIMIT] as [string, number]]
+                : []),
+        ],
+        funnelResponseSchema,
+    );
+    if (!groupBy) {
+        return {
+            columns: FUNNEL_COLUMNS,
+            rows: toFunnelRows(request.steps, data[0], {}),
+        };
+    }
+    // Grouped, Amplitude returns one funnel per property value
+    const rows = data.flatMap((funnel) => {
+        const label = toGroupLabel(
+            stepGroupBy ? funnel.meta?.byProp : funnel.groupValue,
+        );
+        if (label === null) {
+            throw new UnexpectedServerError(
+                `${LABEL} returned a funnel group without a ${groupBy} value`,
+            );
+        }
+        return toFunnelRows(request.steps, funnel, { [groupBy]: label });
+    });
+    return {
+        // Amplitude drops the groups past its limit without saying so
+        truncated: data.length >= FUNNEL_GROUP_LIMIT,
+        columns: [
+            { name: groupBy, type: DimensionType.STRING },
+            ...FUNNEL_COLUMNS,
+        ],
+        rows,
+    };
 };
 
 const RETENTION_METRIC_COLUMNS: LiveColumn[] = [
@@ -699,6 +960,281 @@ const runSessions = async (
     };
 };
 
+const eventListSchema = z.object({
+    data: z.array(
+        z
+            .object({
+                value: z.string(),
+                deleted: z.boolean().optional(),
+            })
+            .passthrough(),
+    ),
+});
+
+/**
+ * The project's event names, sorted, for an event field's suggestions:
+ * every name Amplitude's event list returns, as queries send it. Deleted
+ * events can't be queried, so they're left out.
+ */
+const runEventNames = async (
+    request: Extract<AmplitudeRequest, { endpoint: 'event_names' }>,
+    runtime: LiveRuntime,
+) => {
+    const { data } = await get(
+        runtime,
+        AMPLITUDE_PATHS.eventsList,
+        [],
+        eventListSchema,
+    );
+    const names = [
+        ...new Set(
+            data.filter(({ deleted }) => !deleted).map(({ value }) => value),
+        ),
+    ].sort((a, b) => a.localeCompare(b));
+    return {
+        columns: [{ name: request.column, type: DimensionType.STRING }],
+        rows: names.map((name) => ({ [request.column]: name })),
+    };
+};
+
+/** Amplitude's query types, by the kind of chart each saved chart is. */
+const SAVED_CHART_QUERY_TYPES: Record<string, AmplitudeSavedChartType> = {
+    SEGMENTATION: 'segmentation',
+    MULTI_SEGMENTATION: 'segmentation',
+    EVENT_SEGMENTATION: 'segmentation',
+    FUNNEL: 'funnel',
+    RETENTION: 'retention',
+};
+
+const savedChartResponseSchema = z.object({
+    data: z.unknown(),
+    perQueryMetadata: z
+        .array(z.object({ queryType: z.string() }).passthrough())
+        .optional(),
+});
+
+// A saved segmentation's points are numbers, or `{ value }` for uniques
+const savedPointSchema = z.union([
+    z.object({ value: numberSchema }).transform(({ value }) => value),
+    numberSchema,
+]);
+const savedSegmentationSchema = z.object({
+    series: z.array(z.array(savedPointSchema)),
+    seriesCollapsed: z.array(z.array(savedPointSchema)).optional(),
+    seriesLabels: z.array(z.unknown()).optional(),
+    xValues: z.array(z.string()),
+});
+const savedRetentionSchema = retentionResponseSchema.shape.data.extend({
+    seriesLabels: z.array(z.unknown()).optional(),
+});
+
+const toChartName = (type: AmplitudeSavedChartType) =>
+    ({
+        segmentation: 'Event Segmentation',
+        funnel: 'Funnel Analysis',
+        retention: 'Retention Analysis',
+    })[type];
+
+/** The kind of a saved chart, from the query types Amplitude ran for it. */
+const getSavedChartType = (
+    chartId: string,
+    response: z.infer<typeof savedChartResponseSchema>,
+): AmplitudeSavedChartType => {
+    const queryTypes = [
+        ...new Set(
+            (response.perQueryMetadata ?? []).map(({ queryType }) => queryType),
+        ),
+    ];
+    const types = [
+        ...new Set(queryTypes.map((type) => SAVED_CHART_QUERY_TYPES[type])),
+    ];
+    if (types.length !== 1 || types[0] === undefined) {
+        throw refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} chart ${chartId} is ${
+                queryTypes.length > 0
+                    ? `a ${queryTypes.join(', ')} chart`
+                    : 'a chart of an unknown type'
+            }: saved chart explores read Event Segmentation, Funnel Analysis and Retention Analysis charts.`,
+        );
+    }
+    return types[0];
+};
+
+const parseSavedChart = <T>(schema: z.ZodType<T>, data: unknown): T => {
+    const parsed = schema.safeParse(data);
+    if (!parsed.success) {
+        throw new UnexpectedServerError(
+            `${LABEL} returned a saved chart in an unexpected shape`,
+        );
+    }
+    return parsed.data;
+};
+
+/** Every row of a saved segmentation: per point, or the chart's totals without Date. */
+const toSavedSegmentationRows = (data: unknown, byDate: boolean): Row[] => {
+    const chart = parseSavedChart(savedSegmentationSchema, data);
+    return chart.series.flatMap((values, index) => {
+        const base = {
+            series_index: index + 1,
+            series_label: toGroupLabel(chart.seriesLabels?.[index]),
+        };
+        if (!byDate) {
+            return [
+                {
+                    ...base,
+                    value: chart.seriesCollapsed?.[index]?.[0] ?? null,
+                },
+            ];
+        }
+        return values.map((value, x) => {
+            const label = chart.xValues[x] ?? '';
+            const date = ISO_DATE.test(label) ? label : null;
+            if (date === null) {
+                throw refuseLiveQuery(
+                    'live_source.refused.unknown_value',
+                    `${LABEL} returned "${label.slice(0, 40)}" as a period: saved segmentation reads charts by day, week or month, not by hour or in real time.`,
+                );
+            }
+            return { ...base, date, value };
+        });
+    });
+};
+
+const toSavedFunnelRows = (data: unknown): Row[] =>
+    parseSavedChart(funnelResponseSchema.shape.data, data).flatMap((funnel) => {
+        const segment = funnel.meta?.segmentIndex;
+        return toFunnelRows(
+            funnel.events ??
+                funnel.cumulativeRaw.map((_, index) => `Step ${index + 1}`),
+            funnel,
+            {
+                segment_index: typeof segment === 'number' ? segment + 1 : 1,
+                group_value:
+                    toGroupLabel(funnel.groupValue) ||
+                    toGroupLabel(funnel.meta?.byProp) ||
+                    null,
+            },
+        );
+    });
+
+const toSavedRetentionRows = (data: unknown, byCohort: boolean): Row[] =>
+    parseSavedChart(savedRetentionSchema, data).series.flatMap(
+        (series, index) => {
+            const base = { segment_index: index + 1 };
+            if (!byCohort) return toRetentionRows(series.combined ?? [], base);
+            return Object.entries(series.values ?? {})
+                .map(([label, entries]) => {
+                    const at = series.dates?.indexOf(label) ?? -1;
+                    const datetime =
+                        at >= 0 ? series.datetimes?.[at] : undefined;
+                    return {
+                        date: (datetime && toIsoDate(datetime)) || null,
+                        entries,
+                    };
+                })
+                .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
+                .flatMap(({ date, entries }) =>
+                    toRetentionRows(entries, { ...base, date }),
+                );
+        },
+    );
+
+/** The saved chart columns that aren't numbers. */
+const SAVED_CHART_COLUMN_TYPES: Record<string, DimensionType> = {
+    date: DimensionType.DATE,
+    series_label: DimensionType.STRING,
+    group_value: DimensionType.STRING,
+    step_event: DimensionType.STRING,
+};
+
+const SAVED_CHART_LABELS: Record<string, string> = {
+    date: 'Date',
+    series_index: 'Series',
+    series_label: 'Series label',
+    segment_index: 'Segment',
+    group_value: 'Group value',
+    step_number: 'Step number',
+    step_event: 'Step event',
+    period: 'Periods after start',
+};
+
+/**
+ * A saved chart's rows at the chart's own grain, keeping the selected
+ * columns. A grouping left out must hold one value, or rows would repeat.
+ */
+const runSavedChart = async (
+    request: Extract<AmplitudeRequest, { endpoint: 'saved_chart' }>,
+    runtime: LiveRuntime,
+) => {
+    const response = await runtime.fetch(
+        {
+            method: 'GET',
+            path: toAmplitudeSavedChartPath(request.chartId),
+            body: undefined,
+        },
+        savedChartResponseSchema,
+    );
+    const type = getSavedChartType(request.chartId, response);
+    if (type !== request.chartType) {
+        throw refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} chart ${request.chartId} is saved as ${toChartName(type)}: read it from Saved ${type}, not Saved ${request.chartType}.`,
+        );
+    }
+    const selected = new Set(request.dimensions);
+    const all = (() => {
+        switch (type) {
+            case 'segmentation':
+                return toSavedSegmentationRows(
+                    response.data,
+                    selected.has('date'),
+                );
+            case 'funnel':
+                return toSavedFunnelRows(response.data);
+            default:
+                return toSavedRetentionRows(
+                    response.data,
+                    selected.has('date'),
+                );
+        }
+    })();
+    const { dimensions } = AMPLITUDE_SAVED_CHART_COLUMNS[type];
+    const keys = new Set(
+        all.map((row) =>
+            JSON.stringify(request.dimensions.map((name) => row[name])),
+        ),
+    );
+    if (keys.size < all.length) {
+        const missing = dimensions.filter(
+            (name) =>
+                !selected.has(name) &&
+                name !== 'date' &&
+                new Set(all.map((row) => JSON.stringify(row[name]))).size > 1,
+        );
+        throw refuseLiveQuery(
+            'live_source.refused.field_combination',
+            `${LABEL} chart ${request.chartId} has several values of ${missing
+                .map((name) => SAVED_CHART_LABELS[name])
+                .join(', ')}: add ${
+                missing.length > 1 ? 'them' : 'it'
+            } to the dimensions, or rows would repeat.`,
+        );
+    }
+    const columns = [...request.dimensions, ...request.metrics];
+    return {
+        columns: columns.map((name) => ({
+            name,
+            type: SAVED_CHART_COLUMN_TYPES[name] ?? DimensionType.NUMBER,
+        })),
+        rows: all.map((row) =>
+            Object.fromEntries(
+                columns.map((name) => [name, row[name] ?? null]),
+            ),
+        ),
+    };
+};
+
 const runRequest = (
     request: AmplitudeRequest,
     runtime: LiveRuntime,
@@ -714,6 +1250,10 @@ const runRequest = (
             return runRetention(request, runtime);
         case 'sessions':
             return runSessions(request, runtime);
+        case 'event_names':
+            return runEventNames(request, runtime);
+        case 'saved_chart':
+            return runSavedChart(request, runtime);
         default:
             throw new Error(`Unknown ${LABEL} endpoint`);
     }
@@ -740,6 +1280,15 @@ const getRequestedEvents = (request: AmplitudeRequest): string[] => {
  */
 const toUnknownNameRefusal = (request: AmplitudeRequest, error: unknown) => {
     if (!(error instanceof WarehouseQueryError)) return null;
+    if (
+        request.endpoint === 'saved_chart' &&
+        error.message.endsWith(': Chart not found.')
+    ) {
+        return refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} has no chart ${request.chartId} in this project. Copy the ID from the end of the chart's URL in ${LABEL}, from a chart saved in this source's project.`,
+        );
+    }
     const isInvalid = (name: string) =>
         error.message.endsWith(`: Invalid ${name}.`);
     const event = getRequestedEvents(request)
@@ -756,6 +1305,15 @@ const toUnknownNameRefusal = (request: AmplitudeRequest, error: unknown) => {
         return refuseLiveQuery(
             'live_source.refused.unknown_value',
             `${LABEL} has no user property "${groupBy}" in this project. Property names are case-sensitive raw names: copy them from Data > Properties in ${LABEL}.`,
+        );
+    }
+    const eventProperty = /Invalid event property '(.+)'/.exec(
+        error.message,
+    )?.[1];
+    if (eventProperty !== undefined) {
+        return refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} has no event property "${eventProperty}" in this project. Property names are case-sensitive raw names: copy them from Data > Properties in ${LABEL}, or Refresh the source.`,
         );
     }
     return null;

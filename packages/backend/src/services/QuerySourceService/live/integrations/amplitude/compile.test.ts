@@ -20,6 +20,8 @@ import {
     AMPLITUDE_EVENTS_EXPLORE,
     AMPLITUDE_FUNNEL_EXPLORE,
     AMPLITUDE_RETENTION_EXPLORE,
+    AMPLITUDE_SAVED_FUNNEL_EXPLORE,
+    AMPLITUDE_SAVED_RETENTION_EXPLORE,
     AMPLITUDE_SESSIONS_EXPLORE,
     AMPLITUDE_USERS_EXPLORE,
 } from './models';
@@ -88,6 +90,8 @@ const users = build(AMPLITUDE_USERS_EXPLORE);
 const funnel = build(AMPLITUDE_FUNNEL_EXPLORE);
 const retention = build(AMPLITUDE_RETENTION_EXPLORE);
 const sessions = build(AMPLITUDE_SESSIONS_EXPLORE);
+const savedFunnel = build(AMPLITUDE_SAVED_FUNNEL_EXPLORE);
+const savedRetention = build(AMPLITUDE_SAVED_RETENTION_EXPLORE);
 
 describe('compileAmplitudeQuery', () => {
     describe('events', () => {
@@ -134,6 +138,60 @@ describe('compileAmplitudeQuery', () => {
                 metrics: ['totals', 'uniques'],
                 groupBy: 'country',
             });
+        });
+
+        it('reads by hour over at most 7 days', () => {
+            expect(
+                events.compile(
+                    events.query(
+                        ['date_hour'],
+                        ['event_count'],
+                        [
+                            events.rule('date', FilterOperator.IN_BETWEEN, [
+                                '2026-10-20',
+                                '2026-10-26',
+                            ]),
+                        ],
+                    ),
+                ),
+            ).toEqual({
+                endpoint: 'segmentation',
+                start: '2026-10-20',
+                end: '2026-10-26',
+                interval: -3_600_000,
+                events: ['_all'],
+                metrics: ['totals'],
+                groupBy: null,
+            });
+        });
+
+        it('refuses more than 7 days by hour, naming the limit', () => {
+            // The default range is the last 30 days
+            expect(() =>
+                events.compile(events.query(['date_hour'], ['event_count'])),
+            ).toThrow(/at most 7 days by hour, and the Date filter covers 30/);
+            expect(() =>
+                events.compile(
+                    events.query(
+                        ['date_hour'],
+                        ['event_count'],
+                        [
+                            events.rule('date', FilterOperator.IN_BETWEEN, [
+                                '2026-10-20',
+                                '2026-10-27',
+                            ]),
+                        ],
+                    ),
+                ),
+            ).toThrow(/covers 8/);
+        });
+
+        it('refuses hour with another date grain', () => {
+            expect(() =>
+                events.compile(
+                    events.query(['date', 'date_hour'], ['event_count']),
+                ),
+            ).toThrow(/one date grain per query/);
         });
 
         it('refuses several events unless they are kept apart', () => {
@@ -184,7 +242,7 @@ describe('compileAmplitudeQuery', () => {
                 events.compile(
                     events.query(['country', 'platform'], ['event_count']),
                 ),
-            ).toThrow(/one user property at a time/);
+            ).toThrow(/one user or event property at a time/);
             expect(() =>
                 events.compile(
                     events.query(['date', 'date_month'], ['event_count']),
@@ -266,7 +324,46 @@ describe('compileAmplitudeQuery', () => {
                 segments: [{ prop: 'country', op: 'is', values: ['Spain'] }],
                 steps: ['Sign Up', 'Complete Onboarding', 'Create Project'],
                 conversionWindowDays: 14,
+                groupBy: null,
             });
+        });
+
+        it('breaks each step down by one user property', () => {
+            expect(
+                funnel.compile(
+                    funnel.query(
+                        ['step_number', 'step_event', 'platform'],
+                        ['users'],
+                        [
+                            funnel.rule('step_event', FilterOperator.EQUALS, [
+                                'Sign Up',
+                                'Purchase',
+                            ]),
+                        ],
+                    ),
+                ),
+            ).toMatchObject({
+                endpoint: 'funnel',
+                steps: ['Sign Up', 'Purchase'],
+                groupBy: 'platform',
+            });
+        });
+
+        it('groups by one user property at a time', () => {
+            expect(() =>
+                funnel.compile(
+                    funnel.query(
+                        ['step_number', 'platform', 'country'],
+                        ['users'],
+                        [
+                            funnel.rule('step_event', FilterOperator.EQUALS, [
+                                'A',
+                                'B',
+                            ]),
+                        ],
+                    ),
+                ),
+            ).toThrow(/one user or event property at a time/);
         });
 
         it('needs at least two steps', () => {
@@ -279,7 +376,7 @@ describe('compileAmplitudeQuery', () => {
             expect(() =>
                 funnel.compile(
                     funnel.query(
-                        ['country'],
+                        ['conversion_window_days'],
                         ['users'],
                         [
                             funnel.rule('step_event', FilterOperator.EQUALS, [
@@ -358,6 +455,43 @@ describe('compileAmplitudeQuery', () => {
         });
     });
 
+    describe('event value search', () => {
+        it.each([
+            [events, 'event_type'],
+            [funnel, 'step_event'],
+            [retention, 'start_event'],
+            [retention, 'return_event'],
+        ])(
+            'reads the event list for a value search on %#: %s',
+            (explore, name) => {
+                expect(
+                    explore.compile(
+                        explore.query(
+                            [name],
+                            [],
+                            [
+                                explore.rule(
+                                    explore === retention ? 'cohort' : 'date',
+                                    FilterOperator.IN_THE_PAST,
+                                    [7],
+                                ),
+                            ],
+                        ),
+                    ),
+                ).toEqual({ endpoint: 'event_names', column: name });
+            },
+        );
+
+        it('still needs a metric for any other field', () => {
+            expect(() => events.compile(events.query(['country'], []))).toThrow(
+                /Pick at least one Amplitude metric/,
+            );
+            expect(() =>
+                events.compile(events.query(['event_type', 'country'], [])),
+            ).toThrow(/Pick at least one Amplitude metric/);
+        });
+    });
+
     describe('sessions', () => {
         it('reads both session reports per day', () => {
             expect(
@@ -379,6 +513,94 @@ describe('compileAmplitudeQuery', () => {
             expect(() =>
                 sessions.compile(sessions.query([], ['sessions_per_user'])),
             ).toThrow(/Add Date/);
+        });
+    });
+
+    describe('saved charts', () => {
+        it('reads the chart its Chart ID filter names, with the selected columns', () => {
+            expect(
+                savedFunnel.compile(
+                    savedFunnel.query(
+                        ['step_number', 'step_event'],
+                        ['users', 'conversion_rate'],
+                        [
+                            savedFunnel.rule(
+                                'chart_id',
+                                FilterOperator.EQUALS,
+                                ['1np5syil'],
+                            ),
+                        ],
+                    ),
+                ),
+            ).toEqual({
+                endpoint: 'saved_chart',
+                chartId: '1np5syil',
+                chartType: 'funnel',
+                dimensions: ['step_number', 'step_event'],
+                metrics: ['users', 'conversion_rate'],
+            });
+        });
+
+        it('reads a retention cohort as the date column', () => {
+            expect(
+                savedRetention.compile(
+                    savedRetention.query(
+                        ['cohort', 'period'],
+                        ['retention_rate'],
+                        [
+                            savedRetention.rule(
+                                'chart_id',
+                                FilterOperator.EQUALS,
+                                ['9tsdo7bi'],
+                            ),
+                        ],
+                    ),
+                ),
+            ).toMatchObject({
+                chartType: 'retention',
+                dimensions: ['date', 'period'],
+            });
+        });
+
+        it('needs exactly one Chart ID', () => {
+            expect(() =>
+                savedFunnel.compile(
+                    savedFunnel.query(['step_number'], ['users']),
+                ),
+            ).toThrow(/Filter Chart ID \(equals\) to one saved chart/);
+            expect(() =>
+                savedFunnel.compile(
+                    savedFunnel.query(
+                        ['step_number'],
+                        ['users'],
+                        [
+                            savedFunnel.rule(
+                                'chart_id',
+                                FilterOperator.EQUALS,
+                                ['a', 'b'],
+                            ),
+                        ],
+                    ),
+                ),
+            ).toThrow(/one saved chart/);
+        });
+
+        it('refuses selecting Chart ID', () => {
+            expect(() =>
+                savedFunnel.compile(
+                    savedFunnel.query(
+                        ['chart_id'],
+                        ['users'],
+                        [
+                            savedFunnel.rule(
+                                'chart_id',
+                                FilterOperator.EQUALS,
+                                ['1np5syil'],
+                            ),
+                        ],
+                    ),
+                ),
+            ).toThrow(/only filters a saved chart/);
         });
     });
 });

@@ -1,7 +1,6 @@
 import { subject } from '@casl/ability';
 import {
     ForbiddenError,
-    getClientName,
     isSafeRedirectScheme,
     NotFoundError,
     ParameterError,
@@ -9,6 +8,7 @@ import {
     UserWithOrganizationUuid,
     type Account,
     type OAuthClientSummary,
+    type OAuthConsentClientIdentity,
 } from '@lightdash/common';
 import OAuth2Server from '@node-oauth/oauth2-server';
 import {
@@ -27,18 +27,46 @@ import {
 } from '../../auth/oauthScopes/oauthResources';
 import { OAuthBearerRefusalError } from '../../auth/oauthScopes/security';
 import { LightdashConfig } from '../../config/parseConfig';
-import { OAuth2Model } from '../../models/OAuth2Model';
+import { isMobileOAuthClient, OAuth2Model } from '../../models/OAuth2Model';
 import { isAllowedStrictRedirectUri } from '../../models/oauthStrictRedirectUri';
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
 import type { MobileSignInService } from '../MobileSignInService/MobileSignInService';
 import { isClientIdMetadataDocumentUrl } from './clientIdMetadataDocument';
+import { classifyConsentClient } from './consentClientIdentity';
 import { InvalidClientMetadataError } from './InvalidClientMetadataError';
 import { InvalidRedirectUriError } from './InvalidRedirectUriError';
 import type { ManagedSignInService } from './managedSignIn/ManagedSignInService';
 import { createMicrosoftTokenExchangeGrantType } from './managedSignIn/microsoftTokenExchangeGrantType';
 import { createResourceBoundAuthorizationCodeGrant } from './ResourceBoundAuthorizationCodeGrant';
 import { createScopeCheckedRefreshTokenGrant } from './ScopeCheckedRefreshTokenGrant';
+
+const MAX_REGISTERED_REDIRECT_URIS = 10;
+const MAX_REDIRECT_URI_LENGTH = 2048;
+const SELF_REGISTRABLE_GRANT_TYPES = ['authorization_code', 'refresh_token'];
+
+// Anyone can call registration, so wildcards and embedded credentials are
+// refused even where an admin-created client may still use them.
+const isSelfRegistrableRedirectUri = (uri: string): boolean => {
+    if (uri.includes('*') || !isSafeRedirectScheme(uri)) return false;
+    const { username, password } = new URL(uri);
+    return username === '' && password === '';
+};
+
+// Keeps the grants a self-registered client may hold; the rest are dropped,
+// as they are for a client metadata document.
+const selfRegistrableGrantTypes = (
+    grantTypes: unknown,
+): string[] | undefined => {
+    if (grantTypes === undefined) return undefined;
+    if (!Array.isArray(grantTypes)) throw new InvalidClientMetadataError();
+    const allowed = SELF_REGISTRABLE_GRANT_TYPES.filter((grant) =>
+        grantTypes.includes(grant),
+    );
+    if (!allowed.includes('authorization_code'))
+        throw new InvalidClientMetadataError();
+    return allowed;
+};
 
 export enum OAuthScope {
     READ = 'read',
@@ -203,6 +231,8 @@ export class OAuthService extends BaseService {
         const model: OAuth2Server.AuthorizationCodeModel = Object.create(
             this.oauthModel,
         ) as OAuth2Server.AuthorizationCodeModel;
+        model.getClient = (clientId) =>
+            this.resolveClientForOrganization(clientId, user.organizationUuid);
         model.validateScope = async (scopeUser, client, scope) => {
             const validated = await this.oauthModel.validateScope(
                 scopeUser as UserWithOrganizationUuid,
@@ -297,12 +327,37 @@ export class OAuthService extends BaseService {
         return this.oauthModel.isSecurityStrictForOAuthUser(user);
     }
 
+    // A client an organization created is only for that organization's users.
+    private async resolveClientForOrganization(
+        clientId: string,
+        organizationUuid: string | null,
+    ): Promise<OAuth2Server.Client | false> {
+        const client = await this.oauthModel.resolveClient(clientId);
+        if (!client) return false;
+        const owner: unknown = client.organizationUuid;
+        if (typeof owner === 'string' && owner !== organizationUuid) {
+            this.logger.info('oauth_client_refused_for_other_organization', {
+                clientId: client.id,
+                clientOrganizationUuid: owner,
+                organizationUuid,
+            });
+            return false;
+        }
+        return client;
+    }
+
     public async validateRedirectUri(
         clientId: string,
         redirectUri: string,
         user: UserWithOrganizationUuid | null = null,
     ): Promise<boolean> {
-        const client = await this.oauthModel.getClient(clientId);
+        const client =
+            user === null
+                ? await this.oauthModel.resolveClient(clientId)
+                : await this.resolveClientForOrganization(
+                      clientId,
+                      user.organizationUuid,
+                  );
         if (client === false) return false;
         const strict =
             isClientIdMetadataDocumentUrl(clientId) ||
@@ -321,7 +376,7 @@ export class OAuthService extends BaseService {
         clientId: string,
         organizationUuid: string,
     ): Promise<boolean> {
-        const client = await this.oauthModel.getClient(clientId);
+        const client = await this.oauthModel.resolveClient(clientId);
         if (client === false) return false;
         try {
             await this.oauthModel.assertMobileAppAccess(
@@ -447,7 +502,10 @@ export class OAuthService extends BaseService {
         scope: string[],
         user: OAuthRecordUser,
     ): Promise<string[] | false> {
-        const client = await this.oauthModel.getClient(clientId);
+        const client = await this.resolveClientForOrganization(
+            clientId,
+            user.organizationUuid,
+        );
         if (client === false) return false;
         const resolution = OAuth2Model.resolveScope(client, scope);
         if (!resolution.allowed) {
@@ -465,9 +523,31 @@ export class OAuthService extends BaseService {
         return resolution.scopes;
     }
 
-    public async getClientDisplayName(clientId: string): Promise<string> {
-        const clientName = await this.oauthModel.findClientName(clientId);
-        return clientName ?? getClientName(clientId);
+    // What the consent page may say about the app asking for access.
+    public async getConsentClientIdentity(
+        clientId: string,
+        redirectUri: string,
+        user: UserWithOrganizationUuid,
+    ): Promise<OAuthConsentClientIdentity> {
+        const client = await this.oauthModel.resolveClient(clientId);
+        const storedName =
+            (client ? client.clientName : undefined) ??
+            (await this.oauthModel.findClientName(clientId)) ??
+            null;
+        return classifyConsentClient({
+            clientId,
+            clientOrganizationUuid: client
+                ? (client.organizationUuid ?? null)
+                : null,
+            userOrganizationUuid: user.organizationUuid,
+            storedName,
+            redirectUri,
+            isRedirectRegistered: await this.validateRedirectUri(
+                clientId,
+                redirectUri,
+                user,
+            ),
+        });
     }
 
     public async registerClient({
@@ -481,12 +561,30 @@ export class OAuthService extends BaseService {
         grantTypes?: string[];
         scopes?: string[];
     }) {
+        if (
+            redirectUris.length === 0 ||
+            redirectUris.length > MAX_REGISTERED_REDIRECT_URIS
+        ) {
+            throw new ParameterError(
+                `redirect_uris must list between 1 and ${MAX_REGISTERED_REDIRECT_URIS} URIs`,
+            );
+        }
+        // The mobile redirect earns mobile grants, so it cannot share a client.
+        if (
+            isMobileOAuthClient(redirectUris) &&
+            !redirectUris.every((uri) => isMobileOAuthClient(uri))
+        ) {
+            throw new ParameterError(
+                'A mobile app redirect URI cannot be registered with other redirect URIs',
+            );
+        }
         const strict = await this.isSecurityStrict(null);
         for (const uri of redirectUris) {
             if (
+                uri.length > MAX_REDIRECT_URI_LENGTH ||
                 !(strict
                     ? isAllowedStrictRedirectUri(uri)
-                    : isSafeRedirectScheme(uri))
+                    : isSelfRegistrableRedirectUri(uri))
             ) {
                 throw new InvalidRedirectUriError(uri);
             }
@@ -496,7 +594,7 @@ export class OAuthService extends BaseService {
             return await this.oauthModel.createClient({
                 clientName,
                 redirectUris,
-                grantTypes,
+                grantTypes: selfRegistrableGrantTypes(grantTypes),
                 scopes,
             });
         } catch (error) {

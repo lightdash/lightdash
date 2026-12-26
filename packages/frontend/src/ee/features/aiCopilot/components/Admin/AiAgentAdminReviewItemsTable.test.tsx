@@ -154,6 +154,7 @@ const reviewSignals = [
 
 describe('AiAgentAdminReviewItemsTable', () => {
     beforeEach(() => {
+        window.localStorage.clear();
         mockCreateWriteback.mockReset();
         mockUpdateStatus.mockReset();
         mockUseAiAgentAdminReviewItems.mockReset();
@@ -212,6 +213,25 @@ describe('AiAgentAdminReviewItemsTable', () => {
 
         await user.click(screen.getByRole('button', { name: 'Create PR' }));
         expect(onReviewItemSelect).not.toHaveBeenCalled();
+    });
+
+    it('restores the cause filter saved on a previous visit', () => {
+        window.localStorage.setItem(
+            'lightdash-ai-issues-root-cause-filter',
+            JSON.stringify(['runtime_reliability']),
+        );
+
+        renderWithProviders(
+            <MemoryRouter>
+                <AiAgentAdminReviewItemsTable onReviewItemSelect={vi.fn()} />
+            </MemoryRouter>,
+        );
+
+        expect(
+            screen.queryByText(
+                'Create weekly active users metric in analytics',
+            ),
+        ).not.toBeInTheDocument();
     });
 
     it('filters issues by status and clears the selection', async () => {

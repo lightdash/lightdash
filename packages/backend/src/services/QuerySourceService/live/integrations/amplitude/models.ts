@@ -5,8 +5,16 @@ import {
     type LiveModelDimension,
     type LiveModels,
 } from '../../sdk';
-import { AMPLITUDE_INTERVALS } from './api';
-import { AMPLITUDE_TABLES } from './catalog';
+import {
+    AMPLITUDE_INTERVALS,
+    AMPLITUDE_MAX_HOURLY_DAYS,
+    toAmplitudeEventProperty,
+} from './api';
+import {
+    AMPLITUDE_EVENT_PROPERTY_TYPE,
+    AMPLITUDE_TABLES,
+    AMPLITUDE_USER_PROPERTY_TYPE,
+} from './catalog';
 
 const DATE_WEEK_DIMENSION: LiveModelDimension = {
     name: 'date_week',
@@ -24,6 +32,15 @@ const DATE_MONTH_DIMENSION: LiveModelDimension = {
     description:
         'Month of the activity, shown as its first day in the project time zone.',
     aiHint: `Filter Date, not this field, to choose the months. Amplitude groups the months itself (interval ${AMPLITUDE_INTERVALS.month}).`,
+};
+
+const DATE_HOUR_DIMENSION: LiveModelDimension = {
+    name: 'date_hour',
+    column: 'hour',
+    label: 'Date hour',
+    description:
+        'Hour of the events, shown as its start in the project time zone.',
+    aiHint: `Filter Date, not this field, to choose the hours: Amplitude reads at most ${AMPLITUDE_MAX_HOURLY_DAYS} days by hour. Amplitude groups the hours itself (interval ${AMPLITUDE_INTERVALS.hour}).`,
 };
 
 const USER_PROPERTY_DIMENSIONS: LiveModelDimension[] = [
@@ -71,8 +88,8 @@ const AMPLITUDE_EVENTS_MODEL: LiveDefaultModel = {
     table: 'events',
     label: 'Events',
     description:
-        'Event counts and unique users per event in one Amplitude project, by day, week or month.',
-    aiHint: 'Without a Date filter the query reads the last 30 days. Filter Event (equals) to choose up to 10 events; without it every event is counted together in one row per period. Lightdash groups by one user property at a time: pick at most one of Country, Region, City, Platform, OS, Device type, Language, App version as a dimension. Unique users, Events per user and Share of active users are not additive: never sum rows across dates; query a coarser date grain instead.',
+        'Event counts and unique users per event in one Amplitude project, by hour, day, week or month.',
+    aiHint: 'Without a Date filter the query reads the last 30 days. Date hour reads at most 7 days: filter Date to a week or less. Filter Event (equals) to choose up to 10 events; without it every event is counted together in one row per period. Lightdash groups by one property at a time: pick at most one user property (Country, Platform, or a custom one in User properties) or event property (in Event properties) as a dimension. An event property filter or dimension applies to every selected event: events without the property drop out of an equals filter and count as (none) when grouped. Unique users, Events per user and Share of active users are not additive: never sum rows across dates; query a coarser date grain instead.',
     dimensions: [
         {
             column: 'date',
@@ -82,11 +99,12 @@ const AMPLITUDE_EVENTS_MODEL: LiveDefaultModel = {
         },
         DATE_WEEK_DIMENSION,
         DATE_MONTH_DIMENSION,
+        DATE_HOUR_DIMENSION,
         {
             column: 'event_type',
             label: 'Event',
             description: 'Name of the event, as tracked in Amplitude.',
-            aiHint: "Filter it (equals) to choose up to 10 events. Without a filter the row counts every event together, not per event. Names are case-sensitive raw event names as tracked, not display names: use names you have seen in results, and don't guess other casings.",
+            aiHint: "Filter it (equals) to choose up to 10 events. Without a filter the row counts every event together, not per event. Names are case-sensitive raw event names as tracked, not display names: search this field's values for the project's event names, and don't guess other casings.",
         },
         ...USER_PROPERTY_DIMENSIONS,
     ],
@@ -133,7 +151,7 @@ const AMPLITUDE_USERS_MODEL: LiveDefaultModel = {
     label: 'Active users',
     description:
         'Active and new users in one Amplitude project, by day, week or month.',
-    aiHint: 'Without a Date filter the query reads the last 30 days. Lightdash groups by one user property at a time: pick at most one of Country, Region, City, Platform, OS, Device type, Language, App version as a dimension. Active users is not additive across dates: never sum days into a week or month; use the week or month dimension instead. New users is additive.',
+    aiHint: 'Without a Date filter the query reads the last 30 days. Lightdash groups by one user property at a time: pick at most one user property (Country, Platform, or a custom one in User properties) as a dimension. Active users is not additive across dates: never sum days into a week or month; use the week or month dimension instead. New users is additive.',
     dimensions: [
         {
             column: 'date',
@@ -170,7 +188,7 @@ const AMPLITUDE_FUNNEL_MODEL: LiveDefaultModel = {
     label: 'Funnel',
     description:
         'A conversion funnel in one Amplitude project: how many users did each step, in order, and how many converted from one step to the next.',
-    aiHint: "Required: filter Step event (equals) to 2-10 event names, in step order; the first value is the first step. Event names are listed by the Events explore's Event field. Group by Step number and Step event, not by date; Date and Conversion window (days) are filter-only. Date filters who entered the funnel (default last 30 days); the conversion window defaults to 30 days. User properties filter who enters the funnel. Lightdash groups by one user property at a time: pick at most one of Country, Region, City, Platform, OS, Device type, Language, App version as a dimension. Users and the rates are per step; never sum them across steps.",
+    aiHint: "Required: filter Step event (equals) to 2-10 event names, in step order; the first value is the first step. Event names are listed by the Events explore's Event field. Group by Step number and Step event, not by date; Date and Conversion window (days) are filter-only. Date filters who entered the funnel (default last 30 days); the conversion window defaults to 30 days. User properties filter who enters the funnel; add one as a dimension to break each step down by its values (web vs app: Platform). Event properties (in Event properties) filter one step's event: set Event property step to that step (default 1), and every event property filter applies to it, so 'page view where page type is X or Y' is an Event property step of 1 and a page type filter equals X, Y. Add an event property as a dimension to break the funnel down by that step's value; a step after the first also lists users who did not reach it. Lightdash groups by one property at a time: pick at most one user or event property as a dimension. Users and the rates are per step; never sum them across steps.",
     dimensions: [
         {
             column: 'date',
@@ -196,6 +214,13 @@ const AMPLITUDE_FUNNEL_MODEL: LiveDefaultModel = {
             description:
                 'Number of days a user has to complete the funnel after the first step. Defaults to 30.',
             aiHint: 'Filter only (equals); never select it.',
+        },
+        {
+            column: 'property_step',
+            label: 'Event property step',
+            description:
+                'Step whose event the event property filters and dimension apply to, counted from 1. Defaults to 1.',
+            aiHint: 'Filter only (equals one step number); never select it. Use it with an event property filter or dimension; all of them apply to this one step.',
         },
         ...USER_PROPERTY_DIMENSIONS,
     ],
@@ -376,6 +401,183 @@ const AMPLITUDE_SESSIONS_MODEL: LiveDefaultModel = {
     ],
 };
 
+const CHART_ID_DIMENSION: LiveModelDimension = {
+    column: 'chart_id',
+    label: 'Chart ID',
+    description:
+        "ID of the chart saved in Amplitude: the last part of the chart's URL (…/chart/yw8qnhzr).",
+    aiHint: 'Required filter: equals one chart ID. Filter only; never select it.',
+};
+
+const SAVED_CHART_HINT =
+    'Amplitude computes the chart as saved, with its own date range, events and settings: Lightdash can only pick the chart and which of its columns to show. Without a Chart ID filter the query is refused.';
+
+const AMPLITUDE_SAVED_SEGMENTATION_MODEL: LiveDefaultModel = {
+    name: 'saved_segmentation',
+    table: 'saved_segmentation',
+    label: 'Saved segmentation',
+    description:
+        'Results of an Event Segmentation chart saved in Amplitude: one value per series and period, as the chart shows them.',
+    aiHint: `Required: filter Chart ID (equals) to one saved segmentation chart. ${SAVED_CHART_HINT} Group by Date and Series to keep one row per point. Values are the chart's own metric (uniques, totals, a formula); never sum them unless the chart counts totals.`,
+    dimensions: [
+        CHART_ID_DIMENSION,
+        {
+            column: 'date',
+            label: 'Date',
+            description:
+                "Start of the period, at the chart's own interval (day, week or month), in the project time zone.",
+        },
+        {
+            column: 'series_index',
+            label: 'Series',
+            description:
+                'Position of the series in the chart, from 1: one per event, segment or grouped value.',
+        },
+        {
+            column: 'series_label',
+            label: 'Series label',
+            description:
+                'The grouped property value of the series, when the chart groups by one; empty otherwise.',
+        },
+    ],
+    metrics: [
+        {
+            column: 'value',
+            label: 'Value',
+            type: MetricType.NUMBER,
+            description:
+                "The chart's value for the series and period, in the chart's own metric.",
+            aiHint: 'Not additive unless the chart counts event totals.',
+        },
+    ],
+};
+
+const AMPLITUDE_SAVED_FUNNEL_MODEL: LiveDefaultModel = {
+    name: 'saved_funnel',
+    table: 'saved_funnel',
+    label: 'Saved funnel',
+    description:
+        'Results of a Funnel Analysis chart saved in Amplitude: users at each step and their conversion, as the chart computes them.',
+    aiHint: `Required: filter Chart ID (equals) to one saved funnel chart. ${SAVED_CHART_HINT} Group by Step number and Step event; add Segment and Group value when the chart has segments or a breakdown. Users and rates are per step; never sum them across steps.`,
+    dimensions: [
+        CHART_ID_DIMENSION,
+        {
+            column: 'segment_index',
+            label: 'Segment',
+            description: "Position of the chart's segment, from 1.",
+        },
+        {
+            column: 'group_value',
+            label: 'Group value',
+            description:
+                'The property value of the group, when the chart breaks the funnel down by one; empty otherwise.',
+        },
+        {
+            column: 'step_number',
+            label: 'Step number',
+            description: 'Position of the step in the funnel, starting at 1.',
+        },
+        {
+            column: 'step_event',
+            label: 'Step event',
+            description:
+                'Event of the step, as the chart names it, with its filters in brackets.',
+        },
+    ],
+    metrics: [
+        {
+            column: 'users',
+            label: 'Users',
+            type: MetricType.NUMBER,
+            description: 'Number of users who reached the step.',
+            aiHint: 'Not additive across steps.',
+        },
+        {
+            column: 'conversion_rate',
+            label: 'Conversion from first step',
+            type: MetricType.NUMBER,
+            description:
+                'Users at the step as a share of users at the first step.',
+            aiHint: 'Not additive.',
+            format: '0.00%',
+        },
+        {
+            column: 'step_conversion_rate',
+            label: 'Conversion from previous step',
+            type: MetricType.NUMBER,
+            description:
+                'Users at the step as a share of users at the previous step.',
+            aiHint: 'Not additive.',
+            format: '0.00%',
+        },
+        {
+            column: 'average_time_to_convert_seconds',
+            label: 'Average time to step (seconds)',
+            type: MetricType.NUMBER,
+            description:
+                'Average time, in seconds, from the previous step to this one.',
+            aiHint: 'Not additive. Empty for step 1.',
+            format: '#,##0',
+        },
+    ],
+};
+
+const AMPLITUDE_SAVED_RETENTION_MODEL: LiveDefaultModel = {
+    name: 'saved_retention',
+    table: 'saved_retention',
+    label: 'Saved retention',
+    description:
+        'Results of a Retention Analysis chart saved in Amplitude: of the users in each cohort, how many came back in each later period.',
+    aiHint: `Required: filter Chart ID (equals) to one saved retention chart. ${SAVED_CHART_HINT} Select Periods after start for the combined curve; add Cohort for one row per cohort and period. Periods are in the chart's own interval (days, weeks or months). Rates and user counts are not additive across periods.`,
+    dimensions: [
+        CHART_ID_DIMENSION,
+        {
+            column: 'segment_index',
+            label: 'Segment',
+            description: "Position of the chart's segment, from 1.",
+        },
+        {
+            name: 'cohort',
+            column: 'date',
+            label: 'Cohort',
+            description:
+                "Day, week or month the users in the cohort started, at the chart's interval, in the project time zone.",
+        },
+        {
+            column: 'period',
+            label: 'Periods after start',
+            description:
+                "Periods since the start event, in the chart's interval; 0 is the period of the start event itself.",
+        },
+    ],
+    metrics: [
+        {
+            column: 'retained_users',
+            label: 'Retained users',
+            type: MetricType.NUMBER,
+            description:
+                'Number of users in the cohort who came back in the period.',
+            aiHint: 'Not additive across periods.',
+        },
+        {
+            column: 'cohort_users',
+            label: 'Cohort users',
+            type: MetricType.NUMBER,
+            description:
+                'Number of users in the cohort who could have come back in the period.',
+            aiHint: 'Not additive across periods.',
+        },
+        {
+            column: 'retention_rate',
+            label: 'Retention rate',
+            type: MetricType.NUMBER,
+            description: 'Retained users as a share of cohort users.',
+            aiHint: 'Not additive.',
+            format: '0.00%',
+        },
+    ],
+};
+
 /** The default models over the catalog's tables, one each. */
 export const AMPLITUDE_MODELS = [
     AMPLITUDE_EVENTS_MODEL,
@@ -383,6 +585,9 @@ export const AMPLITUDE_MODELS = [
     AMPLITUDE_FUNNEL_MODEL,
     AMPLITUDE_RETENTION_MODEL,
     AMPLITUDE_SESSIONS_MODEL,
+    AMPLITUDE_SAVED_SEGMENTATION_MODEL,
+    AMPLITUDE_SAVED_FUNNEL_MODEL,
+    AMPLITUDE_SAVED_RETENTION_MODEL,
 ] as const;
 
 export const AMPLITUDE_EXPLORES = buildLiveExploreDefinitions(
@@ -396,6 +601,27 @@ export const [
     AMPLITUDE_FUNNEL_EXPLORE,
     AMPLITUDE_RETENTION_EXPLORE,
     AMPLITUDE_SESSIONS_EXPLORE,
+    AMPLITUDE_SAVED_SEGMENTATION_EXPLORE,
+    AMPLITUDE_SAVED_FUNNEL_EXPLORE,
+    AMPLITUDE_SAVED_RETENTION_EXPLORE,
 ] = AMPLITUDE_EXPLORES;
 
-export const amplitudeModels: LiveModels = { declared: AMPLITUDE_MODELS };
+/** The project's custom user properties, grouped with the built-in ones. */
+export const amplitudeModels: LiveModels = {
+    declared: AMPLITUDE_MODELS,
+    describeColumn: (col) => {
+        if (col.vendorType === AMPLITUDE_USER_PROPERTY_TYPE) {
+            return {
+                groups: ['User properties'],
+                aiHint: `Custom user property ${col.vendorKey}. Filter it (equals or not equals) or pick it as the one property dimension.`,
+            };
+        }
+        if (col.vendorType === AMPLITUDE_EVENT_PROPERTY_TYPE) {
+            return {
+                groups: ['Event properties'],
+                aiHint: `Event property ${toAmplitudeEventProperty(col.vendorKey) ?? col.vendorKey}. Filter it (equals or not equals) or pick it as the one property dimension. On Events it applies to every selected event, and events without it count as (none); on Funnel it applies to the step Event property step names (default 1).`,
+            };
+        }
+        return {};
+    },
+};

@@ -1,3 +1,17 @@
+## [3.556.0] (2026-12-18)
+
+- feat(amplitude): read saved chart results
+- feat(amplitude): filter and split funnel steps by event property
+- feat(amplitude): event properties on Events
+- feat(live-sources): add Amplitude custom user properties on Refresh
+- feat(live-sources): break Amplitude funnels down by a user property
+- feat(live-sources): add an hourly grain to Amplitude Events
+- fix(live-sources): suggest Amplitude event names in event filters
+- fix(exports): fill row totals in pivot exports when a row dimension is a date
+- fix(ai-agents): remember the cause filter on the Issues page
+- fix(frontend): offer sign-in on an invite page when the account already exists
+- fix(oauth): save document clients only when a user approves them
+
 ## [3.555.0] (2026-12-18)
 
 - fix: keep registry details out of release settings and use portable build tags

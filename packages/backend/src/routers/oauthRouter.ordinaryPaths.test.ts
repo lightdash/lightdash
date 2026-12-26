@@ -71,7 +71,11 @@ it.each(clients)(
             getSiteUrl: () => 'https://instance.example/subpath',
             isSecurityStrict: vi.fn().mockResolvedValue(true),
             isMobileAppAccessDenied: vi.fn().mockResolvedValue(false),
-            getClientDisplayName: vi.fn().mockResolvedValue(client.name),
+            getConsentClientIdentity: vi.fn().mockResolvedValue({
+                type: 'known',
+                name: client.name,
+                onDevice: false,
+            }),
             resolveAuthorizationScope: vi
                 .fn()
                 .mockImplementation(async (_clientId, scope: string[]) =>

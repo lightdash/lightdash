@@ -1,4 +1,5 @@
 import { compile } from 'handlebars';
+import assertUnreachable from './assertUnreachable';
 
 export const oauthPageStyles = `
     body {
@@ -201,6 +202,42 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
                 font-weight: 600;
             }
             .oauth-redirect {
+                margin: 0 0 12px;
+                font-size: 13px;
+                color: #495057;
+                overflow-wrap: anywhere;
+            }
+            .oauth-header .logo {
+                width: 96px;
+                margin-bottom: 20px;
+            }
+            .oauth-header h1 {
+                overflow-wrap: anywhere;
+                text-wrap: balance;
+            }
+            .oauth-unverified {
+                margin-bottom: 20px;
+                padding: 10px 14px;
+                border: 1px solid #f1c594;
+                border-radius: 8px;
+                background: #fff8ef;
+                font-size: 13px;
+                color: #111418;
+                overflow-wrap: anywhere;
+            }
+            .oauth-unverified strong {
+                font-weight: 600;
+            }
+            .oauth-unverified-label {
+                display: block;
+                margin-bottom: 2px;
+                font-size: 12px;
+                font-weight: 600;
+                color: #b45309;
+            }
+            .oauth-note {
+                margin-top: -12px;
+                color: #495057;
                 overflow-wrap: anywhere;
             }
             .oauth-account {
@@ -289,7 +326,7 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
                 color: #6c757d;
             }
             .oauth-scopes {
-                margin-bottom: 16px;
+                margin-bottom: 0;
             }
             .oauth-scopes-title {
                 font-size: 13px;
@@ -300,7 +337,7 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
             .oauth-scope-item {
                 display: flex;
                 gap: 12px;
-                padding: 12px 0;
+                padding: 8px 0;
                 border-bottom: 1px solid #f8fafc;
             }
             .oauth-scope-item:last-child {
@@ -318,7 +355,7 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
             .oauth-scope-title {
                 font-weight: 500;
                 color: #111418;
-                margin-bottom: 4px;
+                margin-bottom: 2px;
             }
             .oauth-scope-desc {
                 font-size: 12px;
@@ -331,8 +368,10 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
                 flex-direction: row-reverse;
                 justify-content: center;
                 gap: 12px;
-                margin-top: 24px;
-                padding-top: 16px;
+            }
+            .oauth-footer {
+                margin-top: 16px;
+                padding-top: 14px;
                 border-top: 1px solid #e9ecef;
             }
 {{#if agentConnect}}            .oauth-agent-connect {
@@ -350,15 +389,17 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
             <form class="container" method="POST" action="{{action}}">
                 <div class="oauth-header">
                     {{{logo}}}
-                    <h1>Authorize Application</h1>
+                    <h1>{{identity.title}}</h1>
                 </div>
 
-                <p class="oauth-message">
-                    <strong>{{client_name}}</strong> wants to access your Lightdash account
-                </p>
-                <p class="oauth-message oauth-redirect">
-                    You will be redirected to <strong>{{redirectDestination}}</strong> after you authorize.
-                </p>
+                {{#if identity.unverified}}
+                <div class="oauth-unverified">
+                    <span class="oauth-unverified-label">Unverified app</span>
+                    {{#each identity.note}}{{#if strong}}<strong>{{text}}</strong>{{else}}{{text}}{{/if}}{{/each}}
+                </div>
+                {{else if identity.note}}
+                <p class="oauth-message oauth-note">{{#each identity.note}}{{text}}{{/each}}</p>
+                {{/if}}
 
                 <div class="oauth-account">
                     <div class="oauth-account-user">
@@ -385,7 +426,7 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
                 </div>
 
                 <div class="oauth-scopes">
-                    <p class="oauth-scopes-title">{{client_name}} will be able to:</p>
+                    <p class="oauth-scopes-title">{{identity.subject}} will have the following access:</p>
                     {{#each scopes}}
                     <div class="oauth-scope-item">
                         <svg class="oauth-scope-icon" viewBox="0 0 16 16" fill="currentColor">
@@ -413,9 +454,15 @@ const OAUTH_AUTHORIZE_TEMPLATE = `
                 <input type="hidden" name="{{name}}" value="{{value}}" />
                 {{/each}}
 
-                <div class="oauth-btn-row">
-                    <button type="submit" name="approve" value="true" class="oauth-btn approve">Authorize</button>
-                    <button type="submit" name="approve" value="false" class="oauth-btn deny">Cancel</button>
+                <div class="oauth-footer">
+                    <p class="oauth-message oauth-redirect">
+                        You will {{#if redirectOnDevice}}return to an app on this device (<strong>{{redirectDestination}}</strong>){{else}}be redirected to <strong>{{redirectDestination}}</strong>{{/if}} after you authorize.
+                    </p>
+
+                    <div class="oauth-btn-row">
+                        <button type="submit" name="approve" value="true" class="oauth-btn approve">Authorize</button>
+                        <button type="submit" name="approve" value="false" class="oauth-btn deny">Cancel</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -475,10 +522,26 @@ export interface OAuthScopeDescription {
     description: string;
 }
 
+/**
+ * Who the consent page says is asking. Only `known` and `organization` show a
+ * name as fact; a name the app gave itself is shown as its own claim.
+ */
+export type OAuthConsentClientIdentity =
+    | { type: 'known'; name: string; onDevice: boolean }
+    | { type: 'organization'; name: string }
+    | {
+          type: 'unverifiedHost';
+          host: string;
+          claimedName: string | null;
+          /** Set when the code goes to a different site than `host`. */
+          otherRedirectHost: string | null;
+      }
+    | { type: 'unverifiedDevice'; claimedName: string | null };
+
 export interface OAuthAuthorizeParams {
     action: string;
     client_id: string;
-    client_name: string;
+    client: OAuthConsentClientIdentity;
     redirect_uri: string;
     scope: string;
     scopes: OAuthScopeDescription[];
@@ -549,6 +612,19 @@ export const parseScopeString = (
     return scopes
         .map((scope) => SCOPE_DESCRIPTIONS[scope])
         .filter((scope): scope is OAuthScopeDescription => scope !== undefined);
+};
+
+/** True when the code is handed to an app on the user's own device. */
+export const isOnDeviceRedirect = (redirectUri: string): boolean => {
+    try {
+        const { protocol, hostname } = new URL(redirectUri);
+        if (protocol === 'https:') return false;
+        return protocol === 'http:'
+            ? ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+            : true;
+    } catch {
+        return false;
+    }
 };
 
 export const getOAuthRedirectDestination = (redirectUri: string): string => {
@@ -640,6 +716,104 @@ const getUserInitials = (user: OAuthUser): string => {
     return initials || user.email?.charAt(0) || '?';
 };
 
+const ACCESS_REQUEST = 'wants to access your Lightdash account';
+
+// A note is plain text with the hosts in it marked, so the page can bold them.
+type NotePart = { text: string; strong: boolean };
+const plain = (text: string): NotePart => ({ text, strong: false });
+const host = (text: string): NotePart => ({ text, strong: true });
+
+const claimedNameNote = (claimedName: string | null): NotePart[][] =>
+    claimedName === null ? [] : [[plain(`It calls itself "${claimedName}".`)]];
+
+// The title only names what the server can stand behind; a name the app gave
+// itself is shown in a note, as its own claim.
+const getConsentIdentityView = (
+    client: OAuthConsentClientIdentity,
+): {
+    title: string;
+    subject: string;
+    unverified: boolean;
+    notes: NotePart[][];
+} => {
+    switch (client.type) {
+        case 'known':
+            return {
+                title: `${client.name} ${ACCESS_REQUEST}`,
+                subject: client.name,
+                unverified: false,
+                notes: client.onDevice
+                    ? [
+                          [
+                              plain(
+                                  'Authorize only if you started this on this device.',
+                              ),
+                          ],
+                      ]
+                    : [],
+            };
+        case 'organization':
+            return {
+                title: `${client.name} ${ACCESS_REQUEST}`,
+                subject: client.name,
+                unverified: false,
+                notes: [
+                    [plain('Added by an administrator in your organization.')],
+                ],
+            };
+        case 'unverifiedHost':
+            return {
+                title: `An app at ${client.host} ${ACCESS_REQUEST}`,
+                subject: `The app at ${client.host}`,
+                unverified: true,
+                notes: [
+                    ...claimedNameNote(client.claimedName),
+                    ...(client.otherRedirectHost === null
+                        ? []
+                        : [
+                              [
+                                  plain('This app is at '),
+                                  host(client.host),
+                                  plain(' but sends you to '),
+                                  host(client.otherRedirectHost),
+                                  plain('.'),
+                              ],
+                          ]),
+                    [
+                        plain('Authorize only if you trust '),
+                        host(client.host),
+                        plain('.'),
+                    ],
+                ],
+            };
+        case 'unverifiedDevice':
+            return {
+                title: `An app on this device ${ACCESS_REQUEST}`,
+                subject: 'This app',
+                unverified: true,
+                notes: [
+                    ...claimedNameNote(client.claimedName),
+                    [
+                        plain(
+                            'Authorize only if you started this on this device.',
+                        ),
+                    ],
+                ],
+            };
+        default:
+            return assertUnreachable(client, 'Unknown consent client identity');
+    }
+};
+
+// One paragraph reads better than a stack of one-line notes.
+const getConsentIdentityNote = (client: OAuthConsentClientIdentity) => {
+    const { notes, ...view } = getConsentIdentityView(client);
+    const note = notes.flatMap((sentence, index) =>
+        index === 0 ? sentence : [plain(' '), ...sentence],
+    );
+    return { ...view, note: note.length > 0 ? note : null };
+};
+
 /**
  * Generates an OAuth authorization page HTML using Handlebars templating
  * This prevents XSS issues by auto-escaping all user content
@@ -651,7 +825,9 @@ export const generateOAuthAuthorizePage = (
         styles: oauthPageStyles,
         logo: LIGHTDASH_LOGO_SVG,
         ...params,
+        identity: getConsentIdentityNote(params.client),
         redirectDestination: getOAuthRedirectDestination(params.redirect_uri),
+        redirectOnDevice: isOnDeviceRedirect(params.redirect_uri),
         agentConnect: params.agentConnect
             ? {
                   ...params.agentConnect,

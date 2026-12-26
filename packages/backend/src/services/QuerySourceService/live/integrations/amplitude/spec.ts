@@ -148,7 +148,7 @@ export const amplitudeUseCases: LiveUseCases = {
             id: 'amplitude-q-25',
             question:
                 'What are the results of the "Weekly KPIs" chart we already saved in Amplitude?',
-            possible: false,
+            possible: true,
         },
         {
             id: 'amplitude-q-26',

@@ -521,6 +521,8 @@ export const AMPLITUDE_PATHS = {
     sessionLength: '/api/2/sessions/average',
     sessionsPerUser: '/api/2/sessions/peruser',
     eventsList: '/api/2/events/list',
+    userProperties: '/api/2/taxonomy/user-property',
+    eventProperties: '/api/2/taxonomy/event-property',
 } as const;
 
 /** Amplitude signs Dashboard REST API calls in with HTTP Basic: the API key, then the secret key. */

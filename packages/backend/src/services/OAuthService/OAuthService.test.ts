@@ -41,6 +41,7 @@ describe('OAuthService edge cases', () => {
             isSecurityStrict: vi.fn().mockResolvedValue(false),
             isSecurityStrictForOAuthUser: vi.fn().mockResolvedValue(false),
             getClient: vi.fn(),
+            resolveClient: vi.fn(),
             getRefreshToken: vi.fn(),
             revokeToken: vi.fn(),
             revokeRefreshToken: vi.fn(),
@@ -48,6 +49,8 @@ describe('OAuthService edge cases', () => {
             revokeUnboundRefreshFamily: vi.fn(),
             deleteAccessToken: vi.fn(),
             validateRedirectUri: vi.fn(),
+            validateRedirectUriStrict: vi.fn(),
+            findClientName: vi.fn(),
         } as AnyType;
         mockLightdashConfig = {
             siteUrl: 'https://lightdash.com',
@@ -148,7 +151,7 @@ describe('OAuthService edge cases', () => {
         };
 
         it('returns false when the client cannot be resolved', async () => {
-            vi.mocked(mockOAuthModel.getClient).mockResolvedValue(false);
+            vi.mocked(mockOAuthModel.resolveClient).mockResolvedValue(false);
 
             await expect(
                 oauthService.validateRedirectUri(
@@ -160,7 +163,7 @@ describe('OAuthService edge cases', () => {
         });
 
         it('delegates redirect matching to the OAuth model', async () => {
-            vi.mocked(mockOAuthModel.getClient).mockResolvedValue(client);
+            vi.mocked(mockOAuthModel.resolveClient).mockResolvedValue(client);
             vi.mocked(mockOAuthModel.validateRedirectUri).mockResolvedValue(
                 true,
             );
@@ -183,7 +186,7 @@ describe('OAuthService edge cases', () => {
                 redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
                 grants: ['authorization_code'],
             };
-            vi.mocked(mockOAuthModel.getClient).mockResolvedValue(
+            vi.mocked(mockOAuthModel.resolveClient).mockResolvedValue(
                 documentClient,
             );
             mockOAuthModel.validateRedirectUriStrict = vi
@@ -204,6 +207,112 @@ describe('OAuthService edge cases', () => {
             );
             expect(mockOAuthModel.validateRedirectUri).not.toHaveBeenCalled();
             expect(mockOAuthModel.isSecurityStrict).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('document clients during consent', () => {
+        const clientId = 'https://claude.ai/oauth/client';
+
+        it('classifies with the name from the document, not from a stored row', async () => {
+            vi.mocked(mockOAuthModel.resolveClient).mockResolvedValue({
+                id: clientId,
+                clientName: 'Claude Code',
+                grants: ['authorization_code'],
+            });
+            mockOAuthModel.validateRedirectUriStrict.mockResolvedValue(true);
+            await expect(
+                oauthService.getConsentClientIdentity(
+                    clientId,
+                    'http://localhost/callback',
+                    { userId: 1, organizationUuid: 'organization-uuid' },
+                ),
+            ).resolves.toEqual({
+                type: 'unverifiedHost',
+                host: 'claude.ai',
+                claimedName: 'Claude Code',
+                otherRedirectHost: null,
+            });
+            expect(mockOAuthModel.findClientName).not.toHaveBeenCalled();
+        });
+
+        it('resolves the document when the user approves', async () => {
+            const authorize = vi.fn().mockResolvedValue({});
+            oauthService.setOAuthServer({ authorize });
+            await oauthService.authorize(
+                {
+                    body: {
+                        client_id: clientId,
+                        code_challenge: 'challenge',
+                        code_challenge_method: 'S256',
+                    },
+                    query: {},
+                } as AnyType,
+                {} as OAuth2Server.Response,
+                { userId: 1, organizationUuid: 'org' },
+            );
+            await authorize.mock.calls[0][2].model.getClient(clientId, null);
+            expect(mockOAuthModel.resolveClient).toHaveBeenCalledWith(clientId);
+            expect(mockOAuthModel.getClient).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('clients created by another organization', () => {
+        const client: OAuth2Server.Client = {
+            id: 'oauth-other',
+            organizationUuid: 'other-org',
+            redirectUris: ['https://example.com/callback'],
+            grants: ['authorization_code'],
+        };
+        const user = { userId: 1, organizationUuid: 'org' };
+
+        beforeEach(() => {
+            vi.mocked(mockOAuthModel.resolveClient).mockResolvedValue(client);
+            vi.mocked(mockOAuthModel.validateRedirectUri).mockResolvedValue(
+                true,
+            );
+        });
+
+        it('refuses the redirect check for a signed-in user', async () => {
+            await expect(
+                oauthService.validateRedirectUri(
+                    client.id,
+                    'https://example.com/callback',
+                    user,
+                ),
+            ).resolves.toBe(false);
+            expect(mockOAuthModel.validateRedirectUri).not.toHaveBeenCalled();
+        });
+
+        it('refuses to resolve a scope', async () => {
+            await expect(
+                oauthService.resolveAuthorizationScope(client.id, ['read'], {
+                    userUuid: 'user-uuid',
+                    organizationUuid: 'org',
+                }),
+            ).resolves.toBe(false);
+        });
+
+        it('hides the client from the approval that issues a code', async () => {
+            const authorize = vi.fn().mockResolvedValue({});
+            oauthService.setOAuthServer({ authorize });
+            await oauthService.authorize(
+                { body: { client_id: client.id }, query: {} } as AnyType,
+                {} as OAuth2Server.Response,
+                user,
+            );
+            await expect(
+                authorize.mock.calls[0][2].model.getClient(client.id, null),
+            ).resolves.toBe(false);
+        });
+
+        it('still serves the organization that created the client', async () => {
+            await expect(
+                oauthService.validateRedirectUri(
+                    client.id,
+                    'https://example.com/callback',
+                    { userId: 1, organizationUuid: 'other-org' },
+                ),
+            ).resolves.toBe(true);
         });
     });
 
@@ -485,6 +594,10 @@ describe('OAuthService edge cases', () => {
                         register[operation]([
                             'https://app.example.com/cb',
                             'http://localhost:*/callback',
+                        ]),
+                    ).resolves.toMatchObject({ clientId: expect.any(String) });
+                    await expect(
+                        register[operation]([
                             'com.lightdash.mobile:/oauth/callback',
                         ]),
                     ).resolves.toMatchObject({ clientId: expect.any(String) });
@@ -504,7 +617,10 @@ describe('OAuthService edge cases', () => {
                                 'https://app.example.com/cb',
                                 uri,
                             ]);
-                            if (strict) {
+                            if (
+                                strict ||
+                                (operation === 'dcr' && uri.includes('*'))
+                            ) {
                                 await expect(result).rejects.toThrow(
                                     new ParameterError(
                                         `Invalid redirect URI ${uri}`,
@@ -571,6 +687,95 @@ describe('OAuthService edge cases', () => {
     });
 
     describe('registerClient', () => {
+        const register = (
+            redirectUris: string[],
+            grantTypes?: string[] | null,
+        ) =>
+            oauthService.registerClient({
+                clientName: 'Test client',
+                redirectUris,
+                grantTypes: grantTypes as string[] | undefined,
+            });
+
+        it.each([
+            { name: 'no redirect URI', count: 0 },
+            { name: 'too many redirect URIs', count: 11 },
+        ])('refuses $name', async ({ count }) => {
+            const result = register(
+                Array.from(
+                    { length: count },
+                    (_, index) => `https://example.com/cb${index}`,
+                ),
+            );
+
+            await expect(result).rejects.toThrow(
+                new ParameterError(
+                    'redirect_uris must list between 1 and 10 URIs',
+                ),
+            );
+            expect(mockOAuthModel.createClient).not.toHaveBeenCalled();
+        });
+
+        describe.each([false, true])('strict=%s', (strict) => {
+            it.each([
+                'https://*.example.com/cb',
+                'https://example.com/*',
+                'https://app.example.com@evil.example/cb',
+                `https://example.com/${'a'.repeat(2048)}`,
+            ])('refuses the redirect %s', async (uri) => {
+                mockOAuthModel.isSecurityStrict.mockResolvedValue(strict);
+
+                await expect(register([uri])).rejects.toBeInstanceOf(
+                    InvalidRedirectUriError,
+                );
+                expect(mockOAuthModel.createClient).not.toHaveBeenCalled();
+            });
+        });
+
+        it('refuses the mobile redirect alongside any other redirect', async () => {
+            await expect(
+                register([
+                    'com.lightdash.mobile://oauth/callback',
+                    'https://example.com/cb',
+                ]),
+            ).rejects.toThrow(
+                new ParameterError(
+                    'A mobile app redirect URI cannot be registered with other redirect URIs',
+                ),
+            );
+            expect(mockOAuthModel.createClient).not.toHaveBeenCalled();
+        });
+
+        it('keeps only the grants a self-registered client may hold', async () => {
+            await register(
+                ['https://example.com/cb'],
+                [
+                    'authorization_code',
+                    'client_credentials',
+                    'urn:ietf:params:oauth:grant-type:token-exchange',
+                ],
+            );
+
+            expect(mockOAuthModel.createClient).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    grantTypes: ['authorization_code'],
+                }),
+            );
+        });
+
+        it.each([
+            { name: 'null', grantTypes: null },
+            {
+                name: 'no authorization code grant',
+                grantTypes: ['refresh_token'],
+            },
+        ])('refuses grant types with $name', async ({ grantTypes }) => {
+            await expect(
+                register(['https://example.com/cb'], grantTypes),
+            ).rejects.toBeInstanceOf(InvalidClientMetadataError);
+            expect(mockOAuthModel.createClient).not.toHaveBeenCalled();
+        });
+
         it.each(['22001', '22P05', '22021', '22P02', '23502'])(
             'maps database data error %s to invalid client metadata',
             async (code) => {
