@@ -2443,6 +2443,18 @@ export class UserService extends BaseService {
         user: SessionUser,
         data: Partial<UpdateUserArgs>,
         context?: AuthAuditContext,
+        {
+            sessionId,
+            onSessionEnded,
+        }: {
+            /** The session making the change. */
+            sessionId?: string;
+            /**
+             * Called when an email change ended that session with all the
+             * others, with the session version the change moved to.
+             */
+            onSessionEnded?: (sessionVersion: number) => Promise<void>;
+        } = {},
     ): Promise<LightdashUser> {
         // Addresses match whatever their case, so a new casing is no change
         const newEmail =
@@ -2495,19 +2507,27 @@ export class UserService extends BaseService {
                 ? await this.emailModel.getPrimaryEmailStatus(user.userUuid)
                 : undefined;
 
-        const updatedUser = await this.userModel.updateUser(
-            user.userUuid,
-            user.email,
-            {
-                firstName: data.firstName,
-                lastName: data.lastName,
-                email: newEmail,
-                isMarketingOptedIn: data.isMarketingOptedIn,
-                isTrackingAnonymized: data.isTrackingAnonymized,
-                timezone: data.timezone,
-                avatarGradient: data.avatarGradient,
-            },
-        );
+        const { endedCallerSessionAtVersion, ...updatedUser } =
+            await this.userModel.updateUser(
+                user.userUuid,
+                user.email,
+                {
+                    firstName: data.firstName,
+                    lastName: data.lastName,
+                    email: newEmail,
+                    isMarketingOptedIn: data.isMarketingOptedIn,
+                    isTrackingAnonymized: data.isTrackingAnonymized,
+                    timezone: data.timezone,
+                    avatarGradient: data.avatarGradient,
+                },
+                false,
+                { endSessionsOnEmailChange: true, callerSessionId: sessionId },
+            );
+        // Before anything that can fail: the caller must not be signed out
+        // by a change that is already saved
+        if (endedCallerSessionAtVersion !== undefined) {
+            await onSessionEnded?.(endedCallerSessionAtVersion);
+        }
         if (newEmail) {
             emitAuthAuditEvent({
                 actor: createActorFromUser(user),
@@ -2519,6 +2539,7 @@ export class UserService extends BaseService {
                     email: newEmail,
                     previousEmail: user.email?.toLowerCase(),
                     userUuid: user.userUuid,
+                    sessionsEnded: true,
                 },
                 context,
             });

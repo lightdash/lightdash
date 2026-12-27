@@ -146,7 +146,11 @@ const userModel = {
         async () => false,
     ),
     hasUsers: vi.fn<UserModel['hasUsers']>(async () => false),
-    updateUser: vi.fn(async () => sessionUser),
+    updateUser: vi.fn(
+        async (): Promise<
+            typeof sessionUser & { endedCallerSessionAtVersion?: number }
+        > => sessionUser,
+    ),
     upsertPassword: vi.fn<UserModel['upsertPassword']>(async () => undefined),
     endSessions: vi.fn<UserModel['endSessions']>(async () => undefined),
     endSessionsOfOrganization: vi.fn<UserModel['endSessionsOfOrganization']>(
@@ -1859,6 +1863,74 @@ describe('UserService', () => {
             expect(userModel.updateUser).not.toHaveBeenCalled();
         });
 
+        describe('sessions after an email change', () => {
+            const onSessionEnded = vi.fn(async () => {});
+            const changeEmail = () =>
+                userService.updateUser(
+                    sessionUser,
+                    { email: 'new@lightdash.com' },
+                    undefined,
+                    { sessionId: 'session-id', onSessionEnded },
+                );
+
+            beforeEach(() => {
+                onSessionEnded.mockClear();
+                userModel.updateUser.mockClear();
+                emailClient.sendOneTimePasscodeEmail.mockClear();
+            });
+
+            test('asks the model to end them with the change', async () => {
+                await changeEmail();
+                expect(userModel.updateUser).toHaveBeenCalledExactlyOnceWith(
+                    sessionUser.userUuid,
+                    sessionUser.email,
+                    expect.objectContaining({ email: 'new@lightdash.com' }),
+                    false,
+                    {
+                        endSessionsOnEmailChange: true,
+                        callerSessionId: 'session-id',
+                    },
+                );
+            });
+
+            test('reports the version from the change, before the new code is sent', async () => {
+                userModel.updateUser.mockResolvedValueOnce({
+                    ...sessionUser,
+                    endedCallerSessionAtVersion: 4,
+                });
+
+                const updatedUser = await changeEmail();
+
+                expect(onSessionEnded).toHaveBeenCalledExactlyOnceWith(4);
+                expect(onSessionEnded.mock.invocationCallOrder[0]).toBeLessThan(
+                    emailClient.sendOneTimePasscodeEmail.mock
+                        .invocationCallOrder[0],
+                );
+                expect(updatedUser).not.toHaveProperty(
+                    'endedCallerSessionAtVersion',
+                );
+            });
+
+            test('reports nothing when the update did not end the session', async () => {
+                await changeEmail();
+                expect(onSessionEnded).not.toHaveBeenCalled();
+            });
+
+            test('reports the version even when the new code cannot be sent', async () => {
+                userModel.updateUser.mockResolvedValueOnce({
+                    ...sessionUser,
+                    endedCallerSessionAtVersion: 4,
+                });
+                vi.spyOn(
+                    userService,
+                    'sendOneTimePasscodeToPrimaryEmail',
+                ).mockRejectedValueOnce(new Error('SMTP down'));
+
+                await expect(changeEmail()).rejects.toThrow('SMTP down');
+                expect(onSessionEnded).toHaveBeenCalledExactlyOnceWith(4);
+            });
+        });
+
         describe('notice to the old address', () => {
             const changeEmail = () =>
                 userService.updateUser(sessionUser, {
@@ -1990,6 +2062,11 @@ describe('UserService', () => {
                         firstName: 'New',
                         email: undefined,
                     }),
+                    false,
+                    {
+                        endSessionsOnEmailChange: true,
+                        callerSessionId: undefined,
+                    },
                 );
             });
         });
@@ -2029,6 +2106,7 @@ describe('UserService', () => {
                             email: 'new@lightdash.com',
                             previousEmail: sessionUser.email!.toLowerCase(),
                             userUuid: sessionUser.userUuid,
+                            sessionsEnded: true,
                         },
                     }),
                 }),
@@ -2060,6 +2138,11 @@ describe('UserService', () => {
                     sessionUser.userUuid,
                     sessionUser.email,
                     expect.objectContaining({ email: undefined }),
+                    false,
+                    {
+                        endSessionsOnEmailChange: true,
+                        callerSessionId: undefined,
+                    },
                 );
                 expect(sendCode).not.toHaveBeenCalled();
                 expect(eventsFor('email_change')).toEqual([]);

@@ -481,6 +481,110 @@ describe('UserModel.endSessions', () => {
     });
 });
 
+describe('UserModel.updateUser', () => {
+    it('ends the sessions of that user with the email change when asked to', async () => {
+        const user = await createUserWithResetLink();
+        const other = await createUserWithResetLink();
+        const sid = await insertSession(user.userUuid, 0);
+        const otherSid = await insertSession(other.userUuid, 0);
+
+        const updated = await userModel.updateUser(
+            user.userUuid,
+            user.email,
+            { email: `${randomUUID()}@example.com` },
+            false,
+            { endSessionsOnEmailChange: true, callerSessionId: sid },
+        );
+
+        // The version this change moved to, for keeping the caller signed in
+        expect(updated.endedCallerSessionAtVersion).toBe(1);
+        const sids = await sessionSids();
+        expect(sids).not.toContain(sid);
+        expect(sids).toContain(otherSid);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+    });
+
+    it('does not report the session of a caller that signed out before the change', async () => {
+        const user = await createUserWithResetLink();
+        const otherSid = await insertSession(user.userUuid, 0);
+        // An ordinary sign-out deletes the row and leaves the version alone
+        const signedOutSid = randomUUID();
+
+        const updated = await userModel.updateUser(
+            user.userUuid,
+            user.email,
+            { email: `${randomUUID()}@example.com` },
+            false,
+            { endSessionsOnEmailChange: true, callerSessionId: signedOutSid },
+        );
+
+        expect(updated).not.toHaveProperty('endedCallerSessionAtVersion');
+        expect(await sessionSids()).not.toContain(otherSid);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            1,
+        );
+    });
+
+    it('does not report a session that belongs to another user', async () => {
+        const user = await createUserWithResetLink();
+        const other = await createUserWithResetLink();
+        const otherSid = await insertSession(other.userUuid, 0);
+
+        const updated = await userModel.updateUser(
+            user.userUuid,
+            user.email,
+            { email: `${randomUUID()}@example.com` },
+            false,
+            { endSessionsOnEmailChange: true, callerSessionId: otherSid },
+        );
+
+        expect(updated).not.toHaveProperty('endedCallerSessionAtVersion');
+        expect(await sessionSids()).toContain(otherSid);
+    });
+
+    it('keeps the sessions when the email stays the same', async () => {
+        const user = await createUserWithResetLink();
+        const sid = await insertSession(user.userUuid, 0);
+
+        const updated = await userModel.updateUser(
+            user.userUuid,
+            user.email,
+            { firstName: 'Renamed', email: user.email },
+            false,
+            { endSessionsOnEmailChange: true, callerSessionId: sid },
+        );
+
+        expect(updated).not.toHaveProperty('endedCallerSessionAtVersion');
+        expect(await sessionSids()).toContain(sid);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            0,
+        );
+    });
+
+    it('keeps the sessions and the old email when the new one is taken', async () => {
+        const user = await createUserWithResetLink();
+        const other = await createUserWithResetLink();
+        const sid = await insertSession(user.userUuid, 0);
+
+        await expect(
+            userModel.updateUser(
+                user.userUuid,
+                user.email,
+                { email: other.email },
+                false,
+                { endSessionsOnEmailChange: true },
+            ),
+        ).rejects.toThrow();
+
+        expect(await sessionSids()).toContain(sid);
+        await expect(userModel.getSessionVersion(user.userUuid)).resolves.toBe(
+            0,
+        );
+    });
+});
+
 describe('UserModel.endSessionsOfOrganization', () => {
     const createOrganizationWithMember = async () => {
         const [organization] = await database('organizations')

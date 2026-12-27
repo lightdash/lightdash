@@ -1,3 +1,7 @@
+## [3.556.1] (2026-12-19)
+
+- fix(auth): end the user's other sessions when their email changes
+
 ## [3.556.0] (2026-12-18)
 
 - feat(amplitude): read saved chart results

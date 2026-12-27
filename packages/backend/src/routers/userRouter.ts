@@ -1,4 +1,5 @@
 import express, { type Router } from 'express';
+import { continueSessionAtVersion } from '../auth/continueSession';
 import {
     isAuthenticated,
     sameOriginOnly,
@@ -6,6 +7,7 @@ import {
     unauthorisedWhileImpersonating,
 } from '../controllers/authentication';
 import { createOpenIdLinkIntent } from '../controllers/authentication/openIdLinkIntent';
+import Logger from '../logging/logger';
 import { getRequestClientAddress } from '../utils/requestClientAddress';
 
 export const userRouter: Router = express.Router();
@@ -17,10 +19,29 @@ userRouter.patch(
     async (req, res, next) => {
         req.services
             .getUserService()
-            .updateUser(req.user!, req.body, {
-                ip: getRequestClientAddress(req),
-                userAgent: req.get('user-agent'),
-            })
+            .updateUser(
+                req.user!,
+                req.body,
+                {
+                    ip: getRequestClientAddress(req),
+                    userAgent: req.get('user-agent'),
+                },
+                {
+                    sessionId: req.sessionID,
+                    // An email change ends every session. The email is
+                    // already saved, so a failure to keep this one must not
+                    // hide that.
+                    onSessionEnded: (sessionVersion) =>
+                        continueSessionAtVersion(req, sessionVersion).catch(
+                            (error) => {
+                                Logger.error(
+                                    'Failed to keep the session after an email change',
+                                    { error },
+                                );
+                            },
+                        ),
+                },
+            )
             .then((user) => {
                 res.json({
                     status: 'ok',

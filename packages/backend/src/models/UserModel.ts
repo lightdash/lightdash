@@ -697,7 +697,19 @@ export class UserModel {
             howDidYouHearAboutUs,
         }: Partial<UpdateUserArgs>,
         isEmailVerified: boolean = false,
-    ): Promise<LightdashUser> {
+        {
+            endSessionsOnEmailChange = false,
+            callerSessionId,
+        }: {
+            endSessionsOnEmailChange?: boolean;
+            /** The session making the change, to report whether it was live. */
+            callerSessionId?: string;
+        } = {},
+    ): Promise<LightdashUser & { endedCallerSessionAtVersion?: number }> {
+        // Set only when this update changed the email and ended the caller's
+        // session with the others. A caller that signed out meanwhile has no
+        // session row left to end, and must not be signed back in.
+        let endedCallerSessionAtVersion: number | undefined;
         await this.database.transaction(async (trx) => {
             const [user] = await trx(UserTableName)
                 .where('user_uuid', userUuid)
@@ -727,6 +739,18 @@ export class UserModel {
             }
 
             if (email && currentEmail !== email) {
+                // Same transaction: a copied session must not outlive the
+                // address it was signed in with
+                if (endSessionsOnEmailChange) {
+                    const { sessionVersion, endedSessionIds } =
+                        await UserModel.endSessionsInTransaction(trx, userUuid);
+                    if (
+                        callerSessionId !== undefined &&
+                        endedSessionIds.includes(callerSessionId)
+                    ) {
+                        endedCallerSessionAtVersion = sessionVersion;
+                    }
+                }
                 if (currentEmail) {
                     await deleteEmail(trx, {
                         user_id: user.user_id,
@@ -757,7 +781,10 @@ export class UserModel {
             PatSessionCache.invalidate();
         }
         this.invalidateSessionUserCache(userUuid);
-        return this.getUserDetailsByUuid(userUuid);
+        const updatedUser = await this.getUserDetailsByUuid(userUuid);
+        return endedCallerSessionAtVersion === undefined
+            ? updatedUser
+            : { ...updatedUser, endedCallerSessionAtVersion };
     }
 
     async delete(userUuid: string): Promise<void> {
@@ -2079,20 +2106,29 @@ export class UserModel {
     private static async endSessionsInTransaction(
         trx: Knex.Transaction,
         userUuid: string,
-    ): Promise<number> {
+    ): Promise<{
+        userId: number;
+        sessionVersion: number;
+        endedSessionIds: string[];
+    }> {
         const [user] = await trx(UserTableName)
             .where('user_uuid', userUuid)
             .increment('session_version', 1)
-            .returning('user_id');
+            .returning(['user_id', 'session_version']);
         if (!user) {
             throw new NotFoundError(`Cannot find user with uuid ${userUuid}`);
         }
-        await trx(SessionTableName)
+        const endedSessions = await trx(SessionTableName)
             .whereRaw(`sess @> ?::jsonb`, [
                 JSON.stringify({ passport: { user: { id: userUuid } } }),
             ])
-            .delete();
-        return user.user_id;
+            .delete()
+            .returning('sid');
+        return {
+            userId: user.user_id,
+            sessionVersion: user.session_version,
+            endedSessionIds: endedSessions.map((session) => session.sid),
+        };
     }
 
     async endSessions(userUuid: string): Promise<void> {
@@ -2152,7 +2188,7 @@ export class UserModel {
             await bcrypt.genSalt(),
         );
         const result = await this.database.transaction(async (trx) => {
-            const userId = await UserModel.endSessionsInTransaction(
+            const { userId } = await UserModel.endSessionsInTransaction(
                 trx,
                 userUuid,
             );
