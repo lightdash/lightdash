@@ -25,7 +25,7 @@ cat >"$test_dir/bin/curl" <<EOF
 
 set -euo pipefail
 
-if [[ "\$*" == *release-safety-index.json* ]]; then
+if [[ "\$*" == */upgrade-compatibility/upgrade-compatibility.json* ]]; then
     out=
     prev=
     for arg in "\$@"; do
@@ -1416,7 +1416,7 @@ for arg in "$@"; do
     prev=$arg
 done
 
-if [[ "$*" == *release-safety-index.json* ]]; then
+if [[ "$*" == */upgrade-compatibility/upgrade-compatibility.json* ]]; then
     cp "$TEST_SCENARIO_DIR/index.json" "$out"
     exit 0
 fi

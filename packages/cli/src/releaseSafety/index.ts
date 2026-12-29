@@ -9,21 +9,28 @@ export const INDEX_SCHEMA_VERSION = '1' as const;
 
 export type TriState = boolean | 'unknown';
 
-export interface ReleaseSafetyIndexEntry {
+export interface UpgradeCompatibilityEntry {
     version: string;
     previousVersion: string | null;
-    releaseDate: string;
     rollingUpdateSafe: TriState;
     requiredStops: string[];
     minPreviousVersion: string | null;
+}
+
+export interface ReleaseSafetyIndexEntry extends UpgradeCompatibilityEntry {
+    releaseDate: string;
     backfilled: boolean;
     syntheticRequiredStop: boolean;
 }
 
-export interface ReleaseSafetyIndex {
+export interface UpgradeManifest {
     schemaVersion: typeof INDEX_SCHEMA_VERSION;
-    generatedAt: string;
     backfillFloorVersion: string | null;
+    entries: UpgradeCompatibilityEntry[];
+}
+
+export interface ReleaseSafetyIndex extends UpgradeManifest {
+    generatedAt: string;
     entries: ReleaseSafetyIndexEntry[];
 }
 
@@ -62,8 +69,44 @@ export function parseReleaseSafetyIndex(input: unknown): ReleaseSafetyIndex {
     return input;
 }
 
+const indexFields = releaseSafetyIndexSchema.properties;
+const entryFields = indexFields.entries.items.properties;
+const publicFields = {
+    version: entryFields.version,
+    previousVersion: entryFields.previousVersion,
+    rollingUpdateSafe: entryFields.rollingUpdateSafe,
+    requiredStops: entryFields.requiredStops,
+    minPreviousVersion: entryFields.minPreviousVersion,
+} satisfies Record<keyof UpgradeCompatibilityEntry, unknown>;
+
+const validateUpgradeManifest = ajv.compile<UpgradeManifest>({
+    type: 'object',
+    additionalProperties: false,
+    required: ['schemaVersion', 'backfillFloorVersion', 'entries'],
+    properties: {
+        schemaVersion: indexFields.schemaVersion,
+        backfillFloorVersion: indexFields.backfillFloorVersion,
+        entries: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                required: Object.keys(publicFields),
+                properties: publicFields,
+            },
+        },
+    },
+});
+
+export function parseUpgradeManifest(input: unknown): UpgradeManifest {
+    if (!validateUpgradeManifest(input)) {
+        throw new Error('Invalid upgrade compatibility manifest');
+    }
+    return input;
+}
+
 export function composeReleaseSafetySpan(
-    index: ReleaseSafetyIndex,
+    index: UpgradeManifest,
     fromVersion: string,
     toVersion: string,
 ): SpanComposition {

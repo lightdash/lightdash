@@ -4,14 +4,14 @@ import {
     compareVersions,
     composeReleaseSafetySpan,
     isReleaseVersion,
-    parseReleaseSafetyIndex,
-    type ReleaseSafetyIndex,
+    parseUpgradeManifest,
     type ReleaseSafetyMissingRange,
     type TriState,
+    type UpgradeManifest,
 } from '../releaseSafety';
 
-export const RELEASE_SAFETY_INDEX_URL =
-    'https://raw.githubusercontent.com/lightdash/lightdash/main/release-safety-index.json';
+export const UPGRADE_MANIFEST_URL =
+    'https://raw.githubusercontent.com/lightdash/lightdash/upgrade-compatibility/upgrade-compatibility.json';
 
 export interface UpgradeCheckOptions {
     from: string;
@@ -77,7 +77,7 @@ function formatMissingRange(range: ReleaseSafetyMissingRange): string {
 }
 
 function findReleaseStates(
-    index: ReleaseSafetyIndex,
+    index: UpgradeManifest,
     output: UpgradeCheckOutput,
 ): { falseVersions: string[]; unknownVersions: string[] } {
     const coveredVersions = new Set(output.coveredVersions);
@@ -102,7 +102,7 @@ function findReleaseStates(
 
 export function renderUpgradeCheckOutput(
     output: UpgradeCheckOutput,
-    index: ReleaseSafetyIndex,
+    index: UpgradeManifest,
 ): string {
     const lines = [
         `Release safety check: ${output.fromVersion} -> ${output.toVersion}`,
@@ -148,14 +148,14 @@ export async function upgradeCheckHandler(
     validateEndpoint('to', options.to);
     const direction = getDirection(options.from, options.to);
 
-    const response = await resolvedDependencies.fetch(RELEASE_SAFETY_INDEX_URL);
+    const response = await resolvedDependencies.fetch(UPGRADE_MANIFEST_URL);
     if (!response.ok) {
         throw new Error(
             `Unable to fetch the release-safety index: ${response.status} ${response.statusText}`,
         );
     }
 
-    const index = parseReleaseSafetyIndex(await response.json());
+    const index = parseUpgradeManifest(await response.json());
     const composition = composeReleaseSafetySpan(
         index,
         options.from,

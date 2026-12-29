@@ -1,14 +1,28 @@
 {
   "schemaVersion": "2",
-  "version": "3.556.1",
-  "previousVersion": "3.556.0",
-  "releaseDate": "2026-12-19T08:09:08.072Z",
+  "version": "3.556.2",
+  "previousVersion": "3.556.1",
+  "releaseDate": "2026-12-21T13:07:34.409Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261219133000_index_catalog_search_project_icons.ts",
+        "edition": "core",
+        "tables": [
+          "catalog_search",
+          "pg_index"
+        ],
+        "heaviness": {
+          "locksTable": false,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,

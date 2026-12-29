@@ -1,40 +1,29 @@
 import { Command, CommanderError } from 'commander';
 import fetch, { Response } from 'node-fetch';
-import {
-    INDEX_SCHEMA_VERSION,
-    type ReleaseSafetyIndex,
-} from '../releaseSafety';
+import { INDEX_SCHEMA_VERSION, type UpgradeManifest } from '../releaseSafety';
 import {
     registerUpgradeCheckCommand,
-    RELEASE_SAFETY_INDEX_URL,
     upgradeCheckHandler,
     type UpgradeCheckDependencies,
 } from './upgradeCheck';
 
-const safeIndex: ReleaseSafetyIndex = {
+const safeIndex: UpgradeManifest = {
     schemaVersion: INDEX_SCHEMA_VERSION,
-    generatedAt: '2026-08-11T00:00:00.000Z',
     backfillFloorVersion: null,
     entries: [
         {
             version: '1.114.0',
             previousVersion: '1.113.0',
-            releaseDate: '2026-07-31T00:00:00.000Z',
             rollingUpdateSafe: true,
             requiredStops: [],
             minPreviousVersion: null,
-            backfilled: true,
-            syntheticRequiredStop: false,
         },
         {
             version: '1.115.0',
             previousVersion: '1.114.0',
-            releaseDate: '2026-08-01T00:00:00.000Z',
             rollingUpdateSafe: true,
             requiredStops: [],
             minPreviousVersion: null,
-            backfilled: true,
-            syntheticRequiredStop: false,
         },
     ],
 };
@@ -48,14 +37,14 @@ class ExitError extends Error {
     }
 }
 
-function responseFor(index: ReleaseSafetyIndex): Response {
+function responseFor(index: UpgradeManifest): Response {
     return new Response(JSON.stringify(index), {
         status: 200,
         headers: { 'content-type': 'application/json' },
     });
 }
 
-function dependenciesFor(index: ReleaseSafetyIndex): {
+function dependenciesFor(index: UpgradeManifest): {
     dependencies: UpgradeCheckDependencies;
     fetchIndex: ReturnType<typeof vi.fn<typeof fetch>>;
     output: string[];
@@ -87,12 +76,64 @@ describe('upgradeCheckHandler', () => {
         );
 
         expect(fetchIndex).toHaveBeenCalledTimes(1);
-        expect(fetchIndex).toHaveBeenCalledWith(RELEASE_SAFETY_INDEX_URL);
+        expect(fetchIndex).toHaveBeenCalledWith(
+            'https://raw.githubusercontent.com/lightdash/lightdash/upgrade-compatibility/upgrade-compatibility.json',
+        );
         expect(fetchIndex.mock.calls[0]).toHaveLength(1);
     });
 
+    it('checks every release across the public source sync boundary', async () => {
+        const versions = [
+            '3.553.9',
+            '3.554.0',
+            '3.555.0',
+            '3.556.0',
+            '3.556.1',
+        ];
+        const { dependencies } = dependenciesFor({
+            ...safeIndex,
+            entries: versions.slice(1).map((version, i) => ({
+                version,
+                previousVersion: versions[i],
+                rollingUpdateSafe: i !== 0,
+                requiredStops: [],
+                minPreviousVersion: '2.497.1',
+            })),
+        });
+
+        await expect(
+            upgradeCheckHandler(
+                { from: '3.554.0', to: '3.556.1' },
+                dependencies,
+            ),
+        ).resolves.toMatchObject({
+            safe: true,
+            coveredVersions: ['3.555.0', '3.556.0', '3.556.1'],
+        });
+    });
+
+    it('rejects a manifest missing upgrade constraints', async () => {
+        const { dependencies, fetchIndex } = dependenciesFor(safeIndex);
+        fetchIndex.mockResolvedValue(
+            new Response(
+                JSON.stringify({
+                    ...safeIndex,
+                    entries: [
+                        { ...safeIndex.entries[0], requiredStops: undefined },
+                    ],
+                }),
+            ),
+        );
+        await expect(
+            upgradeCheckHandler(
+                { from: '1.114.0', to: '1.115.0' },
+                dependencies,
+            ),
+        ).rejects.toThrow('Invalid upgrade compatibility manifest');
+    });
+
     it('renders a boundary-precise gap and exits non-zero', async () => {
-        const gapIndex: ReleaseSafetyIndex = {
+        const gapIndex: UpgradeManifest = {
             ...safeIndex,
             entries: [
                 ...safeIndex.entries,
@@ -100,7 +141,6 @@ describe('upgradeCheckHandler', () => {
                     ...safeIndex.entries[0],
                     version: '1.121.0',
                     previousVersion: '1.120.1',
-                    releaseDate: '2026-08-07T00:00:00.000Z',
                 },
             ],
         };
@@ -117,7 +157,7 @@ describe('upgradeCheckHandler', () => {
     });
 
     it('fails closed when the source version is not indexed', async () => {
-        const indexWithMissingSource: ReleaseSafetyIndex = {
+        const indexWithMissingSource: UpgradeManifest = {
             ...safeIndex,
             entries: safeIndex.entries.filter(
                 (entry) => entry.version !== '1.114.0',
@@ -178,7 +218,7 @@ describe('upgradeCheckHandler', () => {
     });
 
     it('names false and unknown release reasons in human output', async () => {
-        const unsafeIndex: ReleaseSafetyIndex = {
+        const unsafeIndex: UpgradeManifest = {
             ...safeIndex,
             entries: [
                 safeIndex.entries[0],
@@ -222,7 +262,7 @@ describe('upgradeCheckHandler', () => {
 describe('upgrade-check argv and exit codes', () => {
     async function run(
         argv: string[],
-        index: ReleaseSafetyIndex = safeIndex,
+        index: UpgradeManifest = safeIndex,
     ): Promise<number> {
         const { dependencies } = dependenciesFor(index);
         const command = new Command()

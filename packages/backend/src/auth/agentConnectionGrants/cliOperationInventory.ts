@@ -992,7 +992,7 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
         external(
             'handlers/upgradeCheck.ts:151',
             'GET',
-            'RELEASE_SAFETY_INDEX_URL',
+            'UPGRADE_MANIFEST_URL',
             'External fetch or API transport delegates authorization to the inventoried Lightdash caller.',
         ),
         refused(

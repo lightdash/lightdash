@@ -1,3 +1,9 @@
+## [3.556.2] (2026-12-21)
+
+- fix(upgrade-automation): pick upgrade candidates from the public upgrade compatibility file
+- perf: index catalog icon lookups by project
+- fix(cli): read upgrade compatibility independently of source releases
+
 ## [3.556.1] (2026-12-19)
 
 - fix(auth): end the user's other sessions when their email changes

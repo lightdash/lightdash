@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ACTION_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-RELEASE_INDEX_URL=https://raw.githubusercontent.com/lightdash/lightdash/main/release-safety-index.json
+# The upgrade compatibility file lists every release, including those the public source does not have yet.
+RELEASE_INDEX_URL=https://raw.githubusercontent.com/lightdash/lightdash/upgrade-compatibility/upgrade-compatibility.json
 RELEASE_DETAIL_URL_TEMPLATE=${RELEASE_DETAIL_URL_TEMPLATE:-"https://raw.githubusercontent.com/lightdash/lightdash/{version}/release-safety.json"}
 
 require_value() {
