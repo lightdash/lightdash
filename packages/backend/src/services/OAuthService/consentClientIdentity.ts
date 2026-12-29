@@ -27,6 +27,14 @@ const KNOWN_OAUTH_CLIENTS: KnownOAuthClient[] = [
         },
     },
     {
+        name: 'Claude',
+        match: {
+            type: 'document',
+            clientId:
+                /^https:\/\/claude\.ai\/oauth\/mcp-oauth-client-metadata$/,
+        },
+    },
+    {
         name: 'Codex',
         match: {
             type: 'document',

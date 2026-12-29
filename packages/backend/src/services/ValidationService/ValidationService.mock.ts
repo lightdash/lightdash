@@ -99,6 +99,7 @@ export const chartForValidation: Awaited<
     customBinDimensions: [],
     customSqlDimensions: [],
     sorts: ['table_dimension'],
+    mergedFields: [],
     dashboardUuid: undefined,
     customMetricsFilters: [
         {

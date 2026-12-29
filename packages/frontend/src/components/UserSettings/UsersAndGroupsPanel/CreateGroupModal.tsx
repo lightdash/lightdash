@@ -3,9 +3,18 @@ import {
     type GroupWithMembers,
     type UpdateGroupWithMembers,
 } from '@lightdash/common';
-import { Button, Loader, MultiSelect, Stack, TextInput } from '@mantine/core';
+import {
+    Button,
+    Group,
+    Loader,
+    MultiSelect,
+    Pill,
+    Stack,
+    Text,
+    TextInput,
+} from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconUsersGroup } from '@tabler/icons-react';
+import { IconUserCode, IconUsersGroup } from '@tabler/icons-react';
 import { useMemo, type FC } from 'react';
 import {
     useGroupCreateMutation,
@@ -13,7 +22,11 @@ import {
 } from '../../../hooks/useOrganizationGroups';
 import { useOrganizationUsers } from '../../../hooks/useOrganizationUsers';
 import useApp from '../../../providers/App/useApp';
+import Callout from '../../common/Callout';
+import MantineIcon from '../../common/MantineIcon';
 import MantineModal from '../../common/MantineModal';
+import { getAssigneeOptions } from '../UserAttributesPanel/assigneeOptions';
+import { useLicensedServiceAccounts } from '../UserAttributesPanel/useLicensedServiceAccounts';
 
 type CreateGroupModalProps = {
     opened: boolean;
@@ -42,6 +55,7 @@ const CreateGroupModal: FC<CreateGroupModalProps> = ({
     const { user } = useApp();
     const { data: organizationUsers, isInitialLoading: isLoadingUsers } =
         useOrganizationUsers();
+    const serviceAccounts = useLicensedServiceAccounts();
 
     const { mutateAsync: mutateAsyncCreateGroup, isLoading: isLoadingCreate } =
         useGroupCreateMutation();
@@ -68,27 +82,47 @@ const CreateGroupModal: FC<CreateGroupModalProps> = ({
         onClose();
     };
 
-    const users = useMemo(() => {
-        if (organizationUsers === undefined) return [];
-        return organizationUsers
-            .map((u) => ({
-                value: u.userUuid,
-                label: u.email,
-            }))
-            .sort((a, b) => a.label.localeCompare(b.label));
-    }, [organizationUsers]);
-
-    // Pills render in value order, so sort by email to keep large groups scannable
-    const selectedMemberUuids = useMemo(() => {
-        const emailByUuid = new Map(users.map((u) => [u.value, u.label]));
-        return (form.values.members ?? [])
-            .map((m) => m.userUuid)
-            .sort((a, b) =>
-                (emailByUuid.get(a) ?? a).localeCompare(
-                    emailByUuid.get(b) ?? b,
+    const { options, labels, accounts } = useMemo(() => {
+        const users = [...(organizationUsers ?? [])].sort((a, b) =>
+            a.email.localeCompare(b.email),
+        );
+        // Keep existing members removable even if the account list is unavailable.
+        const accounts = new Map<string, string>();
+        for (const member of groupToEdit?.members ?? []) {
+            if (member.isInternal)
+                accounts.set(member.userUuid, member.firstName);
+        }
+        for (const account of serviceAccounts ?? []) {
+            accounts.set(account.userUuid, account.description);
+        }
+        return {
+            accounts,
+            options: getAssigneeOptions(
+                users,
+                [...accounts].map(([userUuid, description]) => ({
+                    userUuid,
+                    description,
+                })),
+            ),
+            labels: new Map([
+                ...users.map(
+                    ({ userUuid, email }) => [userUuid, email] as const,
                 ),
-            );
-    }, [users, form.values.members]);
+                ...accounts,
+            ]),
+        };
+    }, [groupToEdit, organizationUsers, serviceAccounts]);
+
+    // Pills render in value order, so sort by label to keep large groups scannable.
+    const selectedMemberUuids = useMemo(
+        () =>
+            (form.values.members ?? [])
+                .map((m) => m.userUuid)
+                .sort((a, b) =>
+                    (labels.get(a) ?? a).localeCompare(labels.get(b) ?? b),
+                ),
+        [labels, form.values.members],
+    );
 
     if (user.data?.ability?.cannot('manage', 'Group')) {
         return null;
@@ -141,11 +175,36 @@ const CreateGroupModal: FC<CreateGroupModalProps> = ({
                         }}
                         searchable
                         label="Group members"
-                        placeholder="Add users to this group"
-                        nothingFoundMessage="No users found"
+                        placeholder="Add members"
+                        nothingFoundMessage="No members found"
                         rightSection={isLoadingUsers && <Loader size="sm" />}
-                        data={users}
+                        data={options}
                         value={selectedMemberUuids}
+                        renderPill={({ value, option, onRemove }) => (
+                            <Pill withRemoveButton onRemove={onRemove}>
+                                {value && accounts.has(value) ? (
+                                    <Group
+                                        component="span"
+                                        gap="xxs"
+                                        wrap="nowrap"
+                                    >
+                                        <MantineIcon
+                                            icon={IconUserCode}
+                                            aria-hidden={false}
+                                            role="img"
+                                            aria-label="Service account"
+                                            size={14}
+                                            color="dimmed"
+                                        />
+                                        <Text span inherit truncate="end">
+                                            {option?.label ?? value}
+                                        </Text>
+                                    </Group>
+                                ) : (
+                                    (option?.label ?? value)
+                                )}
+                            </Pill>
+                        )}
                         onChange={(userIds) => {
                             form?.setValues({
                                 members: userIds.map((userUuid) => ({
@@ -154,6 +213,12 @@ const CreateGroupModal: FC<CreateGroupModalProps> = ({
                             });
                         }}
                     />
+                    {selectedMemberUuids.some((id) => accounts.has(id)) && (
+                        <Callout variant="info">
+                            Service accounts get this group's user attributes.
+                            Their access doesn't change.
+                        </Callout>
+                    )}
                 </Stack>
             </form>
         </MantineModal>

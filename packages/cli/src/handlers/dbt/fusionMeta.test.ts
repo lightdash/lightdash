@@ -187,28 +187,47 @@ describe('additional dimensions', () => {
 });
 
 describe('getFusionMetaWarnings', () => {
+    const otherExplore = { ...fusionExplore, name: 'n', baseTable: 'n' };
+    const fusionEmptyMeta = {
+        dbtVersion: '2.0.12',
+        models: [
+            { name: 'm', modelMetaEmpty: false, emptyMetaColumns: ['amount'] },
+            { name: 'n', modelMetaEmpty: true, emptyMetaColumns: [] },
+        ],
+    };
+
+    beforeEach(() => {
+        vi.mocked(lightdashApi).mockReset();
+    });
+
     it('warns per fetched explore and skips explores whose fetch fails', async () => {
-        const otherExplore = { ...fusionExplore, name: 'n', baseTable: 'n' };
         vi.mocked(lightdashApi).mockImplementation(async ({ url }) => {
+            if (url.endsWith('/explores'))
+                return [{ name: 'm' }, { name: 'n' }] as never;
             if (url.endsWith('/explores/n')) throw new Error('Not found');
             return coreExplore as never;
         });
         await expect(
-            getFusionMetaWarnings('project', [fusionExplore, otherExplore], {
-                dbtVersion: '2.0.12',
-                models: [
-                    {
-                        name: 'm',
-                        modelMetaEmpty: false,
-                        emptyMetaColumns: ['amount'],
-                    },
-                    { name: 'n', modelMetaEmpty: true, emptyMetaColumns: [] },
-                ],
-            }),
+            getFusionMetaWarnings(
+                'project',
+                [fusionExplore, otherExplore],
+                fusionEmptyMeta,
+            ),
         ).resolves.toEqual([
             expect.stringContaining('explore m lost 1 field that'),
         ]);
-        expect(lightdashApi).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for no explore that the project does not have yet', async () => {
+        vi.mocked(lightdashApi).mockResolvedValue([] as never);
+        await expect(
+            getFusionMetaWarnings(
+                'project',
+                [fusionExplore, otherExplore],
+                fusionEmptyMeta,
+            ),
+        ).resolves.toEqual([]);
+        expect(lightdashApi).toHaveBeenCalledTimes(1);
     });
 });
 

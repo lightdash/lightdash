@@ -1171,8 +1171,13 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getAiCreditHoldModel<AiCreditHoldModel>(),
                     siteUrl: context.lightdashConfig.siteUrl,
                 }),
-            aiOrganizationSettingsService: ({ models, context }) =>
+            aiOrganizationSettingsService: ({ models, context, repository }) =>
                 new AiOrganizationSettingsService({
+                    isAnalyticsProjectEnabled: () =>
+                        isAnalyticsProjectAvailable(
+                            context.lightdashConfig,
+                            repository.getLicenseService(),
+                        ),
                     featureFlagModel: models.getFeatureFlagModel(),
                     aiOrganizationSettingsModel:
                         models.getAiOrganizationSettingsModel(),

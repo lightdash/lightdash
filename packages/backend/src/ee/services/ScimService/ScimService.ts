@@ -23,6 +23,7 @@ import {
     ScimCreateGroupRequest,
     ScimError,
     ScimGroup,
+    ScimGroupMember,
     ScimListResponse,
     ScimRequestLog,
     ScimResourceType,
@@ -211,6 +212,19 @@ export class ScimService extends BaseService {
         }
     }
 
+    // Service accounts are hidden from SCIM, so its writes must keep them.
+    private static toMembersUpdate(
+        current: GroupWithMembers,
+        scimMembers: ScimGroupMember[],
+    ): { userUuid: string }[] {
+        return [
+            ...scimMembers.map((member) => ({ userUuid: member.value })),
+            ...current.members
+                .filter((member) => member.isInternal)
+                .map((member) => ({ userUuid: member.userUuid })),
+        ];
+    }
+
     private convertLightdashGroupToScimGroup(
         group: GroupWithMembers,
     ): ScimGroup {
@@ -218,10 +232,12 @@ export class ScimService extends BaseService {
             schemas: [ScimSchemaType.GROUP],
             id: group.uuid,
             displayName: group.name,
-            members: group.members.map((member) => ({
-                value: member.userUuid,
-                display: member.email,
-            })),
+            members: group.members
+                .filter((member) => !member.isInternal)
+                .map((member) => ({
+                    value: member.userUuid,
+                    display: member.email,
+                })),
             meta: {
                 resourceType: 'Group',
                 created: group.createdAt,
@@ -1632,6 +1648,7 @@ export class ScimService extends BaseService {
             const group = await this.groupsModel.createGroup({
                 organizationUuid,
                 createdByUserUuid: null,
+                allowServiceAccounts: false,
                 createGroup: {
                     name: groupToCreate.displayName,
                     ...(groupToCreate.members !== undefined
@@ -1775,14 +1792,14 @@ export class ScimService extends BaseService {
                 await this.groupsModel.updateGroup({
                     updatedByUserUuid: null,
                     groupUuid,
-                    buildUpdate: () => ({
+                    allowServiceAccounts: false,
+                    buildUpdate: (currentGroup) => ({
                         name: groupToUpdate.displayName,
                         ...(groupToUpdate.members !== undefined
                             ? {
-                                  members: groupToUpdate.members.map(
-                                      (member) => ({
-                                          userUuid: member.value,
-                                      }),
+                                  members: ScimService.toMembersUpdate(
+                                      currentGroup,
+                                      groupToUpdate.members,
                                   ),
                               }
                             : {}),
@@ -1909,6 +1926,7 @@ export class ScimService extends BaseService {
                 await this.groupsModel.updateGroup({
                     updatedByUserUuid: null,
                     groupUuid,
+                    allowServiceAccounts: false,
                     buildUpdate: (currentGroup) => {
                         const patchedScimGroup = applyGroupPatch(
                             this.convertLightdashGroupToScimGroup(currentGroup),
@@ -1937,10 +1955,9 @@ export class ScimService extends BaseService {
                             name: patchedScimGroup.displayName,
                             ...(patchedScimGroup.members !== undefined
                                 ? {
-                                      members: patchedScimGroup.members.map(
-                                          (member) => ({
-                                              userUuid: member.value,
-                                          }),
+                                      members: ScimService.toMembersUpdate(
+                                          currentGroup,
+                                          patchedScimGroup.members,
                                       ),
                                   }
                                 : {}),

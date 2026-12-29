@@ -162,7 +162,7 @@ export default function AppPreviewTest() {
 
     // "Analyse this view": host-side AI analysis over the queries the app
     // ran.
-    const analysisAvailability = useDataAppAnalysisAvailability();
+    const analysisAvailability = useDataAppAnalysisAvailability(projectUuid);
     const showAnalysis = useIsAnalysisEntryVisible(analysisAvailability);
     // Manual refresh: bumping the counter changes the iframe URL, forcing a
     // reload so the app's metric queries re-fire. `invalidateCache` latches on

@@ -14,6 +14,7 @@ export default defineConfig({
             'src/models/UsageQueryHistoryModel.integration.test.ts',
             'src/models/UserFavoritesModel.integration.test.ts',
             'src/models/GroupsModel.updateGroup.integration.test.ts',
+            'src/models/GroupsModel.serviceAccountMembers.integration.test.ts',
             'src/ee/models/ManagedAgentModel.statementTimeout.integration.test.ts',
             'src/ee/models/AiAdminExcludedProjects.integration.test.ts',
             'src/models/MobileSignInCodeModel.integration.test.ts',

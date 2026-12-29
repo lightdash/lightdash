@@ -306,14 +306,17 @@ const ProjectGroupAccessComponent: FC<ProjectGroupAccessProps> = ({
                 ),
                 Cell: ({ row }) => {
                     const r = row.original;
+                    const memberCount = r.group.members.filter(
+                        (member) => !member.isInternal,
+                    ).length;
                     return (
                         <Stack gap="xxs" align="flex-start">
                             <Text fw={600} fz="sm">
                                 {r.group.name}
                             </Text>
                             <Badge>
-                                {r.group.members.length} member
-                                {r.group.members.length !== 1 ? 's' : ''}
+                                {memberCount} member
+                                {memberCount !== 1 ? 's' : ''}
                             </Badge>
                         </Stack>
                     );

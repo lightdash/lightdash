@@ -87,6 +87,11 @@ export type GroupMember = {
      * The user's last name
      */
     lastName: string;
+    /**
+     * True when the member is a service account. A service account has an
+     * empty email and its name in firstName.
+     */
+    isInternal: boolean;
 };
 
 export type GroupMembership = {

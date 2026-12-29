@@ -1274,6 +1274,96 @@ describe('findChartsForValidation', () => {
         ]);
     });
 
+    test('lists the merged fields of a chart with a merge', async () => {
+        const mergedChartUuid = '44444444-4444-4444-8444-444444444444';
+        const plainChartUuid = '55555555-5555-4555-8555-555555555555';
+        const fields = {
+            tableName: 'orders',
+            dimensions: ['orders_order_date'],
+            metrics: ['orders_total'],
+            tableCalculations: [],
+            customMetrics: [],
+            customBinDimensions: [],
+            customSqlDimensions: [],
+        };
+        tracker.on
+            .select(({ sql }) => sql.includes('chart_last_version_cte'))
+            .responseOnce([
+                {
+                    ...makeValidationChart(mergedChartUuid, null),
+                    ...fields,
+                    mergeSchemaVersion: 3,
+                    merge: {
+                        queries: {
+                            payments: {
+                                explore: 'payments',
+                                dimensions: ['payments_date'],
+                                metrics: ['payments_amount'],
+                            },
+                        },
+                        join: 'full',
+                        keys: { orders_order_date: ['payments.payments_date'] },
+                        limit: 500,
+                    },
+                },
+                {
+                    ...makeValidationChart(plainChartUuid, null),
+                    ...fields,
+                    mergeSchemaVersion: null,
+                    merge: null,
+                },
+            ]);
+
+        const charts = await model.findChartsForValidation(
+            '22222222-2222-4222-8222-222222222222',
+        );
+
+        expect(tracker.history.select[0].sql).toContain(
+            'left join "saved_queries_version_merges"',
+        );
+        expect(charts.map(({ mergedFields }) => mergedFields)).toEqual([
+            [
+                {
+                    fieldId: 'merge_orders_order_date',
+                    sources: [
+                        {
+                            exploreName: 'orders',
+                            fieldId: 'orders_order_date',
+                            kind: 'dimension',
+                        },
+                        {
+                            exploreName: 'payments',
+                            fieldId: 'payments_date',
+                            kind: 'dimension',
+                        },
+                    ],
+                },
+                {
+                    fieldId: 'orders_orders_total',
+                    sources: [
+                        {
+                            exploreName: 'orders',
+                            fieldId: 'orders_total',
+                            kind: 'metric',
+                        },
+                    ],
+                },
+                {
+                    fieldId: 'payments_payments_amount',
+                    sources: [
+                        {
+                            exploreName: 'payments',
+                            fieldId: 'payments_amount',
+                            kind: 'metric',
+                        },
+                    ],
+                },
+            ],
+            [],
+        ]);
+        expect(charts[0]).not.toHaveProperty('merge');
+    });
+
     test('skips tile lookups for space-only charts', async () => {
         const projectUuid = '22222222-2222-4222-8222-222222222222';
         const chartUuids = [

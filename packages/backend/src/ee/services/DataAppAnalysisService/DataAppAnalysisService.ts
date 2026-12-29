@@ -250,6 +250,7 @@ export class DataAppAnalysisUnavailableError extends ForbiddenError {
         message: string,
         code:
             | 'org_setting_disabled'
+            | 'project_not_enabled'
             | 'copilot_disabled'
             | 'data_apps_disabled'
             | 'unsupported_context'
@@ -410,23 +411,47 @@ export class DataAppAnalysisService extends BaseService {
      * shared across targets. Each failure has its own code so the surface can
      * explain which.
      */
+    private async assertAnalysisEnabled(
+        organizationUuid: string,
+        projectUuid: string,
+        tense: 'is' | 'was',
+    ): Promise<void> {
+        const block =
+            await this.aiOrganizationSettingsService.getDataAppAnalysisBlock(
+                organizationUuid,
+                projectUuid,
+            );
+        switch (block) {
+            case null:
+                return;
+            case 'org_setting_disabled':
+                throw new DataAppAnalysisUnavailableError(
+                    `AI analysis ${tense} turned off for this organization`,
+                    block,
+                );
+            case 'project_not_enabled':
+                throw new DataAppAnalysisUnavailableError(
+                    `AI analysis ${tense} turned off for this project`,
+                    block,
+                );
+            default:
+                assertUnreachable(block, 'Unknown AI analysis block');
+        }
+    }
+
     private async assertRuntimeAiAllowed(
         user: SessionUser,
+        projectUuid: string,
         target: AnalysisTarget = 'app',
     ): Promise<void> {
         if (!user.organizationUuid) {
             throw new ForbiddenError('User must belong to an organization');
         }
-        if (
-            !(await this.aiOrganizationSettingsService.isDataAppRuntimeAiEnabled(
-                user.organizationUuid,
-            ))
-        ) {
-            throw new DataAppAnalysisUnavailableError(
-                'AI analysis is turned off for this organization',
-                'org_setting_disabled',
-            );
-        }
+        await this.assertAnalysisEnabled(
+            user.organizationUuid,
+            projectUuid,
+            'is',
+        );
         if (!(await this.aiAgentService.getIsCopilotEnabled(user))) {
             throw new DataAppAnalysisUnavailableError(
                 'AI is not enabled for this organization',
@@ -456,17 +481,11 @@ export class DataAppAnalysisService extends BaseService {
 
     // The org setting can flip while the model runs: never store or serve
     // a result produced after consent was withdrawn.
-    private async assertStillEnabled(organizationUuid: string): Promise<void> {
-        if (
-            !(await this.aiOrganizationSettingsService.isDataAppRuntimeAiEnabled(
-                organizationUuid,
-            ))
-        ) {
-            throw new DataAppAnalysisUnavailableError(
-                'AI analysis was turned off for this organization',
-                'org_setting_disabled',
-            );
-        }
+    private async assertStillEnabled(
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<void> {
+        await this.assertAnalysisEnabled(organizationUuid, projectUuid, 'was');
     }
 
     private async assertViewer(
@@ -484,7 +503,7 @@ export class DataAppAnalysisService extends BaseService {
         }
         assertRegisteredAccount(account);
         const user = toSessionUser(account);
-        await this.assertRuntimeAiAllowed(user, locator.kind);
+        await this.assertRuntimeAiAllowed(user, projectUuid, locator.kind);
 
         if (locator.kind === 'app') {
             const app = await this.appModel.getApp(
@@ -573,6 +592,25 @@ export class DataAppAnalysisService extends BaseService {
         return { user, appVersion: target.appVersion };
     }
 
+    /** Ownership and context of one source, from its history row alone. */
+    private async assertSourceAnalysable(
+        account: Account,
+        projectUuid: string,
+        source: DataAppAnalysisSource,
+    ): Promise<void> {
+        const history = await this.asyncQueryService.getAsyncQueryHistory({
+            account,
+            projectUuid,
+            queryUuid: source.queryUuid,
+        });
+        if (history.context === QueryExecutionContext.SCHEDULED_DELIVERY) {
+            throw new DataAppAnalysisUnavailableError(
+                'AI analysis is not available in scheduled deliveries',
+                'unsupported_context',
+            );
+        }
+    }
+
     /**
      * Reads every source under the viewer's own account (ownership and
      * project/explore access are enforced by the query history read) and
@@ -601,20 +639,7 @@ export class DataAppAnalysisService extends BaseService {
                 const title = source.label ?? `Query ${index + 1}`;
                 if (acc.remainingChars <= 0) return omitSection(acc, title);
 
-                const history =
-                    await this.asyncQueryService.getAsyncQueryHistory({
-                        account,
-                        projectUuid,
-                        queryUuid: source.queryUuid,
-                    });
-                if (
-                    history.context === QueryExecutionContext.SCHEDULED_DELIVERY
-                ) {
-                    throw new DataAppAnalysisUnavailableError(
-                        'AI analysis is not available in scheduled deliveries',
-                        'unsupported_context',
-                    );
-                }
+                await this.assertSourceAnalysable(account, projectUuid, source);
                 const { rows, fields, truncated, displayTimezone } =
                     await this.asyncQueryService
                         .getRawAsyncQueryResults({
@@ -945,6 +970,17 @@ export class DataAppAnalysisService extends BaseService {
             appInstructions,
             'Analysis instructions',
         );
+        // Most views have nothing stored: answer without reading any rows.
+        if (!(await this.dataAppAnalysisModel.hasDetect(target))) {
+            // Only the first source: it is the one detect always reads, so
+            // lookup never refuses a view detect would serve.
+            await this.assertSourceAnalysable(
+                account,
+                projectUuid,
+                body.sources[0],
+            );
+            return null;
+        }
         const instructions = await this.withOrgDefaultInstructions(
             user.organizationUuid!,
             appInstructions,
@@ -1208,7 +1244,7 @@ export class DataAppAnalysisService extends BaseService {
             limitations,
             dataAsOf: detection.dataAsOf,
         };
-        await this.assertStillEnabled(user.organizationUuid!);
+        await this.assertStillEnabled(user.organizationUuid!, projectUuid);
 
         const row = await this.dataAppAnalysisModel.create({
             organizationUuid: user.organizationUuid!,
@@ -1454,7 +1490,7 @@ export class DataAppAnalysisService extends BaseService {
             outputTokens: usage.outputTokens,
         });
         const result = { prompt, focus: focusForModel, text };
-        await this.assertStillEnabled(user.organizationUuid!);
+        await this.assertStillEnabled(user.organizationUuid!, projectUuid);
         const row = await this.dataAppAnalysisModel.create({
             organizationUuid: user.organizationUuid!,
             projectUuid,
@@ -2007,7 +2043,10 @@ export class DataAppAnalysisService extends BaseService {
                 });
             if (abortSignal?.aborted) return;
             try {
-                await this.assertStillEnabled(payload.organizationUuid);
+                await this.assertStillEnabled(
+                    payload.organizationUuid,
+                    payload.projectUuid,
+                );
             } catch (e) {
                 // The agent run already persisted the prompt and answer in
                 // the thread; the thread is ours, so withdraw it too.
@@ -2212,7 +2251,10 @@ export class DataAppAnalysisService extends BaseService {
                 });
             if (abortSignal?.aborted) return;
             try {
-                await this.assertStillEnabled(payload.organizationUuid);
+                await this.assertStillEnabled(
+                    payload.organizationUuid,
+                    payload.projectUuid,
+                );
             } catch (e) {
                 // The agent run already persisted the prompt and answer in
                 // the thread; the thread is ours, so withdraw it too.

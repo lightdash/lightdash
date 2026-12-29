@@ -619,6 +619,22 @@ describe('DocumentService mutations', () => {
         },
     );
 
+    test.each([{}, { title: 'Unknown field' } as never])(
+        'rejects metadata edits without a known field: %j',
+        async (body) => {
+            const { service, documentModel } = setup();
+            await expect(
+                service.updateMetadata(
+                    makeAccount(),
+                    projectUuid,
+                    documentUuid,
+                    body,
+                ),
+            ).rejects.toThrow(ParameterError);
+            expect(documentModel.updateMetadata).not.toHaveBeenCalled();
+        },
+    );
+
     test.each(['metadata', 'content'] as const)(
         'uses the resolved authorization context for %s updates',
         async (mutation) => {

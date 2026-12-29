@@ -413,6 +413,8 @@ export class ValidationService extends BaseService {
         chartUuid?: string,
         allExplores: (Explore | ExploreError)[] = selectedExplores ?? [],
         chartExploreNames?: string[],
+        /** The explores given are not the whole project: read a merge's other explores from the cache. */
+        loadMissingMergeExplores: boolean = false,
     ): Promise<CreateChartValidation[]> {
         const charts = await this.savedChartModel.findChartsForValidation(
             projectUuid,
@@ -421,295 +423,337 @@ export class ValidationService extends BaseService {
         );
 
         // Only validate charts that are using selected explores
-        const results = charts
-            .filter((c) => {
-                if (selectedExplores === undefined) return true;
-                return selectedExplores.some((explore) => {
-                    if (isExploreError(explore)) return false;
-                    // Match by baseTable or explore name (for additional explores)
-                    return (
-                        explore.baseTable === c.tableName ||
-                        explore.name === c.tableName
-                    );
-                });
-            })
-            .flatMap(
-                ({
-                    uuid,
-                    name,
+        const selectedCharts = charts.filter((c) => {
+            if (selectedExplores === undefined) return true;
+            return selectedExplores.some((explore) => {
+                if (isExploreError(explore)) return false;
+                // Match by baseTable or explore name (for additional explores)
+                return (
+                    explore.baseTable === c.tableName ||
+                    explore.name === c.tableName
+                );
+            });
+        });
+
+        // Fields a merged chart's sorts are checked against. The explores
+        // given always win over the cache.
+        const missingMergeExploreNames = loadMissingMergeExplores
+            ? [
+                  ...new Set(
+                      selectedCharts.flatMap(({ mergedFields }) =>
+                          mergedFields.flatMap(({ sources }) =>
+                              sources.map(({ exploreName }) => exploreName),
+                          ),
+                      ),
+                  ),
+              ].filter(
+                  (exploreName) => exploreFields[exploreName] === undefined,
+              )
+            : [];
+        const mergeExploreFields =
+            missingMergeExploreNames.length > 0
+                ? {
+                      ...ValidationService.buildExploreFields(
+                          Object.values(
+                              await this.projectModel.findExploresFromCache(
+                                  projectUuid,
+                                  'name',
+                                  missingMergeExploreNames,
+                              ),
+                          ),
+                      ),
+                      ...exploreFields,
+                  }
+                : exploreFields;
+
+        const results = selectedCharts.flatMap(
+            ({
+                uuid,
+                name,
+                tableName,
+                sorts,
+                mergedFields,
+                filters,
+                dimensions,
+                metrics,
+                customBinDimensions,
+                customSqlDimensions,
+                customMetrics,
+                customMetricsBaseDimensions,
+                customMetricsFilters,
+                tableCalculations,
+                chartType,
+                chartConfig,
+                pivotDimensions,
+            }) => {
+                const splitCandidates = getExploreSplitCandidates(
                     tableName,
-                    sorts,
-                    filters,
-                    dimensions,
-                    metrics,
-                    customBinDimensions,
-                    customSqlDimensions,
-                    customMetrics,
-                    customMetricsBaseDimensions,
-                    customMetricsFilters,
-                    tableCalculations,
-                    chartType,
-                    chartConfig,
-                    pivotDimensions,
-                }) => {
-                    const splitCandidates = getExploreSplitCandidates(
+                    allExplores,
+                );
+                if (splitCandidates.length >= 2) {
+                    const splitError = new ExploreSplitError(
                         tableName,
-                        allExplores,
+                        splitCandidates,
                     );
-                    if (splitCandidates.length >= 2) {
-                        const splitError = new ExploreSplitError(
-                            tableName,
-                            splitCandidates,
-                        );
-                        return [
-                            {
-                                chartUuid: uuid,
-                                name,
-                                projectUuid,
-                                source: ValidationSourceType.Chart,
-                                chartName: name,
-                                errorType: ValidationErrorType.ExploreSplit,
-                                error: splitError.message,
-                            },
-                        ];
-                    }
-                    const availableDimensionIds =
-                        exploreFields[tableName]?.dimensionIds || [];
-                    const availableCustomDimensionIds = [
-                        ...customBinDimensions,
-                        ...customSqlDimensions,
+                    return [
+                        {
+                            chartUuid: uuid,
+                            name,
+                            projectUuid,
+                            source: ValidationSourceType.Chart,
+                            chartName: name,
+                            errorType: ValidationErrorType.ExploreSplit,
+                            error: splitError.message,
+                        },
                     ];
-                    const availableMetricIds =
-                        exploreFields[tableName]?.metricIds || [];
+                }
+                const availableDimensionIds =
+                    exploreFields[tableName]?.dimensionIds || [];
+                const availableCustomDimensionIds = [
+                    ...customBinDimensions,
+                    ...customSqlDimensions,
+                ];
+                const availableMetricIds =
+                    exploreFields[tableName]?.metricIds || [];
 
-                    const allItemIdsAvailableInChart = [
-                        ...availableDimensionIds,
-                        ...availableMetricIds,
-                        ...tableCalculations,
-                        ...customMetrics,
-                        ...availableCustomDimensionIds,
+                const allItemIdsAvailableInChart = [
+                    ...availableDimensionIds,
+                    ...availableMetricIds,
+                    ...tableCalculations,
+                    ...customMetrics,
+                    ...availableCustomDimensionIds,
+                ];
+
+                const commonValidation = {
+                    chartUuid: uuid,
+                    name,
+                    projectUuid,
+                    source: ValidationSourceType.Chart,
+                    chartName: name,
+                    tableName,
+                };
+
+                // When the whole explore is gone (deleted or failed to
+                // compile), every field check would fail — collapse the
+                // noise into a single model-level error so cleanup can
+                // group all affected charts by model.
+                if (exploreFields[tableName] === undefined) {
+                    return [
+                        {
+                            ...commonValidation,
+                            errorType: ValidationErrorType.Model,
+                            error: exploreErrorNames.has(tableName)
+                                ? `Model error: the model '${tableName}' failed to compile`
+                                : `Model error: the model '${tableName}' no longer exists`,
+                        },
                     ];
+                }
 
-                    const commonValidation = {
-                        chartUuid: uuid,
-                        name,
-                        projectUuid,
-                        source: ValidationSourceType.Chart,
-                        chartName: name,
-                        tableName,
-                    };
-
-                    // When the whole explore is gone (deleted or failed to
-                    // compile), every field check would fail — collapse the
-                    // noise into a single model-level error so cleanup can
-                    // group all affected charts by model.
-                    if (exploreFields[tableName] === undefined) {
+                const containsFieldId = ({
+                    acc,
+                    fieldIds,
+                    fieldId,
+                    error,
+                    errorType,
+                    fieldName,
+                }: {
+                    acc: CreateChartValidation[];
+                    fieldIds: string[];
+                    fieldId: string;
+                } & Pick<
+                    CreateChartValidation,
+                    'error' | 'errorType' | 'fieldName'
+                >) => {
+                    if (!fieldIds?.includes(fieldId)) {
                         return [
+                            ...acc,
                             {
                                 ...commonValidation,
-                                errorType: ValidationErrorType.Model,
-                                error: exploreErrorNames.has(tableName)
-                                    ? `Model error: the model '${tableName}' failed to compile`
-                                    : `Model error: the model '${tableName}' no longer exists`,
+                                errorType,
+                                error,
+                                fieldName,
                             },
                         ];
                     }
+                    return acc;
+                };
 
-                    const containsFieldId = ({
-                        acc,
-                        fieldIds,
-                        fieldId,
-                        error,
-                        errorType,
-                        fieldName,
-                    }: {
-                        acc: CreateChartValidation[];
-                        fieldIds: string[];
-                        fieldId: string;
-                    } & Pick<
-                        CreateChartValidation,
-                        'error' | 'errorType' | 'fieldName'
-                    >) => {
-                        if (!fieldIds?.includes(fieldId)) {
-                            return [
-                                ...acc,
-                                {
-                                    ...commonValidation,
-                                    errorType,
-                                    error,
-                                    fieldName,
-                                },
-                            ];
-                        }
-                        return acc;
-                    };
+                const dimensionErrors = dimensions.reduce<
+                    CreateChartValidation[]
+                >(
+                    (acc, field) =>
+                        containsFieldId({
+                            acc,
+                            fieldIds: [
+                                ...availableDimensionIds,
+                                ...availableCustomDimensionIds,
+                            ],
+                            fieldId: field,
+                            error: `Dimension error: the field '${field}' no longer exists`,
+                            errorType: ValidationErrorType.Dimension,
+                            fieldName: field,
+                        }),
+                    [],
+                );
+                const metricErrors = metrics.reduce<CreateChartValidation[]>(
+                    (acc, field) =>
+                        containsFieldId({
+                            acc,
+                            fieldIds: [...availableMetricIds, ...customMetrics],
+                            fieldId: field,
+                            error: `Metric error: the field '${field}' no longer exists`,
+                            errorType: ValidationErrorType.Metric,
+                            fieldName: field,
+                        }),
+                    [],
+                );
+                const customMetricsErrors = customMetricsBaseDimensions.reduce<
+                    CreateChartValidation[]
+                >(
+                    (acc, field) =>
+                        containsFieldId({
+                            acc,
+                            fieldIds: [
+                                ...availableDimensionIds,
+                                ...availableCustomDimensionIds, // Custom dimensions can be used as base dimensions for custom metrics
+                            ],
+                            fieldId: field,
+                            error: `Custom metric error: the base dimension '${field}' no longer exists`,
+                            errorType: ValidationErrorType.CustomMetric,
+                            fieldName: field,
+                        }),
 
-                    const dimensionErrors = dimensions.reduce<
-                        CreateChartValidation[]
-                    >(
-                        (acc, field) =>
-                            containsFieldId({
-                                acc,
-                                fieldIds: [
-                                    ...availableDimensionIds,
-                                    ...availableCustomDimensionIds,
-                                ],
-                                fieldId: field,
-                                error: `Dimension error: the field '${field}' no longer exists`,
-                                errorType: ValidationErrorType.Dimension,
-                                fieldName: field,
-                            }),
-                        [],
-                    );
-                    const metricErrors = metrics.reduce<
-                        CreateChartValidation[]
-                    >(
-                        (acc, field) =>
-                            containsFieldId({
-                                acc,
-                                fieldIds: [
-                                    ...availableMetricIds,
-                                    ...customMetrics,
-                                ],
-                                fieldId: field,
-                                error: `Metric error: the field '${field}' no longer exists`,
-                                errorType: ValidationErrorType.Metric,
-                                fieldName: field,
-                            }),
-                        [],
-                    );
-                    const customMetricsErrors =
-                        customMetricsBaseDimensions.reduce<
-                            CreateChartValidation[]
-                        >(
-                            (acc, field) =>
-                                containsFieldId({
-                                    acc,
-                                    fieldIds: [
-                                        ...availableDimensionIds,
-                                        ...availableCustomDimensionIds, // Custom dimensions can be used as base dimensions for custom metrics
-                                    ],
-                                    fieldId: field,
-                                    error: `Custom metric error: the base dimension '${field}' no longer exists`,
-                                    errorType: ValidationErrorType.CustomMetric,
-                                    fieldName: field,
-                                }),
+                    [],
+                );
 
-                            [],
+                const filterErrors = getFilterRules(filters).reduce<
+                    CreateChartValidation[]
+                >((acc, field) => {
+                    try {
+                        return containsFieldId({
+                            acc,
+                            fieldIds: allItemIdsAvailableInChart,
+                            fieldId: field.target?.fieldId,
+                            error: `Filter error: the field '${field.target?.fieldId}' no longer exists`,
+                            errorType: ValidationErrorType.Filter,
+                            fieldName: field.target?.fieldId,
+                        });
+                    } catch (e) {
+                        console.error(
+                            'Unexpected validation error on filterErrors with filter',
+                            field,
+                            e,
                         );
+                        return acc;
+                    }
+                }, []);
 
-                    const filterErrors = getFilterRules(filters).reduce<
-                        CreateChartValidation[]
-                    >((acc, field) => {
+                const customMetricFilterErrors = customMetricsFilters
+                    .filter((f) => !!f)
+                    .reduce<CreateChartValidation[]>((acc, filter) => {
                         try {
+                            const fieldId = convertFieldRefToFieldId(
+                                filter.target.fieldRef,
+                            );
                             return containsFieldId({
                                 acc,
                                 fieldIds: allItemIdsAvailableInChart,
-                                fieldId: field.target?.fieldId,
-                                error: `Filter error: the field '${field.target?.fieldId}' no longer exists`,
-                                errorType: ValidationErrorType.Filter,
-                                fieldName: field.target?.fieldId,
+                                fieldId,
+                                error: `Custom metric filter error: the field '${fieldId}' no longer exists`,
+                                errorType: ValidationErrorType.CustomMetric,
+                                fieldName: fieldId,
                             });
                         } catch (e) {
                             console.error(
-                                'Unexpected validation error on filterErrors with filter',
-                                field,
+                                'Unexpected validation error on customMetricFilterErrors with filter',
+                                filter,
                                 e,
                             );
                             return acc;
                         }
                     }, []);
 
-                    const customMetricFilterErrors = customMetricsFilters
-                        .filter((f) => !!f)
-                        .reduce<CreateChartValidation[]>((acc, filter) => {
-                            try {
-                                const fieldId = convertFieldRefToFieldId(
-                                    filter.target.fieldRef,
-                                );
-                                return containsFieldId({
-                                    acc,
-                                    fieldIds: allItemIdsAvailableInChart,
-                                    fieldId,
-                                    error: `Custom metric filter error: the field '${fieldId}' no longer exists`,
-                                    errorType: ValidationErrorType.CustomMetric,
-                                    fieldName: fieldId,
-                                });
-                            } catch (e) {
-                                console.error(
-                                    'Unexpected validation error on customMetricFilterErrors with filter',
-                                    filter,
-                                    e,
-                                );
-                                return acc;
-                            }
-                        }, []);
+                // A merged chart's sorts may name merged fields, each
+                // valid while every explore field it is built from exists
+                const sortableMergedFieldIds = mergedFields
+                    .filter(({ sources }) =>
+                        sources.every((source) => {
+                            const fields =
+                                mergeExploreFields[source.exploreName];
+                            return source.kind === 'dimension'
+                                ? fields?.dimensionIds.includes(source.fieldId)
+                                : fields?.metricIds.includes(source.fieldId);
+                        }),
+                    )
+                    .map(({ fieldId }) => fieldId);
 
-                    const sortErrors = sorts.reduce<CreateChartValidation[]>(
-                        (acc, field) =>
-                            containsFieldId({
-                                acc,
-                                fieldIds: allItemIdsAvailableInChart,
-                                fieldId: field,
-                                error: `Sorting error: the field '${field}' no longer exists`,
-                                errorType: ValidationErrorType.Sorting,
-                                fieldName: field,
-                            }),
-                        [],
-                    );
+                const sortErrors = sorts.reduce<CreateChartValidation[]>(
+                    (acc, field) =>
+                        containsFieldId({
+                            acc,
+                            fieldIds: [
+                                ...allItemIdsAvailableInChart,
+                                ...sortableMergedFieldIds,
+                            ],
+                            fieldId: field,
+                            error: `Sorting error: the field '${field}' no longer exists`,
+                            errorType: ValidationErrorType.Sorting,
+                            fieldName: field,
+                        }),
+                    [],
+                );
 
-                    // Check for unused dimensions in chart configuration
-                    // Only check dimensions that exist (skip those already flagged as "no longer exists")
-                    const dimensionsWithErrors = new Set(
-                        dimensionErrors.map((e) => e.fieldName),
-                    );
-                    const existingDimensions = dimensions.filter(
-                        (d) => !dimensionsWithErrors.has(d),
-                    );
-                    const { unusedDimensions } = getUnusedDimensions({
-                        chartType,
-                        chartConfig,
-                        pivotDimensions,
-                        queryDimensions: existingDimensions,
-                    });
+                // Check for unused dimensions in chart configuration
+                // Only check dimensions that exist (skip those already flagged as "no longer exists")
+                const dimensionsWithErrors = new Set(
+                    dimensionErrors.map((e) => e.fieldName),
+                );
+                const existingDimensions = dimensions.filter(
+                    (d) => !dimensionsWithErrors.has(d),
+                );
+                const { unusedDimensions } = getUnusedDimensions({
+                    chartType,
+                    chartConfig,
+                    pivotDimensions,
+                    queryDimensions: existingDimensions,
+                });
 
-                    const unusedDimensionErrors: CreateChartValidation[] =
-                        unusedDimensions.map((dimension) => ({
-                            ...commonValidation,
-                            error: `dimension is not used in the chart configuration (x-axis, y-axis, or group by). This can cause incorrect rendering. We recommend removing unused fields.`,
-                            errorType: ValidationErrorType.ChartConfiguration,
-                            fieldName: dimension,
-                        }));
+                const unusedDimensionErrors: CreateChartValidation[] =
+                    unusedDimensions.map((dimension) => ({
+                        ...commonValidation,
+                        error: `dimension is not used in the chart configuration (x-axis, y-axis, or group by). This can cause incorrect rendering. We recommend removing unused fields.`,
+                        errorType: ValidationErrorType.ChartConfiguration,
+                        fieldName: dimension,
+                    }));
 
-                    // Check for unused table calculations in chart configuration
-                    const { unusedTableCalculations } =
-                        getUnusedTableCalculations({
-                            chartType,
-                            chartConfig,
-                            queryTableCalculations: tableCalculations,
-                            tableCalculationFilters: filters.tableCalculations,
-                        });
+                // Check for unused table calculations in chart configuration
+                const { unusedTableCalculations } = getUnusedTableCalculations({
+                    chartType,
+                    chartConfig,
+                    queryTableCalculations: tableCalculations,
+                    tableCalculationFilters: filters.tableCalculations,
+                });
 
-                    const unusedTableCalculationErrors: CreateChartValidation[] =
-                        unusedTableCalculations.map((tc) => ({
-                            ...commonValidation,
-                            error: `table calculation is not used in the chart configuration (x-axis, y-axis, or table calculation filters). This can cause incorrect rendering. We recommend removing unused fields.`,
-                            errorType: ValidationErrorType.ChartConfiguration,
-                            fieldName: tc,
-                        }));
+                const unusedTableCalculationErrors: CreateChartValidation[] =
+                    unusedTableCalculations.map((tc) => ({
+                        ...commonValidation,
+                        error: `table calculation is not used in the chart configuration (x-axis, y-axis, or table calculation filters). This can cause incorrect rendering. We recommend removing unused fields.`,
+                        errorType: ValidationErrorType.ChartConfiguration,
+                        fieldName: tc,
+                    }));
 
-                    return [
-                        ...dimensionErrors,
-                        ...metricErrors,
-                        ...filterErrors,
-                        ...sortErrors,
-                        ...customMetricsErrors,
-                        ...customMetricFilterErrors,
-                        ...unusedDimensionErrors,
-                        ...unusedTableCalculationErrors,
-                    ];
-                },
-            );
+                return [
+                    ...dimensionErrors,
+                    ...metricErrors,
+                    ...filterErrors,
+                    ...sortErrors,
+                    ...customMetricsErrors,
+                    ...customMetricFilterErrors,
+                    ...unusedDimensionErrors,
+                    ...unusedTableCalculationErrors,
+                ];
+            },
+        );
 
         return results;
     }
@@ -1236,6 +1280,7 @@ export class ValidationService extends BaseService {
                       undefined,
                       explores,
                       chartExploreNames,
+                      onlyValidateExploresInArgs,
                   )
                 : [];
 
@@ -2120,6 +2165,9 @@ export class ValidationService extends BaseService {
             ValidationService.buildExploreErrorNames(compiledExplores),
             compiledExplores,
             chartUuid,
+            undefined,
+            undefined,
+            true,
         );
 
         // Delete existing validations for this chart

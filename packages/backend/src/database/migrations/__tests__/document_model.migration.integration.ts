@@ -95,7 +95,7 @@ describe('DocumentModel PostgreSQL integration', () => {
             CREATE TABLE organizations (organization_id integer PRIMARY KEY, organization_uuid uuid NOT NULL);
             CREATE TABLE projects (project_id integer PRIMARY KEY, project_uuid uuid UNIQUE NOT NULL, organization_id integer NOT NULL);
             CREATE TABLE spaces (space_id integer PRIMARY KEY, space_uuid uuid NOT NULL, project_id integer NOT NULL, deleted_at timestamptz, deleted_by_user_uuid uuid);
-            CREATE TABLE users (user_id serial UNIQUE, user_uuid uuid PRIMARY KEY DEFAULT uuid_generate_v4(), first_name text, last_name text, avatar_gradient text, is_marketing_opted_in boolean, is_tracking_anonymized boolean, is_setup_complete boolean, is_active boolean);
+            CREATE TABLE users (user_id serial UNIQUE, user_uuid uuid PRIMARY KEY DEFAULT uuid_generate_v4(), first_name text, last_name text, avatar_gradient text, is_marketing_opted_in boolean, is_tracking_anonymized boolean, is_setup_complete boolean, is_active boolean, is_internal boolean NOT NULL DEFAULT false);
             CREATE TABLE user_avatars (user_uuid uuid PRIMARY KEY REFERENCES users(user_uuid) ON DELETE CASCADE, content_hash text NOT NULL);
             CREATE TABLE emails (user_id integer NOT NULL REFERENCES users(user_id) ON DELETE CASCADE, email text NOT NULL, is_primary boolean NOT NULL);
         `);

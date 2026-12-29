@@ -16,6 +16,7 @@ import { type LightdashApi } from '../../../../api';
 import useToaster from '../../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import useIsEmbedded from '../../../providers/Embed/useIsEmbedded';
+import { useIsAiEnabledForOrganization } from './useAiOrganizationSettings';
 
 export const USER_AGENT_PREFERENCES = 'userAgentPreferences';
 
@@ -39,11 +40,16 @@ export const useGetUserAgentPreferences = (
     const lightdashApi = useLightdashApi();
 
     const isEmbed = useIsEmbedded();
+    const isAiEnabled = useIsAiEnabledForOrganization();
     return useQuery<ApiGetUserAgentPreferencesResponse['results'], ApiError>({
         queryKey: [USER_AGENT_PREFERENCES, projectUuid],
         queryFn: () => getUserAgentPreferences(lightdashApi, projectUuid!),
         ...options,
-        enabled: !isEmbed && !!projectUuid && options?.enabled !== false,
+        enabled:
+            !isEmbed &&
+            isAiEnabled &&
+            !!projectUuid &&
+            options?.enabled !== false,
     });
 };
 

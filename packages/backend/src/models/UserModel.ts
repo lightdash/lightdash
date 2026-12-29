@@ -1004,6 +1004,13 @@ export class UserModel {
                 'projects.project_uuid',
                 'project_group_access.project_uuid',
             )
+            // A service account's membership carries user attributes only.
+            .innerJoin(
+                UserTableName,
+                `${UserTableName}.user_id`,
+                'group_memberships.user_id',
+            )
+            .where(`${UserTableName}.is_internal`, false)
             .where('group_memberships.organization_id', organizationId)
             .andWhere('group_memberships.user_id', userId)
             .select(

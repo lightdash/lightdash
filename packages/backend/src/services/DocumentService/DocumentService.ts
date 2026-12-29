@@ -491,7 +491,15 @@ export class DocumentService extends BaseService {
         await this.assertCanUpdate(account, document);
         await this.assertCanMutateVerifiedDocument(account, document);
         DocumentService.validateMetadata(input);
-        if (Object.values(input).every((value) => value === undefined)) {
+        // Unknown body keys reach here, so only the known fields count
+        if (
+            [
+                input.name,
+                input.slug,
+                input.description,
+                input.ownerUserUuid,
+            ].every((value) => value === undefined)
+        ) {
             throw new ParameterError(
                 'At least one Document metadata field is required',
             );

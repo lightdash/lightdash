@@ -12,6 +12,8 @@ export type AiRouter = {
 
 export type ApiAiRouterResponse = ApiSuccess<AiRouter>;
 
+export type ApiGetAiRouterResponse = ApiSuccess<AiRouter | null>;
+
 export type UpsertAiRouterRequest = {
     enabled?: boolean;
     projectUuids?: string[];

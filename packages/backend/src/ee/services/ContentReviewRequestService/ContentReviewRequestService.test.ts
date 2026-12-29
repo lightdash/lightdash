@@ -827,6 +827,11 @@ describe('ContentReviewRequestService', () => {
                     note: null,
                 }),
             ).rejects.toThrow('permission to review');
+            expect(groupsModel.findUserInGroups).toHaveBeenCalledWith({
+                userUuid: reviewer.userUuid,
+                organizationUuid: ORG,
+                groupUuids: ['group-uuid'],
+            });
         });
 
         test('conflicts when the request is no longer pending', async () => {

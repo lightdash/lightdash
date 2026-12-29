@@ -29558,6 +29558,30 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiSuccess_AiRouter-or-null_': {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                results: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { ref: 'AiRouter' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                    required: true,
+                },
+                status: { dataType: 'enum', enums: ['ok'], required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    ApiGetAiRouterResponse: {
+        dataType: 'refAlias',
+        type: { ref: 'ApiSuccess_AiRouter-or-null_', validators: {} },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ApiSuccess_AiRouter_: {
         dataType: 'refAlias',
         type: {
@@ -56283,6 +56307,41 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    McpProjectAccess: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'union',
+            subSchemas: [
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        mode: {
+                            dataType: 'enum',
+                            enums: ['all'],
+                            required: true,
+                        },
+                    },
+                },
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        projectUuids: {
+                            dataType: 'array',
+                            array: { dataType: 'string' },
+                            required: true,
+                        },
+                        mode: {
+                            dataType: 'enum',
+                            enums: ['selected'],
+                            required: true,
+                        },
+                    },
+                },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     AiOrganizationRuntimeSettings: {
         dataType: 'refAlias',
         type: {
@@ -56297,6 +56356,7 @@ const models: TsoaRoute.Models = {
                 },
                 dataAppAnalysisTextMaxChars: { dataType: 'double' },
                 dataAppContinueInAskAiEnabled: { dataType: 'boolean' },
+                dataAppAnalysisProjectAccess: { ref: 'McpProjectAccess' },
                 dataAppRuntimeAiEnabled: { dataType: 'boolean' },
                 visibleDataAppModels: {
                     dataType: 'array',
@@ -61194,41 +61254,6 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    McpProjectAccess: {
-        dataType: 'refAlias',
-        type: {
-            dataType: 'union',
-            subSchemas: [
-                {
-                    dataType: 'nestedObjectLiteral',
-                    nestedProperties: {
-                        mode: {
-                            dataType: 'enum',
-                            enums: ['all'],
-                            required: true,
-                        },
-                    },
-                },
-                {
-                    dataType: 'nestedObjectLiteral',
-                    nestedProperties: {
-                        projectUuids: {
-                            dataType: 'array',
-                            array: { dataType: 'string' },
-                            required: true,
-                        },
-                        mode: {
-                            dataType: 'enum',
-                            enums: ['selected'],
-                            required: true,
-                        },
-                    },
-                },
-            ],
-            validators: {},
-        },
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     DataAppAnalysisLimits: {
         dataType: 'refAlias',
         type: {
@@ -61554,6 +61579,7 @@ const models: TsoaRoute.Models = {
                 },
                 dataAppAnalysisLimits: { ref: 'DataAppAnalysisLimits' },
                 dataAppContinueInAskAiEnabled: { dataType: 'boolean' },
+                dataAppAnalysisProjectAccess: { ref: 'McpProjectAccess' },
                 dataAppRuntimeAiEnabled: { dataType: 'boolean' },
                 mcpAgentsEnabled: { dataType: 'boolean', required: true },
                 mcpContentWritesEnabled: {
@@ -61822,6 +61848,7 @@ const models: TsoaRoute.Models = {
                 },
                 dataAppAnalysisLimits: { ref: 'DataAppAnalysisLimits' },
                 dataAppContinueInAskAiEnabled: { dataType: 'boolean' },
+                dataAppAnalysisProjectAccess: { ref: 'McpProjectAccess' },
                 dataAppRuntimeAiEnabled: { dataType: 'boolean' },
                 mcpAgentsEnabled: { dataType: 'boolean' },
                 mcpContentWritesEnabled: { dataType: 'boolean' },
@@ -77502,6 +77529,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                isInternal: { dataType: 'boolean', required: true },
                 lastName: { dataType: 'string', required: true },
                 firstName: { dataType: 'string', required: true },
                 email: { dataType: 'string', required: true },

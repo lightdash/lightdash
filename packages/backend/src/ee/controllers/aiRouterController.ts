@@ -10,6 +10,7 @@ import {
     type ApiAiRouterResponse,
     type ApiAiRouterRouteResponse,
     type ApiErrorPayload,
+    type ApiGetAiRouterResponse,
     type UpsertAiRouterInstructionRequest,
     type UpsertAiRouterRequest,
 } from '@lightdash/common';
@@ -50,7 +51,7 @@ export class AiRouterController extends BaseController {
     @OperationId('getAiRouterConfig')
     async getConfig(
         @Request() req: express.Request,
-    ): Promise<ApiAiRouterResponse> {
+    ): Promise<ApiGetAiRouterResponse> {
         assertRegisteredAccount(req.account);
         this.setStatus(200);
         return {

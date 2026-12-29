@@ -1,6 +1,8 @@
 import {
     formatDate,
     formatTimestamp,
+    isGroupWithMembers,
+    type Group as OrganizationGroup,
     ServiceAccountScope,
     type RoleWithScopes,
     type ServiceAccount,
@@ -40,6 +42,7 @@ import {
     IconTextCaption,
     IconTrash,
     IconUser,
+    IconUsersGroup,
     IconX,
 } from '@tabler/icons-react';
 import { useCallback, useMemo, useState, type FC } from 'react';
@@ -51,8 +54,10 @@ import {
 } from '../../../components/common/ContentTable';
 import MantineIcon from '../../../components/common/MantineIcon';
 import useToaster from '../../../hooks/toaster/useToaster';
+import { useOrganizationGroups } from '../../../hooks/useOrganizationGroups';
 import { useCustomRoles } from '../customRoles/useCustomRoles';
 import { ProjectsHoverCard } from './ProjectsHoverCard';
+import { ServiceAccountHoverCard } from './ServiceAccountHoverCard';
 import { ServiceAccountsDeleteModal } from './ServiceAccountsDeleteModal';
 import { ServiceAccountsEditModal } from './ServiceAccountsEditModal';
 import { ServiceAccountsRotateModal } from './ServiceAccountsRotateModal';
@@ -165,6 +170,20 @@ export const ServiceAccountsTable: FC<Props> = ({
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [selectedCreators, setSelectedCreators] = useState<string[]>([]);
+
+    const { data: groups } = useOrganizationGroups({ includeMembers: 1 });
+    const groupsByUserUuid = useMemo(() => {
+        const byUser = new Map<string, OrganizationGroup[]>(
+            accounts.map(({ userUuid }) => [userUuid, []]),
+        );
+        for (const group of groups ?? []) {
+            if (!isGroupWithMembers(group)) continue;
+            for (const userUuid of new Set(group.memberUuids)) {
+                byUser.get(userUuid)?.push(group);
+            }
+        }
+        return byUser;
+    }, [accounts, groups]);
 
     const { listRoles } = useCustomRoles();
     // Map roleUuid → role so each row can resolve the badge label without a
@@ -419,6 +438,51 @@ export const ServiceAccountsTable: FC<Props> = ({
                     },
                 },
                 {
+                    id: 'groups',
+                    header: 'Groups',
+                    enableSorting: false,
+                    size: 120,
+                    Header: ({ column }) => (
+                        <Group gap="two" wrap="nowrap">
+                            <MantineIcon icon={IconUsersGroup} color="dimmed" />
+                            {column.columnDef.header}
+                        </Group>
+                    ),
+                    Cell: ({ row }) => {
+                        const memberships = groupsByUserUuid.get(
+                            row.original.userUuid,
+                        );
+                        if (!memberships?.length) return null;
+                        return (
+                            <ServiceAccountHoverCard
+                                title="User attributes from groups"
+                                target={
+                                    <Badge radius="xs" size="sm">
+                                        {memberships.length}{' '}
+                                        {memberships.length === 1
+                                            ? 'group'
+                                            : 'groups'}
+                                    </Badge>
+                                }
+                            >
+                                <ScrollArea.Autosize mah={200}>
+                                    <Stack gap={2}>
+                                        {memberships.map((group) => (
+                                            <Text size="sm" key={group.uuid}>
+                                                {group.name}
+                                            </Text>
+                                        ))}
+                                    </Stack>
+                                </ScrollArea.Autosize>
+                                <Text size="xs" c="dimmed">
+                                    Access comes from the account's own role and
+                                    project access.
+                                </Text>
+                            </ServiceAccountHoverCard>
+                        );
+                    },
+                },
+                {
                     id: 'createdBy',
                     header: 'Created by',
                     enableSorting: true,
@@ -638,6 +702,7 @@ export const ServiceAccountsTable: FC<Props> = ({
             ],
             [
                 rolesByUuid,
+                groupsByUserUuid,
                 handleOpenEdit,
                 handleCopyUserUuid,
                 handleOpenRotate,

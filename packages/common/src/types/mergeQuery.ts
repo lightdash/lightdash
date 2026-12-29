@@ -1479,6 +1479,29 @@ const isMergeDefinitionName = (value: unknown): value is string =>
     MERGE_DEFINITION_NAME_PATTERN.test(value) &&
     value !== MERGE_TABLE_NAME;
 
+/** A filter group whose items, at every depth, are rules or groups. */
+const isReadableFilterGroup = (group: unknown): boolean => {
+    if (group === undefined || group === null) return true;
+    if (!isRecord(group)) return false;
+    const items = group.and ?? group.or;
+    return (
+        items === undefined ||
+        (Array.isArray(items) &&
+            items.every(
+                (item) =>
+                    isRecord(item) &&
+                    (!('and' in item || 'or' in item) ||
+                        isReadableFilterGroup(item)),
+            ))
+    );
+};
+
+const isReadableFilters = (filters: unknown): boolean =>
+    isRecord(filters) &&
+    [filters.dimensions, filters.metrics, filters.tableCalculations].every(
+        isReadableFilterGroup,
+    );
+
 const parseMergeDefinitionQuery = (
     candidate: unknown,
 ): SavedMergeDefinitionQuery | null => {
@@ -1487,7 +1510,8 @@ const parseMergeDefinitionQuery = (
         typeof candidate.explore !== 'string' ||
         !isStringArray(candidate.dimensions) ||
         !isStringArray(candidate.metrics) ||
-        (candidate.filters !== undefined && !isRecord(candidate.filters)) ||
+        (candidate.filters !== undefined &&
+            !isReadableFilters(candidate.filters)) ||
         (candidate.tableCalculations !== undefined &&
             !Array.isArray(candidate.tableCalculations)) ||
         (candidate.repeat !== undefined &&
@@ -1766,6 +1790,201 @@ export const getStoredMergeSources = ({
         }
         default:
             return null;
+    }
+};
+
+/** A field of a merged result and the explore fields it is built from. */
+export type StoredMergeField = {
+    /** The field's id in the merged result, as a sort names it. */
+    fieldId: FieldId;
+    /** Empty when the queries define the field themselves, as a calculation does. */
+    sources: {
+        exploreName: string;
+        fieldId: FieldId;
+        kind: 'dimension' | 'metric';
+    }[];
+};
+
+type StoredMergeSourceFields = {
+    id: string;
+    exploreName: string;
+    dimensions: FieldId[];
+    metrics: FieldId[];
+    tableCalculations: string[];
+    /** Dimensions and metrics the query defines itself. */
+    customFieldIds: FieldId[];
+};
+
+const toStringArray = (value: unknown): string[] =>
+    Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string')
+        : [];
+
+const toNames = (value: unknown): string[] =>
+    Array.isArray(value)
+        ? value.flatMap((item) =>
+              isRecord(item) && typeof item.name === 'string'
+                  ? [item.name]
+                  : [],
+          )
+        : [];
+
+/** The ids of a query's custom metrics and custom dimensions. */
+const toCustomFieldIds = (
+    additionalMetrics: unknown,
+    customDimensions: unknown,
+): FieldId[] => [
+    ...(Array.isArray(additionalMetrics) ? additionalMetrics : []).flatMap(
+        (metric) =>
+            isRecord(metric) &&
+            typeof metric.table === 'string' &&
+            typeof metric.name === 'string'
+                ? [getItemId({ table: metric.table, name: metric.name })]
+                : [],
+    ),
+    ...(Array.isArray(customDimensions) ? customDimensions : []).flatMap(
+        (dimension) =>
+            isRecord(dimension) && typeof dimension.id === 'string'
+                ? [dimension.id]
+                : [],
+    ),
+];
+
+const getMergedFields = ({
+    sources,
+    joinKey,
+    calculationNames,
+}: {
+    sources: StoredMergeSourceFields[];
+    joinKey: MergeJoinKeyPart[];
+    calculationNames: string[];
+}): StoredMergeField[] => {
+    const toExploreFields = (
+        source: StoredMergeSourceFields,
+        fieldId: FieldId,
+        kind: 'dimension' | 'metric',
+    ): StoredMergeField['sources'] =>
+        source.customFieldIds.includes(fieldId)
+            ? []
+            : [{ exploreName: source.exploreName, fieldId, kind }];
+    return [
+        ...joinKey.map(({ name, fieldIdBySourceId }) => ({
+            fieldId: getItemId({ table: MERGE_TABLE_NAME, name }),
+            sources: sources.flatMap((source) => {
+                const fieldId = fieldIdBySourceId[source.id];
+                return fieldId === undefined
+                    ? []
+                    : toExploreFields(source, fieldId, 'dimension');
+            }),
+        })),
+        ...sources.flatMap((source) => [
+            ...source.dimensions
+                .filter(
+                    (dimension) =>
+                        !joinKey.some(
+                            (part) =>
+                                part.fieldIdBySourceId[source.id] === dimension,
+                        ),
+                )
+                .map((name) => ({
+                    fieldId: getItemId({ table: source.id, name }),
+                    sources: toExploreFields(source, name, 'dimension'),
+                })),
+            ...source.metrics.map((name) => ({
+                fieldId: getItemId({ table: source.id, name }),
+                sources: toExploreFields(source, name, 'metric'),
+            })),
+            ...source.tableCalculations.map((name) => ({
+                fieldId: getItemId({ table: source.id, name }),
+                sources: [],
+            })),
+        ]),
+        ...calculationNames.map((name) => ({
+            fieldId: getItemId({ table: MERGE_TABLE_NAME, name }),
+            sources: [],
+        })),
+    ];
+};
+
+/**
+ * The fields a stored merge's result carries: join keys, each query's
+ * columns and the merge's calculations. Empty when the stored merge cannot
+ * be read, or when chart loading would leave the chart without it.
+ */
+export const getStoredMergeFields = ({
+    schemaVersion,
+    value,
+    chart,
+}: {
+    schemaVersion: number;
+    value: unknown;
+    chart: Omit<StoredMergeSourceFields, 'id'>;
+}): StoredMergeField[] => {
+    switch (schemaVersion) {
+        case SAVED_MERGE_QUERY_SCHEMA_VERSION: {
+            const merge = parseSavedMergeDefinition(value);
+            if (!merge) return [];
+            const chartName = getMergeDefinitionChartName(
+                merge,
+                chart.exploreName,
+            );
+            return getMergedFields({
+                sources: [
+                    { id: chartName, ...chart },
+                    ...Object.entries(merge.queries).map(([id, query]) => ({
+                        id,
+                        exploreName: query.explore,
+                        dimensions: query.dimensions,
+                        metrics: query.metrics,
+                        tableCalculations: toNames(query.tableCalculations),
+                        customFieldIds: toCustomFieldIds(
+                            query.additionalMetrics,
+                            query.customDimensions,
+                        ),
+                    })),
+                ],
+                joinKey: getMergeDefinitionJoinKey(merge, chartName),
+                calculationNames: toNames(merge.tableCalculations),
+            });
+        }
+        case SAVED_MERGE_QUERY_SCHEMA_VERSION_V2: {
+            const saved = parseSavedMergeQuery(value);
+            const chartSource = saved?.sources.find(
+                (source) => source.kind === 'chart',
+            );
+            // As upgradeSavedMergeQuery: no merge form unless the chart is primary
+            if (!saved || chartSource?.id !== saved.primarySourceId) {
+                return [];
+            }
+            return getMergedFields({
+                // The parser checks only a query's explore name
+                sources: saved.sources.map((source) =>
+                    source.kind === 'chart'
+                        ? { id: source.id, ...chart }
+                        : {
+                              id: source.id,
+                              exploreName: source.metricQuery.exploreName,
+                              dimensions: toStringArray(
+                                  source.metricQuery.dimensions,
+                              ),
+                              metrics: toStringArray(
+                                  source.metricQuery.metrics,
+                              ),
+                              tableCalculations: toNames(
+                                  source.metricQuery.tableCalculations,
+                              ),
+                              customFieldIds: toCustomFieldIds(
+                                  source.metricQuery.additionalMetrics,
+                                  source.metricQuery.customDimensions,
+                              ),
+                          },
+                ),
+                joinKey: saved.joinKey,
+                calculationNames: toNames(saved.tableCalculations),
+            });
+        }
+        default:
+            return [];
     }
 };
 

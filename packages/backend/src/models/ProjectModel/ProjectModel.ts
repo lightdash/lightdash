@@ -978,11 +978,17 @@ export class ProjectModel {
                         'projects.project_uuid',
                         `${ProjectGroupAccessTableName}.project_uuid`,
                     )
-                    .leftJoin(
+                    .innerJoin(
                         GroupMembershipTableName,
                         `${GroupMembershipTableName}.group_uuid`,
                         `${ProjectGroupAccessTableName}.group_uuid`,
                     )
+                    .innerJoin(
+                        UserTableName,
+                        `${UserTableName}.user_id`,
+                        `${GroupMembershipTableName}.user_id`,
+                    )
+                    .where(`${UserTableName}.is_internal`, false)
                     .where('projects.organization_id', organizationId);
             })
             .with('agg_project_membership_counts', (q) => {
@@ -5434,6 +5440,7 @@ export class ProjectModel {
                     `${GroupMembershipTableName}.user_id`,
                 )
                 .where(`${UserTableName}.user_uuid`, userUuid)
+                .where(`${UserTableName}.is_internal`, false)
                 .where(
                     `${ProjectGroupAccessTableName}.project_uuid`,
                     projectUuid,

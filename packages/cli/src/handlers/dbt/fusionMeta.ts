@@ -2,6 +2,7 @@ import {
     getErrorMessage,
     getItemId,
     type ApiExploreResults,
+    type ApiExploresResults,
     type DbtModelNode,
     type Explore,
 } from '@lightdash/common';
@@ -166,34 +167,52 @@ export const getFusionMetaWarnings = async (
     explores: Explore[],
     fusionEmptyMeta: FusionEmptyMeta,
 ): Promise<string[]> => {
+    const candidates = explores.flatMap((explore) => {
+        const model = fusionEmptyMeta.models.find(
+            ({ name }) => name === explore.baseTable,
+        );
+        return model ? [{ explore, model }] : [];
+    });
+    if (candidates.length === 0) return [];
+    // A project that was just created has no previous explores to compare with
+    const deployedNames = await lightdashApi<ApiExploresResults>({
+        method: 'GET',
+        url: `/api/v1/projects/${projectUuid}/explores`,
+        body: undefined,
+    })
+        .then((summaries) => new Set(summaries.map(({ name }) => name)))
+        .catch((e: unknown) => {
+            GlobalState.debug(
+                `> Skipping meta comparison: ${getErrorMessage(e)}`,
+            );
+            return new Set<string>();
+        });
     const limit = pLimit(8);
     const warnings = await Promise.all(
-        explores.map((explore) => {
-            const model = fusionEmptyMeta.models.find(
-                ({ name }) => name === explore.baseTable,
-            );
-            if (!model) return null;
-            return limit(async () => {
-                try {
-                    const previous = await lightdashApi<ApiExploreResults>({
-                        method: 'GET',
-                        url: `/api/v1/projects/${projectUuid}/explores/${encodeURIComponent(explore.name)}`,
-                        body: undefined,
-                    });
-                    return getFusionMetaWarning(
-                        previous,
-                        explore,
-                        fusionEmptyMeta.dbtVersion,
-                        model,
-                    );
-                } catch (e) {
-                    GlobalState.debug(
-                        `> Skipping meta comparison for explore ${explore.name}: ${getErrorMessage(e)}`,
-                    );
-                    return null;
-                }
-            });
-        }),
+        candidates
+            .filter(({ explore }) => deployedNames.has(explore.name))
+            .map(({ explore, model }) =>
+                limit(async () => {
+                    try {
+                        const previous = await lightdashApi<ApiExploreResults>({
+                            method: 'GET',
+                            url: `/api/v1/projects/${projectUuid}/explores/${encodeURIComponent(explore.name)}`,
+                            body: undefined,
+                        });
+                        return getFusionMetaWarning(
+                            previous,
+                            explore,
+                            fusionEmptyMeta.dbtVersion,
+                            model,
+                        );
+                    } catch (e) {
+                        GlobalState.debug(
+                            `> Skipping meta comparison for explore ${explore.name}: ${getErrorMessage(e)}`,
+                        );
+                        return null;
+                    }
+                }),
+            ),
     );
     return warnings.filter((warning) => warning !== null);
 };

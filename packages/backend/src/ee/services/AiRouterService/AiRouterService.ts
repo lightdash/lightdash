@@ -1,6 +1,5 @@
 import { subject } from '@casl/ability';
 import {
-    ExpectedNotFoundError,
     ForbiddenError,
     NotFoundError,
     ParameterError,
@@ -314,15 +313,10 @@ export class AiRouterService extends BaseService {
         };
     }
 
-    async getConfig(account: RegisteredAccount): Promise<AiRouter> {
+    async getConfig(account: RegisteredAccount): Promise<AiRouter | null> {
         const organizationUuid = AiRouterService.organizationUuidOf(account);
         this.assertViewAiAgent(account, organizationUuid);
-        const router =
-            await this.aiRouterModel.findByOrganization(organizationUuid);
-        if (!router) {
-            throw new ExpectedNotFoundError('AI router not configured');
-        }
-        return router;
+        return this.aiRouterModel.findByOrganization(organizationUuid);
     }
 
     async upsertConfig(

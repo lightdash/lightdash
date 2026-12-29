@@ -81,6 +81,7 @@ describe('GroupsModel concurrent group updates (PostgreSQL)', () => {
             userUuids.map((userUuid) =>
                 model.updateGroup({
                     updatedByUserUuid: null,
+                    allowServiceAccounts: true,
                     groupUuid,
                     buildUpdate: (current) => {
                         seenMemberCounts.push(current.memberUuids.length);
@@ -116,6 +117,7 @@ describe('GroupsModel concurrent group updates (PostgreSQL)', () => {
         );
         await model.updateGroup({
             updatedByUserUuid: null,
+            allowServiceAccounts: true,
             groupUuid,
             buildUpdate: () => ({
                 members: userUuids.map((userUuid) => ({ userUuid })),
@@ -127,6 +129,7 @@ describe('GroupsModel concurrent group updates (PostgreSQL)', () => {
             removed.map((userUuid) =>
                 model.updateGroup({
                     updatedByUserUuid: null,
+                    allowServiceAccounts: true,
                     groupUuid,
                     buildUpdate: (current) => ({
                         members: current.memberUuids

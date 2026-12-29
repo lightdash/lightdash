@@ -36,7 +36,7 @@ const DashboardAnalysisAdapterBridge = () => {
     const isEditMode = mode === 'edit';
     const projectUuid = useProjectUuid();
     const dashboard = useDashboardContext((c) => c.dashboard);
-    const availability = useAnalysisAvailability();
+    const availability = useAnalysisAvailability(projectUuid);
     const { sources, inFlight } = useDashboardSelector(
         selectDashboardAnalysisSources,
     );

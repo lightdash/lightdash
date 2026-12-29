@@ -39,8 +39,14 @@ import {
 } from '../database/entities/projectGroupAccess';
 import { DbUser, UserTableName } from '../database/entities/users';
 import KnexPaginate from '../database/pagination';
+import { ServiceAccountsTableName } from '../ee/database/entities/serviceAccounts';
 import { clearGroupExtraRoles } from './roleSetUtils';
 import { getColumnMatchRegexQuery } from './SearchModel/utils/search';
+
+type DbGroupMemberProfile = Pick<
+    DbUser,
+    'user_uuid' | 'first_name' | 'last_name' | 'is_internal'
+> & { email: string | null };
 
 export class GroupsModel {
     database: Knex;
@@ -49,10 +55,81 @@ export class GroupsModel {
         this.database = args.database;
     }
 
+    /**
+     * Organization users that may join a group: people, plus the internal
+     * users that back a service account unless the write is people-only.
+     */
+    private static async findEligibleMembers(
+        trx: Knex,
+        organizationId: number,
+        userUuids: string[],
+        allowServiceAccounts: boolean,
+    ): Promise<Pick<DbUser, 'user_id' | 'user_uuid'>[]> {
+        const candidates = await trx(UserTableName)
+            .innerJoin(
+                OrganizationMembershipsTableName,
+                `${UserTableName}.user_id`,
+                `${OrganizationMembershipsTableName}.user_id`,
+            )
+            .where(
+                `${OrganizationMembershipsTableName}.organization_id`,
+                organizationId,
+            )
+            .whereIn(`${UserTableName}.user_uuid`, userUuids)
+            .select<Pick<DbUser, 'user_id' | 'user_uuid' | 'is_internal'>[]>(
+                `${UserTableName}.user_id`,
+                `${UserTableName}.user_uuid`,
+                `${UserTableName}.is_internal`,
+            );
+        const internalUserUuids = candidates
+            .filter((user) => user.is_internal)
+            .map((user) => user.user_uuid);
+        const serviceAccountUserUuids: string[] =
+            allowServiceAccounts && internalUserUuids.length > 0
+                ? await trx(ServiceAccountsTableName)
+                      .innerJoin(
+                          OrganizationTableName,
+                          `${ServiceAccountsTableName}.organization_uuid`,
+                          `${OrganizationTableName}.organization_uuid`,
+                      )
+                      .where(
+                          `${OrganizationTableName}.organization_id`,
+                          organizationId,
+                      )
+                      .whereIn('service_account_user_uuid', internalUserUuids)
+                      .pluck<string[]>('service_account_user_uuid')
+                : [];
+        return candidates.filter(
+            (user) =>
+                !user.is_internal ||
+                serviceAccountUserUuids.includes(user.user_uuid),
+        );
+    }
+
+    /**
+     * Joins each member's primary email. Internal members have none and are
+     * kept: writes only let a service account in as an internal member.
+     */
+    private static joinMemberEmail(this: void, query: Knex.QueryBuilder) {
+        void query
+            .leftJoin(EmailTableName, function joinPrimaryEmail() {
+                this.on(
+                    `${UserTableName}.user_id`,
+                    `${EmailTableName}.user_id`,
+                ).andOnVal(`${EmailTableName}.is_primary`, true);
+            })
+            .where((member) =>
+                member
+                    .whereNotNull(`${EmailTableName}.email`)
+                    .orWhere(`${UserTableName}.is_internal`, true),
+            );
+    }
+
     static async addGroupMembers(
         trx: Knex,
         groupUuid: string,
         memberUuids: string[],
+        allowServiceAccounts: boolean,
     ): Promise<GroupMembership[]> {
         // Check if the group exists
         const group = await trx('groups')
@@ -62,22 +139,12 @@ export class GroupsModel {
             throw new NotFoundError(`No group found`);
         }
 
-        // Check what members exist and are part of the organization.
-        // Internal user records (service accounts etc.) are not eligible
-        // for human group membership.
-        const users = await trx('users')
-            .innerJoin(
-                'organization_memberships',
-                'users.user_id',
-                'organization_memberships.user_id',
-            )
-            .where(
-                'organization_memberships.organization_id',
-                group.organization_id,
-            )
-            .where('users.is_internal', false)
-            .whereIn('user_uuid', memberUuids)
-            .select('users.user_id', 'user_uuid');
+        const users = await GroupsModel.findEligibleMembers(
+            trx,
+            group.organization_id,
+            memberUuids,
+            allowServiceAccounts,
+        );
 
         if (users.length === 0) {
             return [];
@@ -178,6 +245,7 @@ export class GroupsModel {
         };
     }
 
+    // Never use this list for access checks. It includes service accounts that inherit only user attribute values.
     async findGroupMembers(
         filters: {
             organizationUuid?: string;
@@ -194,23 +262,17 @@ export class GroupsModel {
                 `${GroupMembershipTableName}.user_id`,
                 `${UserTableName}.user_id`,
             )
-            .innerJoin(
-                EmailTableName,
-                `${UserTableName}.user_id`,
-                `${EmailTableName}.user_id`,
-            )
-            .andWhere(`${EmailTableName}.is_primary`, true)
+            .modify(GroupsModel.joinMemberEmail)
             .select<
                 Array<
-                    Pick<DbGroupMembership, 'group_uuid'> &
-                        Pick<DbUser, 'user_uuid' | 'first_name' | 'last_name'> &
-                        Pick<DbEmail, 'email'>
+                    Pick<DbGroupMembership, 'group_uuid'> & DbGroupMemberProfile
                 >
             >(
                 `${GroupMembershipTableName}.group_uuid`,
                 `${UserTableName}.user_uuid`,
                 `${UserTableName}.first_name`,
                 `${UserTableName}.last_name`,
+                `${UserTableName}.is_internal`,
                 `${EmailTableName}.email`,
             );
 
@@ -243,9 +305,10 @@ export class GroupsModel {
             data: data.map((row) => ({
                 groupUuid: row.group_uuid,
                 userUuid: row.user_uuid,
-                email: row.email,
+                email: row.email ?? '',
                 firstName: row.first_name,
                 lastName: row.last_name,
+                isInternal: row.is_internal,
             })),
         };
     }
@@ -264,7 +327,9 @@ export class GroupsModel {
                 `${GroupMembershipTableName}.user_id`,
                 `${UserTableName}.user_id`,
             )
-            .where(`${UserTableName}.user_uuid`, filters.userUuid);
+            .where(`${UserTableName}.user_uuid`, filters.userUuid)
+            // A service account's membership carries user attributes only.
+            .where(`${UserTableName}.is_internal`, false);
 
         if (filters.organizationUuid) {
             void query
@@ -314,6 +379,7 @@ export class GroupsModel {
                 `${OrganizationTableName}.organization_id`,
             )
             .where(`${UserTableName}.user_uuid`, filters.userUuid)
+            .where(`${UserTableName}.is_internal`, false)
             .where(
                 `${OrganizationTableName}.organization_uuid`,
                 filters.organizationUuid,
@@ -334,10 +400,13 @@ export class GroupsModel {
         organizationUuid,
         createdByUserUuid,
         createGroup,
+        allowServiceAccounts,
     }: {
         organizationUuid: string;
         createdByUserUuid: string | null;
         createGroup: CreateGroup;
+        /** False for writes that only know people, such as SCIM. */
+        allowServiceAccounts: boolean;
     }): Promise<GroupWithMembers> {
         const groupUuid = await this.database.transaction(async (trx) => {
             try {
@@ -367,6 +436,7 @@ export class GroupsModel {
                         trx,
                         row.group_uuid,
                         createGroup.members.map((m) => m.userUuid),
+                        allowServiceAccounts,
                     );
                 }
                 return row.group_uuid;
@@ -415,6 +485,7 @@ export class GroupsModel {
         };
     }
 
+    // Never use this list for access checks. It includes service accounts that inherit only user attribute values.
     async getGroupWithMembers(
         groupUuid: string,
         includeMembers?: number,
@@ -443,18 +514,13 @@ export class GroupsModel {
                 `${GroupMembershipTableName}.user_id`,
                 `${UserTableName}.user_id`,
             )
-            .innerJoin(
-                EmailTableName,
-                `${UserTableName}.user_id`,
-                `${EmailTableName}.user_id`,
-            )
+            .modify(GroupsModel.joinMemberEmail)
             .innerJoin(
                 OrganizationTableName,
                 `${GroupMembershipTableName}.organization_id`,
                 `${OrganizationTableName}.organization_id`,
             )
-            .where(`${GroupMembershipTableName}.group_uuid`, groupUuid)
-            .andWhere(`${EmailTableName}.is_primary`, true);
+            .where(`${GroupMembershipTableName}.group_uuid`, groupUuid);
 
         const memberProfilesQuery = membersQuery.clone();
 
@@ -466,10 +532,13 @@ export class GroupsModel {
             void memberProfilesQuery.offset(offset);
         }
 
-        const memberProfiles = await memberProfilesQuery.select(
+        const memberProfiles = await memberProfilesQuery.select<
+            DbGroupMemberProfile[]
+        >(
             `${UserTableName}.user_uuid`,
             `${UserTableName}.first_name`,
             `${UserTableName}.last_name`,
+            `${UserTableName}.is_internal`,
             `${EmailTableName}.email`,
         );
 
@@ -481,9 +550,10 @@ export class GroupsModel {
             ...group,
             members: memberProfiles.map((row) => ({
                 userUuid: row.user_uuid,
-                email: row.email,
+                email: row.email ?? '',
                 firstName: row.first_name,
                 lastName: row.last_name,
+                isInternal: row.is_internal,
             })),
             memberUuids: memberUuids?.[0]?.member_uuids ?? [],
         };
@@ -496,11 +566,13 @@ export class GroupsModel {
     async addGroupMembers(
         groupUuid: string,
         memberUuids: string[],
+        allowServiceAccounts: boolean,
     ): Promise<GroupMembership[]> {
         return GroupsModel.addGroupMembers(
             this.database,
             groupUuid,
             memberUuids,
+            allowServiceAccounts,
         );
     }
 
@@ -553,15 +625,20 @@ export class GroupsModel {
         updatedByUserUuid,
         groupUuid,
         buildUpdate,
+        allowServiceAccounts,
     }: {
         updatedByUserUuid: string | null;
         groupUuid: string;
         buildUpdate: (current: GroupWithMembers) => UpdateGroupWithMembers;
+        /** False for writes that only know people, such as SCIM. */
+        allowServiceAccounts: boolean;
     }): Promise<{ before: GroupWithMembers; after: GroupWithMembers }> {
         return this.database.transaction(async (trx) => {
             const lockedGroup = await trx(GroupTableName)
                 .where('group_uuid', groupUuid)
-                .first<Pick<DbGroup, 'group_uuid'> | undefined>('group_uuid')
+                .first<
+                    Pick<DbGroup, 'group_uuid' | 'organization_id'> | undefined
+                >('group_uuid', 'organization_id')
                 .forUpdate();
             if (lockedGroup === undefined) {
                 throw new NotFoundError(`No group found`);
@@ -608,26 +685,12 @@ export class GroupsModel {
                     desiredMemberUuids,
                 );
                 if (memberUuidsToAdd.length > 0) {
-                    const newMembers = await trx
-                        .select([
-                            'groups.group_uuid',
-                            'users.user_uuid',
-                            'users.user_id',
-                            'organization_memberships.organization_id',
-                        ])
-                        .from('groups')
-                        .innerJoin(
-                            'organization_memberships',
-                            'groups.organization_id',
-                            'organization_memberships.organization_id',
-                        )
-                        .innerJoin(
-                            'users',
-                            'organization_memberships.user_id',
-                            'users.user_id',
-                        )
-                        .whereIn('users.user_uuid', memberUuidsToAdd)
-                        .andWhere('groups.group_uuid', groupUuid);
+                    const newMembers = await GroupsModel.findEligibleMembers(
+                        trx,
+                        lockedGroup.organization_id,
+                        memberUuidsToAdd,
+                        allowServiceAccounts,
+                    );
 
                     if (newMembers.length !== memberUuidsToAdd.length) {
                         const invalidUserUuids = difference(
@@ -641,9 +704,11 @@ export class GroupsModel {
 
                     await trx('group_memberships')
                         .insert(
-                            newMembers.map(
-                                ({ user_uuid: _userUuid, ...member }) => member,
-                            ),
+                            newMembers.map((member) => ({
+                                group_uuid: groupUuid,
+                                user_id: member.user_id,
+                                organization_id: lockedGroup.organization_id,
+                            })),
                         )
                         .onConflict()
                         .ignore();
@@ -778,9 +843,18 @@ export class GroupsModel {
                 };
             }
 
+            // The file only lists people: service account members stay.
             const existingMemberships = await trx(GroupMembershipTableName)
+                .innerJoin(
+                    UserTableName,
+                    `${UserTableName}.user_id`,
+                    `${GroupMembershipTableName}.user_id`,
+                )
                 .where('group_uuid', existingGroup.group_uuid)
-                .select<Pick<DbGroupMembership, 'user_id'>[]>('user_id');
+                .where(`${UserTableName}.is_internal`, false)
+                .select<Pick<DbGroupMembership, 'user_id'>[]>(
+                    `${GroupMembershipTableName}.user_id`,
+                );
             const existingUserIds = existingMemberships
                 .map((membership) => membership.user_id)
                 .sort((left, right) => left - right);
@@ -802,6 +876,7 @@ export class GroupsModel {
 
             await trx(GroupMembershipTableName)
                 .where('group_uuid', existingGroup.group_uuid)
+                .whereIn('user_id', existingUserIds)
                 .delete();
             if (members.length > 0) {
                 await trx(GroupMembershipTableName).insert(

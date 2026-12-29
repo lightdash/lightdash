@@ -31248,6 +31248,28 @@
                 ],
                 "type": "object"
             },
+            "ApiSuccess_AiRouter-or-null_": {
+                "properties": {
+                    "results": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRouter"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiGetAiRouterResponse": {
+                "$ref": "#/components/schemas/ApiSuccess_AiRouter-or-null_"
+            },
             "ApiSuccess_AiRouter_": {
                 "properties": {
                     "results": {
@@ -51232,6 +51254,38 @@
             "ApiProjectAiCredentialResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_ProjectAiCredentialSelection_"
             },
+            "McpProjectAccess": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "mode": {
+                                "type": "string",
+                                "enum": ["all"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["mode"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "projectUuids": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "mode": {
+                                "type": "string",
+                                "enum": ["selected"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["projectUuids", "mode"],
+                        "type": "object"
+                    }
+                ]
+            },
             "AiOrganizationRuntimeSettings": {
                 "properties": {
                     "threadRetentionHours": {
@@ -51245,6 +51299,9 @@
                     },
                     "dataAppContinueInAskAiEnabled": {
                         "type": "boolean"
+                    },
+                    "dataAppAnalysisProjectAccess": {
+                        "$ref": "#/components/schemas/McpProjectAccess"
                     },
                     "dataAppRuntimeAiEnabled": {
                         "type": "boolean"
@@ -55923,38 +55980,6 @@
             "UpdateAiReviewJiraDestination": {
                 "$ref": "#/components/schemas/Pick_AiReviewJiraDestination.enabled-or-jiraProjectId-or-jiraIssueTypeId_"
             },
-            "McpProjectAccess": {
-                "anyOf": [
-                    {
-                        "properties": {
-                            "mode": {
-                                "type": "string",
-                                "enum": ["all"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["mode"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "projectUuids": {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            },
-                            "mode": {
-                                "type": "string",
-                                "enum": ["selected"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["projectUuids", "mode"],
-                        "type": "object"
-                    }
-                ]
-            },
             "DataAppAnalysisLimits": {
                 "properties": {
                     "textMaxChars": {
@@ -56195,6 +56220,9 @@
                     },
                     "dataAppContinueInAskAiEnabled": {
                         "type": "boolean"
+                    },
+                    "dataAppAnalysisProjectAccess": {
+                        "$ref": "#/components/schemas/McpProjectAccess"
                     },
                     "dataAppRuntimeAiEnabled": {
                         "type": "boolean"
@@ -56472,6 +56500,9 @@
                     },
                     "dataAppContinueInAskAiEnabled": {
                         "type": "boolean"
+                    },
+                    "dataAppAnalysisProjectAccess": {
+                        "$ref": "#/components/schemas/McpProjectAccess"
                     },
                     "dataAppRuntimeAiEnabled": {
                         "type": "boolean"
@@ -72151,6 +72182,10 @@
             },
             "GroupMember": {
                 "properties": {
+                    "isInternal": {
+                        "type": "boolean",
+                        "description": "True when the member is a service account. A service account has an\nempty email and its name in firstName."
+                    },
                     "lastName": {
                         "type": "string",
                         "description": "The user's last name"
@@ -72169,7 +72204,13 @@
                         "format": "uuid"
                     }
                 },
-                "required": ["lastName", "firstName", "email", "userUuid"],
+                "required": [
+                    "isInternal",
+                    "lastName",
+                    "firstName",
+                    "email",
+                    "userUuid"
+                ],
                 "type": "object",
                 "description": "A summary for a Lightdash user within a group"
             },
@@ -84540,7 +84581,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.557.0",
+        "version": "3.558.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -91170,7 +91211,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/ApiAiRouterResponse"
+                                    "$ref": "#/components/schemas/ApiGetAiRouterResponse"
                                 }
                             }
                         }

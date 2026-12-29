@@ -1,14 +1,30 @@
 {
   "schemaVersion": "2",
-  "version": "3.557.0",
-  "previousVersion": "3.556.2",
-  "releaseDate": "2026-12-21T16:01:12.492Z",
+  "version": "3.558.0",
+  "previousVersion": "3.557.0",
+  "releaseDate": "2026-12-22T06:19:35.399Z",
   "migrations": {
-    "present": false,
-    "count": 0,
+    "present": true,
+    "count": 1,
     "coreCount": 0,
-    "eeCount": 0,
-    "files": []
+    "eeCount": 1,
+    "files": [
+      {
+        "name": "20261208141235_add_data_app_analysis_project_access.ts",
+        "edition": "ee",
+        "tables": [
+          "ai_organization_data_app_analysis_projects",
+          "ai_organization_settings",
+          "organizations",
+          "projects"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
@@ -17,9 +33,18 @@
   "api": {
     "rest": {
       "checked": true,
-      "breaking": false,
-      "changes": [],
-      "breakingCount": 0,
+      "breaking": true,
+      "changes": [
+        "GET /api/v1/org/aiRouter — the response property `results` became nullable for the status `200`",
+        "GET /api/v1/org/aiRouter — the `results` response's property `type` changed from `object` to `any` for status `200`",
+        "GET /api/v1/org/aiRouter — removed the required property `results/createdAt` from the response with the `200` status",
+        "GET /api/v1/org/aiRouter — removed the required property `results/enabled` from the response with the `200` status",
+        "GET /api/v1/org/aiRouter — removed the required property `results/organizationUuid` from the response with the `200` status",
+        "GET /api/v1/org/aiRouter — removed the required property `results/projectUuids` from the response with the `200` status",
+        "GET /api/v1/org/aiRouter — removed the required property `results/routerUuid` from the response with the `200` status",
+        "GET /api/v1/org/aiRouter — removed the required property `results/updatedAt` from the response with the `200` status"
+      ],
+      "breakingCount": 8,
       "advisories": [],
       "advisoryCount": 0
     },
@@ -42,5 +67,21 @@
     "requiredStops": []
   },
   "declaredBreaks": [],
-  "declaredAdvisories": []
+  "declaredAdvisories": [
+    {
+      "id": "ai-router-config-null-when-not-set-up",
+      "reason": "GET /api/v1/org/aiRouter now answers 200 with results null when the organization has no AI router, where it answered 404 before. Having no router is the default state, so the 404 logged an error on every page load. A caller that relied on the 404 to mean no router now has to check for null.",
+      "requiredStop": false,
+      "impact": {
+        "kind": "no-external-callers",
+        "firstPartyOnly": "Only the Lightdash web app reads this endpoint, to decide whether to offer automatic agent routing. During a rolling update an old browser tab on a new pod gets null and reads it as no router, and a new tab on an old pod still gets the 404 and reads it as no router, so both behave as before.",
+        "covers": {
+          "rest": [
+            "GET /api/v1/org/aiRouter"
+          ],
+          "mcp": []
+        }
+      }
+    }
+  ]
 }

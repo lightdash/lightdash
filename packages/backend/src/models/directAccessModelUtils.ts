@@ -86,6 +86,7 @@ export const hasDirectAccessGrants = async ({
                     `${GroupMembershipTableName}.user_id`,
                 )
                 .where(`${UserTableName}.user_uuid`, userUuid)
+                .where(`${UserTableName}.is_internal`, false)
                 .whereRaw('?? = ANY(?::uuid[])', [
                     `${groupTable}.${resourceColumn}`,
                     resourceUuids,
@@ -164,6 +165,7 @@ export const getActiveProjectMemberPredicate =
                                 'current_project_group_membership.group_uuid',
                                 'project_group_membership.group_uuid',
                             )
+                            .where(`${UserTableName}.is_internal`, false)
                             .where(
                                 'project_group_membership.project_uuid',
                                 trx.ref(`${ProjectTableName}.project_uuid`),
@@ -195,6 +197,8 @@ export const getActiveGrantedGroupPredicate =
                 .from({
                     granted_group_project_access: ProjectGroupAccessTableName,
                 })
+                // This EXISTS relies on every caller joining users in the outer query.
+                .where(`${UserTableName}.is_internal`, false)
                 .where(
                     'granted_group_project_access.group_uuid',
                     trx.ref(`${groupAccessTable}.group_uuid`),

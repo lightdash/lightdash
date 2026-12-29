@@ -648,6 +648,56 @@ describe('upsertSettings model validation', () => {
         expect(upsert).not.toHaveBeenCalled();
     });
 
+    it('rejects a foreign project in the AI analysis selection without writing any settings', async () => {
+        const { service, upsert } = buildService();
+        await expect(
+            service.upsertSettings(user, {
+                dataAppAnalysisProjectAccess: {
+                    mode: 'selected',
+                    projectUuids: ['foreign-project'],
+                },
+            }),
+        ).rejects.toThrow(ParameterError);
+        expect(upsert).not.toHaveBeenCalled();
+    });
+
+    it('deduplicates the AI analysis allow-list, audits it and ignores the MCP switch', async () => {
+        const audit = vi
+            .spyOn(auditLogger, 'logAuditEvent')
+            .mockImplementation(() => undefined);
+        try {
+            const { service, upsert } = buildService({
+                organizationMcpEnabled: false,
+            });
+            const policy = {
+                mode: 'selected' as const,
+                projectUuids: ['project-a'],
+            };
+            await service.upsertSettings(user, {
+                dataAppAnalysisProjectAccess: {
+                    mode: 'selected',
+                    projectUuids: ['project-a', 'project-a'],
+                },
+            });
+            expect(upsert).toHaveBeenCalledWith('org-uuid', {
+                dataAppAnalysisProjectAccess: policy,
+            });
+            expect(audit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    resource: expect.objectContaining({
+                        metadata: expect.objectContaining({
+                            dataAppAnalysisProjectAccess: policy,
+                            requestedFields: ['dataAppAnalysisProjectAccess'],
+                        }),
+                    }),
+                    status: 'allowed',
+                }),
+            );
+        } finally {
+            audit.mockRestore();
+        }
+    });
+
     it('records a refused save with the fields that were sent', async () => {
         const audit = vi
             .spyOn(auditLogger, 'logAuditEvent')
@@ -1976,30 +2026,150 @@ describe('isDataAppContinueInAskAiEnabled', () => {
     });
 });
 
-describe('isDataAppRuntimeAiEnabled', () => {
+describe('getDataAppAnalysisBlock', () => {
     const buildService = (
-        stored: { dataAppRuntimeAiEnabled?: boolean } | null,
-    ) =>
-        new AiOrganizationSettingsService({
-            featureFlagModel: {
-                get: vi.fn().mockResolvedValue({ enabled: true }),
-            } as Pick<FeatureFlagModel, 'get'> as FeatureFlagModel,
-            aiOrganizationSettingsModel: {
-                findByOrganizationUuid: vi.fn().mockResolvedValue(stored),
-            },
+        consent: { enabled: boolean; projectAllowed: boolean } | null,
+    ) => {
+        const findDataAppAnalysisConsent = vi.fn().mockResolvedValue(consent);
+        const service = new AiOrganizationSettingsService({
+            aiOrganizationSettingsModel: { findDataAppAnalysisConsent },
         } as never);
+        return { service, findDataAppAnalysisConsent };
+    };
 
     it.each([
-        [null, false],
-        [{}, false],
-        [{ dataAppRuntimeAiEnabled: false }, false],
-        [{ dataAppRuntimeAiEnabled: true }, true],
-    ])(
-        'resolves stored=%j as %s (off by default)',
-        async (stored, expected) => {
-            await expect(
-                buildService(stored).isDataAppRuntimeAiEnabled('org-uuid'),
-            ).resolves.toBe(expected);
-        },
-    );
+        [null, 'org_setting_disabled'],
+        [{ enabled: false, projectAllowed: true }, 'org_setting_disabled'],
+        // The org switch wins over the project list.
+        [{ enabled: false, projectAllowed: false }, 'org_setting_disabled'],
+        [{ enabled: true, projectAllowed: false }, 'project_not_enabled'],
+        [{ enabled: true, projectAllowed: true }, null],
+    ])('resolves consent=%j as %s', async (consent, expected) => {
+        const { service, findDataAppAnalysisConsent } = buildService(consent);
+        await expect(
+            service.getDataAppAnalysisBlock('org-uuid', 'project-a'),
+        ).resolves.toBe(expected);
+        // One read decides, so a concurrent save is never seen half-applied.
+        expect(findDataAppAnalysisConsent).toHaveBeenCalledTimes(1);
+        expect(findDataAppAnalysisConsent).toHaveBeenCalledWith(
+            'org-uuid',
+            'project-a',
+        );
+    });
+});
+
+describe('isDataAppAnalysisProjectAllowed', () => {
+    it.each([
+        [null, true],
+        [{ enabled: true, projectAllowed: true }, true],
+        [{ enabled: true, projectAllowed: false }, false],
+        // The project list is read even while the org switch is off.
+        [{ enabled: false, projectAllowed: true }, true],
+        [{ enabled: false, projectAllowed: false }, false],
+    ])('resolves consent=%j as %s', async (consent, expected) => {
+        const service = new AiOrganizationSettingsService({
+            aiOrganizationSettingsModel: {
+                findDataAppAnalysisConsent: vi.fn().mockResolvedValue(consent),
+            },
+        } as never);
+        await expect(
+            service.isDataAppAnalysisProjectAllowed('org-uuid', 'project-a'),
+        ).resolves.toBe(expected);
+    });
+});
+
+describe('toViewerProjectAccess', () => {
+    const toViewerProjectAccess = (
+        access: McpProjectAccess,
+        {
+            rules = [],
+            isAnalyticsProjectEnabled = true,
+        }: {
+            rules?: Array<{ action: string; subject: string }>;
+            isAnalyticsProjectEnabled?: boolean;
+        } = {},
+    ) => {
+        const service = new AiOrganizationSettingsService({
+            projectModel: {
+                getAllByOrganizationUuid: vi.fn().mockResolvedValue([
+                    { projectUuid: 'project-a', name: 'A' },
+                    { projectUuid: 'project-hidden', name: 'Hidden' },
+                    {
+                        projectUuid: 'project-analytics',
+                        name: 'Analytics',
+                        provisioningSource: 'analytics',
+                    },
+                ]),
+            },
+            isAnalyticsProjectEnabled: () => isAnalyticsProjectEnabled,
+        } as never);
+        return (
+            service as unknown as {
+                toViewerProjectAccess: (
+                    user: { ability: Ability },
+                    organizationUuid: string,
+                    access: McpProjectAccess,
+                ) => Promise<McpProjectAccess>;
+            }
+        ).toViewerProjectAccess(
+            {
+                ability: new Ability([
+                    {
+                        action: 'view',
+                        subject: 'Project',
+                        conditions: {
+                            projectUuid: {
+                                $in: ['project-a', 'project-analytics'],
+                            },
+                        },
+                    },
+                    ...rules,
+                ]),
+            },
+            'org-uuid',
+            access,
+        );
+    };
+
+    it('drops selected projects the member cannot view', async () => {
+        await expect(
+            toViewerProjectAccess({
+                mode: 'selected',
+                projectUuids: ['project-a', 'project-hidden'],
+            }),
+        ).resolves.toEqual({ mode: 'selected', projectUuids: ['project-a'] });
+    });
+
+    it('drops a managed analytics project from a member who can only view projects', async () => {
+        await expect(
+            toViewerProjectAccess({
+                mode: 'selected',
+                projectUuids: ['project-a', 'project-analytics'],
+            }),
+        ).resolves.toEqual({ mode: 'selected', projectUuids: ['project-a'] });
+    });
+
+    it('keeps a managed analytics project for a member who can view system analytics', async () => {
+        const access: McpProjectAccess = {
+            mode: 'selected',
+            projectUuids: ['project-a', 'project-analytics'],
+        };
+        const rules = [{ action: 'view', subject: 'SystemAnalytics' }];
+        await expect(toViewerProjectAccess(access, { rules })).resolves.toEqual(
+            access,
+        );
+        // Not while managed analytics is unavailable on the instance.
+        await expect(
+            toViewerProjectAccess(access, {
+                rules,
+                isAnalyticsProjectEnabled: false,
+            }),
+        ).resolves.toEqual({ mode: 'selected', projectUuids: ['project-a'] });
+    });
+
+    it('keeps "all" as is', async () => {
+        await expect(toViewerProjectAccess({ mode: 'all' })).resolves.toEqual({
+            mode: 'all',
+        });
+    });
 });

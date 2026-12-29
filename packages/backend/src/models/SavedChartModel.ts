@@ -28,6 +28,7 @@ import {
     getChartKind,
     getChartType,
     getItemId,
+    getStoredMergeFields,
     getStoredMergeQueryExploreNames,
     getStoredMergeSources,
     isCustomBinDimension,
@@ -63,6 +64,7 @@ import {
     UpdateSavedChart,
     type AgentIdentityClaim,
     type StoredAgentIdentityClaim,
+    type StoredMergeField,
     type StoredMergeSources,
     type UUID,
 } from '@lightdash/common';
@@ -3215,6 +3217,8 @@ export class SavedChartModel {
             customBinDimensions: string[];
             customSqlDimensions: string[];
             sorts: string[];
+            /** Fields of the merged result; empty for a chart without a merge. */
+            mergedFields: StoredMergeField[];
             customMetricsFilters: MetricFilterRule[];
             dashboardUuid: string | undefined;
             chartType: ChartConfig['type'];
@@ -3266,11 +3270,19 @@ export class SavedChartModel {
                 sorts: this.database.raw(
                     `COALESCE((SELECT ARRAY_AGG(DISTINCT sqvs.field_name) FROM saved_queries_version_sorts sqvs WHERE sqvs.saved_queries_version_id = saved_queries_versions.saved_queries_version_id), '{}')`,
                 ),
+                mergeSchemaVersion:
+                    'saved_queries_version_merges.schema_version',
+                merge: 'saved_queries_version_merges.merge',
             })
             .from(cteName)
             .leftJoin(
                 SavedChartVersionsTableName,
                 `${cteName}.saved_queries_version_id`,
+                'saved_queries_versions.saved_queries_version_id',
+            )
+            .leftJoin(
+                'saved_queries_version_merges',
+                'saved_queries_version_merges.saved_queries_version_id',
                 'saved_queries_versions.saved_queries_version_id',
             );
 
@@ -3292,10 +3304,29 @@ export class SavedChartModel {
         const chartsNotInTilesUuids =
             await this.getChartsNotInTilesUuids(savedCharts);
         return savedCharts
-            .map((chart) => ({
+            .map(({ mergeSchemaVersion, merge, ...chart }) => ({
                 ...chart,
                 customMetricsFilters: chart.customMetricsFilters.flat(),
                 pivotDimensions: chart.pivotDimensions ?? [],
+                mergedFields:
+                    mergeSchemaVersion === null ||
+                    mergeSchemaVersion === undefined
+                        ? []
+                        : getStoredMergeFields({
+                              schemaVersion: mergeSchemaVersion,
+                              value: merge,
+                              chart: {
+                                  exploreName: chart.tableName,
+                                  dimensions: chart.dimensions,
+                                  metrics: chart.metrics,
+                                  tableCalculations: chart.tableCalculations,
+                                  customFieldIds: [
+                                      ...chart.customMetrics,
+                                      ...chart.customBinDimensions,
+                                      ...chart.customSqlDimensions,
+                                  ],
+                              },
+                          }),
             }))
             .filter((chart) => !chartsNotInTilesUuids.has(chart.uuid));
     }

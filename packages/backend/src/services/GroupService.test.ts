@@ -109,6 +109,7 @@ describe('GroupsService groups as code', () => {
             data: [
                 { groupUuid: 'group-z', email: 'z@example.com' },
                 { groupUuid: 'group-z', email: 'A@example.com' },
+                { groupUuid: 'group-z', email: '', isInternal: true },
             ],
         });
 

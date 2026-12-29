@@ -235,6 +235,12 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
         allowed(
             'handlers/dbt/fusionMeta.ts:178',
             'GET',
+            '`/api/v1/projects/${projectUuid}/explores`',
+            ['ExploreController.GetExplores'],
+        ),
+        allowed(
+            'handlers/dbt/fusionMeta.ts:197',
+            'GET',
             '`/api/v1/projects/${projectUuid}/explores/${encodeURIComponent(explore.name)}`',
             ['ExploreController.GetExplore'],
         ),

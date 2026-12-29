@@ -55,8 +55,16 @@ const groups: GroupWithMembers[] = [
         updatedByUserUuid: null,
         organizationUuid: 'org',
         name: 'Data team',
-        members: [],
-        memberUuids: ['1', '2', '2'],
+        members: [
+            {
+                userUuid: 'job',
+                isInternal: true,
+                firstName: 'Nightly job',
+                lastName: '',
+                email: '',
+            },
+        ],
+        memberUuids: ['1', '2', '2', 'job'],
     },
     {
         uuid: 'b',
@@ -458,7 +466,7 @@ describe('reviewed agent permissions', () => {
             ),
         });
     });
-    it('keeps capabilities visible during group editing, shows member counts and reviews names without a people count', async () => {
+    it('keeps capabilities visible during group editing, counts only distinct people and reviews names without a people count', async () => {
         renderSection();
         expect(
             screen.getByRole('radio', { name: 'Restrict' }),

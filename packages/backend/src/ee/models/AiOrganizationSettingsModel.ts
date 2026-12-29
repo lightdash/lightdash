@@ -24,6 +24,7 @@ import { parseLlmGatewayBaseUrl } from '../../config/aiGatewayConfig';
 import Logger from '../../logging/logger';
 import { EncryptionUtil } from '../../utils/EncryptionUtil/EncryptionUtil';
 import {
+    AiOrganizationDataAppAnalysisProjectsTableName,
     AiOrganizationMcpProjectsTableName,
     AiOrganizationSettingsTable,
     AiOrganizationSettingsTableName,
@@ -234,6 +235,23 @@ export const buildProviderApiKeysSet = (
     return keysSet;
 };
 
+type ProjectAccessSource = {
+    modeColumn:
+        | 'mcp_project_access_mode'
+        | 'data_app_analysis_project_access_mode';
+    projectsTable: string;
+};
+
+const MCP_PROJECT_ACCESS: ProjectAccessSource = {
+    modeColumn: 'mcp_project_access_mode',
+    projectsTable: AiOrganizationMcpProjectsTableName,
+};
+
+const DATA_APP_ANALYSIS_PROJECT_ACCESS: ProjectAccessSource = {
+    modeColumn: 'data_app_analysis_project_access_mode',
+    projectsTable: AiOrganizationDataAppAnalysisProjectsTableName,
+};
+
 export class AiOrganizationSettingsModel {
     private database: Knex;
 
@@ -303,6 +321,11 @@ export class AiOrganizationSettingsModel {
             mcpContentWritesEnabled: db.mcp_content_writes_enabled,
             mcpAgentsEnabled: db.mcp_agents_enabled,
             dataAppRuntimeAiEnabled: db.data_app_runtime_ai_enabled,
+            dataAppAnalysisProjectAccess:
+                await this.getDataAppAnalysisProjectAccess(
+                    db.organization_uuid,
+                    database,
+                ),
             dataAppContinueInAskAiEnabled:
                 db.data_app_continue_in_ask_ai_enabled,
             // Limits added after a row was stored fall back to their default.
@@ -345,33 +368,31 @@ export class AiOrganizationSettingsModel {
         return row ? this.mapDbToEntity(row, database) : null;
     }
 
-    async getMcpProjectAccess(
+    private static async getProjectAccess(
         organizationUuid: string,
-        database: Knex = this.database,
+        source: ProjectAccessSource,
+        database: Knex,
     ): Promise<McpProjectAccess> {
         const rows = await database<AiOrganizationSettingsTable>(
             AiOrganizationSettingsTableName,
         )
             .leftJoin(
-                AiOrganizationMcpProjectsTableName,
+                source.projectsTable,
                 `${AiOrganizationSettingsTableName}.organization_uuid`,
-                `${AiOrganizationMcpProjectsTableName}.organization_uuid`,
+                `${source.projectsTable}.organization_uuid`,
             )
             .where(
                 `${AiOrganizationSettingsTableName}.organization_uuid`,
                 organizationUuid,
             )
             .select<
-                {
-                    mcp_project_access_mode: 'all' | 'selected';
-                    project_uuid: string | null;
-                }[]
-            >(
-                `${AiOrganizationSettingsTableName}.mcp_project_access_mode`,
-                `${AiOrganizationMcpProjectsTableName}.project_uuid`,
-            )
-            .orderBy(`${AiOrganizationMcpProjectsTableName}.project_uuid`);
-        const mode = rows[0]?.mcp_project_access_mode ?? 'all';
+                { mode: 'all' | 'selected'; project_uuid: string | null }[]
+            >({
+                mode: `${AiOrganizationSettingsTableName}.${source.modeColumn}`,
+                project_uuid: `${source.projectsTable}.project_uuid`,
+            })
+            .orderBy(`${source.projectsTable}.project_uuid`);
+        const mode = rows[0]?.mode ?? 'all';
         switch (mode) {
             case 'all':
                 return { mode: 'all' };
@@ -383,11 +404,89 @@ export class AiOrganizationSettingsModel {
                     ),
                 };
             default:
-                return assertUnreachable(
-                    mode,
-                    'Unknown MCP project access mode',
-                );
+                return assertUnreachable(mode, 'Unknown project access mode');
         }
+    }
+
+    /** Replaces one allow-list; the caller holds the organization lock. */
+    private static async replaceProjectAccess(
+        organizationUuid: string,
+        source: ProjectAccessSource,
+        access: McpProjectAccess,
+        trx: Knex,
+    ): Promise<void> {
+        await trx(source.projectsTable)
+            .where('organization_uuid', organizationUuid)
+            .delete();
+        switch (access.mode) {
+            case 'all':
+                break;
+            case 'selected': {
+                const projectUuids = [...new Set(access.projectUuids)];
+                if (projectUuids.length > 0) {
+                    await trx(source.projectsTable).insert(
+                        projectUuids.map((projectUuid) => ({
+                            organization_uuid: organizationUuid,
+                            project_uuid: projectUuid,
+                        })),
+                    );
+                }
+                break;
+            }
+            default:
+                assertUnreachable(access, 'Unknown project access mode');
+        }
+    }
+
+    async getMcpProjectAccess(
+        organizationUuid: string,
+        database: Knex = this.database,
+    ): Promise<McpProjectAccess> {
+        return AiOrganizationSettingsModel.getProjectAccess(
+            organizationUuid,
+            MCP_PROJECT_ACCESS,
+            database,
+        );
+    }
+
+    async getDataAppAnalysisProjectAccess(
+        organizationUuid: string,
+        database: Knex = this.database,
+    ): Promise<McpProjectAccess> {
+        return AiOrganizationSettingsModel.getProjectAccess(
+            organizationUuid,
+            DATA_APP_ANALYSIS_PROJECT_ACCESS,
+            database,
+        );
+    }
+
+    /**
+     * Org toggle and project policy in one statement, so a concurrent
+     * settings save can never be read half-applied.
+     */
+    async findDataAppAnalysisConsent(
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<{ enabled: boolean; projectAllowed: boolean } | null> {
+        const row = await this.database(AiOrganizationSettingsTableName)
+            .where('organization_uuid', organizationUuid)
+            .select({
+                enabled: 'data_app_runtime_ai_enabled',
+                project_allowed: this.database.raw(
+                    `data_app_analysis_project_access_mode = 'all' or exists (select 1 from ?? where organization_uuid = ? and project_uuid = ?)`,
+                    [
+                        AiOrganizationDataAppAnalysisProjectsTableName,
+                        organizationUuid,
+                        projectUuid,
+                    ],
+                ),
+            })
+            .first<
+                { enabled: boolean; project_allowed: boolean } | undefined
+            >();
+        return row
+            ? { enabled: row.enabled, projectAllowed: row.project_allowed }
+            : null;
     }
 
     async findMcpEnabled(organizationUuid: string): Promise<boolean | null> {
@@ -438,8 +537,12 @@ export class AiOrganizationSettingsModel {
     }
 
     async create(
-        data: Omit<CreateAiOrganizationSettings, 'mcpProjectAccess'> & {
+        data: Omit<
+            CreateAiOrganizationSettings,
+            'mcpProjectAccess' | 'dataAppAnalysisProjectAccess'
+        > & {
             mcpProjectAccess?: never;
+            dataAppAnalysisProjectAccess?: never;
         },
         database: Knex = this.database,
     ): Promise<StoredAiOrganizationSettings> {
@@ -480,8 +583,12 @@ export class AiOrganizationSettingsModel {
 
     async update(
         organizationUuid: string,
-        data: Omit<UpdateAiOrganizationSettings, 'mcpProjectAccess'> & {
+        data: Omit<
+            UpdateAiOrganizationSettings,
+            'mcpProjectAccess' | 'dataAppAnalysisProjectAccess'
+        > & {
             mcpProjectAccess?: never;
+            dataAppAnalysisProjectAccess?: never;
         },
         database: Knex = this.database,
     ): Promise<StoredAiOrganizationSettings> {
@@ -639,47 +746,52 @@ export class AiOrganizationSettingsModel {
         data: UpdateAiOrganizationSettings,
         database: Knex = this.database,
     ): Promise<StoredAiOrganizationSettings> {
-        const { mcpProjectAccess, ...settingsUpdate } = data;
-        if (mcpProjectAccess !== undefined) {
+        const {
+            mcpProjectAccess,
+            dataAppAnalysisProjectAccess,
+            ...settingsUpdate
+        } = data;
+        if (
+            mcpProjectAccess !== undefined ||
+            dataAppAnalysisProjectAccess !== undefined
+        ) {
             return database.transaction(async (trx) => {
                 await trx('organizations')
                     .where('organization_uuid', organizationUuid)
                     .forUpdate()
                     .first();
-                await trx(AiOrganizationMcpProjectsTableName)
-                    .where('organization_uuid', organizationUuid)
-                    .delete();
-                switch (mcpProjectAccess.mode) {
-                    case 'all':
-                        break;
-                    case 'selected': {
-                        const projectUuids = [
-                            ...new Set(mcpProjectAccess.projectUuids),
-                        ];
-                        if (projectUuids.length > 0) {
-                            await trx(
-                                AiOrganizationMcpProjectsTableName,
-                            ).insert(
-                                projectUuids.map((projectUuid) => ({
-                                    organization_uuid: organizationUuid,
-                                    project_uuid: projectUuid,
-                                })),
-                            );
-                        }
-                        break;
-                    }
-                    default:
-                        assertUnreachable(
-                            mcpProjectAccess,
-                            'Unknown MCP project access mode',
-                        );
+                if (mcpProjectAccess !== undefined) {
+                    await AiOrganizationSettingsModel.replaceProjectAccess(
+                        organizationUuid,
+                        MCP_PROJECT_ACCESS,
+                        mcpProjectAccess,
+                        trx,
+                    );
+                }
+                if (dataAppAnalysisProjectAccess !== undefined) {
+                    await AiOrganizationSettingsModel.replaceProjectAccess(
+                        organizationUuid,
+                        DATA_APP_ANALYSIS_PROJECT_ACCESS,
+                        dataAppAnalysisProjectAccess,
+                        trx,
+                    );
                 }
                 await this.upsert(organizationUuid, settingsUpdate, trx);
                 await trx<AiOrganizationSettingsTable>(
                     AiOrganizationSettingsTableName,
                 )
                     .where('organization_uuid', organizationUuid)
-                    .update({ mcp_project_access_mode: mcpProjectAccess.mode });
+                    .update({
+                        ...(mcpProjectAccess !== undefined
+                            ? { mcp_project_access_mode: mcpProjectAccess.mode }
+                            : {}),
+                        ...(dataAppAnalysisProjectAccess !== undefined
+                            ? {
+                                  data_app_analysis_project_access_mode:
+                                      dataAppAnalysisProjectAccess.mode,
+                              }
+                            : {}),
+                    });
                 return this.getByOrganizationUuid(organizationUuid, trx);
             });
         }

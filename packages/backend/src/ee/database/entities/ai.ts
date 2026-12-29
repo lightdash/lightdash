@@ -711,6 +711,7 @@ export type DbAiOrganizationSettings = {
     mcp_content_writes_enabled: boolean;
     mcp_agents_enabled: boolean;
     data_app_runtime_ai_enabled: boolean;
+    data_app_analysis_project_access_mode: 'all' | 'selected';
     data_app_continue_in_ask_ai_enabled: boolean;
     data_app_analysis_limits: DataAppAnalysisLimits | null;
     data_app_analysis_default_instructions: string | null;
@@ -742,6 +743,7 @@ export type AiOrganizationSettingsTable = Knex.CompositeTableType<
                 | 'mcp_content_writes_enabled'
                 | 'mcp_agents_enabled'
                 | 'data_app_runtime_ai_enabled'
+                | 'data_app_analysis_project_access_mode'
                 | 'data_app_continue_in_ask_ai_enabled'
                 | 'data_app_analysis_limits'
                 | 'data_app_analysis_default_instructions'
@@ -767,6 +769,7 @@ export type AiOrganizationSettingsTable = Knex.CompositeTableType<
             | 'mcp_content_writes_enabled'
             | 'mcp_agents_enabled'
             | 'data_app_runtime_ai_enabled'
+            | 'data_app_analysis_project_access_mode'
             | 'data_app_continue_in_ask_ai_enabled'
             | 'data_app_analysis_limits'
             | 'data_app_analysis_default_instructions'
@@ -892,3 +895,6 @@ export type AiOrganizationMcpProjectsTable = Knex.CompositeTableType<
     DbAiOrganizationMcpProject,
     Omit<DbAiOrganizationMcpProject, 'created_at'>
 >;
+
+export const AiOrganizationDataAppAnalysisProjectsTableName =
+    'ai_organization_data_app_analysis_projects';

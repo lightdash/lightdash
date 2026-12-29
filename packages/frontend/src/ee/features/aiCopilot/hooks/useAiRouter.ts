@@ -14,6 +14,7 @@ import { type LightdashApi } from '../../../../api';
 import useToaster from '../../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import useIsEmbedded from '../../../providers/Embed/useIsEmbedded';
+import { useIsAiEnabledForOrganization } from './useAiOrganizationSettings';
 
 const ROUTER_BASE = '/org/aiRouter';
 
@@ -21,13 +22,13 @@ const getAiRouterConfig = async (
     lightdashApi: LightdashApi,
 ): Promise<AiRouter | null> => {
     try {
-        return await lightdashApi<AiRouter>({
+        return await lightdashApi<AiRouter | null>({
             url: ROUTER_BASE,
             method: 'GET',
             body: undefined,
         });
     } catch (error) {
-        // Missing configuration is the endpoint's documented first-use state.
+        // Servers before the endpoint returned null answer a missing router with a 404.
         if (isApiError(error) && error.error.statusCode === 404) return null;
         throw error;
     }
@@ -37,10 +38,11 @@ export const useAiRouterConfig = () => {
     const lightdashApi = useLightdashApi();
 
     const isEmbed = useIsEmbedded();
+    const isAiEnabled = useIsAiEnabledForOrganization();
     return useQuery<AiRouter | null, ApiError>({
         queryKey: ['ai-router'],
         queryFn: () => getAiRouterConfig(lightdashApi),
-        enabled: !isEmbed,
+        enabled: !isEmbed && isAiEnabled,
         retry: false,
     });
 };

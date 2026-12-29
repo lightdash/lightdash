@@ -3,6 +3,9 @@ import { type ComboboxData } from '@mantine/core';
 type OrgUserOption = { userUuid: string; email: string };
 type ServiceAccountOption = { userUuid: string; description: string };
 
+export const getServiceAccountLabel = (description: string) =>
+    description.trim() || 'No description';
+
 // Service accounts get user attributes through their backing user, so both kinds share one picker
 export const getAssigneeOptions = (
     orgUsers: OrgUserOption[],
@@ -19,8 +22,7 @@ export const getAssigneeOptions = (
             group: 'Service accounts',
             items: serviceAccounts.map(({ userUuid, description }) => ({
                 value: userUuid,
-                // The API accepts an empty description, which would leave a blank option
-                label: description.trim() || 'No description',
+                label: getServiceAccountLabel(description),
             })),
         },
     ];

@@ -149,7 +149,9 @@ export class SpacePermissionModel {
                 `${UserTableName}.user_id`,
                 `${GroupMembershipTableName}.user_id`,
             )
-            .where(`${UserTableName}.user_uuid`, userUuid);
+            .where(`${UserTableName}.user_uuid`, userUuid)
+            // A service account's group membership carries user attributes only.
+            .where(`${UserTableName}.is_internal`, false);
         return db(SpaceTableName)
             .join(
                 ProjectTableName,
@@ -344,6 +346,7 @@ export class SpacePermissionModel {
                                 `${SpaceGroupAccessTableName}.space_uuid`,
                                 spaceUuids,
                             )
+                            .where(`${UserTableName}.is_internal`, false)
                             .modify((qb) => {
                                 if (filters?.userUuid) {
                                     void qb.where(
@@ -572,6 +575,7 @@ export class SpacePermissionModel {
                                     `${SpaceTableName}.space_uuid`,
                                     spaceUuids,
                                 )
+                                .where(`${UserTableName}.is_internal`, false)
                                 .modify((qb) => {
                                     if (filters?.userUuid) {
                                         void qb.where(

@@ -255,11 +255,13 @@ test('different actors never share a membership result', async () => {
     );
     expect(membership[0].bindings).toEqual([
         h.operation.account.user.id,
+        false,
         h.operation.organizationUuid,
         'live',
     ]);
     expect(membership[1].bindings).toEqual([
         'outsider',
+        false,
         h.operation.organizationUuid,
         'live',
     ]);
@@ -543,6 +545,7 @@ test.each([
             )?.bindings,
         ).toEqual([
             h.operation.account.user.id,
+            false,
             h.operation.organizationUuid,
             'live',
             'deleted',

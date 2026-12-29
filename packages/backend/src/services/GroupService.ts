@@ -145,6 +145,8 @@ export class GroupsService extends BaseService {
         });
         const membersByGroupUuid = members.reduce<Map<string, string[]>>(
             (map, member) => {
+                // Members are listed by email; a service account has none.
+                if (member.isInternal) return map;
                 const groupMembers = map.get(member.groupUuid) ?? [];
                 groupMembers.push(member.email.toLowerCase());
                 map.set(member.groupUuid, groupMembers);
@@ -246,6 +248,7 @@ export class GroupsService extends BaseService {
         const [groupMembership] = await this.groupsModel.addGroupMembers(
             member.groupUuid,
             [member.userUuid],
+            true,
         );
         if (groupMembership) {
             recordGroupMembershipChange(
@@ -444,6 +447,7 @@ export class GroupsService extends BaseService {
             updatedByUserUuid: user.userUuid,
             groupUuid,
             buildUpdate: () => update,
+            allowServiceAccounts: true,
         });
         if (update.members !== undefined) {
             recordGroupMembershipChange(

@@ -100,6 +100,7 @@ export class ContentReviewNotificationService extends BaseService {
             return [
                 ...new Set(
                     members
+                        .filter((member) => !member.isInternal)
                         .map((member) => member.userUuid)
                         .filter((uuid) => uuid !== requesterUuid),
                 ),

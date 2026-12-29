@@ -68,6 +68,11 @@ export const useAiOrganizationSettings = (
     });
 };
 
+export const useIsAiEnabledForOrganization = () => {
+    const { data } = useAiOrganizationSettings();
+    return data !== undefined && (data.isCopilotEnabled || data.isTrial);
+};
+
 export const useAiOrganizationAdminSettings = (
     queryOptions?: UseQueryOptions<
         ApiAiOrganizationSettingsResponse['results'],

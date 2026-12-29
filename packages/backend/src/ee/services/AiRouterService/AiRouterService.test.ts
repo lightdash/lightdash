@@ -2,7 +2,6 @@ import { Ability, AbilityBuilder } from '@casl/ability';
 import {
     buildAbilityFromScopes,
     defineUserAbility,
-    ExpectedNotFoundError,
     ForbiddenError,
     OrganizationMemberRole,
     ProjectMemberRole,
@@ -266,21 +265,19 @@ describe('AiRouterService', () => {
 
         const result = await service.getConfig(account);
 
-        expect(result.enabled).toBe(true);
+        expect(result?.enabled).toBe(true);
         expect(aiRouterModel.findByOrganization).toHaveBeenCalledWith(
             organizationUuid,
         );
     });
 
-    it('classifies missing router config as expected not found', async () => {
+    it('returns no config, not an error, when no router is set up', async () => {
         const { service } = makeService({
             candidates: [],
             routerEnabled: false,
         });
 
-        await expect(service.getConfig(account)).rejects.toThrow(
-            ExpectedNotFoundError,
-        );
+        await expect(service.getConfig(account)).resolves.toBeNull();
     });
 
     it('uses the latest routing instructions and accessible candidates', async () => {
@@ -498,7 +495,7 @@ describe('AiRouterService', () => {
             mockHighConfidenceSelection();
 
             const config = await service.getConfig(memberAccount);
-            expect(config.enabled).toBe(true);
+            expect(config?.enabled).toBe(true);
 
             const result = await service.route(memberAccount, {
                 prompt: 'show revenue by month',
@@ -524,7 +521,7 @@ describe('AiRouterService', () => {
             mockHighConfidenceSelection();
 
             const config = await service.getConfig(memberAccount);
-            expect(config.enabled).toBe(true);
+            expect(config?.enabled).toBe(true);
 
             const result = await service.route(memberAccount, {
                 prompt: 'show revenue by month',

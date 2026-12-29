@@ -6,6 +6,7 @@ import {
     buildSavedMergeDefinition,
     getMergeCompiledSqlText,
     getMergeSourceTableLabels,
+    getStoredMergeFields,
     getStoredMergeQueryExploreNames,
     getStoredMergeSources,
     getUnaccountedDimensions,
@@ -934,6 +935,215 @@ describe('saved merge schemas', () => {
                 chartExploreName: chart.exploreName,
             }),
         ).toEqual(expected);
+    });
+
+    it('lists the fields a stored merge carries with the explore fields behind them', () => {
+        const chartFields = {
+            exploreName: 'orders',
+            dimensions: ['orders_order_date', 'orders_status', 'orders_bucket'],
+            metrics: ['orders_total', 'orders_custom_total'],
+            tableCalculations: ['growth'],
+            customFieldIds: ['orders_bucket', 'orders_custom_total'],
+        };
+        expect(
+            getStoredMergeFields({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION,
+                value: {
+                    queries: {
+                        payments: {
+                            explore: 'payments',
+                            dimensions: ['payments_date'],
+                            metrics: [
+                                'payments_amount',
+                                'payments_custom_amount',
+                            ],
+                            additionalMetrics: [
+                                {
+                                    table: 'payments',
+                                    name: 'custom_amount',
+                                    type: 'sum',
+                                    sql: '${TABLE}.amount',
+                                },
+                            ],
+                        },
+                    },
+                    join: MergeJoinType.FULL,
+                    keys: { orders_order_date: ['payments.payments_date'] },
+                    limit: 500,
+                    tableCalculations: [
+                        {
+                            name: 'ratio',
+                            displayName: 'Ratio',
+                            sql: '',
+                            formula:
+                                '${payments.payments_amount} / ${orders.orders_total}',
+                        },
+                    ],
+                },
+                chart: chartFields,
+            }),
+        ).toEqual([
+            {
+                fieldId: 'merge_orders_order_date',
+                sources: [
+                    {
+                        exploreName: 'orders',
+                        fieldId: 'orders_order_date',
+                        kind: 'dimension',
+                    },
+                    {
+                        exploreName: 'payments',
+                        fieldId: 'payments_date',
+                        kind: 'dimension',
+                    },
+                ],
+            },
+            {
+                fieldId: 'orders_orders_status',
+                sources: [
+                    {
+                        exploreName: 'orders',
+                        fieldId: 'orders_status',
+                        kind: 'dimension',
+                    },
+                ],
+            },
+            { fieldId: 'orders_orders_bucket', sources: [] },
+            {
+                fieldId: 'orders_orders_total',
+                sources: [
+                    {
+                        exploreName: 'orders',
+                        fieldId: 'orders_total',
+                        kind: 'metric',
+                    },
+                ],
+            },
+            { fieldId: 'orders_orders_custom_total', sources: [] },
+            { fieldId: 'orders_growth', sources: [] },
+            {
+                fieldId: 'payments_payments_amount',
+                sources: [
+                    {
+                        exploreName: 'payments',
+                        fieldId: 'payments_amount',
+                        kind: 'metric',
+                    },
+                ],
+            },
+            { fieldId: 'payments_payments_custom_amount', sources: [] },
+            { fieldId: 'merge_ratio', sources: [] },
+        ]);
+        expect(
+            getStoredMergeFields({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION,
+                value: { queries: 'not a merge' },
+                chart: chartFields,
+            }),
+        ).toEqual([]);
+    });
+
+    it('reads a merge with unreadable filters as no merge instead of throwing', () => {
+        const withFilters = (filters: unknown) => ({
+            queries: {
+                payments: {
+                    explore: 'payments',
+                    dimensions: ['payments_date'],
+                    metrics: ['payments_amount'],
+                    filters,
+                },
+            },
+            join: MergeJoinType.FULL,
+            keys: { orders_order_date: ['payments.payments_date'] },
+            limit: 500,
+        });
+        expect(
+            parseSavedMergeDefinition(
+                withFilters({ dimensions: { id: 'root', and: [null] } }),
+            ),
+        ).toBeNull();
+        expect(
+            parseSavedMergeDefinition(
+                withFilters({
+                    dimensions: {
+                        id: 'root',
+                        and: [{ id: 'nested', or: ['not a rule'] }],
+                    },
+                }),
+            ),
+        ).toBeNull();
+        expect(
+            parseSavedMergeDefinition(
+                withFilters({
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'rule',
+                                target: { fieldId: 'payments_date' },
+                                operator: 'notNull',
+                            },
+                        ],
+                    },
+                }),
+            ),
+        ).not.toBeNull();
+    });
+
+    describe('fields of a v2 merge', () => {
+        const chartFields = {
+            exploreName: chart.exploreName,
+            dimensions: chart.dimensions,
+            metrics: chart.metrics,
+            tableCalculations: chart.tableCalculations.map(({ name }) => name),
+            customFieldIds: [],
+        };
+        const getV2Fields = (value: unknown) =>
+            getStoredMergeFields({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION_V2,
+                value,
+                chart: chartFields,
+            });
+
+        it('match the fields of its upgrade', () => {
+            const fromV2 = getV2Fields(savedV2);
+            expect(fromV2.length).toBeGreaterThan(0);
+            expect(fromV2).toEqual(
+                getStoredMergeFields({
+                    schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION,
+                    value: upgradeSavedMergeQuery(savedV2, chart),
+                    chart: chartFields,
+                }),
+            );
+        });
+
+        it('are read from a query stored without its field lists', () => {
+            const malformed = {
+                ...savedV2,
+                sources: [
+                    { id: 'a', kind: 'chart' },
+                    {
+                        id: 'b',
+                        kind: 'query',
+                        metricQuery: { exploreName: 'payments' },
+                    },
+                ],
+            };
+            expect(parseSavedMergeQuery(malformed)).not.toBeNull();
+            expect(
+                getV2Fields(malformed).map(({ fieldId }) => fieldId),
+            ).toEqual([
+                'merge_join_key_0',
+                ...chart.metrics.map((metric) => `a_${metric}`),
+            ]);
+        });
+
+        it('are empty when the chart is not the primary source', () => {
+            const queryPrimary = { ...savedV2, primarySourceId: 'b' };
+            expect(parseSavedMergeQuery(queryPrimary)).not.toBeNull();
+            expect(upgradeSavedMergeQuery(queryPrimary, chart)).toBeNull();
+            expect(getV2Fields(queryPrimary)).toEqual([]);
+        });
     });
 
     it('leaves a chart without its merge on an unknown schema version', () => {

@@ -1346,6 +1346,190 @@ describe('validation', () => {
         expect(errors.length).toEqual(0);
     });
 
+    const anotherTableMetric = {
+        fieldId: 'other_another_table_metric',
+        sources: [
+            {
+                exploreName: 'another_table',
+                fieldId: 'another_table_metric',
+                kind: 'metric' as const,
+            },
+        ],
+    };
+
+    it('Should accept sorts on merged fields whose source fields still exist', async () => {
+        (
+            projectModel.findExploresFromCache as import('vitest').Mock
+        ).mockImplementationOnce(async () => [explore, exploreWithJoin]);
+        (
+            savedChartModel.findChartsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...chartForValidation,
+                sorts: [
+                    'merge_table_dimension',
+                    'other_another_table_metric',
+                    'other_growth',
+                    'other_another_table_deleted',
+                    'other_another_table_dimension',
+                    'other_never_selected',
+                ],
+                mergedFields: [
+                    {
+                        fieldId: 'merge_table_dimension',
+                        sources: [
+                            {
+                                exploreName: 'table',
+                                fieldId: 'table_dimension',
+                                kind: 'dimension',
+                            },
+                            {
+                                exploreName: 'another_table',
+                                fieldId: 'another_table_dimension',
+                                kind: 'dimension',
+                            },
+                        ],
+                    },
+                    anotherTableMetric,
+                    { fieldId: 'other_growth', sources: [] },
+                    // Still in the saved query, gone from its explore
+                    {
+                        fieldId: 'other_another_table_deleted',
+                        sources: [
+                            {
+                                exploreName: 'another_table',
+                                fieldId: 'another_table_deleted',
+                                kind: 'metric',
+                            },
+                        ],
+                    },
+                    // Saved as a metric, now a dimension under the same id
+                    {
+                        fieldId: 'other_another_table_dimension',
+                        sources: [
+                            {
+                                exploreName: 'another_table',
+                                fieldId: 'another_table_dimension',
+                                kind: 'metric',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.CHARTS]),
+        );
+
+        expect(errors.map((error) => error.error)).toEqual([
+            "Sorting error: the field 'other_another_table_deleted' no longer exists",
+            "Sorting error: the field 'other_another_table_dimension' no longer exists",
+            "Sorting error: the field 'other_never_selected' no longer exists",
+        ]);
+    });
+
+    it('Should flag a sort on a merged field whose explore is gone', async () => {
+        (
+            savedChartModel.findChartsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...chartForValidation,
+                sorts: ['other_another_table_metric'],
+                mergedFields: [anotherTableMetric],
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.CHARTS]),
+        );
+
+        expect(projectModel.findExploresFromCache).toHaveBeenCalledTimes(1);
+        expect(errors.map((error) => error.error)).toEqual([
+            "Sorting error: the field 'other_another_table_metric' no longer exists",
+        ]);
+    });
+
+    it("Should read a merge's other explores from the cache when only some explores are given", async () => {
+        (
+            savedChartModel.findChartsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...chartForValidation,
+                sorts: ['other_another_table_metric', 'merge_table_dimension'],
+                mergedFields: [
+                    anotherTableMetric,
+                    // The explore given no longer has this field; the cache must not bring it back
+                    {
+                        fieldId: 'merge_table_dimension',
+                        sources: [
+                            {
+                                exploreName: 'table',
+                                fieldId: 'table_removed',
+                                kind: 'dimension',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ]);
+        (
+            projectModel.findExploresFromCache as import('vitest').Mock
+        ).mockImplementationOnce(async () => ({
+            another_table: exploreWithJoin,
+        }));
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            [explore],
+            new Set([ValidationTarget.CHARTS]),
+            true,
+        );
+
+        expect(projectModel.findExploresFromCache).toHaveBeenCalledWith(
+            'projectUuid',
+            'name',
+            ['another_table'],
+        );
+        expect(errors.map((error) => error.error)).toEqual([
+            "Sorting error: the field 'merge_table_dimension' no longer exists",
+        ]);
+    });
+
+    it("Should check a single merged chart's sorts against its other queries' explores", async () => {
+        (
+            projectModel.findExploresFromCache as import('vitest').Mock
+        ).mockImplementationOnce(async () => ({
+            another_table: exploreWithJoin,
+        }));
+        (
+            savedChartModel.findChartsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...chartForValidation,
+                sorts: ['other_another_table_metric'],
+                mergedFields: [anotherTableMetric],
+            },
+        ]);
+
+        const errors = await validationService.validateAndUpdateChart(
+            allAccessUser,
+            'projectUuid',
+            'chartUuid',
+        );
+
+        expect(projectModel.findExploresFromCache).toHaveBeenCalledWith(
+            'projectUuid',
+            'name',
+            ['another_table'],
+        );
+        expect(errors).toEqual([]);
+    });
+
     it('Should validate charts using additional explores', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock

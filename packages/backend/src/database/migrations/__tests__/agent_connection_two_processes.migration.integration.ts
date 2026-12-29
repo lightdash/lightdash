@@ -194,9 +194,11 @@ it.each([
                 updated_by_user_uuid: f.userUuid,
             })
             .returning('*');
-        const [membership] = await f.groups.addGroupMembers(group.group_uuid, [
-            f.userUuid,
-        ]);
+        const [membership] = await f.groups.addGroupMembers(
+            group.group_uuid,
+            [f.userUuid],
+            true,
+        );
         await f.savePolicy({ allowedGroupUuids: [group.group_uuid] });
         const connection = await f.createConnection();
         const { route, cookie } = await warm(f, connection.accessToken);

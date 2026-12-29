@@ -71,7 +71,11 @@ const buildService = () => {
     };
     const groupsModel = {
         findGroupMembers: vi.fn().mockResolvedValue({
-            data: [{ userUuid: ADMIN }, { userUuid: REQUESTER }],
+            data: [
+                { userUuid: ADMIN, isInternal: false },
+                { userUuid: REQUESTER, isInternal: false },
+                { userUuid: 'service-account-uuid', isInternal: true },
+            ],
         }),
     };
     const notificationsModel = {

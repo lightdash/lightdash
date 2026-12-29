@@ -3,9 +3,17 @@ import {
     type GroupSort,
     type GroupWithMembers,
 } from '@lightdash/common';
-import { Badge, Box, Group, Stack, Text, useMantineTheme } from '@mantine/core';
+import {
+    Badge,
+    Box,
+    Group,
+    Stack,
+    Text,
+    Tooltip,
+    useMantineTheme,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconTextCaption, IconUsers } from '@tabler/icons-react';
+import { IconTextCaption, IconUserCode, IconUsers } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { useInfiniteScroll } from '../../../hooks/useInfiniteScroll';
 import { useInfiniteOrganizationGroups } from '../../../hooks/useOrganizationGroups';
@@ -18,6 +26,8 @@ import {
     type ContentTableVirtualizer,
 } from '../../common/ContentTable';
 import MantineIcon from '../../common/MantineIcon';
+import { getServiceAccountLabel } from '../UserAttributesPanel/assigneeOptions';
+import { formatGroupMemberCounts } from './groupMemberCounts';
 import GroupsActionMenu from './GroupsActionMenu';
 import { GroupsTopToolbar } from './GroupsTopToolbar';
 import tableClasses from './UsersAndGroupsTable.module.css';
@@ -119,9 +129,7 @@ const GroupsTable: FC<GroupsTableProps> = ({ onEditGroup }) => {
                             </Text>
                             {group.members.length > 0 && (
                                 <Text fz="xs" c="dimmed">
-                                    {`${group.members.length} member${
-                                        group.members.length !== 1 ? 's' : ''
-                                    }`}
+                                    {formatGroupMemberCounts(group.members)}
                                 </Text>
                             )}
                         </Stack>
@@ -148,19 +156,47 @@ const GroupsTable: FC<GroupsTableProps> = ({ onEditGroup }) => {
                             mah={55}
                             className={tableClasses.members}
                         >
-                            {group.members.map((member) => (
-                                <Badge
-                                    key={member.userUuid}
-                                    variant="filled"
-                                    color="ldGray.2"
-                                    radius="xs"
-                                    px="xxs"
-                                >
-                                    <Text fz="xs" fw={400}>
-                                        {member.email}
-                                    </Text>
-                                </Badge>
-                            ))}
+                            {group.members.map((member) => {
+                                const badge = (
+                                    <Badge
+                                        key={member.userUuid}
+                                        variant="filled"
+                                        color="ldGray.2"
+                                        radius="xs"
+                                        px="xxs"
+                                        leftSection={
+                                            member.isInternal && (
+                                                <MantineIcon
+                                                    icon={IconUserCode}
+                                                    aria-hidden={false}
+                                                    role="img"
+                                                    aria-label="Service account"
+                                                    size={14}
+                                                    color="dimmed"
+                                                />
+                                            )
+                                        }
+                                    >
+                                        <Text fz="xs" fw={400}>
+                                            {member.isInternal
+                                                ? getServiceAccountLabel(
+                                                      member.firstName,
+                                                  )
+                                                : member.email}
+                                        </Text>
+                                    </Badge>
+                                );
+                                return member.isInternal ? (
+                                    <Tooltip
+                                        key={member.userUuid}
+                                        label="Service account. Gets this group's user attributes. Its access doesn't change."
+                                    >
+                                        {badge}
+                                    </Tooltip>
+                                ) : (
+                                    badge
+                                );
+                            })}
                         </Group>
                     ) : (
                         <Text fz="sm" c="dimmed" fs="italic">

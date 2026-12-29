@@ -36,6 +36,7 @@ describe('classifyConsentClient', () => {
 
     it.each([
         ['https://claude.ai/oauth/claude-code-client-metadata', 'Claude Code'],
+        ['https://claude.ai/oauth/mcp-oauth-client-metadata', 'Claude'],
         ['https://chatgpt.com/oauth/client.json', 'ChatGPT'],
         ['https://chatgpt.com/oauth/abc123/client.json', 'ChatGPT'],
         ['https://chatgpt.com/oauth/codex/client.json', 'Codex'],

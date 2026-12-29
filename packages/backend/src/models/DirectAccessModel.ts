@@ -1125,6 +1125,7 @@ export class DirectAccessModel {
                         `${UserTableName}.user_id`,
                         `${GroupMembershipTableName}.user_id`,
                     )
+                    .where(`${UserTableName}.is_internal`, false)
                     .where(`${UserTableName}.user_uuid`, userUuid),
             );
         return [...new Set(rows.map((row) => row.resourceUuid))];

@@ -46,3 +46,28 @@ describe('agent access of an embed actor', () => {
         ).resolves.toBe(expected);
     });
 });
+
+it('uses only access-eligible memberships for a group-restricted agent', async () => {
+    const restricted = { ...agent, adminOnly: false, groupAccess: ['group'] };
+    const { findUserInGroups } = dependencies.groupsModel;
+    // The access lookup omits a service account even when the member list shows it.
+    await expect(
+        canAccessAiAgent(actor(), restricted, dependencies),
+    ).resolves.toBe(false);
+    expect(findUserInGroups).toHaveBeenCalledWith({
+        userUuid: 'actor-uuid',
+        organizationUuid: agent.organizationUuid,
+        groupUuids: ['group'],
+    });
+
+    findUserInGroups.mockResolvedValueOnce([
+        { groupUuid: 'group', userUuid: 'human' },
+    ]);
+    await expect(
+        canAccessAiAgent(
+            { ...actor(), userUuid: 'human' },
+            restricted,
+            dependencies,
+        ),
+    ).resolves.toBe(true);
+});

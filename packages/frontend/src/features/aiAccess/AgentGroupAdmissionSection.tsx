@@ -29,12 +29,16 @@ const groupOptions = (
     groups: OrganizationGroup[],
     selection: string[] | null,
 ) => {
-    const options = groups.map((group) => ({
-        value: group.uuid,
-        label: isGroupWithMembers(group)
-            ? `${group.name} (${new Set(group.memberUuids).size})`
-            : group.name,
-    }));
+    const options = groups.map((group) => {
+        if (!isGroupWithMembers(group)) {
+            return { value: group.uuid, label: group.name };
+        }
+        const people = new Set(group.memberUuids);
+        for (const member of group.members) {
+            if (member.isInternal) people.delete(member.userUuid);
+        }
+        return { value: group.uuid, label: `${group.name} (${people.size})` };
+    });
     const visible = new Set(groups.map((group) => group.uuid));
     return [
         ...options,

@@ -512,6 +512,18 @@
                     "mcp": []
                 }
             }
+        },
+        "ai-router-config-null-when-not-set-up": {
+            "reason": "GET /api/v1/org/aiRouter now answers 200 with results null when the organization has no AI router, where it answered 404 before. Having no router is the default state, so the 404 logged an error on every page load. A caller that relied on the 404 to mean no router now has to check for null.",
+            "requiredStop": false,
+            "impact": {
+                "kind": "no-external-callers",
+                "firstPartyOnly": "Only the Lightdash web app reads this endpoint, to decide whether to offer automatic agent routing. During a rolling update an old browser tab on a new pod gets null and reads it as no router, and a new tab on an old pod still gets the 404 and reads it as no router, so both behave as before.",
+                "covers": {
+                    "rest": ["GET /api/v1/org/aiRouter"],
+                    "mcp": []
+                }
+            }
         }
     }
 }

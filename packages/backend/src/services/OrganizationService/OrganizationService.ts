@@ -76,6 +76,7 @@ import {
     SIGNUP_CLOSED_ORGANIZATION_MESSAGE,
     type SignupBasis,
 } from '../signupBasis';
+import { filterVisibleOrganizationProjects } from './visibleOrganizationProjects';
 
 export type OrganizationServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -447,42 +448,12 @@ export class OrganizationService extends BaseService {
                 this.projectModel.getAllByOrganizationUuid(organizationUuid),
         );
 
-        const accessResults = auditedAbility.canBulk(
-            'view',
-            projects.map((project) =>
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid: project.projectUuid,
-                    metadata: {
-                        projectUuid: project.projectUuid,
-                        projectName: project.name,
-                    },
-                }),
-            ),
-        );
-
-        const analyticsEnabled =
-            projects.some(
-                (project) => project.provisioningSource === 'analytics',
-            ) && this.isAnalyticsProjectEnabled();
-
-        return projects.filter(
-            (project, index) =>
-                accessResults[index] &&
-                (project.provisioningSource !== 'analytics' ||
-                    (analyticsEnabled &&
-                        (auditedAbility.can(
-                            'manage',
-                            subject('Organization', { organizationUuid }),
-                        ) ||
-                            auditedAbility.can(
-                                'view',
-                                subject('SystemAnalytics', {
-                                    organizationUuid,
-                                    projectUuid: project.projectUuid,
-                                }),
-                            )))),
-        );
+        return filterVisibleOrganizationProjects({
+            projects,
+            ability: auditedAbility,
+            organizationUuid,
+            isAnalyticsProjectEnabled: this.isAnalyticsProjectEnabled,
+        });
     }
 
     async getOnboarding(user: SessionUser): Promise<OnbordingRecord> {
@@ -923,6 +894,7 @@ export class OrganizationService extends BaseService {
             organizationUuid: user.organizationUuid,
             createdByUserUuid: user.userUuid,
             createGroup,
+            allowServiceAccounts: true,
         });
 
         this.analytics.track({

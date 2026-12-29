@@ -8,6 +8,7 @@ import {
     ProjectType,
     ScimError,
     ScimSchemaType,
+    ScimUpsertGroup,
     ScimUserRole,
 } from '@lightdash/common';
 import { ScimPatch } from 'scim-patch';
@@ -1715,12 +1716,14 @@ describe('ScimService', () => {
             email: 'existing@example.com',
             firstName: 'Existing',
             lastName: 'User',
+            isInternal: false,
         };
         const addedMember = {
             userUuid: 'added-user-uuid',
             email: 'added@example.com',
             firstName: 'Added',
             lastName: 'User',
+            isInternal: false,
         };
         const existingGroup: GroupWithMembers = {
             uuid: 'group-uuid',
@@ -2008,6 +2011,7 @@ describe('ScimService', () => {
                     email: `${userUuid}@example.com`,
                     firstName: 'Test',
                     lastName: 'User',
+                    isInternal: false,
                 })),
             };
             const groupsModel: Pick<GroupsModel, 'getGroup' | 'updateGroup'> = {
@@ -2036,6 +2040,109 @@ describe('ScimService', () => {
             );
             return patched.members?.map((member) => member.value);
         };
+
+        test('hides service account members and keeps them on writes', async () => {
+            const [human, serviceAccount] = ['a', 's'].map((userUuid) => ({
+                userUuid,
+                email: userUuid === 's' ? '' : 'a@example.com',
+                firstName: 'Test',
+                lastName: '',
+                isInternal: userUuid === 's',
+            }));
+            const group: GroupWithMembers = {
+                ...mockGroup,
+                memberUuids: [human.userUuid, serviceAccount.userUuid],
+                members: [human, serviceAccount],
+            };
+            const written: Array<string[] | undefined> = [];
+            const groupsModel = {
+                getGroup: async () => group,
+                getGroupWithMembers: async () => group,
+                find: async () => ({ data: [] }),
+                updateGroup: async ({
+                    buildUpdate,
+                }: Parameters<GroupsModel['updateGroup']>[0]) => {
+                    written.push(
+                        buildUpdate(group).members?.map((m) => m.userUuid),
+                    );
+                    return { before: group, after: group };
+                },
+            };
+            const scimService = new ScimService({
+                ...ScimServiceArgumentsMock,
+                groupsModel: groupsModel as never,
+            });
+            const target = [
+                mockScimAccount,
+                mockUser.organizationUuid,
+                group.uuid,
+            ] as const;
+
+            const read = await scimService.getGroup(...target);
+            await scimService.updateGroup(...target, {
+                schemas: [ScimSchemaType.PATCH],
+                Operations: [{ op: 'remove', path: 'members[value eq "a"]' }],
+            });
+            await scimService.replaceGroup(...target, {
+                schemas: [ScimSchemaType.GROUP],
+                displayName: group.name,
+                members: [{ value: 'a' }],
+            });
+
+            expect(read.members?.map((member) => member.value)).toEqual(['a']);
+            expect(written).toEqual([['s'], ['a', 's']]);
+        });
+
+        test('never lets a write add a service account', async () => {
+            const group: GroupWithMembers = {
+                ...mockGroup,
+                memberUuids: [],
+                members: [],
+            };
+            const allowed: Array<boolean | undefined> = [];
+            const record = async ({
+                allowServiceAccounts,
+            }: {
+                allowServiceAccounts?: boolean;
+            }) => {
+                allowed.push(allowServiceAccounts);
+                return { ...group, before: group, after: group };
+            };
+            const scimService = new ScimService({
+                ...ScimServiceArgumentsMock,
+                groupsModel: {
+                    getGroup: async () => group,
+                    find: async () => ({ data: [] }),
+                    createGroup: record,
+                    updateGroup: record,
+                } as never,
+            });
+            const target = [
+                mockScimAccount,
+                mockUser.organizationUuid,
+                group.uuid,
+            ] as const;
+            const body: ScimUpsertGroup = {
+                schemas: [ScimSchemaType.GROUP],
+                displayName: group.name,
+                members: [{ value: 's' }],
+            };
+
+            await scimService.createGroup(
+                mockScimAccount,
+                mockUser.organizationUuid,
+                body,
+            );
+            await scimService.replaceGroup(...target, body);
+            await scimService.updateGroup(...target, {
+                schemas: [ScimSchemaType.PATCH],
+                Operations: [
+                    { op: 'add', path: 'members', value: [{ value: 's' }] },
+                ],
+            });
+
+            expect(allowed).toEqual([false, false, false]);
+        });
 
         test.each<[string, string[], ScimPatch['Operations'], string[]]>([
             [

@@ -1,6 +1,7 @@
 import { ProjectMemberRoleLabels } from '@lightdash/common';
-import { HoverCard, Loader, Stack, Text } from '@mantine/core';
+import { Loader, Stack, Text } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
+import { ServiceAccountHoverCard } from './ServiceAccountHoverCard';
 import { useServiceAccountProjectGrants } from './useProjectAccess';
 
 type Props = {
@@ -20,17 +21,9 @@ export const ProjectsHoverCard: FC<Props> = ({
     serviceAccountUuid,
     children,
 }) => (
-    <HoverCard position="bottom-start" withArrow openDelay={150}>
-        <HoverCard.Target>{children}</HoverCard.Target>
-        <HoverCard.Dropdown w={280}>
-            <Stack gap={6}>
-                <Text size="xs" fw={600} c="dimmed">
-                    Project access
-                </Text>
-                <ProjectsHoverList serviceAccountUuid={serviceAccountUuid} />
-            </Stack>
-        </HoverCard.Dropdown>
-    </HoverCard>
+    <ServiceAccountHoverCard title="Project access" target={children}>
+        <ProjectsHoverList serviceAccountUuid={serviceAccountUuid} />
+    </ServiceAccountHoverCard>
 );
 
 const ProjectsHoverList: FC<{ serviceAccountUuid: string }> = ({

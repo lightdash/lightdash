@@ -130,6 +130,7 @@ export const expectAdmissionSql = (
         q.sql.includes('from "group_memberships"'),
     )) {
         expect(query.sql).toContain('for share');
+        expect(query.sql).toContain('"users"."is_internal" = $2');
         expect(query.sql).toContain('"group_memberships"."group_uuid" in');
     }
 };

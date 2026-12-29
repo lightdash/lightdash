@@ -1,3 +1,17 @@
+## [3.558.0] (2026-12-22)
+
+- fix(documents): reject metadata updates with no known field
+- fix(validation): accept sorts on merged fields in merge query charts
+- fix(oauth): name the Claude connector on the consent page
+- feat(groups): show what a service account gets from a group
+- fix(backend): no 404 when the AI router is not set up
+- fix(backend): list the CLI's new explores lookup in the operation inventory
+- fix(frontend): stop requesting AI preferences when AI is not enabled
+- fix(cli): skip the meta comparison for explores a project does not have yet
+- feat(analysis): limit AI analysis to selected projects
+- perf(analysis): skip reading source rows on lookup when nothing is stored
+- feat: let service accounts inherit user attributes from groups
+
 ## [3.557.0] (2026-12-21)
 
 - feat(frontend): list service accounts in the user attribute picker

@@ -288,6 +288,7 @@ describe('Fresh permission checks after committed narrowing', () => {
             const [membership] = await f.groups.addGroupMembers(
                 group.group_uuid,
                 [f.userUuid],
+                true,
             );
             await f.savePolicy({ allowedGroupUuids: [group.group_uuid] });
             await expect(f.check()).resolves.toBeUndefined();
