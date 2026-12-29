@@ -13,7 +13,9 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 const CACHE_KEY = 'service-accounts';
 type CreateServiceAccountResult = ServiceAccount & { token: string };
 
-export const useServiceAccounts = () => {
+export const useServiceAccounts = ({
+    enabled = true,
+}: { enabled?: boolean } = {}) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const { showToastApiError, showToastSuccess } = useToaster();
@@ -24,6 +26,7 @@ export const useServiceAccounts = () => {
                 method: 'GET',
                 url: '/service-accounts',
             }),
+        enabled,
     });
 
     const createAccount = useMutation<

@@ -1,3 +1,7 @@
+## [3.557.0] (2026-12-21)
+
+- feat(frontend): list service accounts in the user attribute picker
+
 ## [3.556.2] (2026-12-21)
 
 - fix(upgrade-automation): pick upgrade candidates from the public upgrade compatibility file

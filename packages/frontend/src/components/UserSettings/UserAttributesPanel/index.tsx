@@ -39,6 +39,8 @@ import {
     SettingsPageDocumentationLink,
 } from '../../common/Settings/SettingsPage';
 import ForbiddenPanel from '../../ForbiddenPanel';
+import { countAssignees } from './assigneeOptions';
+import { useLicensedServiceAccounts } from './useLicensedServiceAccounts';
 import UserAttributeModal from './UserAttributeModal';
 import { UserAttributesTopToolbar } from './UserAttributesTopToolbar';
 
@@ -57,6 +59,12 @@ const UserAttributesPanel: FC = () => {
     const { data: organization } = useOrganization();
     const { mutate: deleteUserAttribute } = useUserAttributesDeleteMutation();
 
+    const serviceAccounts = useLicensedServiceAccounts();
+    const serviceAccountUserUuids = useMemo(
+        () => new Set(serviceAccounts?.map((sa) => sa.userUuid)),
+        [serviceAccounts],
+    );
+
     const columns: ContentTableColumnDef<UserAttribute>[] = useMemo(
         () => [
             {
@@ -66,6 +74,10 @@ const UserAttributesPanel: FC = () => {
                 size: 380,
                 Cell: ({ row }) => {
                     const attribute = row.original;
+                    const assignees = countAssignees(
+                        attribute.users,
+                        serviceAccountUserUuids,
+                    );
                     return (
                         <Stack gap="xs">
                             <Group gap="two">
@@ -88,9 +100,18 @@ const UserAttributesPanel: FC = () => {
                             </Group>
                             <Group gap="sm">
                                 <Text fz="xs" c="dimmed">
-                                    {attribute.users.length} user
-                                    {attribute.users.length !== 1 ? 's' : ''}
+                                    {assignees.users} user
+                                    {assignees.users !== 1 ? 's' : ''}
                                 </Text>
+                                {assignees.serviceAccounts > 0 && (
+                                    <Text fz="xs" c="dimmed">
+                                        {assignees.serviceAccounts} service
+                                        account
+                                        {assignees.serviceAccounts !== 1
+                                            ? 's'
+                                            : ''}
+                                    </Text>
+                                )}
                                 <Text fz="xs" c="dimmed">
                                     {attribute.groups.length} group
                                     {attribute.groups.length !== 1 ? 's' : ''}
@@ -152,7 +173,7 @@ const UserAttributesPanel: FC = () => {
                 },
             },
         ],
-        [],
+        [serviceAccountUserUuids],
     );
 
     const tableData = useMemo(() => {

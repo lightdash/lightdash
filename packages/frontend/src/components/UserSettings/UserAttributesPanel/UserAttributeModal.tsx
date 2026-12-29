@@ -34,6 +34,8 @@ import {
 } from '../../../hooks/useUserAttributes';
 import MantineIcon from '../../common/MantineIcon';
 import MantineModal from '../../common/MantineModal';
+import { getAssigneeOptions } from './assigneeOptions';
+import { useLicensedServiceAccounts } from './useLicensedServiceAccounts';
 import classes from './UserAttributeModal.module.css';
 
 type UserAttributeFormValues = {
@@ -149,6 +151,10 @@ const UserAttributeModal: FC<{
 
     const { data: orgUsers } = useOrganizationUsers();
     const { data: groups } = useOrganizationGroups({});
+    const serviceAccounts = useLicensedServiceAccounts() ?? [];
+    const assigneeOptions = getAssigneeOptions(orgUsers ?? [], serviceAccounts);
+    const assigneeLabel =
+        serviceAccounts.length > 0 ? 'User or service account' : 'User email';
 
     return (
         <MantineModal
@@ -247,7 +253,7 @@ const UserAttributeModal: FC<{
                                             flex={1}
                                             label={
                                                 index === 0
-                                                    ? 'User email'
+                                                    ? assigneeLabel
                                                     : undefined
                                             }
                                             name={`users.${index}.userUuid`}
@@ -257,12 +263,7 @@ const UserAttributeModal: FC<{
                                             {...form.getInputProps(
                                                 `users.${index}.userUuid`,
                                             )}
-                                            data={
-                                                orgUsers?.map((orgUser) => ({
-                                                    value: orgUser.userUuid,
-                                                    label: orgUser.email,
-                                                })) || []
-                                            }
+                                            data={assigneeOptions}
                                         />
 
                                         <TagsInput
