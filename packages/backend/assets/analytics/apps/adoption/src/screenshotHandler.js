@@ -42,16 +42,19 @@ function initScreenshotHandler() {
     window.parent.postMessage({ type: AVAILABLE_TYPE }, '*');
 
     window.addEventListener('message', async (event) => {
+        // Only the host page may ask for a capture, and the reply needs its origin.
+        if (event.source !== window.parent || event.origin === 'null') return;
         const { data } = event;
         if (data?.type !== REQUEST_TYPE) return;
 
         const { id } = data;
+        const targetOrigin = event.origin;
         try {
             const blob = await captureBlob();
             if (!blob) throw new Error('html-to-image returned no blob');
             window.parent.postMessage(
                 { type: RESPONSE_TYPE, id, blob },
-                '*',
+                targetOrigin,
             );
         } catch (err) {
             window.parent.postMessage(
@@ -61,7 +64,7 @@ function initScreenshotHandler() {
                     error:
                         err instanceof Error ? err.message : 'Screenshot failed',
                 },
-                '*',
+                targetOrigin,
             );
         }
     });

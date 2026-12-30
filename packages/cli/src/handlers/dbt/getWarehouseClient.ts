@@ -1,4 +1,5 @@
 import {
+    ApiWarehouseTablesFields,
     assertUnreachable,
     AthenaAuthenticationType,
     CreateSnowflakeCredentials,
@@ -8,6 +9,8 @@ import {
     getErrorMessage,
     isSupportedDbtAdapterType,
     isWeekDay,
+    LightdashError,
+    MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP,
     ParseError,
     SupportedDbtAdapter,
     WarehouseCatalog,
@@ -20,6 +23,7 @@ import {
     warehouseClientFromCredentials,
 } from '@lightdash/warehouses';
 import crypto from 'crypto';
+import { chunk } from 'es-toolkit/compat';
 import execa from 'execa';
 import path from 'path';
 import { getConfig } from '../../config';
@@ -86,6 +90,46 @@ const getTableSchema = async ({
         url: `/api/v1/projects/${projectUuid}/sqlRunner/fields?tableName=${tableName}&schemaName=${schemaName}&databaseName=${databaseName}`,
         body: undefined,
     });
+
+type TableRef = { database: string; schema: string; table: string };
+
+// One request per batch, so tables that are not built do not each cost a failed request.
+// Resolves to null when the server has no batch lookup and tables must be asked for one by one.
+export const getTablesSchemas = async (
+    projectUuid: string,
+    refs: TableRef[],
+): Promise<(WarehouseTableSchema | null)[] | null> => {
+    try {
+        return await chunk(refs, MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP).reduce<
+            Promise<(WarehouseTableSchema | null)[]>
+        >(async (accPromise, batch) => {
+            const acc = await accPromise;
+            const results = await lightdashApi<
+                ApiWarehouseTablesFields['results']
+            >({
+                method: 'POST',
+                url: `/api/v1/projects/${projectUuid}/sqlRunner/fields`,
+                body: JSON.stringify({
+                    tables: batch.map((ref) => ({
+                        tableName: ref.table,
+                        schemaName: ref.schema,
+                        databaseName: ref.database,
+                    })),
+                }),
+            });
+            if (results.length !== batch.length) {
+                throw new Error('Unexpected number of tables in the response');
+            }
+            return [...acc, ...results.map(({ fields }) => fields)];
+        }, Promise.resolve([]));
+    } catch (e) {
+        if (e instanceof LightdashError && e.statusCode === 404) return null;
+        GlobalState.debug(
+            `> Failed to get warehouse schema information: ${getErrorMessage(e)}`,
+        );
+        return refs.map(() => null);
+    }
+};
 
 const DBT_CLOUD_CONNECTION_TYPE_REGEX = /Connection type\s+(\w+)/;
 
@@ -310,35 +354,49 @@ export default async function getWarehouseClient(
                   ).configWithAgentProject(currentConfig),
               ));
         // Overwrite methods that need to connect to the warehouse
-        warehouseClient.getCatalog = async (refs) =>
-            refs.reduce<Promise<WarehouseCatalog>>(async (accPromise, ref) => {
-                const acc = await accPromise; // Wait for the previous step's result
-                if (!config.context?.project) {
-                    // If the project is not set(eg: on first project create), we can't fetch the schema
+        warehouseClient.getCatalog = async (refs) => {
+            // Agent connections are only granted the single-table lookup
+            const batched =
+                config.context?.project &&
+                getAgentConnectionSelection() === null
+                    ? await getTablesSchemas(config.context.project, refs)
+                    : null;
+            return refs.reduce<Promise<WarehouseCatalog>>(
+                async (accPromise, ref, index) => {
+                    const acc = await accPromise; // Wait for the previous step's result
+                    if (!config.context?.project) {
+                        // If the project is not set(eg: on first project create), we can't fetch the schema
+                        return acc;
+                    }
+                    try {
+                        GlobalState.debug(
+                            `> Warehouse schema information is not available in dbt Cloud CLI. The schema ${ref.database}.${ref.schema}.${ref.table} will be fetched from the active project.`,
+                        );
+                        const fields =
+                            batched === null
+                                ? await getTableSchema({
+                                      projectUuid: config.context.project,
+                                      tableName: ref.table,
+                                      schemaName: ref.schema,
+                                      databaseName: ref.database,
+                                  })
+                                : batched[index];
+                        if (!fields) throw new Error('Table not found');
+                        acc[ref.database] = {
+                            [ref.schema]: {
+                                [ref.table]: fields,
+                            },
+                        };
+                    } catch (e) {
+                        GlobalState.debug(
+                            `Failed to get schema for ${ref.database}.${ref.schema}.${ref.table}.`,
+                        );
+                    }
                     return acc;
-                }
-                try {
-                    GlobalState.debug(
-                        `> Warehouse schema information is not available in dbt Cloud CLI. The schema ${ref.database}.${ref.schema}.${ref.table} will be fetched from the active project.`,
-                    );
-                    const fields = await getTableSchema({
-                        projectUuid: config.context.project,
-                        tableName: ref.table,
-                        schemaName: ref.schema,
-                        databaseName: ref.database,
-                    });
-                    acc[ref.database] = {
-                        [ref.schema]: {
-                            [ref.table]: fields,
-                        },
-                    };
-                } catch (e) {
-                    GlobalState.debug(
-                        `Failed to get schema for ${ref.database}.${ref.schema}.${ref.table}.`,
-                    );
-                }
-                return acc;
-            }, Promise.resolve({}));
+                },
+                Promise.resolve({}),
+            );
+        };
         warehouseClient.streamQuery = async (_query, streamCallback) => {
             GlobalState.debug(
                 `> WarehouseClient.streamQuery() is not supported with dbt Cloud CLI. An empty result will be used.`,

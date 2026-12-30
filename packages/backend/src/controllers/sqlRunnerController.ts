@@ -13,6 +13,7 @@ import {
     ApiUpdateSqlChart,
     ApiWarehouseTableFields,
     ApiWarehouseTablesCatalog,
+    ApiWarehouseTablesFields,
     assertRegisteredAccount,
     CreateSchedulerAndTargetsWithoutIds,
     CreateSqlChart,
@@ -22,6 +23,7 @@ import {
     SqlRunnerBody,
     UpdateSqlChart,
     UpdateVirtualViewPayload,
+    WarehouseTablesFieldsRequest,
 } from '@lightdash/common';
 import {
     Body,
@@ -136,6 +138,38 @@ export class SqlRunnerController extends BaseController {
                 databaseName,
             );
         return { status: 'ok', results: fields };
+    }
+
+    /**
+     * Get fields for several warehouse tables at once. A table that is missing, or that the connection cannot read, comes back with `fields: null`.
+     * @summary Get fields for tables
+     */
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
+    @SuccessResponse('200', 'Success')
+    @Post('/fields')
+    @OperationId('getTablesFields')
+    async getTablesFields(
+        @Path() projectUuid: string,
+        @Request() req: express.Request,
+        @Body() body: WarehouseTablesFieldsRequest,
+    ): Promise<ApiWarehouseTablesFields> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.services
+                .getProjectService()
+                .getWarehouseTablesFields(
+                    toSessionUser(req.account),
+                    projectUuid,
+                    QueryExecutionContext.SQL_RUNNER,
+                    body.tables,
+                ),
+        };
     }
 
     /**

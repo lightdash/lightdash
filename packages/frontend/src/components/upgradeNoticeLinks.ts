@@ -1,3 +1,5 @@
+import { compareSemverVersions, isSemverVersion } from '@lightdash/common';
+
 const GITHUB_REPO_URL = 'https://github.com/lightdash/lightdash';
 
 export const UPDATE_LIGHTDASH_DOCS_URL =
@@ -13,3 +15,13 @@ export const getChangesSinceVersionUrl = (
     `${GITHUB_REPO_URL}/compare/${encodeURIComponent(
         currentVersion,
     )}...${encodeURIComponent(latestVersion)}`;
+
+// An instance can run ahead of the newest published tag, so a version that only
+// differs is not an update. Versions that are not x.y.z cannot be ordered.
+export const isNewerVersionAvailable = (
+    currentVersion: string,
+    latestVersion: string,
+): boolean =>
+    isSemverVersion(currentVersion) &&
+    isSemverVersion(latestVersion) &&
+    compareSemverVersions(currentVersion, latestVersion) < 0;

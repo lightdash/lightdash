@@ -106,7 +106,6 @@ const useDashboardComments = (
         {
             // Only poll the active (unresolved) comments
             refetchInterval: resolved ? undefined : 3 * 60 * 1000,
-            retry: (_, error) => error.error.statusCode !== 403,
             enabled: enabled && !!dashboardUuid && !!projectUuid,
         },
     );

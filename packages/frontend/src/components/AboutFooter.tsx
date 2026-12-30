@@ -30,6 +30,7 @@ import {
     FOOTER_MARGIN,
     PAGE_CONTENT_WIDTH,
 } from './common/Page/constants';
+import { isNewerVersionAvailable } from './upgradeNoticeLinks';
 
 const AboutFooter: FC<{ minimal?: boolean; maxWidth?: number }> = ({
     minimal,
@@ -40,7 +41,10 @@ const AboutFooter: FC<{ minimal?: boolean; maxWidth?: number }> = ({
     const { health: healthState } = useApp();
     const showUpdateBadge =
         healthState.data?.latest.version &&
-        healthState.data.version !== healthState.data.latest.version &&
+        isNewerVersionAvailable(
+            healthState.data.version,
+            healthState.data.latest.version,
+        ) &&
         healthState.data?.mode === LightdashMode.DEFAULT;
     // Cloud plans are per organization; the instance license says nothing about them
     const isCloud = healthState.data?.mode === LightdashMode.CLOUD_BETA;

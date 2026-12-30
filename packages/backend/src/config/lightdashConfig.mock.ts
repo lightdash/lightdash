@@ -545,6 +545,7 @@ export const lightdashConfigMock: LightdashConfig = {
         cdnOrigin: null,
         previewOrigin: null,
         cspAllowedOrigins: [],
+        frameAncestors: [],
         s3: null,
         e2bApiKey: null,
         sampleDataEnabled: true,

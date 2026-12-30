@@ -840,7 +840,7 @@ describe('SpaceModel space access as code', () => {
         expect(tracker.history.delete).toHaveLength(0);
     });
 
-    it('removes unsupported existing direct users when access is replaced', async () => {
+    it('removes existing service accounts when explicitly cleared', async () => {
         mockProject();
         mockExistingSpace(undefined, undefined, {
             directUserUuids: ['service-account-uuid'],
@@ -873,6 +873,7 @@ describe('SpaceModel space access as code', () => {
                     users: [],
                     groups: [],
                 },
+                resolvedServiceAccounts: [],
             },
             { trx: database },
         );

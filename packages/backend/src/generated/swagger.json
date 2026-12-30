@@ -6057,6 +6057,21 @@
             },
             "SpaceAsCodeAccess": {
                 "properties": {
+                    "serviceAccounts": {
+                        "items": {
+                            "properties": {
+                                "role": {
+                                    "$ref": "#/components/schemas/SpaceMemberRole"
+                                },
+                                "slug": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": ["role", "slug"],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
                     "groups": {
                         "items": {
                             "$ref": "#/components/schemas/SpaceAsCodeGroupAccess"
@@ -13781,6 +13796,9 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "slug": {
+                        "type": "string"
+                    },
                     "uuid": {
                         "type": "string"
                     }
@@ -13797,6 +13815,7 @@
                     "organizationUuid",
                     "createdBy",
                     "createdByUserUuid",
+                    "slug",
                     "uuid"
                 ],
                 "type": "object"
@@ -48791,6 +48810,24 @@
             },
             "UserAttributeAsCode": {
                 "properties": {
+                    "serviceAccounts": {
+                        "items": {
+                            "properties": {
+                                "values": {
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "type": "array"
+                                },
+                                "slug": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": ["values", "slug"],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
                     "groups": {
                         "items": {
                             "properties": {
@@ -49132,6 +49169,12 @@
             },
             "GroupAsCode": {
                 "properties": {
+                    "serviceAccounts": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
                     "members": {
                         "items": {
                             "type": "string"
@@ -62789,6 +62832,73 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "WarehouseTableFieldsLookup": {
+                "properties": {
+                    "databaseName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "schemaName": {
+                        "type": "string"
+                    },
+                    "tableName": {
+                        "type": "string"
+                    }
+                },
+                "required": ["databaseName", "schemaName", "tableName"],
+                "type": "object"
+            },
+            "WarehouseTableFieldsLookupResult": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/WarehouseTableFieldsLookup"
+                    },
+                    {
+                        "properties": {
+                            "fields": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/WarehouseTableSchema"
+                                    }
+                                ],
+                                "nullable": true,
+                                "description": "null when the table is missing or the connection cannot read it"
+                            }
+                        },
+                        "required": ["fields"],
+                        "type": "object"
+                    }
+                ]
+            },
+            "ApiWarehouseTablesFields": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/WarehouseTableFieldsLookupResult"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "WarehouseTablesFieldsRequest": {
+                "properties": {
+                    "tables": {
+                        "items": {
+                            "$ref": "#/components/schemas/WarehouseTableFieldsLookup"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["tables"],
+                "type": "object"
+            },
             "SqlRunnerBody": {
                 "properties": {
                     "limit": {
@@ -64693,6 +64803,7 @@
                     "backfillUsageQueryHistory",
                     "pollEmailWhitelabelVerification",
                     "cleanMobileAppLinks",
+                    "cleanExpiredOauthRegistrations",
                     "cleanWarehouseConnectCodes",
                     "cleanDeprecatedRouteUsage",
                     "clearDueResultsCaches",
@@ -84581,7 +84692,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.558.0",
+        "version": "3.559.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -108311,6 +108422,55 @@
                         }
                     }
                 ]
+            },
+            "post": {
+                "operationId": "getTablesFields",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiWarehouseTablesFields"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Get fields for several warehouse tables at once. A table that is missing, or that the connection cannot read, comes back with `fields: null`.",
+                "summary": "Get fields for tables",
+                "tags": ["SQL runner"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WarehouseTablesFieldsRequest"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/projects/{projectUuid}/sqlRunner/run": {

@@ -741,6 +741,9 @@ export class ServiceRepository
             'groupService',
             () =>
                 new GroupsService({
+                    serviceAccountModel: this.providers.serviceAccountService
+                        ? this.models.getServiceAccountModel<ServiceAccountModel>()
+                        : undefined,
                     analytics: this.context.lightdashAnalytics,
                     groupsModel: this.models.getGroupsModel(),
                     projectModel: this.models.getProjectModel(),
@@ -1849,6 +1852,9 @@ export class ServiceRepository
             () =>
                 new UserAttributesService({
                     analytics: this.context.lightdashAnalytics,
+                    serviceAccountModel: this.providers.serviceAccountService
+                        ? this.models.getServiceAccountModel<ServiceAccountModel>()
+                        : undefined,
                     userAttributesModel: this.models.getUserAttributesModel(),
                     groupsModel: this.models.getGroupsModel(),
                     organizationMemberProfileModel:
@@ -1991,6 +1997,9 @@ export class ServiceRepository
             'coderService',
             () =>
                 new CoderService({
+                    serviceAccountModel: this.providers.serviceAccountService
+                        ? this.models.getServiceAccountModel<ServiceAccountModel>()
+                        : undefined,
                     agentActionLogModel: this.models.getAgentActionLogModel(),
                     lightdashConfig: this.context.lightdashConfig,
                     analytics: this.context.lightdashAnalytics,

@@ -9,6 +9,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type AgentAsCodeFile } from '../aiAgentKnowledgeDocuments';
+import { USER_ATTRIBUTE_CODE_RESOURCE } from '../organizationContent/userAttributes';
 import {
     AI_AGENT_CODE_RESOURCE,
     ALERT_CODE_RESOURCE,
@@ -48,6 +49,32 @@ afterEach(async () => {
 });
 
 describe('content-as-code resource files', () => {
+    it('reports the file name only once for a bare serviceAccounts key', async () => {
+        const basePath = await fs.mkdtemp(
+            path.join(os.tmpdir(), 'attribute-code-'),
+        );
+        temporaryDirectories.push(basePath);
+        const folder = path.join(
+            basePath,
+            USER_ATTRIBUTE_CODE_RESOURCE.folderName,
+        );
+        await fs.mkdir(folder);
+        const filePath = path.join(folder, 'team.yml');
+        await fs.writeFile(
+            filePath,
+            'version: 1\nname: team\ndescription: null\nattributeDefaults: null\nusers: []\ngroups: []\nserviceAccounts:\n',
+        );
+        const { failures } = await readCodeResourceFiles({
+            basePath,
+            definition: USER_ATTRIBUTE_CODE_RESOURCE,
+        });
+        expect(failures).toEqual([
+            {
+                message: `Invalid user attribute file "${filePath}": expected serviceAccounts to be an array`,
+            },
+        ]);
+    });
+
     it('round trips a Document through its slug-named YAML file', async () => {
         const basePath = await fs.mkdtemp(
             path.join(os.tmpdir(), 'lightdash-document-code-'),

@@ -1,12 +1,18 @@
 import {
     FilterInteractivityValues,
     FilterOperator,
+    type AnonymousAccount,
     type DashboardDAO,
     type DashboardFilterInteractivityOptions,
     type DashboardFilterRule,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { getEffectiveEmbedDashboardFilters } from './embedDashboardFilters';
+import {
+    canSearchEmbedFilterField,
+    getEffectiveEmbedDashboardFilters,
+    getEmbedFilterValueSearchScope,
+    getEmbedSearchSiblingFilters,
+} from './embedDashboardFilters';
 
 const rule = (
     id: string,
@@ -182,5 +188,221 @@ describe('getEffectiveEmbedDashboardFilters', () => {
             { dimensions: [], metrics: [], tableCalculations: [] },
         );
         expect(filters).toEqual(dashboard.filters);
+    });
+});
+
+describe('getEmbedFilterValueSearchScope', () => {
+    const scopeOf = (
+        filtering: DashboardFilterInteractivityOptions | undefined,
+        canViewExplores = false,
+    ) =>
+        getEmbedFilterValueSearchScope(
+            {
+                access: { filtering },
+                organization: { organizationUuid: 'org-uuid' },
+            } as AnonymousAccount,
+            { can: () => canViewExplores },
+            'project-uuid',
+        );
+
+    it.each([
+        { filtering: undefined },
+        { filtering: { enabled: FilterInteractivityValues.none } },
+        {
+            filtering: {
+                enabled: FilterInteractivityValues.some,
+                allowedFilters: [],
+            },
+        },
+    ])('searches no field when filtering is $filtering', ({ filtering }) => {
+        expect(scopeOf(filtering)).toBe('none');
+    });
+
+    it("limits 'some' interactivity to the fields of its allowed filters", () => {
+        expect(scopeOf(some)).toBe('allowedFilterFields');
+    });
+
+    it.each([
+        { filtering: { enabled: FilterInteractivityValues.all } },
+        { filtering: { ...some, canAddFilters: true } },
+    ])('searches any field when filtering is $filtering', ({ filtering }) => {
+        expect(scopeOf(filtering)).toBe('anyField');
+    });
+
+    it.each([{ filtering: some }, { filtering: undefined }])(
+        'searches any field when the viewer can query explores and filtering is $filtering',
+        ({ filtering }) => {
+            expect(scopeOf(filtering, true)).toBe('anyField');
+        },
+    );
+});
+
+const searchDashboard = {
+    filters: dashboard.filters,
+    spaceUuid: 'dashboard-space',
+};
+
+const viewer = {
+    access: { filtering: some },
+    organization: { organizationUuid: 'org-uuid' },
+    authentication: { data: {} },
+} as AnonymousAccount;
+
+const editorOf = (writeSpaceUuid: string) =>
+    ({
+        ...viewer,
+        embedWriteContext: { canUpdateDashboard: true },
+        authentication: {
+            data: { writeActions: { spaceUuid: writeSpaceUuid } },
+        },
+    }) as AnonymousAccount;
+
+describe('canSearchEmbedFilterField', () => {
+    it('searches the field of an allowed filter', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'allowedFilterFields',
+                viewer,
+                searchDashboard,
+                allowedDimension.target.fieldId,
+            ),
+        ).toBe(true);
+    });
+
+    it.each([
+        {
+            field: 'a saved filter outside allowedFilters',
+            fieldId: restrictedDimension.target.fieldId,
+        },
+        { field: 'no saved filter', fieldId: 'orders_secret' },
+    ])('refuses the field of $field', ({ fieldId }) => {
+        expect(
+            canSearchEmbedFilterField(
+                'allowedFilterFields',
+                viewer,
+                searchDashboard,
+                fieldId,
+            ),
+        ).toBe(false);
+    });
+
+    it('searches any field when the scope is not limited', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'anyField',
+                viewer,
+                searchDashboard,
+                'orders_secret',
+            ),
+        ).toBe(true);
+    });
+
+    it('searches no field when the scope is none', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'none',
+                viewer,
+                searchDashboard,
+                allowedDimension.target.fieldId,
+            ),
+        ).toBe(false);
+    });
+
+    it('searches any field for a token that can edit the dashboard', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'allowedFilterFields',
+                editorOf(searchDashboard.spaceUuid),
+                searchDashboard,
+                'orders_secret',
+            ),
+        ).toBe(true);
+    });
+
+    it('keeps the limit for a write token whose spaces exclude the dashboard', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'allowedFilterFields',
+                editorOf('another-space'),
+                searchDashboard,
+                'orders_secret',
+            ),
+        ).toBe(false);
+    });
+
+    it('keeps a token that can edit the dashboard out when the scope is none', () => {
+        expect(
+            canSearchEmbedFilterField(
+                'none',
+                editorOf(searchDashboard.spaceUuid),
+                searchDashboard,
+                allowedDimension.target.fieldId,
+            ),
+        ).toBe(false);
+    });
+});
+
+describe('getEmbedSearchSiblingFilters', () => {
+    const siblings = {
+        id: 'group',
+        and: [allowedDimension, restrictedDimension],
+    };
+
+    it('drops sibling rules on fields the token cannot search', () => {
+        expect(
+            getEmbedSearchSiblingFilters(
+                'allowedFilterFields',
+                viewer,
+                searchDashboard,
+                siblings,
+            ),
+        ).toEqual({ id: 'group', and: [allowedDimension] });
+    });
+
+    it('drops every sibling rule when the scope is none', () => {
+        expect(
+            getEmbedSearchSiblingFilters(
+                'none',
+                viewer,
+                searchDashboard,
+                siblings,
+            ),
+        ).toEqual({ id: 'group', and: [] });
+    });
+
+    it('drops nested groups, which could hide a rule on another field', () => {
+        expect(
+            getEmbedSearchSiblingFilters(
+                'allowedFilterFields',
+                viewer,
+                searchDashboard,
+                {
+                    id: 'group',
+                    and: [{ id: 'nested', or: [restrictedDimension] }],
+                },
+            ),
+        ).toEqual({ id: 'group', and: [] });
+    });
+
+    it('keeps every sibling rule when any field is searchable', () => {
+        expect(
+            getEmbedSearchSiblingFilters(
+                'anyField',
+                viewer,
+                searchDashboard,
+                siblings,
+            ),
+        ).toBe(siblings);
+    });
+
+    it('passes a missing filter group through', () => {
+        expect(
+            getEmbedSearchSiblingFilters(
+                'allowedFilterFields',
+                viewer,
+                searchDashboard,
+                undefined,
+            ),
+        ).toBeUndefined();
     });
 });

@@ -762,7 +762,9 @@ export class OrganizationService extends BaseService {
             });
             throw new ForbiddenError(SIGNUP_CLOSED_ORGANIZATION_MESSAGE);
         }
-        if (!hasOrgs) {
+        // The first-admin rule guards browser sign-up on an empty instance; the
+        // trusted provisioner has already proved its identity and owner domain.
+        if (!hasOrgs && caller === 'self_serve') {
             const mustVerifyEmail =
                 this.lightdashConfig.auth.firstAdminEmail !== undefined &&
                 this.lightdashConfig.smtp !== undefined &&
@@ -776,6 +778,7 @@ export class OrganizationService extends BaseService {
                 );
             }
         } else if (
+            hasOrgs &&
             !this.lightdashConfig.allowMultiOrgs &&
             (await this.userModel.hasUsers())
         ) {

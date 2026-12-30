@@ -550,6 +550,10 @@ export class OAuthService extends BaseService {
         });
     }
 
+    public async getDynamicRegistrationStatus(clientId: string) {
+        return this.oauthModel.getDynamicRegistrationStatus(clientId);
+    }
+
     public async registerClient({
         clientName,
         redirectUris,
@@ -595,6 +599,7 @@ export class OAuthService extends BaseService {
                 clientName,
                 redirectUris,
                 grantTypes: selfRegistrableGrantTypes(grantTypes),
+                dynamicRegistration: true,
                 scopes,
             });
         } catch (error) {

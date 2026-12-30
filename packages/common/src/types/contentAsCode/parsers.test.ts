@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     parseCustomRoleAsCode,
     parseGroupAsCode,
+    parseSpaceServiceAccounts,
     parseUserAsCode,
 } from './parsers';
 
@@ -122,6 +123,22 @@ describe('content-as-code parsers', () => {
         },
     );
 
+    it('retains explicit group service accounts and rejects duplicate slugs', () => {
+        const parse = (serviceAccounts: string[]) =>
+            parseGroupAsCode(
+                { version: 1, name: 'Finance', members: [], serviceAccounts },
+                'finance.yml',
+            );
+        expect(parse([]).serviceAccounts).toEqual([]);
+        expect(parse(['ci']).serviceAccounts).toEqual(['ci']);
+        expect(() => parse([' ci'])).toThrow(
+            'Invalid service account slug: " ci"',
+        );
+        expect(() => parse(['ci', 'ci'])).toThrow(
+            'Duplicate service account slug: ci',
+        );
+    });
+
     it('rejects unsupported versions with the source filename', () => {
         expect(() =>
             parseGroupAsCode(
@@ -129,5 +146,48 @@ describe('content-as-code parsers', () => {
                 'finance.yml',
             ),
         ).toThrow('finance.yml');
+    });
+});
+
+describe('parseSpaceServiceAccounts', () => {
+    const parse = (input: unknown) =>
+        parseSpaceServiceAccounts(input, 'finance.space.yml');
+    const grant = { slug: 'ci', role: 'editor' };
+    it('distinguishes omitted, empty and sorted grants', () => {
+        expect(parse(undefined)).toStrictEqual({});
+        expect(parse([])).toStrictEqual({ serviceAccounts: [] });
+        const other = { ...grant, slug: 'daily' };
+        expect(parse([other, grant])).toEqual({
+            serviceAccounts: [grant, other],
+        });
+    });
+    it.each([
+        {
+            input: [grant, grant],
+            error: 'Duplicate service account slug "ci" in space file "finance.space.yml"',
+        },
+        {
+            input: [{ ...grant, slug: 'ci ' }],
+            error: 'Invalid service account slug "ci " in space file "finance.space.yml"',
+        },
+        {
+            input: [{ role: 'editor' }],
+            error: 'expected a non-empty service account slug',
+        },
+        {
+            input: [{ ...grant, role: 'owner' }],
+            error: 'Invalid space file "finance.space.yml": service account "ci" has invalid role "owner". Expected viewer, editor, or admin',
+        },
+        {
+            input: [{ ...grant, other: true }],
+            error: 'Unknown service account fields',
+        },
+        { input: null, error: 'serviceAccounts must be an array' },
+        {
+            input: ['ci'],
+            error: 'Invalid space file "finance.space.yml": each serviceAccounts entry must be an object with slug and role',
+        },
+    ])('rejects $input', ({ input, error }) => {
+        expect(() => parse(input)).toThrow(error);
     });
 });

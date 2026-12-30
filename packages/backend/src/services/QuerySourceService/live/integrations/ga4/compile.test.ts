@@ -96,6 +96,26 @@ describe('GA4 semantic layer', () => {
 });
 
 describe('compileGa4Query', () => {
+    test('asks for the demographic dimensions by their GA4 names', () => {
+        const { request } = compileLive(
+            query({
+                dimensions: [
+                    field('user_age_bracket'),
+                    field('user_gender'),
+                    field('branding_interest'),
+                    field('language'),
+                ],
+                metrics: [field('active_users')],
+            }),
+        );
+        expect(request.dimensions).toEqual([
+            { name: 'userAgeBracket' },
+            { name: 'userGender' },
+            { name: 'brandingInterest' },
+            { name: 'language' },
+        ]);
+    });
+
     test('compiles a query into one runReport body', () => {
         const { request, fieldIdsByColumn, localSorts, requestLimit } =
             compileLive(

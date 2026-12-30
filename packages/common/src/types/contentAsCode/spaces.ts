@@ -18,6 +18,7 @@ export type SpaceAsCodeAccess = {
     projectMemberAccessRole: SpaceMemberRole | null;
     users: SpaceAsCodeUserAccess[];
     groups: SpaceAsCodeGroupAccess[];
+    serviceAccounts?: Array<{ slug: string; role: SpaceMemberRole }>;
 };
 
 export type SpaceAsCode = {

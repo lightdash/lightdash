@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     ConflictError,
     ForbiddenError,
+    NotFoundError,
     OrganizationMemberRole,
     type PossibleAbilities,
     type SessionUser,
@@ -448,5 +449,45 @@ describe('SavedChartService direct-grant write parity', () => {
             null,
         );
         expect(analyticsMock.track).not.toHaveBeenCalled();
+    });
+
+    it('lets a dashboard grant view a dashboard-owned chart through assertCanView', async () => {
+        await expect(
+            service.assertCanView(grantOnlyEditor, {
+                projectUuid: ownedChart.projectUuid,
+                savedChartUuid: ownedChart.uuid,
+            }),
+        ).resolves.toBeUndefined();
+        expect(spacePermissionService.resolveAccess).toHaveBeenCalledWith(
+            grantOnlyEditor.userUuid,
+            {
+                type: 'chart',
+                chartUuid: ownedChart.uuid,
+                dashboardUuid: OWNING_DASHBOARD,
+                spaceUuid: PRIVATE_SPACE,
+            },
+        );
+    });
+
+    it('denies assertCanView when the context carries no grant (space-only)', async () => {
+        spacePermissionService.resolveAccess.mockResolvedValue(
+            spaceOnlyContext,
+        );
+        await expect(
+            service.assertCanView(grantOnlyEditor, {
+                projectUuid: ownedChart.projectUuid,
+                savedChartUuid: ownedChart.uuid,
+            }),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('hides a chart from another project in assertCanView', async () => {
+        await expect(
+            service.assertCanView(grantOnlyEditor, {
+                projectUuid: 'other-project-uuid',
+                savedChartUuid: ownedChart.uuid,
+            }),
+        ).rejects.toThrow(NotFoundError);
+        expect(spacePermissionService.resolveAccess).not.toHaveBeenCalled();
     });
 });

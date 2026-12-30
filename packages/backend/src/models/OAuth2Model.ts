@@ -37,7 +37,10 @@ import {
     type OAuthRecordUser,
     type OAuthScopeGrant,
 } from '../auth/oauthScopes/mode';
-import { OAuthResourceBinding } from '../auth/oauthScopes/oauthResources';
+import {
+    oauthMcpResource,
+    OAuthResourceBinding,
+} from '../auth/oauthScopes/oauthResources';
 import { OAuthTokenBinding } from '../auth/oauthScopes/oauthTokenBinding';
 import {
     OAuthBearerRefusalError,
@@ -45,6 +48,10 @@ import {
 } from '../auth/oauthScopes/security';
 import { LightdashConfig } from '../config/parseConfig';
 import Logger from '../logging/logger';
+import {
+    oauthDynamicApprovalTime,
+    oauthDynamicFirstApprovals,
+} from '../prometheus/oauthRegistrationMetrics';
 import {
     ClientIdMetadataDocumentResolver,
     isClientIdMetadataDocumentUrl,
@@ -140,7 +147,17 @@ export class OAuth2Model implements AuthorizationCodeModel {
         if (isDocumentClient && clientSecret) return false;
         const query = this.database('oauth2_clients')
             .select('*')
-            .where('client_id', clientId);
+            .where('client_id', clientId)
+            .where((active) =>
+                active
+                    .whereNull('registration_expires_at')
+                    .orWhereNotNull('registration_approved_at')
+                    .orWhere(
+                        'registration_expires_at',
+                        '>',
+                        this.database.fn.now(),
+                    ),
+            );
 
         if (clientSecret) {
             void query.andWhere('client_secret', clientSecret);
@@ -228,6 +245,51 @@ export class OAuth2Model implements AuthorizationCodeModel {
         return client?.client_name;
     }
 
+    private async approveDynamicRegistration(trx: Knex, clientId: string) {
+        const [approved] = await trx('oauth2_clients')
+            .where('client_id', clientId)
+            .whereNull('registration_approved_at')
+            .where('registration_expires_at', '>', trx.raw('clock_timestamp()'))
+            .update({ registration_approved_at: trx.raw('clock_timestamp()') })
+            .returning([
+                'client_name',
+                'created_at',
+                'registration_approved_at',
+            ]);
+
+        if (approved) {
+            return {
+                clientName: approved.client_name,
+                firstApproval: true,
+                delaySeconds:
+                    (approved.registration_approved_at.getTime() -
+                        approved.created_at.getTime()) /
+                    1000,
+            };
+        }
+
+        const client = await trx('oauth2_clients')
+            .where('client_id', clientId)
+            .first(
+                'client_name',
+                trx.raw(
+                    'registration_approved_at is null and registration_expires_at <= clock_timestamp() as expired',
+                ),
+            );
+        if (!client || client.expired) {
+            throw new OAuth2Server.InvalidClientError(
+                client
+                    ? 'OAuth client registration expired'
+                    : 'Unknown OAuth client',
+            );
+        }
+        return {
+            clientName: client.client_name,
+            firstApproval: false,
+            delaySeconds: null,
+        };
+    }
+
     async saveAuthorizationCode(
         code: Pick<
             AuthorizationCode,
@@ -251,7 +313,7 @@ export class OAuth2Model implements AuthorizationCodeModel {
                 : null;
         if (isClientIdMetadataDocumentUrl(client.id))
             await this.saveDocumentClient(client, user);
-        await this.database('oauth2_authorization_codes').insert({
+        const authorizationCodeRow = {
             authorization_code: code.authorizationCode,
             expires_at: code.expiresAt,
             redirect_uri: code.redirectUri,
@@ -264,7 +326,53 @@ export class OAuth2Model implements AuthorizationCodeModel {
             resource: code.resource ?? null,
             agent_connection_grant_uuid: code.agentConnectionGrantUuid ?? null,
             session_expires_at: sessionExpiresAt,
-        });
+        };
+
+        if (/^mcp-[\w-]{16}$/.test(client.id)) {
+            const approval = await this.database.transaction(async (trx) => {
+                const registration = await this.approveDynamicRegistration(
+                    trx,
+                    client.id,
+                );
+                await trx('oauth2_authorization_codes').insert(
+                    authorizationCodeRow,
+                );
+                return registration;
+            });
+            const resource =
+                code.resource ===
+                    oauthMcpResource(this.lightdashConfig.siteUrl) ||
+                code.scope?.includes('mcp:read') ||
+                code.scope?.includes('mcp:write')
+                    ? 'mcp'
+                    : 'other';
+            const callback = URL.parse(code.redirectUri);
+            Logger.info('oauth_client_approved', {
+                clientId: client.id,
+                clientName: approval.clientName,
+                firstApproval: approval.firstApproval,
+                resource,
+                scopes: code.scope,
+                redirectHost: callback?.hostname,
+                redirectScheme: callback?.protocol,
+                organizationUuid: user.organizationUuid,
+            });
+            if (approval.firstApproval) {
+                oauthDynamicFirstApprovals.inc({ resource });
+                if (
+                    approval.delaySeconds !== null &&
+                    approval.delaySeconds >= 0
+                )
+                    oauthDynamicApprovalTime.observe(
+                        { resource },
+                        approval.delaySeconds,
+                    );
+            }
+        } else {
+            await this.database('oauth2_authorization_codes').insert(
+                authorizationCodeRow,
+            );
+        }
 
         return {
             authorizationCode: code.authorizationCode,
@@ -560,10 +668,16 @@ export class OAuth2Model implements AuthorizationCodeModel {
         }
         const { parentRefreshToken = null, ...issued } = token;
         if (parentRefreshToken === null) {
-            if (issued.agentConnectionGrantUuid != null)
-                return this.database.transaction((database) =>
-                    this.persistToken(database, issued, client, user),
-                );
+            const dynamicRegistration = /^mcp-[\w-]{16}$/.test(client.id);
+            if (dynamicRegistration || issued.agentConnectionGrantUuid != null)
+                return this.database.transaction(async (database) => {
+                    if (dynamicRegistration)
+                        await this.approveDynamicRegistration(
+                            database,
+                            client.id,
+                        );
+                    return this.persistToken(database, issued, client, user);
+                });
             return this.persistToken(this.database, issued, client, user);
         }
         const candidates = getStoredTokenCandidates(parentRefreshToken);
@@ -1271,6 +1385,35 @@ export class OAuth2Model implements AuthorizationCodeModel {
         );
     }
 
+    async getDynamicRegistrationStatus(
+        clientId: string,
+    ): Promise<'active' | 'expired' | 'missing'> {
+        const client = await this.database('oauth2_clients')
+            .select(
+                this.database.raw(
+                    'registration_approved_at is null and registration_expires_at <= now() as expired',
+                ),
+            )
+            .where('client_id', clientId)
+            .first();
+        if (!client) return 'missing';
+        return client.expired ? 'expired' : 'active';
+    }
+
+    async deleteExpiredDynamicRegistrations(): Promise<number> {
+        const expired = this.database('oauth2_clients')
+            .select('client_id')
+            .whereNull('registration_approved_at')
+            .where('registration_expires_at', '<=', this.database.fn.now())
+            .orderBy('registration_expires_at')
+            .limit(1000)
+            .forUpdate()
+            .skipLocked();
+        return this.database('oauth2_clients')
+            .whereIn('client_id', expired)
+            .delete();
+    }
+
     async createClient({
         clientName,
         redirectUris,
@@ -1279,6 +1422,7 @@ export class OAuth2Model implements AuthorizationCodeModel {
         clientSecret,
         organizationUuid,
         createdByUserUuid,
+        dynamicRegistration,
     }: {
         clientName: string;
         redirectUris: string[];
@@ -1287,6 +1431,7 @@ export class OAuth2Model implements AuthorizationCodeModel {
         clientSecret?: string;
         organizationUuid?: string;
         createdByUserUuid?: string;
+        dynamicRegistration?: boolean;
     }): Promise<{
         clientId: string;
         clientSecret?: string;
@@ -1300,6 +1445,9 @@ export class OAuth2Model implements AuthorizationCodeModel {
             ? `oauth-${nanoid(16)}`
             : `mcp-${nanoid(16)}`;
         const generatedClientSecret = clientSecret || nanoid(32);
+        const lifetime =
+            this.lightdashConfig.auth.oauthServer
+                ?.dynamicRegistrationLifetime ?? 300;
 
         const [client] = await this.database('oauth2_clients')
             .insert({
@@ -1311,6 +1459,11 @@ export class OAuth2Model implements AuthorizationCodeModel {
                 client_name: clientName,
                 organization_uuid: organizationUuid || null,
                 created_by_user_uuid: createdByUserUuid || null,
+                registration_expires_at: dynamicRegistration
+                    ? this.database.raw("now() + ? * interval '1 second'", [
+                          lifetime,
+                      ])
+                    : null,
             })
             .returning('*');
 

@@ -94,6 +94,7 @@ import {
     NotImplementedError,
     OrganizationMemberRole,
     ParameterError,
+    parseSpaceServiceAccounts,
     Project,
     ProjectType,
     PromotionAction,
@@ -142,6 +143,7 @@ import {
 } from '../../auth/agentConnectionGrants/operationContracts';
 import { grantAllowsCapabilities } from '../../auth/agentConnectionGrants/resourceConstraints';
 import { LightdashConfig } from '../../config/parseConfig';
+import type { ServiceAccountModel } from '../../ee/models/ServiceAccountModel';
 import { type AgentActionLogModel } from '../../models/AgentActionLogModel';
 import { AppModel } from '../../models/AppModel';
 import type { ComposerChartModel } from '../../models/ComposerChartModel';
@@ -310,6 +312,7 @@ type CoderServiceArguments = {
     contentAsCodeProjectSettingsModel: ContentAsCodeProjectSettingsModel;
     contentVerificationModel: ContentVerificationModel;
     projectService?: ProjectService;
+    serviceAccountModel?: ServiceAccountModel;
     groupsModel: GroupsModel;
     organizationMemberProfileModel: OrganizationMemberProfileModel;
     userModel: UserModel;
@@ -417,6 +420,8 @@ export class CoderService extends BaseService {
     contentVerificationModel: ContentVerificationModel;
 
     projectService?: ProjectService;
+
+    private readonly serviceAccountModel?: ServiceAccountModel;
 
     groupsModel: GroupsModel;
 
@@ -554,6 +559,7 @@ export class CoderService extends BaseService {
         contentVerificationModel,
         projectService,
         groupsModel,
+        serviceAccountModel,
         organizationMemberProfileModel,
         userModel,
         directAccessService,
@@ -585,6 +591,7 @@ export class CoderService extends BaseService {
         this.contentVerificationModel = contentVerificationModel;
         this.projectService = projectService;
         this.groupsModel = groupsModel;
+        this.serviceAccountModel = serviceAccountModel;
         this.directAccessService = directAccessService;
         this.organizationMemberProfileModel = organizationMemberProfileModel;
         this.userModel = userModel;
@@ -768,6 +775,7 @@ export class CoderService extends BaseService {
                 'projectMemberAccessRole',
                 'users',
                 'groups',
+                'serviceAccounts',
             ],
             'Space access',
         );
@@ -864,6 +872,10 @@ export class CoderService extends BaseService {
             access: {
                 inheritParentPermissions: access.inheritParentPermissions,
                 projectMemberAccessRole: access.projectMemberAccessRole,
+                ...parseSpaceServiceAccounts(
+                    access.serviceAccounts,
+                    'request body',
+                ),
                 users: users.sort((left, right) =>
                     left.email.localeCompare(right.email),
                 ),
@@ -908,6 +920,10 @@ export class CoderService extends BaseService {
         const rawAccess = await this.spacePermissionService.getRawDirectAccess(
             projectSpaces.map(({ uuid }) => uuid),
         );
+        const accounts = await this.serviceAccountModel?.getAllForOrganization(
+            project.organizationUuid,
+        );
+        const slugs = new Map(accounts?.map((sa) => [sa.userUuid, sa.slug]));
         const directUserEmails = [
             ...new Set(
                 Object.values(rawAccess)
@@ -1055,6 +1071,12 @@ export class CoderService extends BaseService {
                     users: [],
                     groups: [],
                 };
+                const serviceAccounts = directAccess.users
+                    .flatMap(({ userUuid, role, isInternal }) => {
+                        const accountSlug = isInternal && slugs.get(userUuid);
+                        return accountSlug ? [{ slug: accountSlug, role }] : [];
+                    })
+                    .sort((a, b) => a.slug.localeCompare(b.slug));
                 const metadataOnlySpace: SpaceAsCode = {
                     contentType: ContentAsCodeType.SPACE,
                     spaceName: space.name,
@@ -1063,7 +1085,8 @@ export class CoderService extends BaseService {
                 if (
                     directAccess.users.some(
                         ({ userUuid, email, isInternal }) => {
-                            if (isInternal || email === null) return true;
+                            if (isInternal) return !slugs.has(userUuid);
+                            if (email === null) return true;
                             const member = membersByUuid.get(userUuid);
                             const normalizedEmail = email.toLowerCase();
                             return (
@@ -1096,10 +1119,12 @@ export class CoderService extends BaseService {
                     return;
                 }
 
-                const users = directAccess.users.map(({ email, role }) => ({
-                    email: email!.toLowerCase(),
-                    role,
-                }));
+                const users = directAccess.users
+                    .filter(({ isInternal }) => !isInternal)
+                    .map(({ email, role }) => ({
+                        email: email!.toLowerCase(),
+                        role,
+                    }));
                 const groups = directAccess.groups.map(({ name, role }) => ({
                     name: name!,
                     role,
@@ -1125,6 +1150,7 @@ export class CoderService extends BaseService {
                         inheritParentPermissions:
                             space.inheritParentPermissions,
                         projectMemberAccessRole: space.projectMemberAccessRole,
+                        ...(serviceAccounts.length ? { serviceAccounts } : {}),
                         users: users.sort((left, right) =>
                             left.email.localeCompare(right.email),
                         ),
@@ -1795,6 +1821,22 @@ export class CoderService extends BaseService {
             );
         }
 
+        const requested = desiredSpace.access?.serviceAccounts;
+        if (requested?.length && !this.serviceAccountModel)
+            throw new ForbiddenError(
+                'Service account assignments require an Enterprise license',
+            );
+        const accounts = requested?.length
+            ? await this.serviceAccountModel?.getAllForOrganization(
+                  project.organizationUuid,
+              )
+            : [];
+        const resolvedServiceAccounts = requested?.map(({ slug, role }) => {
+            const match = accounts?.find((sa) => sa.slug === slug);
+            if (!match)
+                throw new ParameterError(`Unknown service account: ${slug}`);
+            return { userUuid: match.userUuid, role };
+        });
         const rawAccess = existingSpace
             ? ((
                   await this.spacePermissionService.getRawDirectAccess([
@@ -1802,17 +1844,18 @@ export class CoderService extends BaseService {
                   ])
               )[existingSpace.uuid] ?? { users: [], groups: [] })
             : { users: [], groups: [] };
+        const people = rawAccess.users.filter(({ isInternal }) => !isInternal);
         const hasNonPortableDirectAccess =
             desiredSpace.access !== undefined && existingSpace !== undefined
                 ? await this.hasNonPortableDirectSpaceAccess(
                       project.organizationUuid,
-                      rawAccess,
+                      { users: people, groups: rawAccess.groups },
                   )
                 : false;
         const warnings =
             desiredSpace.access && hasNonPortableDirectAccess
                 ? [
-                      'Applying this access policy will remove direct service-account, internal-user, or unresolved user/group grants that cannot be represented as code',
+                      'Applying this access policy will remove unresolved user and group grants that cannot be represented as code',
                   ]
                 : [];
 
@@ -1834,7 +1877,7 @@ export class CoderService extends BaseService {
                 inheritParentPermissions:
                     existingSpace.inheritParentPermissions,
                 projectMemberAccessRole: existingSpace.projectMemberAccessRole,
-                users: rawAccess.users
+                users: people
                     .map(({ email, role }) => ({
                         email: email!.toLowerCase(),
                         role,
@@ -1846,7 +1889,24 @@ export class CoderService extends BaseService {
                     .map(({ name, role }) => ({ name: name!, role }))
                     .sort((left, right) => left.name.localeCompare(right.name)),
             };
-            accessChanged = !isEqual(currentAccess, desiredSpace.access);
+            const currentRoles = new Map(
+                rawAccess.users
+                    .filter(({ isInternal }) => isInternal)
+                    .map(({ userUuid, role }) => [userUuid, role]),
+            );
+            const serviceAccountsChanged =
+                resolvedServiceAccounts !== undefined &&
+                (currentRoles.size !== resolvedServiceAccounts.length ||
+                    resolvedServiceAccounts.some(
+                        ({ userUuid, role }) =>
+                            currentRoles.get(userUuid) !== role,
+                    ));
+            accessChanged =
+                serviceAccountsChanged ||
+                !isEqual(
+                    currentAccess,
+                    omit(desiredSpace.access, 'serviceAccounts'),
+                );
         }
         if (accessChanged) {
             await assertHumanOnlyMutation(humanOnlyMutationContext);
@@ -1880,7 +1940,7 @@ export class CoderService extends BaseService {
                 ? { copyParentAccessOnLegacyCreate: true }
                 : {}),
             ...(desiredSpace.access && !omitUnchangedAccess
-                ? { access: desiredSpace.access }
+                ? { access: desiredSpace.access, resolvedServiceAccounts }
                 : {}),
         };
         await this.spaceModel.applySpaceAsCode(applyInput, {

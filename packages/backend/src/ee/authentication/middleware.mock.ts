@@ -13,6 +13,7 @@ import { BaseService } from '../../services/BaseService';
 
 export const mockServiceAccount: ServiceAccount = {
     uuid: 'test-service-account-uuid',
+    slug: 'test-scim-token',
     createdByUserUuid: 'admin-user-uuid',
     organizationUuid: 'test-org-uuid',
     createdAt: new Date('2024-01-01T00:00:00.000Z'),

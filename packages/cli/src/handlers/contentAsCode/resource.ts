@@ -140,8 +140,12 @@ export const readCodeResourceFiles = async <Document>({
                 parsed.files.push({ filePath, document });
             }
         } catch (error) {
+            const prefix = `Invalid ${definition.displayLabel} file "${filePath}": `;
+            const message = getErrorMessage(error);
             parsed.failures.push({
-                message: `Invalid ${definition.displayLabel} file "${filePath}": ${getErrorMessage(error)}`,
+                message: message.startsWith(prefix)
+                    ? message
+                    : prefix + message,
             });
         }
     }

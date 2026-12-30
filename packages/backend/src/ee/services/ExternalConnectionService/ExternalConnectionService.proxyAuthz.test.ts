@@ -152,6 +152,7 @@ function buildService({
         }),
         getSummary: vi.fn().mockResolvedValue({
             uuid: 'chart-1',
+            organizationUuid: 'org-1',
             projectUuid: chartProjectUuid,
             spaceUuid: 'space-1',
             dashboardUuid: null,
@@ -175,7 +176,7 @@ function buildService({
             async (_userUuid: string, target: { type: string }) => ({
                 organizationUuid: 'org-1',
                 inheritsFromOrgOrProject:
-                    target.type === 'space' && chartAccessible,
+                    target.type === 'chart' && chartAccessible,
                 access: [],
             }),
         ),

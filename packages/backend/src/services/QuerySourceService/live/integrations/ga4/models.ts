@@ -6,13 +6,17 @@ import {
 } from '../../sdk';
 import { GA4_TABLES } from './catalog';
 
+/** Age, Gender and Interests come from Google's demographic data, which GA4 thresholds. */
+const DEMOGRAPHIC_HINT =
+    'Filled in only where Google has demographic data for the user: on websites, only when Google signals is on for the property (apps can also use device advertising IDs); otherwise values are "(not set)" or rows are missing. GA4 applies thresholding: rows with few users are withheld, so totals split by this field can be lower than unsplit totals.';
+
 const GA4_REPORT_MODEL: LiveDefaultModel = {
     name: 'report',
     table: 'report',
     label: 'Report',
     description:
         'Users, sessions, page views, events, key events and revenue for one Google Analytics 4 property. Dates are in the property time zone and money is in the property currency.',
-    aiHint: 'Without a Date filter the query reads the last 28 days, ending yesterday; grouped by Date month or Date year it starts on the 1st of that month. To read whole months or years, filter Date to them (for example between the 1st and the last day). At most 9 dimensions and 10 metrics per query. Item name only works with item metrics (Item revenue, Items purchased, Items viewed), never with session or event metrics. User and session counts (Active users, Total users, New users, Sessions, Engaged sessions) are distinct counts: never sum them across rows or days; query a coarser date grain instead. Event-scoped dimensions such as Page path count a session or user once per value. Rare values of high-cardinality dimensions (City, Page path) can be grouped into "(other)". The property\'s custom dimensions, custom metrics and per-key-event counts are added from the GA4 Metadata API.',
+    aiHint: 'Without a Date filter the query reads the last 28 days, ending yesterday; grouped by Date month or Date year it starts on the 1st of that month. To read whole months or years, filter Date to them (for example between the 1st and the last day). At most 9 dimensions and 10 metrics per query. Item name only works with item metrics (Item revenue, Items purchased, Items viewed), never with session or event metrics. User and session counts (Active users, Total users, New users, Sessions, Engaged sessions) are distinct counts: never sum them across rows or days; query a coarser date grain instead. Event-scoped dimensions such as Page path count a session or user once per value. Rare values of high-cardinality dimensions (City, Page path) can be grouped into "(other)". Age, Gender and Interests fill in only where Google has demographic data (on websites, only with Google signals on), and GA4 withholds rows with few users (thresholding), so totals split by them can be lower than unsplit totals; Language has neither limit. The property\'s custom dimensions, custom metrics and per-key-event counts are added from the GA4 Metadata API.',
     dimensions: [
         {
             column: 'date',
@@ -54,6 +58,33 @@ const GA4_REPORT_MODEL: LiveDefaultModel = {
             label: 'City',
             description: 'City the user was in, based on their IP address.',
             aiHint: 'Rare values can be grouped into "(other)".',
+        },
+        {
+            column: 'user_age_bracket',
+            label: 'Age',
+            description:
+                'Age bracket of the user, such as 18-24 or 25-34. Depends on the demographic data Google has for the user (on websites, only when Google signals is on); GA4 may withhold rows with few users (thresholding), so totals can be lower than without this field.',
+            aiHint: DEMOGRAPHIC_HINT,
+        },
+        {
+            column: 'user_gender',
+            label: 'Gender',
+            description:
+                'Gender of the user: female, male or unknown. Depends on the demographic data Google has for the user (on websites, only when Google signals is on); GA4 may withhold rows with few users (thresholding), so totals can be lower than without this field.',
+            aiHint: DEMOGRAPHIC_HINT,
+        },
+        {
+            column: 'branding_interest',
+            label: 'Interests',
+            description:
+                'Interest category of the user, such as Technology/Technophiles; a user can have several. Depends on the demographic data Google has for the user (on websites, only when Google signals is on); GA4 may withhold rows with few users (thresholding), so totals can be lower than without this field.',
+            aiHint: `${DEMOGRAPHIC_HINT} A user can have several interests, so users summed across interests exceed the true total.`,
+        },
+        {
+            column: 'language',
+            label: 'Language',
+            description:
+                "Language setting of the user's browser or device, such as English.",
         },
         {
             column: 'device_category',

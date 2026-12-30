@@ -1,12 +1,17 @@
 import { subject, type Ability } from '@casl/ability';
 import {
+    assertUnreachable,
+    canAddDashboardFiltersInEmbed,
     FilterInteractivityValues,
+    getEmbedWriteSpaceUuids,
     getFilterInteractivityValue,
     getItemId,
     isFilterInteractivityEnabled,
     isFilterLockedOnTab,
+    isFilterRule,
     isParameterAllowedInEmbed,
     stripOverridesForLockedFiltersOnTab,
+    type AndFilterGroup,
     type AnonymousAccount,
     type DashboardDAO,
     type DashboardFilterInteractivityOptions,
@@ -110,20 +115,105 @@ export const getEffectiveEmbedDashboardFilters = (
     };
 };
 
-/** Filter value search needs filter interactivity, unless the viewer can already query the project's explores */
-export const canSearchEmbedDashboardFilterValues = (
+export type EmbedFilterValueSearchScope =
+    | 'anyField'
+    | 'allowedFilterFields'
+    | 'none';
+
+/** Filter value search follows filter interactivity, unless the viewer can already query the project's explores */
+export const getEmbedFilterValueSearchScope = (
     account: AnonymousAccount,
     ability: Pick<Ability, 'can'>,
     projectUuid: string,
-): boolean =>
-    !!isFilterInteractivityEnabled(account.access.filtering) ||
-    ability.can(
+): EmbedFilterValueSearchScope => {
+    const { filtering } = account.access;
+    const isInteractive = !!isFilterInteractivityEnabled(filtering);
+    // Viewers who can't add filters only ever edit the allowed ones
+    const isLimitedToAllowedFilters =
+        !!filtering &&
+        getFilterInteractivityValue(filtering.enabled) ===
+            FilterInteractivityValues.some &&
+        !canAddDashboardFiltersInEmbed(filtering);
+    if (isInteractive && !isLimitedToAllowedFilters) return 'anyField';
+    const canViewExplores = ability.can(
         'view',
         subject('Explore', {
             organizationUuid: account.organization.organizationUuid,
             projectUuid,
         }),
     );
+    if (canViewExplores) return 'anyField';
+    return isInteractive ? 'allowedFilterFields' : 'none';
+};
+
+type EmbedSearchDashboard = Pick<DashboardDAO, 'filters' | 'spaceUuid'>;
+
+/** Whether the token's write actor can edit the dashboard, where the embed shows its filter editor */
+const canEmbedEditDashboard = (
+    account: AnonymousAccount,
+    dashboard: EmbedSearchDashboard,
+): boolean =>
+    account.embedWriteContext?.canUpdateDashboard === true &&
+    getEmbedWriteSpaceUuids(account.authentication.data.writeActions).includes(
+        dashboard.spaceUuid,
+    );
+
+/** Whether the scope covers this field: any field, or only the ones allowed saved filters target */
+export const canSearchEmbedFilterField = (
+    scope: EmbedFilterValueSearchScope,
+    account: AnonymousAccount,
+    dashboard: EmbedSearchDashboard,
+    fieldId: string,
+): boolean => {
+    switch (scope) {
+        case 'anyField':
+            return true;
+        case 'none':
+            return false;
+        case 'allowedFilterFields': {
+            // An editor adds saved filters on any field
+            if (canEmbedEditDashboard(account, dashboard)) return true;
+            const allowedIds = new Set(
+                account.access.filtering?.allowedFilters ?? [],
+            );
+            return dashboard.filters.dimensions.some(
+                (filter) =>
+                    allowedIds.has(filter.id) &&
+                    filter.target.fieldId === fieldId,
+            );
+        }
+        default:
+            return assertUnreachable(
+                scope,
+                'Unknown embed filter value search scope',
+            );
+    }
+};
+
+/** Sibling rules narrow a value search, so one on a field the token can't search would reveal its values */
+export const getEmbedSearchSiblingFilters = (
+    scope: EmbedFilterValueSearchScope,
+    account: AnonymousAccount,
+    dashboard: EmbedSearchDashboard,
+    filters: AndFilterGroup | undefined,
+): AndFilterGroup | undefined => {
+    if (scope === 'anyField' || !filters || !Array.isArray(filters.and)) {
+        return filters;
+    }
+    return {
+        ...filters,
+        and: filters.and.filter(
+            (filter) =>
+                isFilterRule(filter) &&
+                canSearchEmbedFilterField(
+                    scope,
+                    account,
+                    dashboard,
+                    filter.target.fieldId,
+                ),
+        ),
+    };
+};
 
 /** Whether the field supplies options for a parameter the embed viewer may change */
 export const isEmbedParameterOptionsField = (

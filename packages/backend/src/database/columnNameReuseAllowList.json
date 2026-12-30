@@ -66,5 +66,9 @@
     {
         "column": "project_model_documents.external_connection_uuid",
         "reason": "FK named after the referenced external_connections primary key. Previous releases only join project_model_documents data to change sets, revisions, ai_prompt, users and Studio workspaces, none of which have this column, so no existing query becomes ambiguous during a rolling deploy."
+    },
+    {
+        "column": "service_accounts.slug",
+        "reason": "Previous releases select service_accounts.* or explicitly named fields. No existing join with service_accounts reads an unqualified slug."
     }
 ]

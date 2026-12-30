@@ -795,6 +795,26 @@ describe('organization service', () => {
             ).rejects.toBeInstanceOf(ForbiddenError);
             expect(organizationModel.create).not.toHaveBeenCalled();
         });
+
+        it.each([
+            ['no first admin is set', undefined],
+            ['the owner is not the first admin', 'admin@acme.com'],
+        ])(
+            'lets the trusted provisioner create the first organization on Cloud when %s',
+            async (_case, firstAdminEmail) => {
+                await buildOrganizationService(
+                    undefined,
+                    configWith(LightdashMode.CLOUD_BETA, firstAdminEmail, smtp),
+                ).createAndJoinOrgForTrustedProvisioner(
+                    newUser('owner@demo.acme.com', false),
+                    { name: 'Acme' },
+                );
+                expect(organizationModel.create).toHaveBeenCalledWith({
+                    name: 'Acme',
+                });
+                expect(userModel.joinOrg).toHaveBeenCalledTimes(1);
+            },
+        );
     });
 
     describe('createAndJoinOrg when signup is closed', () => {

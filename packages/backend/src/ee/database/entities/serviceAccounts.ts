@@ -6,6 +6,7 @@ export type DbServiceAccounts = {
     organization_uuid: string;
     created_at: Date;
     description: string;
+    slug: string;
     expires_at: Date | null;
     created_by_user_uuid: string | null;
     rotated_at: Date | null;
@@ -25,13 +26,14 @@ export type DbServiceAccounts = {
 type DbCreateServiceAccount = Omit<
     DbServiceAccounts,
     | 'service_account_uuid'
+    | 'slug'
     | 'created_at'
     | 'rotated_at'
     | 'last_used_at'
     | 'rotated_by_user_uuid'
     | 'service_account_user_uuid'
 > &
-    Partial<Pick<DbServiceAccounts, 'service_account_user_uuid'>>;
+    Partial<Pick<DbServiceAccounts, 'service_account_user_uuid' | 'slug'>>;
 
 type DbRotateServiceAccount = {
     token_hash: string;

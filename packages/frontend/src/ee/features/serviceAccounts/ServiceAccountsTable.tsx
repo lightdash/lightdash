@@ -298,6 +298,16 @@ export const ServiceAccountsTable: FC<Props> = ({
         [clipboard, showToastSuccess],
     );
 
+    const handleCopySlug = useCallback(
+        (slug: string) => {
+            clipboard.copy(slug);
+            showToastSuccess({
+                title: 'Service account slug copied to clipboard',
+            });
+        },
+        [clipboard, showToastSuccess],
+    );
+
     const columns: ContentTableColumnDef<ServiceAccountWithProjectAccessCount>[] =
         useMemo(
             () => [
@@ -659,6 +669,14 @@ export const ServiceAccountsTable: FC<Props> = ({
                                     >
                                         Copy user UUID
                                     </Menu.Item>
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconCopy} />
+                                        }
+                                        onClick={() => handleCopySlug(sa.slug)}
+                                    >
+                                        Copy slug
+                                    </Menu.Item>
                                     {sa.roleUuid && (
                                         <Menu.Item
                                             component={Link}
@@ -705,6 +723,7 @@ export const ServiceAccountsTable: FC<Props> = ({
                 groupsByUserUuid,
                 handleOpenEdit,
                 handleCopyUserUuid,
+                handleCopySlug,
                 handleOpenRotate,
                 handleOpenDelete,
             ],

@@ -2121,6 +2121,7 @@ export const REST_OPERATION_CAPABILITIES = {
     'SqlRunnerController.getSqlChartSchedulers': [AgentCapability.ReadDiscover],
     'SqlRunnerController.getTableFields': [AgentCapability.RawSql],
     'SqlRunnerController.getTables': [AgentCapability.RawSql],
+    'SqlRunnerController.getTablesFields': [AgentCapability.RawSql],
     'SqlRunnerController.promoteSqlChart': [AgentCapability.Publish],
     'SqlRunnerController.promoteSqlChartDiff': [AgentCapability.ReadDiscover],
     'SqlRunnerController.refreshSqlRunnerCatalog': [AgentCapability.RawSql],

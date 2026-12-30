@@ -3464,6 +3464,47 @@ export class SavedChartService
         });
     }
 
+    // Read-only view gate that honors direct access on the chart or on the
+    // dashboard it is saved to. Not for boundary-crossing flows: use hasAccess.
+    async assertCanView(
+        user: SessionUser,
+        {
+            projectUuid,
+            savedChartUuid,
+        }: { projectUuid: string; savedChartUuid: string },
+    ): Promise<void> {
+        const chart = await this.savedChartModel.getSummary(savedChartUuid);
+        if (!chart || chart.projectUuid !== projectUuid) {
+            throw new NotFoundError('Chart not found');
+        }
+        const { inheritsFromOrgOrProject, access } =
+            await this.spacePermissionService.resolveAccess(user.userUuid, {
+                type: 'chart',
+                chartUuid: chart.uuid,
+                dashboardUuid: chart.dashboardUuid,
+                spaceUuid: chart.spaceUuid,
+            });
+        if (
+            this.createAuditedAbility(user).cannot(
+                'view',
+                subject('SavedChart', {
+                    organizationUuid: chart.organizationUuid,
+                    projectUuid: chart.projectUuid,
+                    inheritsFromOrgOrProject,
+                    access,
+                    metadata: {
+                        savedChartUuid: chart.uuid,
+                        savedChartName: chart.name,
+                    },
+                }),
+            )
+        ) {
+            throw new ForbiddenError(
+                "You don't have access to view this Chart",
+            );
+        }
+    }
+
     // Deliberately space-only: shared gate for mixed callers including
     // moveToSpace (boundary-crossing — grants must never count) and
     // cross-service flows whose boundary semantics need per-caller review

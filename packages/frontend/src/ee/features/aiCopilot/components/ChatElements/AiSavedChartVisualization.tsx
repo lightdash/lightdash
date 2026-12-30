@@ -45,10 +45,15 @@ const AiSavedChartVisualizationContent: FC<Props> = ({
         useState<EchartsSeriesClickEvent | null>(null);
     const [echartsSeries, setEchartsSeries] = useState<EChartsSeries[]>([]);
 
-    const { query, queryResults, explore } = useExplorerQueryManager({
-        projectUuid,
-        savedQueryUuid: savedChart.uuid,
-    });
+    const { query, queryResults, explore, exploreError } =
+        useExplorerQueryManager({
+            projectUuid,
+            savedQueryUuid: savedChart.uuid,
+        });
+
+    // Without the explore the query never runs, so its error has to end the loading state too
+    const apiErrorDetail =
+        query.error?.error ?? queryResults.error?.error ?? exploreError?.error;
 
     const resultsData = useMemo(
         () => ({
@@ -82,6 +87,7 @@ const AiSavedChartVisualizationContent: FC<Props> = ({
                 initialPivotRows={savedChart.pivotConfig?.rows}
                 resultsData={resultsData}
                 isLoading={isLoading}
+                apiErrorDetail={apiErrorDetail}
                 columnOrder={savedChart.tableConfig.columnOrder}
                 savedChartUuid={savedChart.uuid}
                 colorPalette={savedChart.colorPalette}

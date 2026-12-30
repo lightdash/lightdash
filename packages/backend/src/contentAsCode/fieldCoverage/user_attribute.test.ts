@@ -10,5 +10,5 @@ describeContentAsCodeSchemaContract({
         'organizationUuid',
         'attributeDefault',
     ],
-    documentOnlyFields: ['version'],
+    documentOnlyFields: ['version', 'serviceAccounts'],
 });

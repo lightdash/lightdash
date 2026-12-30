@@ -14,6 +14,7 @@ import express from 'express';
 // Mock service account data
 export const mockServiceAccount: ServiceAccount = {
     uuid: 'test-service-account-uuid',
+    slug: 'test-service-account',
     createdByUserUuid: 'test-user-uuid',
     organizationUuid: 'test-org-uuid',
     createdAt: new Date('2024-01-01'),

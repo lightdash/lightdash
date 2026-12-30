@@ -136,6 +136,7 @@ export type UserAttributeAsCode = {
     attributeDefaults: string[] | null;
     users: { email: string; values: string[] }[];
     groups: { name: string; values: string[] }[];
+    serviceAccounts?: { slug: string; values: string[] }[];
 };
 
 export type ApiUserAttributeAsCodeListResponse = ApiContentAsCodeListResponse<{

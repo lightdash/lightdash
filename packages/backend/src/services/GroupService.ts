@@ -10,6 +10,7 @@ import {
     GroupMembership,
     GroupWithMembers,
     ParameterError,
+    parseGroupAsCode,
     ProjectGroupAccess,
     ProjectMemberRole,
     PromotionAction,
@@ -18,7 +19,9 @@ import {
     UpdateGroupWithMembers,
     validateEmail,
 } from '@lightdash/common';
+import { groupBy } from 'es-toolkit/compat';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
+import type { ServiceAccountModel } from '../ee/models/ServiceAccountModel';
 import { GroupsModel } from '../models/GroupsModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import {
@@ -30,6 +33,7 @@ import { FeatureFlagService } from './FeatureFlag/FeatureFlagService';
 import { recordGroupMembershipChange } from './groupMembershipAudit';
 
 type GroupServiceArguments = {
+    serviceAccountModel?: ServiceAccountModel;
     analytics: LightdashAnalytics;
     groupsModel: GroupsModel;
     projectModel: ProjectModel;
@@ -38,6 +42,8 @@ type GroupServiceArguments = {
 
 export class GroupsService extends BaseService {
     private readonly analytics: LightdashAnalytics;
+
+    private readonly serviceAccountModel?: ServiceAccountModel;
 
     private readonly groupsModel: GroupsModel;
 
@@ -48,6 +54,7 @@ export class GroupsService extends BaseService {
     constructor(args: GroupServiceArguments) {
         super();
         this.analytics = args.analytics;
+        this.serviceAccountModel = args.serviceAccountModel;
         this.groupsModel = args.groupsModel;
         this.projectModel = args.projectModel;
         this.featureFlagService = args.featureFlagService;
@@ -81,7 +88,10 @@ export class GroupsService extends BaseService {
             throw new ParameterError('Group as code must be an object');
         }
         const unknownKeys = Object.keys(group).filter(
-            (key) => !['version', 'name', 'members'].includes(key),
+            (key) =>
+                !['version', 'name', 'members', 'serviceAccounts'].includes(
+                    key,
+                ),
         );
         if (unknownKeys.length > 0) {
             throw new ParameterError(
@@ -123,11 +133,10 @@ export class GroupsService extends BaseService {
                     .join(', ')}`,
             );
         }
-        return {
-            version: 1,
-            name: group.name,
-            members: normalizedMembers.sort(),
-        };
+        return parseGroupAsCode(
+            { ...group, members: normalizedMembers.sort() },
+            'request body',
+        );
     }
 
     async getGroupsAsCode(
@@ -143,24 +152,28 @@ export class GroupsService extends BaseService {
             organizationUuid,
             groupUuids: groups.map((group) => group.uuid),
         });
-        const membersByGroupUuid = members.reduce<Map<string, string[]>>(
-            (map, member) => {
-                // Members are listed by email; a service account has none.
-                if (member.isInternal) return map;
-                const groupMembers = map.get(member.groupUuid) ?? [];
-                groupMembers.push(member.email.toLowerCase());
-                map.set(member.groupUuid, groupMembers);
-                return map;
-            },
-            new Map(),
-        );
-
+        const accounts =
+            await this.serviceAccountModel?.getAllForOrganization(
+                organizationUuid,
+            );
+        const slugs = new Map(accounts?.map((sa) => [sa.userUuid, sa.slug]));
+        const byGroup = groupBy(members, 'groupUuid');
         return groups
-            .map((group) => ({
-                version: 1 as const,
-                name: group.name,
-                members: (membersByGroupUuid.get(group.uuid) ?? []).sort(),
-            }))
+            .map((group) => {
+                const groupMembers = byGroup[group.uuid] ?? [];
+                const serviceAccounts = groupMembers
+                    .flatMap(({ userUuid }) => slugs.get(userUuid) ?? [])
+                    .sort();
+                return {
+                    version: 1 as const,
+                    name: group.name,
+                    members: groupMembers
+                        .filter((member) => !member.isInternal)
+                        .map((member) => member.email.toLowerCase())
+                        .sort(),
+                    ...(serviceAccounts.length ? { serviceAccounts } : {}),
+                };
+            })
             .sort((left, right) => left.name.localeCompare(right.name));
     }
 
@@ -179,7 +192,23 @@ export class GroupsService extends BaseService {
         this.validateGroupsAsCodeAccess(account, organizationUuid);
 
         const group = GroupsService.validateGroupAsCode(groupInput);
+        if (group.serviceAccounts?.length && !this.serviceAccountModel)
+            throw new ForbiddenError(
+                'Service account assignments require an Enterprise license',
+            );
+        const accounts = group.serviceAccounts?.length
+            ? await this.serviceAccountModel?.getAllForOrganization(
+                  organizationUuid,
+              )
+            : [];
+        const serviceAccountUserUuids = group.serviceAccounts?.map((slug) => {
+            const match = accounts?.find((sa) => sa.slug === slug);
+            if (!match)
+                throw new ParameterError(`Unknown service account: ${slug}`);
+            return match.userUuid;
+        });
         const result = await this.groupsModel.upsertGroupAsCode({
+            serviceAccountUserUuids,
             organizationUuid,
             name: group.name,
             memberEmails: group.members,
@@ -206,7 +235,9 @@ export class GroupsService extends BaseService {
                     organizationId: organizationUuid,
                     groupId: result.groupUuid,
                     name: group.name,
-                    countUsersInGroup: group.members.length,
+                    countUsersInGroup:
+                        group.members.length +
+                        (serviceAccountUserUuids?.length ?? 0),
                     viaSso: false,
                     context: 'content_as_code',
                 },

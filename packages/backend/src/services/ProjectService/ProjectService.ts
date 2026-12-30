@@ -190,6 +190,7 @@ import {
     ManifestCollision,
     ManifestSource,
     MAX_RESULTS_CACHE_TTL_SECONDS,
+    MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP,
     maybeOverrideDbtConnection,
     maybeOverrideWarehouseConnection,
     maybeReplaceFieldsInChartVersion,
@@ -336,6 +337,8 @@ import {
     type UUID,
     type WarehouseLocation,
     type WarehouseSqlBuilder,
+    type WarehouseTableFieldsLookup,
+    type WarehouseTableFieldsLookupResult,
     type WeekDay,
 } from '@lightdash/common';
 import { extractColumnRefs, parse as parseFormula } from '@lightdash/formula';
@@ -353,6 +356,7 @@ import * as yaml from 'js-yaml';
 import { type Knex } from 'knex';
 import fetch from 'node-fetch';
 import * as os from 'os';
+import pLimit from 'p-limit';
 import * as path from 'path';
 import { Readable } from 'stream';
 import { URL } from 'url';
@@ -15778,6 +15782,51 @@ export class ProjectService
             querySurface,
             ({ warehouseClient, table, queryTags }) =>
                 this.getTableFields(warehouseClient, table, queryTags),
+        );
+    }
+
+    async getWarehouseTablesFields(
+        user: SessionUser,
+        projectUuid: string,
+        queryContext: QueryExecutionContext,
+        tables: WarehouseTableFieldsLookup[],
+    ): Promise<WarehouseTableFieldsLookupResult[]> {
+        if (
+            !Array.isArray(tables) ||
+            tables.length === 0 ||
+            tables.length > MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP
+        ) {
+            throw new ParameterError(
+                `Between 1 and ${MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP} tables are required`,
+            );
+        }
+        // A project that does not exist stays a 404, as on the single-table lookup
+        await this.projectModel.getSummary(projectUuid);
+        const limit = pLimit(4);
+        // Each table goes through the single-table lookup, so it gets the same permission check and audit entry.
+        return Promise.all(
+            tables.map(({ tableName, schemaName, databaseName }) =>
+                limit(async () => ({
+                    tableName,
+                    schemaName,
+                    databaseName,
+                    fields: await this.getWarehouseFields(
+                        user,
+                        projectUuid,
+                        queryContext,
+                        tableName,
+                        schemaName,
+                        databaseName ?? undefined,
+                    ).then(
+                        ({ fields }) => fields,
+                        (error: unknown) => {
+                            // Only a table that cannot be found is skipped; any other failure fails the request.
+                            if (error instanceof NotFoundError) return null;
+                            throw error;
+                        },
+                    ),
+                })),
+            ),
         );
     }
 

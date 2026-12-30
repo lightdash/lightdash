@@ -147,8 +147,10 @@ import {
     redactItemsMapSql,
 } from '../../../utils/embedCompiledSql';
 import {
-    canSearchEmbedDashboardFilterValues,
+    canSearchEmbedFilterField,
     getEffectiveEmbedDashboardFilters,
+    getEmbedFilterValueSearchScope,
+    getEmbedSearchSiblingFilters,
 } from '../../../utils/embedDashboardFilters';
 import { getSavedTileDateZoom } from '../../../utils/embedDateZoom';
 import { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
@@ -2898,6 +2900,7 @@ export class EmbedService extends BaseService {
         let resolvedTableName: string;
         let resolvedFieldId: string;
         let organizationUuid: string;
+        let siblingFilters = filters;
 
         if (dashboardUuid) {
             this.checkDashboardPermissions(
@@ -2907,13 +2910,12 @@ export class EmbedService extends BaseService {
                 },
                 dashboardUuid,
             );
-            if (
-                !canSearchEmbedDashboardFilterValues(
-                    account,
-                    this.createAuditedAbility(account),
-                    projectUuid,
-                )
-            ) {
+            const searchScope = getEmbedFilterValueSearchScope(
+                account,
+                this.createAuditedAbility(account),
+                projectUuid,
+            );
+            if (searchScope === 'none') {
                 throw new ForbiddenError(
                     'Filter interactivity is not enabled for this embedded dashboard',
                 );
@@ -2985,6 +2987,24 @@ export class EmbedService extends BaseService {
                 resolvedTableName = requestedTableName;
                 resolvedFieldId = requestedFieldId;
             }
+            if (
+                !canSearchEmbedFilterField(
+                    searchScope,
+                    account,
+                    dashboard,
+                    resolvedFieldId,
+                )
+            ) {
+                throw new ForbiddenError(
+                    `Field ${resolvedFieldId} is not an allowed filter on this embedded dashboard`,
+                );
+            }
+            siblingFilters = getEmbedSearchSiblingFilters(
+                searchScope,
+                account,
+                dashboard,
+                filters,
+            );
         } else {
             if (!requestedTableName || !requestedFieldId) {
                 throw new ParameterError(
@@ -3006,7 +3026,7 @@ export class EmbedService extends BaseService {
                 initialFieldId: resolvedFieldId,
                 search,
                 limit,
-                filters,
+                filters: siblingFilters,
                 organizationUuid,
                 userAttributes,
                 authorizeInitialExplore: dashboard

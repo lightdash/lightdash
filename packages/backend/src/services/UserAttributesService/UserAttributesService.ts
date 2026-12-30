@@ -10,6 +10,7 @@ import {
     parseUserAttributeAsCode,
     PromotionAction,
     RequestMethod,
+    ServiceAccount,
     UserAttribute,
     UserAttributeAsCode,
     validateEmail,
@@ -19,6 +20,7 @@ import {
     LightdashAnalytics,
     UserAttributeCreateAndUpdateEvent,
 } from '../../analytics/LightdashAnalytics';
+import type { ServiceAccountModel } from '../../ee/models/ServiceAccountModel';
 import { GroupsModel } from '../../models/GroupsModel';
 import { OrganizationMemberProfileModel } from '../../models/OrganizationMemberProfileModel';
 import { UserAttributesModel } from '../../models/UserAttributesModel';
@@ -28,6 +30,7 @@ type UserAttributesServiceArguments = {
     analytics: LightdashAnalytics;
     userAttributesModel: UserAttributesModel;
     groupsModel: GroupsModel;
+    serviceAccountModel?: ServiceAccountModel;
     organizationMemberProfileModel: OrganizationMemberProfileModel;
 };
 
@@ -38,6 +41,8 @@ export class UserAttributesService extends BaseService {
 
     private readonly groupsModel: GroupsModel;
 
+    private readonly serviceAccountModel: ServiceAccountModel | undefined;
+
     private readonly organizationMemberProfileModel: OrganizationMemberProfileModel;
 
     constructor(args: UserAttributesServiceArguments) {
@@ -45,6 +50,7 @@ export class UserAttributesService extends BaseService {
         this.analytics = args.analytics;
         this.userAttributesModel = args.userAttributesModel;
         this.groupsModel = args.groupsModel;
+        this.serviceAccountModel = args.serviceAccountModel;
         this.organizationMemberProfileModel =
             args.organizationMemberProfileModel;
     }
@@ -68,17 +74,29 @@ export class UserAttributesService extends BaseService {
     private static toAsCode(
         attribute: UserAttribute,
         groups: Group[],
+        accounts: ServiceAccount[],
     ): UserAttributeAsCode {
+        const users: UserAttributeAsCode['users'] = [];
+        const serviceAccounts: NonNullable<
+            UserAttributeAsCode['serviceAccounts']
+        > = [];
+        for (const { userUuid, email, values } of attribute.users) {
+            if (email) {
+                users.push({ email, values });
+            } else {
+                const account = accounts.find((sa) => sa.userUuid === userUuid);
+                if (account)
+                    serviceAccounts.push({ slug: account.slug, values });
+            }
+        }
         return parseUserAttributeAsCode(
             {
                 version: 1,
                 name: attribute.name,
                 description: attribute.description ?? null,
                 attributeDefaults: attribute.attributeDefaults,
-                users: attribute.users.map(({ email, values }) => ({
-                    email,
-                    values,
-                })),
+                users,
+                ...(serviceAccounts.length ? { serviceAccounts } : {}),
                 groups: attribute.groups.map(({ groupUuid, values }) => {
                     const group = groups.find(({ uuid }) => uuid === groupUuid);
                     if (!group) {
@@ -98,13 +116,15 @@ export class UserAttributesService extends BaseService {
         organizationUuid: string,
     ): Promise<UserAttributeAsCode[]> {
         this.validateAsCodeAccess(account, organizationUuid);
-        const [attributes, { data: groups }] = await Promise.all([
+        const [attributes, { data: groups }, accounts] = await Promise.all([
             this.userAttributesModel.find({ organizationUuid }),
             this.groupsModel.find({ organizationUuid }),
+            this.serviceAccountModel?.getAllForOrganization(organizationUuid) ??
+                [],
         ]);
         return attributes
             .map((attribute) =>
-                UserAttributesService.toAsCode(attribute, groups),
+                UserAttributesService.toAsCode(attribute, groups, accounts),
             )
             .sort((a, b) => a.name.localeCompare(b.name));
     }
@@ -122,14 +142,24 @@ export class UserAttributesService extends BaseService {
                     `Invalid user attribute email: ${email}`,
                 );
         }
-        const [attributes, { data: groups }, members] = await Promise.all([
-            this.userAttributesModel.find({ organizationUuid }),
-            this.groupsModel.find({ organizationUuid }),
-            this.organizationMemberProfileModel.findOrganizationMembersByEmails(
-                organizationUuid,
-                document.users.map(({ email }) => email),
-            ),
-        ]);
+        const [attributes, { data: groups }, members, accounts] =
+            await Promise.all([
+                this.userAttributesModel.find({ organizationUuid }),
+                this.groupsModel.find({ organizationUuid }),
+                this.organizationMemberProfileModel.findOrganizationMembersByEmails(
+                    organizationUuid,
+                    document.users.map(({ email }) => email),
+                ),
+                this.serviceAccountModel?.getAllForOrganization(
+                    organizationUuid,
+                ) ?? [],
+            ]);
+        const existing = attributes.find(({ name }) => name === document.name);
+        if (!this.serviceAccountModel && document.serviceAccounts?.length) {
+            throw new ForbiddenError(
+                'Service account assignments require an Enterprise license',
+            );
+        }
         const attribute: CreateUserAttribute = {
             name: document.name,
             description: document.description ?? '',
@@ -153,17 +183,41 @@ export class UserAttributesService extends BaseService {
                 return { groupUuid: matches[0].uuid, values };
             }),
         };
-        const existing = attributes.find(({ name }) => name === document.name);
+        for (const { slug, values } of document.serviceAccounts ?? []) {
+            const match = accounts.find((sa) => sa.slug === slug);
+            if (!match)
+                throw new ParameterError(`Unknown service account: ${slug}`);
+            attribute.users.push({ userUuid: match.userUuid, values });
+        }
         if (!existing) {
             await this.create(account, attribute);
             return { action: PromotionAction.CREATE };
         }
+        const current = UserAttributesService.toAsCode(
+            existing,
+            groups,
+            accounts,
+        );
+        const preserveInternalUsers = document.serviceAccounts === undefined;
+        if (preserveInternalUsers) {
+            delete current.serviceAccounts;
+        } else {
+            current.serviceAccounts ??= [];
+        }
+        // Unresolvable assignees are absent from the exported document.
         if (
-            isEqual(UserAttributesService.toAsCode(existing, groups), document)
+            (preserveInternalUsers ||
+                existing.users.length === attribute.users.length) &&
+            isEqual(current, document)
         ) {
             return { action: PromotionAction.NO_CHANGES };
         }
-        await this.update(account, existing.uuid, attribute);
+        await this.update(
+            account,
+            existing.uuid,
+            attribute,
+            preserveInternalUsers,
+        );
         return { action: PromotionAction.UPDATE };
     }
 
@@ -260,6 +314,7 @@ export class UserAttributesService extends BaseService {
         account: Account,
         orgAttributeUuid: string,
         orgAttribute: CreateUserAttribute,
+        preserveInternalUsers = false,
     ): Promise<UserAttribute> {
         const savedAttribute =
             await this.userAttributesModel.get(orgAttributeUuid);
@@ -283,6 +338,7 @@ export class UserAttributesService extends BaseService {
             account.organization.organizationUuid!,
             orgAttributeUuid,
             orgAttribute,
+            preserveInternalUsers,
         );
 
         this.analytics.track({

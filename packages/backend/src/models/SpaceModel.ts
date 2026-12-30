@@ -124,6 +124,7 @@ export type ApplySpaceAsCodeInput = {
     inheritParentPermissionsOnCreate: boolean;
     copyParentAccessOnLegacyCreate?: boolean;
     access?: SpaceCodeAccessInput;
+    resolvedServiceAccounts?: ResolvedSpaceCodeUserAccess[];
 };
 
 type SpaceCodeQueryRow = Omit<SpaceCodeModel, 'projectMemberAccessRole'> & {
@@ -351,11 +352,11 @@ export class SpaceModel {
             projectUuid: string;
             directUserUuids: string[];
             directGroupUuids: string[];
-            desiredUsers: Array<{ userUuid: string; email: string }>;
+            desiredUsers: Array<{ userUuid: string; email: string | null }>;
             desiredGroups: Array<{ groupUuid: string; name: string }>;
             directAccessSpaceUuid: string | null;
         },
-    ): Promise<void> {
+    ): Promise<ResolvedSpaceCodeUserAccess[]> {
         const userUuids = [
             ...new Set([
                 userUuid,
@@ -470,11 +471,12 @@ export class SpaceModel {
                 const desiredUser = lockedUsersByUuid.get(desiredUserUuid);
                 if (
                     desiredUser === undefined ||
-                    desiredUser.isInternal ||
+                    desiredUser.isInternal !== (email === null) ||
                     !organizationMembershipUserIds.has(desiredUser.userId)
                 ) {
                     return true;
                 }
+                if (email === null) return false;
                 const emails = primaryEmailsByUserId.get(desiredUser.userId);
                 return (
                     emails?.length !== 1 ||
@@ -551,14 +553,19 @@ export class SpaceModel {
             );
         }
 
+        let directInternal: ResolvedSpaceCodeUserAccess[] = [];
         if (directAccessSpaceUuid !== null) {
             const lockedDirectUsers = await trx(SpaceUserAccessTableName)
                 .where('space_uuid', directAccessSpaceUuid)
-                .select<Array<{ userUuid: string }>>({
+                .select<ResolvedSpaceCodeUserAccess[]>({
                     userUuid: 'user_uuid',
+                    role: 'space_role',
                 })
                 .orderBy('user_uuid')
                 .forUpdate();
+            directInternal = lockedDirectUsers.filter(
+                ({ userUuid: uuid }) => lockedUsersByUuid.get(uuid)?.isInternal,
+            );
             const lockedDirectGroups = await trx(SpaceGroupAccessTableName)
                 .where('space_uuid', directAccessSpaceUuid)
                 .select<Array<{ groupUuid: string }>>({
@@ -663,6 +670,7 @@ export class SpaceModel {
             .select('feature_flag_override_id')
             .orderBy('feature_flag_override_id')
             .forShare();
+        return directInternal;
     }
 
     async applySpaceAsCode(
@@ -876,24 +884,34 @@ export class SpaceModel {
                     };
                 }) ?? [];
 
-            await SpaceModel.lockActorAuthorizationSources(transaction, {
-                userId: input.userId,
-                userUuid: input.actorUserUuid,
-                serviceAccountUuid: input.actorServiceAccountUuid,
-                organizationId: project.organizationId,
-                organizationUuid: project.organizationUuid,
-                projectId: project.projectId,
-                projectUuid: input.projectUuid,
-                directUserUuids,
-                directGroupUuids,
-                desiredUsers: resolvedUsers.map(({ userUuid, email }) => ({
-                    userUuid,
-                    email: email.trim().toLowerCase(),
-                })),
-                desiredGroups: resolvedGroups,
-                directAccessSpaceUuid:
-                    input.access !== undefined ? requestedSpaceUuid : null,
-            });
+            const directInternal =
+                await SpaceModel.lockActorAuthorizationSources(transaction, {
+                    userId: input.userId,
+                    userUuid: input.actorUserUuid,
+                    serviceAccountUuid: input.actorServiceAccountUuid,
+                    organizationId: project.organizationId,
+                    organizationUuid: project.organizationUuid,
+                    projectId: project.projectId,
+                    projectUuid: input.projectUuid,
+                    directUserUuids,
+                    directGroupUuids,
+                    desiredUsers: [
+                        ...resolvedUsers.map(({ userUuid, email }) => ({
+                            userUuid,
+                            email: email.trim().toLowerCase(),
+                        })),
+                        ...(input.resolvedServiceAccounts ?? []).map(
+                            ({ userUuid }) => ({ userUuid, email: null }),
+                        ),
+                    ],
+                    desiredGroups: resolvedGroups,
+                    directAccessSpaceUuid:
+                        input.access !== undefined ? requestedSpaceUuid : null,
+                });
+
+            userAccess.push(
+                ...(input.resolvedServiceAccounts ?? directInternal),
+            );
 
             const pathMatches = await transaction(SpaceTableName)
                 .where({

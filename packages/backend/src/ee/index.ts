@@ -2130,6 +2130,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 emailWhitelabelService:
                     context.serviceRepository.getEmailWhitelabelService(),
                 mobileAppLinkModel: context.models.getMobileAppLinkModel(),
+                oauthModel: context.models.getOauthModel(),
                 warehouseConnectCodeModel:
                     context.models.getWarehouseConnectCodeModel(),
                 deprecatedRouteUsageModel:

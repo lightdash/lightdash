@@ -291,6 +291,24 @@ describe('refs', () => {
         ).toEqual({ type: 'source', sourceId: 'warehouse' });
     });
 
+    it('opens the only live source as a source even when it has one explore', () => {
+        const liveProject = {
+            ...project([posthog], [explore('events', 'posthog')]),
+            warehouse: undefined,
+        };
+        const liveTree = buildProjectTree(liveProject);
+        const sourceRef = { type: 'source', sourceId: 'posthog' } as const;
+        const exploreRef = { type: 'explore', exploreId: 'events' } as const;
+
+        expect(liveTree.rootSource).toBe(posthog);
+        expect(resolveRef(liveProject, liveTree.nodes, sourceRef)).toEqual(
+            sourceRef,
+        );
+        expect(resolveRef(liveProject, liveTree.nodes, exploreRef)).toEqual(
+            exploreRef,
+        );
+    });
+
     it('builds the breadcrumb trail', () => {
         expect(
             trailTo(tree.nodes, 'explore:orders').map(({ label }) => label),

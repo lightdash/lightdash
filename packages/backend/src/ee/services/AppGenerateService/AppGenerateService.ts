@@ -433,6 +433,7 @@ import {
     TEMPLATE_DEV_DEPENDENCIES,
     TEMPLATE_SCRIPTS,
 } from './templateDependencies';
+import { refreshTemplateHandlerFiles } from './templateHandlerFiles';
 import { getTemplateInstructions } from './templates';
 
 /**
@@ -6417,6 +6418,14 @@ export class AppGenerateService extends BaseService {
                         upgradeSessionTar,
                     );
                 }
+                if (payload.isUpgrade) {
+                    const refreshed = await refreshTemplateHandlerFiles(
+                        sandbox.files,
+                    );
+                    this.logger.info(
+                        `App ${appUuid}: upgrade refreshed template handler files [${refreshed.join(', ')}]`,
+                    );
+                }
             } catch (error) {
                 const marked = await this.markError(
                     appUuid,
@@ -12330,11 +12339,10 @@ export class AppGenerateService extends BaseService {
             dataAppVizUuid,
         );
 
-        await this.savedChartService.hasAccess(
-            'view',
-            { user, projectUuid },
-            { savedChartUuid },
-        );
+        await this.savedChartService.assertCanView(user, {
+            projectUuid,
+            savedChartUuid,
+        });
 
         // Version history previews an older config, so authorize against the
         // version actually being rendered rather than the latest one.

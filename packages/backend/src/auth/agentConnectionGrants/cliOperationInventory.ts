@@ -298,10 +298,17 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['apiV1Router GET /health'],
         ),
         allowed(
-            'handlers/dbt/getWarehouseClient.ts:84',
+            'handlers/dbt/getWarehouseClient.ts:88',
             'GET',
             '`/api/v1/projects/${projectUuid}/sqlRunner/fields?tableName=${tableName}&schemaName=${schemaName}&databaseName=${databaseName}`',
             ['SqlRunnerController.getTableFields'],
+        ),
+        refused(
+            'handlers/dbt/getWarehouseClient.ts:107',
+            'POST',
+            '`/api/v1/projects/${projectUuid}/sqlRunner/fields`',
+            ['SqlRunnerController.getTablesFields'],
+            'Agent connections keep the single-table lookup; the CLI does not send the batch lookup for them.',
         ),
         allowed(
             'handlers/dbt/refresh.ts:21',
@@ -955,13 +962,13 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['ProjectDbtSourcesController.listProjectDbtSources'],
         ),
         allowed(
-            'handlers/spacesAsCode.ts:774',
+            'handlers/spacesAsCode.ts:777',
             'GET',
             '`/api/v1/projects/${projectId}/code/spaces`',
             ['ProjectCoderController.getCodeSpaces'],
         ),
         refused(
-            'handlers/spacesAsCode.ts:911',
+            'handlers/spacesAsCode.ts:914',
             'POST',
             '`/api/v1/projects/${projectId}/code/spaces?${params.toString()}`',
             ['ProjectCoderController.upsertCodeSpace'],

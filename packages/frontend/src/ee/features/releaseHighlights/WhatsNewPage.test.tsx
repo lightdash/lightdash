@@ -251,6 +251,7 @@ describe('WhatsNewPage', () => {
 
     it.each([
         { ...behindHealth, latest: { version: '2.500.0' } },
+        { ...behindHealth, latest: { version: '2.499.0' } },
         { ...behindHealth, mode: LightdashMode.CLOUD_BETA },
     ])(
         'shows only release notes when no self-hosted update applies: %j',

@@ -5,6 +5,7 @@ export type GroupAsCode = {
     version: 1;
     name: string;
     members: string[];
+    serviceAccounts?: string[];
 };
 
 export type ApiGroupAsCodeListResponse = {

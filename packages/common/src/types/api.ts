@@ -567,6 +567,7 @@ import {
     type ApiWarehouseDatabaseListing,
     type ApiWarehouseTableFields,
     type ApiWarehouseTablesCatalog,
+    type ApiWarehouseTablesFields,
 } from './warehouse';
 import {
     type ApiWarehouseConnectCodeClaimResponse,
@@ -1730,6 +1731,7 @@ type ApiResults =
     | ApiCatalogAnalyticsResults
     | ApiPromotionChangesResponse['results']
     | ApiWarehouseTableFields['results']
+    | ApiWarehouseTablesFields['results']
     | ApiWarehouseTablesCatalog['results']
     | ApiLiveSqlTables['results']
     | ApiTogglePinnedItem['results']

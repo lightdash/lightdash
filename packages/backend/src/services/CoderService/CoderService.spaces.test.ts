@@ -254,6 +254,22 @@ const buildService = ({
 };
 
 describe('CoderService spaces as code', () => {
+    test('rejects direct service account grants without a license before writing', async () => {
+        const { service, spaceModel } = buildService();
+        const file = spaceAsCode();
+        file.access!.serviceAccounts = [
+            { slug: 'ci', role: SpaceMemberRole.ADMIN },
+        ];
+        await expect(
+            service.upsertSpace(makeUser(), PROJECT_UUID, file),
+        ).rejects.toMatchObject({
+            statusCode: 403,
+            message:
+                'Service account assignments require an Enterprise license',
+        });
+        expect(spaceModel.applySpaceAsCode).not.toHaveBeenCalled();
+    });
+
     test('exports accessible empty spaces with deterministic direct access', async () => {
         const { service } = buildService();
 
@@ -809,7 +825,7 @@ describe('CoderService spaces as code', () => {
         ).resolves.toEqual({
             action: SpaceAsCodeAction.UPDATE,
             warnings: [
-                'Applying this access policy will remove direct service-account, internal-user, or unresolved user/group grants that cannot be represented as code',
+                'Applying this access policy will remove unresolved user and group grants that cannot be represented as code',
             ],
         });
         expect(spaceModel.applySpaceAsCode).toHaveBeenCalledOnce();

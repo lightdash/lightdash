@@ -1,3 +1,4 @@
+import { Ability } from '@casl/ability';
 import {
     DefaultSupportedDbtVersion,
     DirectAccessResourceType,
@@ -6,8 +7,15 @@ import {
     ProjectMemberRole,
     ProjectType,
     PromotionAction,
+    ServiceAccountScope,
+    SpaceAsCodeAction,
     SpaceMemberRole,
+    type PossibleAbilities,
+    type SpaceAsCode,
+    type UserAttributeAsCode,
 } from '@lightdash/common';
+import { fromSession, toSessionUser } from '../auth/account/account';
+import { defaultSessionUser } from '../auth/account/account.mock';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import {
     DashboardGroupAccessTableName,
@@ -35,6 +43,9 @@ import {
 } from '../database/entities/userAttributes';
 import { UserTableName } from '../database/entities/users';
 import { ServiceAccountModel } from '../ee/models/ServiceAccountModel';
+import { CoderService } from '../services/CoderService/CoderService';
+import { GroupsService } from '../services/GroupService';
+import { UserAttributesService } from '../services/UserAttributesService/UserAttributesService';
 import {
     createMigratedDatabase,
     type MigratedDatabase,
@@ -44,7 +55,9 @@ import { DashboardAccessModel } from './DashboardAccessModel';
 import { DirectAccessModel } from './DirectAccessModel';
 import { FeatureFlagModel } from './FeatureFlagModel/FeatureFlagModel';
 import { GroupsModel } from './GroupsModel';
+import { OrganizationMemberProfileModel } from './OrganizationMemberProfileModel';
 import { ProjectModel } from './ProjectModel/ProjectModel';
+import { SpaceModel } from './SpaceModel';
 import { SpacePermissionModel } from './SpacePermissionModel';
 import { UserAttributesModel } from './UserAttributesModel';
 import { UserModel } from './UserModel';
@@ -405,6 +418,28 @@ describe('GroupsModel service account members (PostgreSQL)', () => {
         });
     });
 
+    const asCodeAccount = async () => {
+        const userUuid = await createHuman();
+        const [{ user_id: userId }] = await migrated
+            .database(UserTableName)
+            .where({ user_uuid: userUuid })
+            .select('user_id');
+        return fromSession({
+            ...defaultSessionUser,
+            organizationUuid,
+            userUuid,
+            userId,
+            ability: new Ability<PossibleAbilities>([
+                { action: 'manage', subject: 'all' },
+            ]),
+        });
+    };
+    const makeAccountModel = () =>
+        new ServiceAccountModel({
+            database: migrated.database,
+            lightdashConfig: lightdashConfigMock,
+        });
+
     describe('membership grants attributes only', () => {
         let spacePermissionModel: SpacePermissionModel;
         let projectId: number;
@@ -471,6 +506,131 @@ describe('GroupsModel service account members (PostgreSQL)', () => {
             const project = await createProject(1);
             projectId = project.project_id;
             projectUuid = project.project_uuid;
+        });
+
+        test('round-trips direct service account space grants and preserves omitted grants', async () => {
+            const account = await asCodeAccount();
+            const spaceUuid = await createSpace();
+            const userUuid = await createServiceAccount('Space bot');
+            const { slug } = (
+                await makeAccountModel().getAllForOrganization(organizationUuid)
+            ).find((a) => a.userUuid === userUuid)!;
+            await migrated.database(SpaceUserAccessTableName).insert({
+                space_uuid: spaceUuid,
+                user_uuid: userUuid,
+                space_role: SpaceMemberRole.ADMIN,
+            });
+            const { database } = migrated;
+            const project = { projectUuid, organizationUuid };
+            const service = new CoderService({
+                groupsModel,
+                serviceAccountModel: makeAccountModel(),
+                lightdashConfig: lightdashConfigMock,
+                spaceModel: new SpaceModel({
+                    database,
+                    boltSearchService: { index: vi.fn() } as never,
+                }),
+                organizationMemberProfileModel:
+                    new OrganizationMemberProfileModel({ database }),
+                projectModel: {
+                    getSummary: async () => project,
+                    get: async () => project,
+                    hasProjectMembership: async () => false,
+                },
+                userModel: {
+                    findSessionUserAndOrgByUuid: async () =>
+                        toSessionUser(account),
+                },
+                spacePermissionService: {
+                    getAccessibleSpaceUuids: async () => [spaceUuid],
+                    getRawDirectAccess:
+                        spacePermissionModel.getRawDirectAccess.bind(
+                            spacePermissionModel,
+                        ),
+                    can: async () => true,
+                },
+            } as never);
+            const download = async () =>
+                (await service.getSpaces(account, projectUuid)).spaces[0];
+            const upload = (file: SpaceAsCode) =>
+                service.upsertSpace(account, projectUuid, file);
+            const file = await download();
+            const grant = { slug, role: SpaceMemberRole.ADMIN };
+            expect(file.access?.serviceAccounts).toEqual([grant]);
+            await expect(upload(file)).resolves.toEqual({
+                action: SpaceAsCodeAction.NO_CHANGES,
+            });
+            const access = {
+                ...file.access!,
+                serviceAccounts: undefined,
+                users: [
+                    {
+                        email: `${account.user.userUuid}@example.com`,
+                        role: SpaceMemberRole.ADMIN,
+                    },
+                ],
+            };
+            await expect(
+                upload({
+                    ...file,
+                    spaceName: 'Ignored',
+                    access: {
+                        ...access,
+                        serviceAccounts: [{ ...grant, slug: 'missing' }],
+                    },
+                }),
+            ).rejects.toThrow('Unknown service account: missing');
+            expect(await download()).toEqual(file);
+            await upload({ ...file, access });
+            expect((await download()).access).toEqual({
+                ...access,
+                serviceAccounts: [grant],
+            });
+            await upload({
+                ...file,
+                access: { ...access, serviceAccounts: [] },
+            });
+            expect((await download()).access).not.toHaveProperty(
+                'serviceAccounts',
+            );
+            await upload(file);
+            expect(await download()).toEqual(file);
+            const viewer = { ...grant, role: SpaceMemberRole.VIEWER };
+            await upload({
+                ...file,
+                access: { ...file.access!, serviceAccounts: [viewer] },
+            });
+            expect((await download()).access?.serviceAccounts).toEqual([
+                viewer,
+            ]);
+            await database(SpaceUserAccessTableName).insert({
+                space_uuid: spaceUuid,
+                user_uuid: await createOtherInternalUser(),
+                space_role: SpaceMemberRole.VIEWER,
+            });
+            const { spaces, skipped } = await service.getSpaces(
+                account,
+                projectUuid,
+            );
+            expect(spaces[0]).not.toHaveProperty('access');
+            expect(skipped).toContainEqual({
+                slug: file.slug,
+                reason: 'Direct access contains a user without a portable organization identity',
+            });
+            const clear = {
+                ...file,
+                access: { ...file.access!, serviceAccounts: [] },
+            };
+            await upload(clear);
+            expect(
+                await database(SpaceUserAccessTableName).where(
+                    'space_uuid',
+                    spaceUuid,
+                ),
+            ).toEqual([]);
+            expect(await upload(clear)).toEqual({
+                action: SpaceAsCodeAction.NO_CHANGES,
+            });
         });
 
         test('only human group members affect project ordering', async () => {
@@ -728,6 +888,46 @@ describe('GroupsModel service account members (PostgreSQL)', () => {
     });
 
     describe('groups as code', () => {
+        test('round-trips service account slugs and replaces only an explicit list', async () => {
+            const account = await asCodeAccount();
+            const service = new GroupsService({
+                groupsModel,
+                serviceAccountModel: makeAccountModel(),
+                analytics: { track: vi.fn() } as never,
+                projectModel: {} as never,
+                featureFlagService: {} as never,
+            });
+            const groupUuid = await createGroup();
+            const { name } = await groupsModel.getGroup(groupUuid);
+            const userUuid = await createServiceAccount('Group bot');
+            await replaceMembers(groupUuid, [account.user.userUuid, userUuid]);
+            const download = async () =>
+                (await service.getGroupsAsCode(account, organizationUuid)).find(
+                    (g) => g.name === name,
+                )!;
+            const file = await download();
+            const { slug } = (
+                await makeAccountModel().getAllForOrganization(organizationUuid)
+            ).find((a) => a.userUuid === userUuid)!;
+            expect(file.serviceAccounts).toEqual([slug]);
+            const upload = (serviceAccounts?: string[]) =>
+                service.upsertGroupAsCode(account, organizationUuid, {
+                    ...file,
+                    serviceAccounts,
+                });
+            await expect(upload([slug])).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+            await expect(upload(['missing'])).rejects.toThrow(
+                'Unknown service account: missing',
+            );
+            expect(await download()).toEqual(file);
+            await upload([]);
+            expect(await download()).not.toHaveProperty('serviceAccounts');
+            await upload([slug]);
+            expect(await download()).toEqual(file);
+        });
+
         test('an upload keeps service account members', async () => {
             const groupUuid = await createGroup();
             const humanUuid = await createHuman();
@@ -757,6 +957,172 @@ describe('GroupsModel service account members (PostgreSQL)', () => {
     });
 
     describe('user attributes', () => {
+        test('round-trips direct service accounts, humans and groups as code', async () => {
+            const account = await asCodeAccount();
+            const serviceAccountModel = makeAccountModel();
+            const dependencies = {
+                analytics: { track: vi.fn() } as never,
+                groupsModel,
+                userAttributesModel,
+                serviceAccountModel,
+                organizationMemberProfileModel:
+                    new OrganizationMemberProfileModel({
+                        database: migrated.database,
+                    }),
+            };
+            const service = new UserAttributesService(dependencies);
+            const human = { userUuid: await createHuman(), values: ['eu'] };
+            const { userUuid } = await serviceAccountModel.save(
+                undefined,
+                {
+                    organizationUuid,
+                    description: 'CI Deploy',
+                    expiresAt: null,
+                    scopes: [ServiceAccountScope.ORG_READ],
+                },
+                'ci-deploy-test',
+            );
+            const groupUuid = await createGroup();
+            const { uuid } = await userAttributesModel.create(
+                organizationUuid,
+                {
+                    name: 'market',
+                    users: [human, { userUuid, values: ['us', 'ca'] }],
+                    groups: [{ groupUuid, values: ['uk'] }],
+                },
+            );
+            const download = async () =>
+                (
+                    await service.getUserAttributesAsCode(
+                        account,
+                        organizationUuid,
+                    )
+                ).find((attribute) => attribute.name === 'market')!;
+            const upload = (file: UserAttributeAsCode) =>
+                service.upsertUserAttributeAsCode(
+                    account,
+                    organizationUuid,
+                    file,
+                );
+
+            const market = await download();
+            expect(market.users).toEqual([
+                {
+                    email: `${human.userUuid}@example.com`,
+                    values: human.values,
+                },
+            ]);
+            expect(market.groups).toEqual([
+                { name: `Group ${sequence}`, values: ['uk'] },
+            ]);
+            expect(market).toHaveProperty('serviceAccounts', [
+                { slug: 'ci-deploy', values: ['ca', 'us'] },
+            ]);
+            await expect(upload(market)).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+
+            const [other] = await migrated
+                .database('organizations')
+                .insert({ organization_name: 'Other attribute organization' })
+                .returning('organization_uuid');
+            await serviceAccountModel.save(
+                undefined,
+                {
+                    organizationUuid: other.organization_uuid,
+                    description: 'Missing',
+                    expiresAt: null,
+                    scopes: [ServiceAccountScope.ORG_READ],
+                },
+                'foreign-deploy-test',
+            );
+            const invalid = {
+                ...market,
+                users: [],
+                serviceAccounts: [{ slug: 'missing', values: ['ca'] }],
+            };
+            await expect(upload(invalid)).rejects.toThrow(
+                'Unknown service account: missing',
+            );
+            const duplicate = { slug: 'ci-deploy', values: ['ca'] };
+            await expect(
+                upload({
+                    ...market,
+                    users: [],
+                    serviceAccounts: [duplicate, duplicate],
+                }),
+            ).rejects.toThrow('Duplicate service account slug: ci-deploy');
+            expect(await download()).toEqual(market);
+
+            const changed = {
+                ...market,
+                serviceAccounts: [{ slug: 'ci-deploy', values: ['ca'] }],
+            };
+            await expect(upload(changed)).resolves.toEqual({
+                action: PromotionAction.UPDATE,
+            });
+            expect((await userAttributesModel.get(uuid)).users).toContainEqual(
+                expect.objectContaining({ userUuid, values: ['ca'] }),
+            );
+
+            const omitted = {
+                version: market.version,
+                name: market.name,
+                description: market.description,
+                attributeDefaults: market.attributeDefaults,
+                users: market.users,
+                groups: market.groups,
+            };
+            await expect(upload(omitted)).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+            // Another writer changes the service account after the upload reads the attribute.
+            const stale = await userAttributesModel.find({ organizationUuid });
+            await userAttributesModel.update(organizationUuid, uuid, {
+                name: 'market',
+                users: [human, { userUuid, values: ['concurrent'] }],
+                groups: [{ groupUuid, values: ['uk'] }],
+            });
+            vi.spyOn(userAttributesModel, 'find').mockResolvedValueOnce(stale);
+            await expect(
+                upload({ ...omitted, users: [], groups: [] }),
+            ).resolves.toEqual({ action: PromotionAction.UPDATE });
+            expect((await download()).serviceAccounts).toEqual([
+                { slug: 'ci-deploy', values: ['concurrent'] },
+            ]);
+            const cleared = { ...omitted, serviceAccounts: [] };
+            await expect(upload(cleared)).resolves.toEqual({
+                action: PromotionAction.UPDATE,
+            });
+            await expect(upload(cleared)).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+            expect((await userAttributesModel.get(uuid)).users).toEqual([
+                expect.objectContaining(human),
+            ]);
+            expect(await download()).toEqual(omitted);
+            await expect(upload(omitted)).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+
+            const internal = await createOtherInternalUser();
+            await userAttributesModel.update(organizationUuid, uuid, {
+                name: 'market',
+                users: [human, { userUuid: internal, values: ['us'] }],
+                groups: [{ groupUuid, values: ['uk'] }],
+            });
+            expect(await download()).toEqual(omitted);
+            await expect(upload(omitted)).resolves.toEqual({
+                action: PromotionAction.NO_CHANGES,
+            });
+            await expect(upload(cleared)).resolves.toEqual({
+                action: PromotionAction.UPDATE,
+            });
+            expect((await userAttributesModel.get(uuid)).users).toEqual([
+                expect.objectContaining(human),
+            ]);
+        });
+
         test('a group value resolves for a service account member only', async () => {
             const groupUuid = await createGroup();
             const memberUuid = await createServiceAccount('Member token');

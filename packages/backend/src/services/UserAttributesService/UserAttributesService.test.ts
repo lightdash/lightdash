@@ -147,6 +147,73 @@ describe('user attributes as code', () => {
             ),
         ).resolves.toEqual([document]);
     });
+    const licenseError = {
+        name: 'ForbiddenError',
+        statusCode: 403,
+        message: 'Service account assignments require an Enterprise license',
+    };
+    it('preserves omitted email-less assignees without a license', async () => {
+        userAttributesModel.find.mockResolvedValue([
+            {
+                ...stored,
+                users: [
+                    ...stored.users,
+                    { userUuid: 'internal', email: null, values: ['x'] },
+                ],
+            },
+        ]);
+        const [downloaded] = await service.getUserAttributesAsCode(
+            createAccount(),
+            'organization-uuid',
+        );
+        expect(downloaded).toEqual(document);
+        await expect(
+            service.upsertUserAttributeAsCode(
+                createAccount(),
+                'organization-uuid',
+                downloaded,
+            ),
+        ).resolves.toEqual({ action: PromotionAction.NO_CHANGES });
+        await service.upsertUserAttributeAsCode(
+            createAccount(),
+            'organization-uuid',
+            { ...downloaded, users: [], groups: [] },
+        );
+        expect(userAttributesModel.update).toHaveBeenCalledWith(
+            'organization-uuid',
+            stored.uuid,
+            expect.objectContaining({
+                users: [],
+                groups: [],
+            }),
+            true,
+        );
+    });
+    it('rejects files listing service accounts without a license', async () => {
+        await expect(
+            service.upsertUserAttributeAsCode(
+                createAccount(),
+                'organization-uuid',
+                {
+                    ...document,
+                    serviceAccounts: [{ slug: 'ci', values: ['a'] }],
+                },
+            ),
+        ).rejects.toMatchObject(licenseError);
+        expect(userAttributesModel.create).not.toHaveBeenCalled();
+        expect(userAttributesModel.update).not.toHaveBeenCalled();
+    });
+    it('allows updates with only people and groups without a license', async () => {
+        userAttributesModel.find.mockResolvedValue([stored]);
+        await expect(
+            service.upsertUserAttributeAsCode(
+                createAccount(),
+                'organization-uuid',
+                { ...document, description: 'Updated' },
+            ),
+        ).resolves.toEqual({ action: PromotionAction.UPDATE });
+        expect(userAttributesModel.update).toHaveBeenCalledOnce();
+    });
     it('does not write or emit change analytics on an unchanged upload', async () => {
         userAttributesModel.find.mockResolvedValue([stored]);
         await expect(
@@ -178,6 +245,7 @@ describe('user attributes as code', () => {
                 users: [],
                 groups: [],
             },
+            true,
         );
     });
     it.each(['user', 'group'])(

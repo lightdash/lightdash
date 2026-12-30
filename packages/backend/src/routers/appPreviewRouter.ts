@@ -108,6 +108,19 @@ export const buildCspHeader = (
 };
 
 /**
+ * A JWT embed is framed by the customer's site, so it keeps the embed
+ * allowlist. Everything else is framed by this instance and can be narrowed.
+ */
+export const resolveFrameAncestors = (
+    config: Pick<AppRuntimeConfig, 'frameAncestors'>,
+    embedFrameAncestors: string[],
+    viewContext: PreviewTokenPayload['viewContext'],
+): string[] =>
+    viewContext !== 'embed' && config.frameAncestors.length > 0
+        ? ["'self'", ...config.frameAncestors]
+        : embedFrameAncestors;
+
+/**
  * Validates that a filename is safe for use in an S3 key.
  * Only allows alphanumeric characters, hyphens, underscores, and dots.
  * Rejects path traversal attempts (e.g. "../", "..\\").
@@ -127,10 +140,10 @@ export const createAppPreviewRouter = (
     config: AppRuntimeConfig,
     lightdashSecrets: LightdashSecrets,
     /**
-     * Same frame-ancestor allowlist as `/embed/*`, applied to both
-     * session- and embed-minted preview tokens.
+     * Same frame-ancestor allowlist as `/embed/*`. Embed-minted preview
+     * tokens always get it; other tokens get `config.frameAncestors` when set.
      */
-    frameAncestors: string[],
+    embedFrameAncestors: string[],
     onPreviewView?: (
         payload: PreviewTokenPayload,
         navigationId: string | null,
@@ -164,13 +177,20 @@ export const createAppPreviewRouter = (
 
     const s3 = config.s3 !== null ? createS3ClientFromConfig(config.s3) : null;
 
+    const frameAncestorsFor = (payload: PreviewTokenPayload): string[] =>
+        resolveFrameAncestors(config, embedFrameAncestors, payload.viewContext);
+
     const setSecurityHeaders = (
         res: express.Response,
         payload: PreviewTokenPayload,
     ): void => {
         res.setHeader(
             'Content-Security-Policy',
-            buildCspHeader(config, frameAncestors, payload.browserImageOrigins),
+            buildCspHeader(
+                config,
+                frameAncestorsFor(payload),
+                payload.browserImageOrigins,
+            ),
         );
         res.removeHeader('X-Frame-Options');
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -484,7 +504,7 @@ export const createAppPreviewRouter = (
                     'Content-Security-Policy',
                     `${buildCspHeader(
                         config,
-                        frameAncestors,
+                        frameAncestorsFor(previewTokenPayload),
                         previewTokenPayload.browserImageOrigins,
                     )}; sandbox`,
                 );

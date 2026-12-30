@@ -22,6 +22,7 @@ export enum ServiceAccountScope {
 
 export type ServiceAccount = {
     uuid: string;
+    slug: string;
     createdByUserUuid: string | null;
     // Resolved creator identity. Null when `createdByUserUuid` is unset
     // (e.g. SA minted via SCIM bootstrap or backfilled before the column

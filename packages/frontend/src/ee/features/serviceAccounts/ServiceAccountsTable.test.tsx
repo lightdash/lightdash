@@ -1,5 +1,5 @@
 import { Badge } from '@mantine/core';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import nock from 'nock';
 import { expect, it, vi } from 'vitest';
@@ -12,8 +12,7 @@ vi.mock('../customRoles/useCustomRoles', () => ({
     useCustomRoles: () => ({ listRoles: { data: [] } }),
 }));
 
-it('lists groups for the backing user and hides empty memberships', async () => {
-    const user = userEvent.setup();
+const renderAccounts = () => {
     nock(BASE_API_URL)
         .get('/api/v1/org/groups')
         .query({ includeMembers: '1', sortBy: 'name', sortDirection: 'asc' })
@@ -34,6 +33,7 @@ it('lists groups for the backing user and hides empty memberships', async () => 
                 uuid: `account-${userUuid}`,
                 userUuid,
                 description: userUuid,
+                slug: `slug-${userUuid}`,
                 organizationUuid: 'org',
                 createdByUserUuid: null,
                 createdBy: null,
@@ -50,6 +50,29 @@ it('lists groups for the backing user and hides empty memberships', async () => 
             onDelete={vi.fn()}
         />,
     );
+};
+
+it('copies the slug from the selected account menu', async () => {
+    const user = userEvent.setup();
+    renderAccounts();
+    await screen.findByText('2 groups');
+    const row = screen.getByRole('row', { name: /other/ });
+    await user.click(within(row).getByRole('button', { name: '' }));
+    const copySlug = await screen.findByRole('menuitem', { name: 'Copy slug' });
+    expect(
+        screen.getByRole('menuitem', { name: 'Copy user UUID' })
+            .nextElementSibling,
+    ).toBe(copySlug);
+    await user.click(copySlug);
+    expect(await navigator.clipboard.readText()).toBe('slug-other');
+    expect(
+        screen.queryByRole('columnheader', { name: 'Slug' }),
+    ).not.toBeInTheDocument();
+});
+
+it('lists groups for the backing user and hides empty memberships', async () => {
+    const user = userEvent.setup();
+    renderAccounts();
     const badge = await screen.findByText('2 groups');
     expect(screen.queryByText('0 groups')).not.toBeInTheDocument();
     await user.hover(badge);

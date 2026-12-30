@@ -10,6 +10,7 @@ import {
     getLtreePathFromContentAsCodePath,
     LightdashError,
     ParameterError,
+    parseSpaceServiceAccounts,
     SpaceAsCodeAction,
     SpaceMemberRole,
     validateEmail,
@@ -210,6 +211,7 @@ export const validateSpaceIdentity = (
                 'projectMemberAccessRole',
                 'users',
                 'groups',
+                'serviceAccounts',
             ],
             'access',
             filePath,
@@ -312,6 +314,7 @@ export const validateSpaceIdentity = (
             access: {
                 inheritParentPermissions: access.inheritParentPermissions,
                 projectMemberAccessRole: access.projectMemberAccessRole,
+                ...parseSpaceServiceAccounts(access.serviceAccounts, filePath),
                 users,
                 groups,
             },

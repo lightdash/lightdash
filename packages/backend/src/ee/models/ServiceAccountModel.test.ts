@@ -290,7 +290,7 @@ describe('ServiceAccountModel save', () => {
         vi.clearAllMocks();
     });
 
-    test('creates the service-account user row as inactive and internal', async () => {
+    const save = async (description: string) => {
         tracker.on
             .insert('users')
             .responseOnce([{ user_id: 7, user_uuid: 'sa-user-uuid' }]);
@@ -298,6 +298,8 @@ describe('ServiceAccountModel save', () => {
             .select('organizations')
             .responseOnce([{ organization_id: 3 }]);
         tracker.on.insert('organization_memberships').responseOnce([]);
+        tracker.on.select('pg_advisory_xact_lock').responseOnce({});
+        tracker.on.select('service_accounts').responseOnce([]);
         tracker.on
             .insert('service_accounts')
             .responseOnce([serviceAccountRow('bcrypt:env:token')]);
@@ -306,13 +308,31 @@ describe('ServiceAccountModel save', () => {
             undefined,
             {
                 organizationUuid: 'org-uuid',
-                description: 'test account',
+                description,
                 expiresAt: null,
                 scopes: [ServiceAccountScope.ORG_READ],
             },
             'token',
         );
+    };
 
+    const uuid = '550e8400-e29b-41d4-a716-446655440000';
+    test.each([
+        [uuid, 'service-account'],
+        [`deploy ${uuid} bot`, `deploy-${uuid}-bot`],
+    ])(
+        'uses the fallback only for a whole UUID: %s',
+        async (description, slug) => {
+            await save(description);
+            const insert = tracker.history.insert.find((query) =>
+                query.sql.startsWith('insert into "service_accounts"'),
+            );
+            expect(insert?.bindings).toContain(slug);
+        },
+    );
+
+    test('creates the service-account user row as inactive and internal', async () => {
+        await save('test account');
         const userInsert = tracker.history.insert.find((query) =>
             query.sql.startsWith('insert into "users"'),
         );

@@ -2717,6 +2717,29 @@ version: 99
         ).toThrow('version 1 is required when access is present');
     });
 
+    it('keeps explicit service account grants and clears in space files', () => {
+        const parse = (serviceAccounts: unknown) =>
+            validateSpaceIdentity(
+                {
+                    contentType: 'space',
+                    version: 1,
+                    spaceName: 'Finance',
+                    slug: 'finance',
+                    access: {
+                        inheritParentPermissions: false,
+                        projectMemberAccessRole: null,
+                        users: [],
+                        groups: [],
+                        serviceAccounts,
+                    },
+                },
+                'finance.space.yml',
+            ).access?.serviceAccounts;
+        const grant = { slug: 'ci', role: SpaceMemberRole.EDITOR };
+        expect(parse([grant])).toEqual([grant]);
+        expect(parse([])).toEqual([]);
+    });
+
     it('normalizes emails and rejects duplicate principals', () => {
         const parsed = validateSpaceIdentity(
             {

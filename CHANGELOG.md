@@ -1,3 +1,23 @@
+## [3.559.0] (2026-12-22)
+
+- fix(data-apps): refresh untouched capture handlers when an app is upgraded
+- fix(oauth): expire unapproved dynamic registrations
+- fix(frontend): only show the update badge when a newer version is published
+- feat: add GA4 age, gender, interests and language dimensions
+- fix(frontend): stop retrying failed comment, validation and review requests forever
+- fix(backend): hint at the chart type when a chart is not found
+- fix(ai-agent): show access error on saved chart preview
+- feat(data-apps): add a setting to narrow which pages can frame an app
+- fix(data-apps): answer capture requests only from the host page
+- fix(auth): let the trusted provisioner create an instance's first organization
+- feat(as-code): service accounts in group and space files
+- fix(embed): limit filter value search to the fields of allowed filters
+- fix(user-attributes): round-trip service accounts in as-code files
+- feat(service-accounts): give service accounts a stable slug
+- fix(semantic-layer): open live source settings from the source list
+- fix(cli): one request for the columns of many tables
+- fix(backend): honor direct access when rendering custom chart types on charts
+
 ## [3.558.0] (2026-12-22)
 
 - fix(documents): reject metadata updates with no known field

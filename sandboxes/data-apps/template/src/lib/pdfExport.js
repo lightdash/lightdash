@@ -33,10 +33,13 @@ export function initPdfExportHandler() {
     if (typeof window === 'undefined') return;
 
     window.addEventListener('message', async (event) => {
+        // Only the host page may ask for the PDF, and the reply needs its origin.
+        if (event.source !== window.parent || event.origin === 'null') return;
         const { data } = event;
         if (data?.type !== REQUEST_TYPE) return;
 
         const { id } = data;
+        const targetOrigin = event.origin;
         try {
             if (!exporter) {
                 throw new Error('This app has no PDF export registered');
@@ -45,7 +48,10 @@ export function initPdfExportHandler() {
             if (!(blob instanceof Blob)) {
                 throw new Error('PDF exporter must resolve to a Blob');
             }
-            window.parent.postMessage({ type: RESPONSE_TYPE, id, blob }, '*');
+            window.parent.postMessage(
+                { type: RESPONSE_TYPE, id, blob },
+                targetOrigin,
+            );
         } catch (err) {
             window.parent.postMessage(
                 {
@@ -54,7 +60,7 @@ export function initPdfExportHandler() {
                     error:
                         err instanceof Error ? err.message : 'PDF export failed',
                 },
-                '*',
+                targetOrigin,
             );
         }
     });

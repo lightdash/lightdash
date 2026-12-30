@@ -462,8 +462,8 @@ export const buildProjectTree = (project: Project): ProjectTree => {
 };
 
 /**
- * Where a link should land: a source the tree folds into its only explore
- * opens that explore.
+ * A folded source opens its only explore. Live sources keep their own
+ * page for connection settings even when the tree folds them out.
  */
 export const resolveRef = (
     project: Project,
@@ -471,6 +471,8 @@ export const resolveRef = (
     ref: NodeRef | null,
 ): NodeRef | null => {
     if (!ref || ref.type !== 'source') return ref;
+    const source = project.sources.find(({ id }) => id === ref.sourceId);
+    if (source?.kind === 'live') return ref;
     if (findNode(nodes, nodeKey(ref))) return ref;
     const explores = project.explores.filter(
         ({ sourceId }) => sourceId === ref.sourceId,

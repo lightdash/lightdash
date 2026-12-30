@@ -20,6 +20,7 @@ import { type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import {
     getChangesSinceVersionUrl,
+    isNewerVersionAvailable,
     RELEASE_NOTES_URL,
     UPDATE_LIGHTDASH_DOCS_URL,
 } from '../../../components/upgradeNoticeLinks';
@@ -180,7 +181,7 @@ export const WhatsNewContent: FC<{ layout: WhatsNewLayout }> = ({ layout }) => {
     const hasUpdate =
         !!currentVersion &&
         !!latestVersion &&
-        currentVersion !== latestVersion &&
+        isNewerVersionAvailable(currentVersion, latestVersion) &&
         health.data?.mode === LightdashMode.DEFAULT;
     const ambientAiEnabled = !!useAmbientAiEnabled();
     const query = useReleaseHighlights({

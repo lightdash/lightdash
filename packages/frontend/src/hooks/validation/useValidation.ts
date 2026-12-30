@@ -81,7 +81,6 @@ export const useProjectValidation = (projectUuid: string | null) => {
         queryKey: ['validation', 'project', projectUuid],
         queryFn: () => getValidation(lightdashApi, projectUuid!, false),
         enabled: projectUuid !== null,
-        retry: (_, error) => error.error.statusCode !== 403,
     });
 };
 
@@ -108,7 +107,6 @@ export const useValidation = (
         enabled: canManageValidation,
         queryKey: ['validation', fromSettings],
         queryFn: () => getValidation(lightdashApi, projectUuid, fromSettings),
-        retry: (_, error) => error.error.statusCode !== 403,
         staleTime: 0,
         onSuccess: (data) => {
             if (data.length === 0) return;
@@ -162,7 +160,6 @@ export const useValidationSummary = (
         queryKey: ['validationSummary', projectUuid],
         queryFn: () => getValidationSummary(lightdashApi, projectUuid),
         enabled: canManageValidation,
-        retry: (_, error) => error.error.statusCode !== 403,
     });
 };
 

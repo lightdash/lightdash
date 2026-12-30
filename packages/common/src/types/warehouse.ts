@@ -904,6 +904,28 @@ export type ApiWarehouseTableFields = {
     results: WarehouseTableSchema;
 };
 
+export const MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP = 50;
+
+export type WarehouseTableFieldsLookup = {
+    tableName: string;
+    schemaName: string;
+    databaseName: string | null;
+};
+
+export type WarehouseTablesFieldsRequest = {
+    tables: WarehouseTableFieldsLookup[];
+};
+
+export type WarehouseTableFieldsLookupResult = WarehouseTableFieldsLookup & {
+    /** null when the table is missing or the connection cannot read it */
+    fields: WarehouseTableSchema | null;
+};
+
+export type ApiWarehouseTablesFields = {
+    status: 'ok';
+    results: WarehouseTableFieldsLookupResult[];
+};
+
 export enum PartitionType {
     DATE = 'DATE',
     RANGE = 'RANGE',

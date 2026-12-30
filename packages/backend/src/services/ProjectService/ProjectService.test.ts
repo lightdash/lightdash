@@ -56,6 +56,7 @@ import {
     JobStepType,
     JobType,
     MAX_MERGE_TABLE_CALCULATION_FORMULA_LENGTH,
+    MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP,
     MERGE_TABLE_NAME,
     MergeJoinType,
     MergeQueryErrorKind,
@@ -7378,6 +7379,93 @@ describe('ProjectService', () => {
             expect(
                 vi.mocked(SshTunnel).mock.results.at(-1)?.value.disconnect,
             ).toHaveBeenCalledOnce();
+        });
+
+        describe('getWarehouseTablesFields', () => {
+            const lookup = (tableName: string) => ({
+                tableName,
+                schemaName: 'public',
+                databaseName: 'catalog_database',
+            });
+            const clientFactory =
+                projectModel.getWarehouseClientFromCredentials;
+            const defaultClientFactory = clientFactory.getMockImplementation();
+            // Every table opens its own client, so one queued client is not enough
+            const setupTables = () => {
+                const { configured, client } = setup();
+                clientFactory.mockReset();
+                clientFactory.mockReturnValue(client);
+                return { configured, client };
+            };
+            afterEach(() => {
+                clientFactory.mockReset();
+                if (defaultClientFactory)
+                    clientFactory.mockImplementation(defaultClientFactory);
+            });
+
+            test('returns the fields of tables that exist and null for the ones that do not', async () => {
+                const { configured } = setupTables();
+                await expect(
+                    configured.getWarehouseTablesFields(
+                        user,
+                        projectUuid,
+                        QueryExecutionContext.SQL_RUNNER,
+                        [lookup('orders'), lookup('not_built')],
+                    ),
+                ).resolves.toEqual([
+                    { ...lookup('orders'), fields },
+                    { ...lookup('not_built'), fields: null },
+                ]);
+            });
+
+            test('refuses the whole request, without reaching the warehouse, for a user who cannot use the SQL runner', async () => {
+                const { configured, client } = setupTables();
+                await expect(
+                    configured.getWarehouseTablesFields(
+                        {
+                            ...user,
+                            ability: new Ability<PossibleAbilities>([]),
+                        },
+                        projectUuid,
+                        QueryExecutionContext.SQL_RUNNER,
+                        [lookup('orders'), lookup('not_built')],
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(client.getFields).not.toHaveBeenCalled();
+            });
+
+            test('does not hide a warehouse connection failure as a missing table', async () => {
+                const { configured, client } = setupTables();
+                client.getFields.mockRejectedValue(
+                    new WarehouseConnectionError('connection refused'),
+                );
+                await expect(
+                    configured.getWarehouseTablesFields(
+                        user,
+                        projectUuid,
+                        QueryExecutionContext.SQL_RUNNER,
+                        [lookup('orders')],
+                    ),
+                ).rejects.toThrow(WarehouseConnectionError);
+            });
+
+            test.each([0, MAX_WAREHOUSE_TABLES_FIELDS_LOOKUP + 1])(
+                'rejects a request for %i tables without reaching the warehouse',
+                async (count) => {
+                    const { configured, client } = setupTables();
+                    await expect(
+                        configured.getWarehouseTablesFields(
+                            user,
+                            projectUuid,
+                            QueryExecutionContext.SQL_RUNNER,
+                            Array.from({ length: count }, (_, index) =>
+                                lookup(`table_${index}`),
+                            ),
+                        ),
+                    ).rejects.toThrow(ParameterError);
+                    expect(client.getFields).not.toHaveBeenCalled();
+                },
+            );
         });
 
         describe('describeWarehouseTable column discovery', () => {

@@ -622,9 +622,9 @@ describe('AppGenerateService data app vizs', () => {
 
         const chartDeps = (
             dataAppVizUuid: string | undefined = 'data-app-viz-1',
-            hasAccess = vi.fn().mockResolvedValue([]),
+            assertCanView = vi.fn().mockResolvedValue(undefined),
         ) => ({
-            savedChartService: { hasAccess },
+            savedChartService: { assertCanView },
             savedChartModel: {
                 get: vi.fn().mockResolvedValue({
                     uuid: 'chart-1',
@@ -1114,10 +1114,10 @@ describe('AppGenerateService data app vizs', () => {
                     .fn()
                     .mockResolvedValue(makeVersion()),
             };
-            const hasAccess = vi.fn().mockResolvedValue([]);
+            const assertCanView = vi.fn().mockResolvedValue(undefined);
             const service = buildService(
                 appModel,
-                chartDeps('data-app-viz-1', hasAccess),
+                chartDeps('data-app-viz-1', assertCanView),
             );
 
             await expect(
@@ -1128,11 +1128,10 @@ describe('AppGenerateService data app vizs', () => {
                     'data-app-viz-1',
                 ),
             ).resolves.toMatchObject({ state: 'ready', version: 1 });
-            expect(hasAccess).toHaveBeenCalledWith(
-                'view',
-                { user: USER, projectUuid: 'project-1' },
-                { savedChartUuid: 'chart-1' },
-            );
+            expect(assertCanView).toHaveBeenCalledWith(USER, {
+                projectUuid: 'project-1',
+                savedChartUuid: 'chart-1',
+            });
         });
 
         it('renders the project chart type version pinned by the saved chart', async () => {
@@ -1151,7 +1150,9 @@ describe('AppGenerateService data app vizs', () => {
                     .mockResolvedValue(makeVersion({ version: 4 })),
             };
             const service = buildService(appModel, {
-                savedChartService: { hasAccess: vi.fn().mockResolvedValue([]) },
+                savedChartService: {
+                    assertCanView: vi.fn().mockResolvedValue(undefined),
+                },
                 savedChartModel: {
                     get: vi.fn().mockResolvedValue({
                         uuid: 'chart-1',
@@ -1191,7 +1192,9 @@ describe('AppGenerateService data app vizs', () => {
                     .mockResolvedValue(makeVersion({ version: 4 })),
             };
             const service = buildService(appModel, {
-                savedChartService: { hasAccess: vi.fn().mockResolvedValue([]) },
+                savedChartService: {
+                    assertCanView: vi.fn().mockResolvedValue(undefined),
+                },
                 savedChartModel: {
                     get: vi.fn().mockResolvedValue({
                         uuid: 'chart-1',
@@ -1250,12 +1253,12 @@ describe('AppGenerateService data app vizs', () => {
                     .mockResolvedValue(makeDataAppVizRow()),
                 getVersion: vi.fn(),
             };
-            const hasAccess = vi
+            const assertCanView = vi
                 .fn()
                 .mockRejectedValue(new ForbiddenError('no chart access'));
             const service = buildService(
                 appModel,
-                chartDeps('data-app-viz-1', hasAccess),
+                chartDeps('data-app-viz-1', assertCanView),
             );
 
             await expect(
@@ -1290,7 +1293,9 @@ describe('AppGenerateService data app vizs', () => {
                 },
             });
             const service = buildService(appModel, {
-                savedChartService: { hasAccess: vi.fn().mockResolvedValue([]) },
+                savedChartService: {
+                    assertCanView: vi.fn().mockResolvedValue(undefined),
+                },
                 savedChartModel: { get },
             });
 
@@ -1362,7 +1367,7 @@ describe('AppGenerateService data app vizs', () => {
                     findOpenDraft,
                     deps: {
                         savedChartService: {
-                            hasAccess: vi.fn().mockResolvedValue([]),
+                            assertCanView: vi.fn().mockResolvedValue(undefined),
                         },
                         savedChartModel: {
                             get: vi.fn().mockResolvedValue({

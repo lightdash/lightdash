@@ -137,7 +137,7 @@ it.each([
     expect(console.error).not.toHaveBeenCalled();
     await checkUnchanged();
 });
-it.each([200, 403, 500, 0])(
+it.each([200, 403, 404, 500, 0])(
     'pins real cloud warehouse catalogue, status=%s',
     async (status) => {
         location.execa
@@ -153,18 +153,32 @@ it.each([200, 403, 500, 0])(
         const get = vi.spyOn(configModule, 'getConfig');
         const { default: getWarehouseClient } =
             await import('../dbt/getWarehouseClient');
-        const trace = request(
+        const table = {
+            tableName: 'orders',
+            schemaName: 'public',
+            databaseName: 'db',
+        };
+        const batch = request(
+            'POST',
+            `/api/v1/projects/${config.context!.project}/sqlRunner/fields`,
+            JSON.stringify({ tables: [table] }),
+        );
+        // A server without the batch lookup answers 404 and each table is asked for on its own
+        const single = request(
             'GET',
             `/api/v1/projects/${config.context!.project}/sqlRunner/fields?tableName=orders&schemaName=public&databaseName=db`,
         );
+        const trace = status === 404 ? [batch, single] : [batch];
         if (status)
             server.replies.push({
-                ...trace,
+                ...batch,
                 status,
                 ...(status === 200
-                    ? { results: { id: 'number' } }
+                    ? { results: [{ ...table, fields: { id: 'number' } }] }
                     : { error: 'schema unavailable' }),
             });
+        if (status === 404)
+            server.replies.push({ ...single, results: { id: 'number' } });
         const { warehouseClient } = await getWarehouseClient({
             isDbtCloudCLI: true,
             profilesDir: location.home,
@@ -175,7 +189,7 @@ it.each([200, 403, 500, 0])(
                 { database: 'db', schema: 'public', table: 'orders' },
             ]),
         ).resolves.toEqual(
-            status === 200
+            status === 200 || status === 404
                 ? { db: { public: { orders: { id: 'number' } } } }
                 : {},
         );
@@ -187,8 +201,10 @@ it.each([200, 403, 500, 0])(
             ],
         ]);
         expect(location.warehouse).toHaveBeenCalledOnce();
-        expect(get.mock.calls).toEqual(status ? [[], []] : [[]]);
-        expect(server.requests).toEqual(status ? [trace] : []);
+        expect(get.mock.calls).toEqual(
+            status ? [[], ...trace.map(() => [])] : [[]],
+        );
+        expect(server.requests).toEqual(status ? trace : []);
         expect(console.error).not.toHaveBeenCalled();
         await checkUnchanged();
     },

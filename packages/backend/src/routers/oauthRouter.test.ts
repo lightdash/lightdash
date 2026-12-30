@@ -41,6 +41,7 @@ type OAuthServiceStub = Pick<
     | 'isSecurityStrict'
     | 'isMobileAppAccessDenied'
     | 'getAuthorizationResource'
+    | 'getDynamicRegistrationStatus'
     | 'registerClient'
 >;
 
@@ -67,6 +68,9 @@ const createOAuthService = () => ({
     isMobileAppAccessDenied: vi
         .fn<OAuthServiceStub['isMobileAppAccessDenied']>()
         .mockResolvedValue(false),
+    getDynamicRegistrationStatus: vi
+        .fn<OAuthServiceStub['getDynamicRegistrationStatus']>()
+        .mockResolvedValue('active'),
     getAuthorizationResource: vi
         .fn<OAuthServiceStub['getAuthorizationResource']>()
         .mockResolvedValue(null),
@@ -716,6 +720,39 @@ describe('OAuth authorize for an organization with mobile access off', () => {
 });
 
 describe('OAuth authorize redirects', () => {
+    it.each(['GET', 'POST'])(
+        'records a signed-in %s with an expired registration',
+        async (method) => {
+            const oauthService = createOAuthService();
+            oauthService.getDynamicRegistrationStatus.mockResolvedValue(
+                'expired',
+            );
+            const clientId = 'mcp-abcdefghijklmnop';
+            const params = {
+                client_id: clientId,
+                redirect_uri: 'https://app.example.com/cb',
+            };
+            const response =
+                method === 'GET'
+                    ? await requestAuthorizePage({
+                          query: params,
+                          oauthService,
+                      })
+                    : await requestAuthorize({
+                          body: { ...params, approve: 'true' },
+                          oauthService,
+                      });
+            expect(response.status).toBe(400);
+            expect(response.headers.location).toBeUndefined();
+            expect(response.body).toContain('This connection request expired');
+            expect(Logger.info).toHaveBeenCalledWith(
+                'oauth_client_authorization_refused',
+                { clientId, reason: 'registration_expired', method },
+            );
+            expect(oauthService.authorize).not.toHaveBeenCalled();
+        },
+    );
+
     it('refuses a strict invalid redirect before rendering consent', async () => {
         const oauthService = createOAuthService();
         oauthService.isSecurityStrict.mockResolvedValue(true);

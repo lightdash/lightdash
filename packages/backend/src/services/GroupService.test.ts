@@ -98,6 +98,21 @@ describe('GroupsService groups as code', () => {
         });
     });
 
+    it('rejects service account members without a license before writing', async () => {
+        await expect(
+            service.upsertGroupAsCode(
+                createAccount(),
+                'organization-uuid',
+                group({ serviceAccounts: ['ci'] }),
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 403,
+            message:
+                'Service account assignments require an Enterprise license',
+        });
+        expect(groupsModel.upsertGroupAsCode).not.toHaveBeenCalled();
+    });
+
     it('downloads deterministic groups including empty groups', async () => {
         groupsModel.find.mockResolvedValue({
             data: [

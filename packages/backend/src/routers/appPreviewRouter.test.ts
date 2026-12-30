@@ -2,7 +2,11 @@ import express from 'express';
 import { request as httpRequest, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
-import { buildCspHeader, createAppPreviewRouter } from './appPreviewRouter';
+import {
+    buildCspHeader,
+    createAppPreviewRouter,
+    resolveFrameAncestors,
+} from './appPreviewRouter';
 
 vi.mock('../logging/logger', () => ({
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -43,6 +47,28 @@ describe('app preview CSP browser image origins', () => {
         // form-action 'none' prevents native submissions from
         // navigating externally
         expect(directives['form-action']).toEqual(["'none'"]);
+    });
+});
+
+describe('app preview frame ancestors', () => {
+    const embed = ["'self'", 'https://*'];
+    const narrowed = { frameAncestors: ['https://lightdash.example.com'] };
+
+    it('keeps the embed allowlist when no origins are configured', () => {
+        expect(
+            resolveFrameAncestors({ frameAncestors: [] }, embed, 'standalone'),
+        ).toEqual(embed);
+    });
+
+    it('narrows a session-minted token to the configured origins', () => {
+        expect(resolveFrameAncestors(narrowed, embed, 'dashboard')).toEqual([
+            "'self'",
+            'https://lightdash.example.com',
+        ]);
+    });
+
+    it('keeps the embed allowlist for an embed-minted token', () => {
+        expect(resolveFrameAncestors(narrowed, embed, 'embed')).toEqual(embed);
     });
 });
 

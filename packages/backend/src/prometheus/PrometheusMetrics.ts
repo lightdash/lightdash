@@ -54,6 +54,12 @@ import {
     type LiveQueryOutcome,
 } from '../services/QuerySourceService/live/query/outcome';
 import {
+    oauthDynamicApprovalTime,
+    oauthDynamicExpiryRefusals,
+    oauthDynamicFirstApprovals,
+    oauthDynamicRegistrations,
+} from './oauthRegistrationMetrics';
+import {
     serializeOtelHttpMetrics,
     shutdownOtelHttpMetrics,
 } from './otelHttpMetrics';
@@ -397,6 +403,10 @@ export default class PrometheusMetrics {
                     ...rest,
                 });
                 initializeRecaptchaMetrics();
+                prometheus.register.registerMetric(oauthDynamicRegistrations);
+                prometheus.register.registerMetric(oauthDynamicFirstApprovals);
+                prometheus.register.registerMetric(oauthDynamicApprovalTime);
+                prometheus.register.registerMetric(oauthDynamicExpiryRefusals);
                 const eventLoopUtilization = new prometheus.Gauge({
                     name: 'nodejs_eventloop_utilization',
                     help: 'The utilization value(%) is the calculated Event Loop Utilization (ELU).',

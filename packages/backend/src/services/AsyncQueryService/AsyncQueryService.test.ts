@@ -26881,6 +26881,8 @@ describe('embedded field value search dashboard scoping', () => {
             parameterInteractivityEnabled?: boolean;
             allowedParameters?: string[];
             filterInteractivity?: FilterInteractivityValues;
+            allowedFilters?: string[];
+            canAddFilters?: boolean;
             canExplore?: boolean;
         } = {},
     ) =>
@@ -26894,6 +26896,8 @@ describe('embedded field value search dashboard scoping', () => {
                         enabled:
                             options.filterInteractivity ??
                             FilterInteractivityValues.all,
+                        allowedFilters: options.allowedFilters,
+                        canAddFilters: options.canAddFilters,
                     },
                     canExplore: options.canExplore ?? false,
                     parameterInteractivity: {
@@ -26941,6 +26945,21 @@ describe('embedded field value search dashboard scoping', () => {
                 },
             ],
             parameters: { region: { value: 'EMEA' } },
+            spaceUuid: 'dashboard-space',
+            filters: {
+                dimensions: [
+                    {
+                        id: 'allowed-filter',
+                        target: { fieldId: 'a_dim1', tableName: 'a' },
+                    },
+                    {
+                        id: 'restricted-filter',
+                        target: { fieldId: 'b_dim1', tableName: 'b' },
+                    },
+                ],
+                metrics: [],
+                tableCalculations: [],
+            },
         }));
         const service = getMockedAsyncQueryService(lightdashConfigMock, {
             dashboardModel: { getByIdOrSlug } as unknown as DashboardModel,
@@ -27152,6 +27171,170 @@ describe('embedded field value search dashboard scoping', () => {
                 expect(execute).not.toHaveBeenCalled();
             },
         );
+    });
+
+    describe("with 'some' filter interactivity", () => {
+        const someFiltering = {
+            filterInteractivity: FilterInteractivityValues.some,
+            allowedFilters: ['allowed-filter'],
+        };
+
+        test('allows the search of an allowed filter field', async () => {
+            const { service, execute } = buildFieldValueSearchService();
+            await expect(
+                runSearch(service, buildDashboardEmbedAccount(someFiltering), {
+                    table: 'a',
+                    fieldId: 'a_dim1',
+                }),
+            ).resolves.toEqual(
+                expect.objectContaining({ queryUuid: 'queryUuid' }),
+            );
+            expect(execute).toHaveBeenCalled();
+        });
+
+        test('refuses a dashboard field no allowed filter targets', async () => {
+            const { service, execute } = buildFieldValueSearchService();
+            await expect(
+                runSearch(service, buildDashboardEmbedAccount(someFiltering), {
+                    table: 'b',
+                    fieldId: 'b_dim1',
+                }),
+            ).rejects.toThrow('is not an allowed filter');
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            { scenario: 'viewers can add filters', canAddFilters: true },
+            { scenario: 'the viewer can explore', canExplore: true },
+        ])(
+            'allows any dashboard field when $scenario',
+            async ({ canAddFilters, canExplore }) => {
+                const { service, execute } = buildFieldValueSearchService();
+                await expect(
+                    runSearch(
+                        service,
+                        buildDashboardEmbedAccount({
+                            ...someFiltering,
+                            canAddFilters,
+                            canExplore,
+                        }),
+                        { table: 'b', fieldId: 'b_dim1' },
+                    ),
+                ).resolves.toEqual(
+                    expect.objectContaining({ queryUuid: 'queryUuid' }),
+                );
+                expect(execute).toHaveBeenCalled();
+            },
+        );
+
+        const siblingRule = (id: string, fieldId: string) => ({
+            id,
+            target: { fieldId },
+            operator: FilterOperator.STARTS_WITH,
+            values: ['a'],
+        });
+        const searchWithSiblings = (
+            service: AsyncQueryService,
+            account: Account,
+        ) =>
+            service.executeAsyncFieldValueSearch({
+                account,
+                projectUuid,
+                table: 'a',
+                fieldId: 'a_dim1',
+                search: '',
+                limit: 10,
+                filters: {
+                    id: 'siblings',
+                    and: [
+                        siblingRule('allowed', 'a_dim1'),
+                        siblingRule('probe', 'b_dim1'),
+                    ],
+                },
+                forceRefresh: false,
+                invalidateCache: false,
+                parameters: undefined,
+            } as never);
+        const siblingRuleIds = (service: AsyncQueryService) =>
+            (
+                service as AnyType
+            ).prepareMetricQueryAsyncQueryArgs.mock.calls[0][0].metricQuery.filters.dimensions.and
+                .map(({ id }: { id: string }) => id)
+                .filter((id: string) => ['allowed', 'probe'].includes(id));
+
+        test('drops sibling rules on fields outside allowedFilters', async () => {
+            const { service } = buildFieldValueSearchService();
+            await searchWithSiblings(
+                service,
+                buildDashboardEmbedAccount(someFiltering),
+            );
+            expect(siblingRuleIds(service)).toEqual(['allowed']);
+        });
+
+        test('keeps sibling rules on any field when viewers can add filters', async () => {
+            const { service } = buildFieldValueSearchService();
+            await searchWithSiblings(
+                service,
+                buildDashboardEmbedAccount({
+                    ...someFiltering,
+                    canAddFilters: true,
+                }),
+            );
+            expect(siblingRuleIds(service)).toEqual(['allowed', 'probe']);
+        });
+
+        test('allows any dashboard field for a token that can edit the dashboard', async () => {
+            const { service, execute } = buildFieldValueSearchService();
+            const viewer = buildDashboardEmbedAccount(someFiltering);
+            const editor = {
+                ...viewer,
+                embedWriteContext: { canUpdateDashboard: true },
+                authentication: {
+                    ...viewer.authentication,
+                    data: {
+                        ...viewer.authentication.data,
+                        writeActions: { spaceUuid: 'dashboard-space' },
+                    },
+                },
+            } as unknown as Account;
+            await expect(
+                runSearch(service, editor, { table: 'b', fieldId: 'b_dim1' }),
+            ).resolves.toEqual(
+                expect.objectContaining({ queryUuid: 'queryUuid' }),
+            );
+            expect(execute).toHaveBeenCalled();
+        });
+
+        test('allows the search that loads a changeable parameter options', async () => {
+            const { service, execute } = buildFieldValueSearchService();
+            vi.spyOn(
+                (service as AnyType).projectParametersModel,
+                'find',
+            ).mockResolvedValue([
+                {
+                    name: 'region',
+                    config: {
+                        options_from_dimension: {
+                            model: 'b',
+                            dimension: 'dim1',
+                        },
+                    },
+                },
+            ]);
+            await expect(
+                runSearch(
+                    service,
+                    buildDashboardEmbedAccount({
+                        ...someFiltering,
+                        parameterInteractivityEnabled: true,
+                    }),
+                    { table: 'b', fieldId: 'b_dim1' },
+                ),
+            ).resolves.toEqual(
+                expect.objectContaining({ queryUuid: 'queryUuid' }),
+            );
+            expect(execute).toHaveBeenCalled();
+        });
     });
 
     test('allows an embed account that can explore when filter interactivity is off', async () => {
@@ -27421,6 +27604,21 @@ describe('embedded field value search dashboard scoping', () => {
             const { service, execute } = withChart(true);
             await searchCustomDimension(service, buildDashboardEmbedAccount());
             expect(execute).toHaveBeenCalled();
+        });
+
+        test("refuses an embed whose 'some' interactivity does not allow a filter on the custom dimension", async () => {
+            const { service, execute, getChart } = withChart(true);
+            await expect(
+                searchCustomDimension(
+                    service,
+                    buildDashboardEmbedAccount({
+                        filterInteractivity: FilterInteractivityValues.some,
+                        allowedFilters: ['allowed-filter'],
+                    }),
+                ),
+            ).rejects.toThrow('is not an allowed filter');
+            expect(getChart).not.toHaveBeenCalled();
+            expect(execute).not.toHaveBeenCalled();
         });
 
         test('refuses an embed whose dashboard does not hold the chart', async () => {

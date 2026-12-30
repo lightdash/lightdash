@@ -387,3 +387,48 @@ describe('data app gateway routing', () => {
         },
     );
 });
+
+describe('data app template handler files', () => {
+    const buildIteration = () => {
+        const ctx = buildService();
+        const readBytes = vi.fn().mockRejectedValue(new Error('No such file'));
+        Object.assign(ctx.sandbox, { files: { readBytes, write: vi.fn() } });
+        Object.assign(ctx.service, {
+            prepareUpgradeColdStart: vi.fn().mockResolvedValue(null),
+            acquireSandbox: vi.fn().mockResolvedValue({
+                sandbox: ctx.sandbox,
+                sandboxUuid: 'sandbox-1',
+                wasResumed: false,
+                durations: {},
+            }),
+        });
+        // End the run at the first setup command after the sandbox stage.
+        ctx.sandbox.commands.run.mockRejectedValue(
+            new SandboxCommandError(1, 'stop here', ''),
+        );
+        return { ...ctx, readBytes };
+    };
+
+    it('checks them when an app is upgraded', async () => {
+        const ctx = buildIteration();
+
+        await ctx.service.runPipeline(
+            { ...PAYLOAD, isIteration: true, isUpgrade: true },
+            0,
+        );
+
+        expect(ctx.readBytes.mock.calls.map(([filePath]) => filePath)).toEqual([
+            '/app/src/screenshotHandler.js',
+            '/app/src/lib/pdfExport.js',
+        ]);
+    });
+
+    it('leaves them alone on an ordinary edit', async () => {
+        const ctx = buildIteration();
+
+        await ctx.service.runPipeline({ ...PAYLOAD, isIteration: true }, 0);
+
+        expect(ctx.service['acquireSandbox']).toHaveBeenCalledOnce();
+        expect(ctx.readBytes).not.toHaveBeenCalled();
+    });
+});

@@ -2278,6 +2278,12 @@ export type AppRuntimeConfig = {
      * (e.g. `https://fonts.googleapis.com,https://fonts.gstatic.com`).
      */
     cspAllowedOrigins: string[];
+    /**
+     * Origins allowed to frame a data app outside JWT embeds: the
+     * `APP_RUNTIME_FRAME_ANCESTORS` list plus this instance's own origins.
+     * Empty keeps the embed allowlist.
+     */
+    frameAncestors: string[];
     s3: S3Config | null;
     e2bApiKey: string | null;
     e2bTemplateName: string;
@@ -2778,6 +2784,7 @@ export type AuthConfig = {
         refreshTokenLifetime: number; // in seconds (default = 2 weeks)
         mobileRefreshTokenLifetime: number; // in seconds (default = 90 days)
         refreshTokenRotationGrace: number; // in seconds (default = 1 minute)
+        dynamicRegistrationLifetime?: number; // in seconds (default = 5 minutes)
         mcpResourceAliases?: string[];
     };
 };
@@ -2933,6 +2940,55 @@ const parseChartRegistryAllowInsecure = (): boolean => {
     return enabled;
 };
 
+// Host with an optional wildcard subdomain and port: nothing that can end a CSP directive.
+const FRAME_ANCESTOR_HOST = /^(\*\.)?[a-z0-9_-]+(\.[a-z0-9_-]+)*(:\d+)?$/;
+
+const toHttpOriginOrNull = (value: string): string | null => {
+    try {
+        const { protocol, host, origin } = new URL(value);
+        if (protocol !== 'http:' && protocol !== 'https:') return null;
+        return FRAME_ANCESTOR_HOST.test(host) ? origin : null;
+    } catch {
+        return null;
+    }
+};
+
+const parseAppFrameAncestors = (siteUrl: string): string[] => {
+    const raw = process.env.APP_RUNTIME_FRAME_ANCESTORS;
+    const listed = getArrayFromCommaSeparatedList(
+        'APP_RUNTIME_FRAME_ANCESTORS',
+    );
+    if (listed.length === 0) {
+        // Set but empty would quietly keep the broad default.
+        if (raw && raw.trim().length > 0) {
+            throw new ParseError(
+                `Cannot parse environment variable "APP_RUNTIME_FRAME_ANCESTORS". It must list at least one origin such as https://app.example.com but got "${raw}"`,
+            );
+        }
+        return [];
+    }
+
+    // A path makes browsers refuse the frame, so keep only the origin.
+    const listedOrigins = listed.map((value) => {
+        const origin = toHttpOriginOrNull(value);
+        if (!origin) {
+            throw new ParseError(
+                `Cannot parse environment variable "APP_RUNTIME_FRAME_ANCESTORS". Each value must be an http(s) origin such as https://app.example.com but got "${value}"`,
+            );
+        }
+        return origin;
+    });
+    // The host page, and the host scheduled deliveries render it from.
+    const instanceOrigins = [
+        process.env.APP_RUNTIME_LIGHTDASH_ORIGIN || siteUrl,
+        process.env.INTERNAL_LIGHTDASH_HOST || siteUrl,
+    ]
+        .map(toHttpOriginOrNull)
+        .filter((origin): origin is string => origin !== null);
+
+    return [...new Set([...listedOrigins, ...instanceOrigins])];
+};
+
 const parseAppRuntimeConfig = (siteUrl: string): AppRuntimeConfig => {
     const dataAppCodingAgent = (() => {
         const value = process.env.APPS_CODING_AGENT?.trim().toLowerCase();
@@ -3018,6 +3074,7 @@ const parseAppRuntimeConfig = (siteUrl: string): AppRuntimeConfig => {
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean),
+        frameAncestors: parseAppFrameAncestors(siteUrl),
         s3,
         e2bApiKey: process.env.E2B_API_KEY || null,
         e2bTemplateName:
@@ -3893,6 +3950,11 @@ export const parseConfig = (): LightdashConfig => {
                     getIntegerFromEnvironmentVariable(
                         'AUTH_OAUTH_SERVER_REFRESH_TOKEN_ROTATION_GRACE',
                     ) || 60, // 1 minute
+                dynamicRegistrationLifetime:
+                    getPositiveIntegerFromEnvironmentVariable(
+                        'OAUTH_DCR_TTL_SECONDS',
+                        300,
+                    ),
                 mcpResourceAliases: parseOAuthMcpResourceAliases(
                     process.env[OAUTH_MCP_RESOURCE_ALIASES_ENV],
                     siteUrl,

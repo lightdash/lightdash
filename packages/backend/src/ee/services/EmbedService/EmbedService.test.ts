@@ -24,6 +24,7 @@ import {
     SchedulerFormat,
     WeekDay,
     type AbilityAction,
+    type AndFilterGroup,
     type AnonymousAccount,
     type AnyType,
     type CaslSubjectNames,
@@ -3656,6 +3657,10 @@ describe('EmbedService', () => {
                     access: {
                         content: { dashboardUuid },
                         filtering,
+                        controls: {
+                            userAttributes: {},
+                            intrinsicUserAttributes: {},
+                        },
                     },
                     user: {
                         id: mockUserUuid,
@@ -3750,6 +3755,235 @@ describe('EmbedService', () => {
                     await expect(run).rejects.toThrow('reached dashboard');
                 },
             );
+
+            describe('fields a token may search', () => {
+                const allowedFilter = {
+                    id: 'allowed-filter',
+                    target: { fieldId: 'a_dim1', tableName: 'a' },
+                };
+                const restrictedFilter = {
+                    id: 'restricted-filter',
+                    target: { fieldId: 'b_dim1', tableName: 'b' },
+                };
+                const someFiltering = {
+                    enabled: FilterInteractivityValues.some,
+                    allowedFilters: [allowedFilter.id],
+                };
+                const reachedQuery = new Error('reached query');
+                const searchField = (
+                    account: AnonymousAccount,
+                    request: {
+                        filterUuid: string;
+                        tableName?: string;
+                        fieldId?: string;
+                        filters?: AndFilterGroup;
+                    },
+                ) => {
+                    const getFieldValuesMetricQuery = vi
+                        .fn()
+                        .mockRejectedValue(reachedQuery);
+                    const scopedService = new EmbedService({
+                        ...EmbedServiceArgumentsMock,
+                        dashboardModel: {
+                            getByIdOrSlug: vi.fn().mockResolvedValue({
+                                uuid: dashboardUuid,
+                                organizationUuid: mockOrganizationUuid,
+                                spaceUuid: 'dashboard-space',
+                                filters: {
+                                    dimensions: [
+                                        allowedFilter,
+                                        restrictedFilter,
+                                    ],
+                                    metrics: [],
+                                    tableCalculations: [],
+                                },
+                                tiles: [
+                                    {
+                                        type: DashboardTileTypes.SAVED_CHART,
+                                        properties: {
+                                            savedChartUuid: 'chart-1',
+                                        },
+                                    },
+                                ],
+                            }),
+                        },
+                        savedChartModel: {
+                            getInfoForAvailableFilters: vi
+                                .fn()
+                                .mockResolvedValue([
+                                    { exploreNames: [validExplore.name] },
+                                ]),
+                        },
+                        projectModel: {
+                            getExploreFromCache: vi
+                                .fn()
+                                .mockResolvedValue(validExplore),
+                        },
+                        projectService: {
+                            _getFieldValuesMetricQuery:
+                                getFieldValuesMetricQuery,
+                        },
+                    } as unknown as ConstructorParameters<
+                        typeof EmbedService
+                    >[0]);
+                    return {
+                        getFieldValuesMetricQuery,
+                        run: scopedService.searchFilterValues({
+                            account,
+                            projectUuid: mockProjectUuid,
+                            search: '',
+                            limit: 50,
+                            filters: undefined,
+                            forceRefresh: false,
+                            ...request,
+                        }),
+                    };
+                };
+                const siblingRule = (id: string, fieldId: string) => ({
+                    id,
+                    target: { fieldId },
+                    operator: FilterOperator.STARTS_WITH,
+                    values: ['a'],
+                });
+
+                test("drops sibling rules on fields outside allowedFilters with 'some' interactivity", async () => {
+                    const allowedSibling = siblingRule('allowed', 'a_dim1');
+                    const { run, getFieldValuesMetricQuery } = searchField(
+                        buildDashboardAccount({
+                            filtering: someFiltering,
+                            canExplore: false,
+                        }),
+                        {
+                            filterUuid: allowedFilter.id,
+                            filters: {
+                                id: 'siblings',
+                                and: [
+                                    allowedSibling,
+                                    siblingRule('probe', 'b_dim1'),
+                                ],
+                            },
+                        },
+                    );
+                    await expect(run).rejects.toThrow(reachedQuery);
+                    expect(getFieldValuesMetricQuery).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            filters: { id: 'siblings', and: [allowedSibling] },
+                        }),
+                    );
+                });
+
+                test('searches any dashboard field for a token that can edit the dashboard', async () => {
+                    const account = buildDashboardAccount({
+                        filtering: someFiltering,
+                        canExplore: false,
+                    });
+                    account.embedWriteContext = {
+                        canUpdateDashboard: true,
+                    } as AnonymousAccount['embedWriteContext'];
+                    account.authentication = {
+                        ...account.authentication,
+                        data: {
+                            writeActions: { spaceUuid: 'dashboard-space' },
+                        },
+                    } as AnonymousAccount['authentication'];
+                    const { run } = searchField(account, {
+                        filterUuid: 'new-filter',
+                        tableName: 'b',
+                        fieldId: 'b_dim1',
+                    });
+                    await expect(run).rejects.toThrow(reachedQuery);
+                });
+
+                test.each([
+                    {
+                        scenario: 'an allowed filter',
+                        request: { filterUuid: allowedFilter.id },
+                    },
+                    {
+                        scenario: 'the field of an allowed filter',
+                        request: {
+                            filterUuid: 'sdk-filter',
+                            tableName: 'a',
+                            fieldId: 'a_dim1',
+                        },
+                    },
+                ])(
+                    "searches $scenario with 'some' interactivity",
+                    async ({ request }) => {
+                        const { run } = searchField(
+                            buildDashboardAccount({
+                                filtering: someFiltering,
+                                canExplore: false,
+                            }),
+                            request,
+                        );
+                        await expect(run).rejects.toThrow(reachedQuery);
+                    },
+                );
+
+                test.each([
+                    {
+                        scenario: 'a saved filter outside allowedFilters',
+                        request: { filterUuid: restrictedFilter.id },
+                    },
+                    {
+                        scenario: 'a field no allowed filter targets',
+                        request: {
+                            filterUuid: 'sdk-filter',
+                            tableName: 'b',
+                            fieldId: 'b_dim1',
+                        },
+                    },
+                ])(
+                    "refuses $scenario with 'some' interactivity",
+                    async ({ request }) => {
+                        const { run, getFieldValuesMetricQuery } = searchField(
+                            buildDashboardAccount({
+                                filtering: someFiltering,
+                                canExplore: false,
+                            }),
+                            request,
+                        );
+                        await expect(run).rejects.toThrow(
+                            'is not an allowed filter',
+                        );
+                        expect(
+                            getFieldValuesMetricQuery,
+                        ).not.toHaveBeenCalled();
+                    },
+                );
+
+                test.each([
+                    {
+                        scenario: 'viewers can add filters',
+                        filtering: { ...someFiltering, canAddFilters: true },
+                        canExplore: false,
+                    },
+                    {
+                        scenario: 'the viewer can explore',
+                        filtering: someFiltering,
+                        canExplore: true,
+                    },
+                    {
+                        scenario: 'every filter is interactive',
+                        filtering: { enabled: FilterInteractivityValues.all },
+                        canExplore: false,
+                    },
+                ])(
+                    'searches any dashboard field when $scenario',
+                    async ({ filtering, canExplore }) => {
+                        const { run } = searchField(
+                            buildDashboardAccount({ filtering, canExplore }),
+                            {
+                                filterUuid: 'sdk-filter',
+                                tableName: 'b',
+                                fieldId: 'b_dim1',
+                            },
+                        );
+                        await expect(run).rejects.toThrow(reachedQuery);
+                    },
+                );
+            });
         });
 
         test.each([

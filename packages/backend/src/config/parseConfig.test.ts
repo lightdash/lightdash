@@ -2283,6 +2283,97 @@ describe('parseOrganizationMemberRoleArray', () => {
     });
 });
 
+describe('process.env.APP_RUNTIME_FRAME_ANCESTORS', () => {
+    test('should be empty array if not set', () => {
+        process.env.INTERNAL_LIGHTDASH_HOST = 'http://lightdash:8080';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([]);
+    });
+
+    test('should add the host page and the internal host origins', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS =
+            'https://a.example.com, https://b.example.com';
+        process.env.SITE_URL = 'https://lightdash.example.com';
+        process.env.INTERNAL_LIGHTDASH_HOST = 'http://lightdash:8080/';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([
+            'https://a.example.com',
+            'https://b.example.com',
+            'https://lightdash.example.com',
+            'http://lightdash:8080',
+        ]);
+    });
+
+    test('should fall back to the site url for both instance origins', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS = 'https://a.example.com';
+        process.env.SITE_URL = 'https://lightdash.example.com/base';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([
+            'https://a.example.com',
+            'https://lightdash.example.com',
+        ]);
+    });
+
+    test('should use the data app host origin when it is overridden', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS = 'https://a.example.com';
+        process.env.SITE_URL = 'https://lightdash.example.com';
+        process.env.APP_RUNTIME_LIGHTDASH_ORIGIN = 'https://host.example.com';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([
+            'https://a.example.com',
+            'https://host.example.com',
+            'https://lightdash.example.com',
+        ]);
+    });
+
+    test('should reduce values to their origin and drop duplicates', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS =
+            'https://lightdash.example.com/, https://A.example.com/some/path, https://*.example.com';
+        process.env.SITE_URL = 'https://lightdash.example.com';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([
+            'https://lightdash.example.com',
+            'https://a.example.com',
+            'https://*.example.com',
+        ]);
+    });
+
+    test('should keep a port and a wildcard subdomain', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS =
+            'https://a.example.com:8443, https://*.example.com';
+        process.env.SITE_URL = 'https://lightdash.example.com';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([
+            'https://a.example.com:8443',
+            'https://*.example.com',
+            'https://lightdash.example.com',
+        ]);
+    });
+
+    test.each([
+        'lightdash.example.com',
+        'localhost:3000',
+        "https://a.example.com; script-src 'unsafe-inline'",
+        'https://a.example.com;',
+        "https://a'b.example.com",
+        'https://*',
+        'http://[::1]:3000',
+        'ftp://a.example.com',
+        'ws://a.example.com',
+        'blob:https://a.example.com/xyz',
+    ])('should throw when a value is not an http(s) origin: %s', (value) => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS = value;
+        expect(() => parseConfig()).toThrow(ParseError);
+    });
+
+    test.each([',', ' , ', ',,'])(
+        'should throw when set without any origin: "%s"',
+        (value) => {
+            process.env.APP_RUNTIME_FRAME_ANCESTORS = value;
+            expect(() => parseConfig()).toThrow(ParseError);
+        },
+    );
+
+    test('should be empty array if set to an empty string', () => {
+        process.env.APP_RUNTIME_FRAME_ANCESTORS = '';
+        expect(parseConfig().appRuntime.frameAncestors).toEqual([]);
+    });
+});
+
 describe('process.env.LIGHTDASH_IFRAME_EMBEDDING_DOMAINS', () => {
     test('should be empty array if not set', () => {
         process.env.SECURE_COOKIES = 'true';

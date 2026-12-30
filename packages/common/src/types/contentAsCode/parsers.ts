@@ -2,9 +2,11 @@ import { validateUserName } from '../../utils/userName';
 import { ParameterError } from '../errors';
 import type { GroupAsCode } from '../groups';
 import type { CustomRoleAsCode, RoleLevel } from '../roles';
+import { SpaceMemberRole } from '../space';
 import type { UserAsCode, UserAsCodeRole } from '../user';
 import type { UserAttributeAsCode } from '../userAttributes';
 import { CONTENT_AS_CODE_VERSION } from './base';
+import type { SpaceAsCodeAccess } from './spaces';
 
 type CodeObject = Record<string, unknown>;
 
@@ -12,10 +14,11 @@ const asCodeObject = (
     value: unknown,
     resourceLabel: string,
     source: string,
+    detail = 'expected a YAML object',
 ): CodeObject => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         throw new ParameterError(
-            `Invalid ${resourceLabel} file "${source}": expected a YAML object`,
+            `Invalid ${resourceLabel} file "${source}": ${detail}`,
         );
     }
     return value as CodeObject;
@@ -122,16 +125,80 @@ export const parseCustomRoleAsCode = (
     };
 };
 
+export const parseSpaceServiceAccounts = (
+    input: unknown,
+    source: string,
+): Pick<SpaceAsCodeAccess, 'serviceAccounts'> => {
+    if (input === undefined) return {};
+    if (!Array.isArray(input))
+        throw new ParameterError(
+            `Invalid space file "${source}": serviceAccounts must be an array`,
+        );
+    const seen = new Set<string>();
+    const serviceAccounts = input.map((item) => {
+        const entry = asCodeObject(
+            item,
+            'space',
+            source,
+            'each serviceAccounts entry must be an object with slug and role',
+        );
+        if (Object.keys(entry).some((key) => key !== 'slug' && key !== 'role'))
+            throw new ParameterError(
+                `Unknown service account fields in space file "${source}"`,
+            );
+        const { slug } = entry;
+        if (typeof slug !== 'string' || !slug.trim())
+            throw new ParameterError(
+                `Invalid space file "${source}": expected a non-empty service account slug`,
+            );
+        if (slug !== slug.trim())
+            throw new ParameterError(
+                `Invalid service account slug "${slug}" in space file "${source}"`,
+            );
+        if (seen.has(slug))
+            throw new ParameterError(
+                `Duplicate service account slug "${slug}" in space file "${source}"`,
+            );
+        seen.add(slug);
+        const role = Object.values(SpaceMemberRole).find(
+            (r) => r === entry.role,
+        );
+        if (!role)
+            throw new ParameterError(
+                `Invalid space file "${source}": service account "${slug}" has invalid role "${entry.role}". Expected viewer, editor, or admin`,
+            );
+        return { slug, role };
+    });
+    return {
+        serviceAccounts: serviceAccounts.sort((a, b) =>
+            a.slug.localeCompare(b.slug),
+        ),
+    };
+};
+
 export const parseGroupAsCode = (
     input: unknown,
     source: string,
 ): GroupAsCode => {
     const value = asCodeObject(input, 'group', source);
     requireVersionOne(value, 'group', source);
+    const serviceAccounts =
+        value.serviceAccounts === undefined
+            ? undefined
+            : requireStringArray(value, 'serviceAccounts', 'group', source);
+    const seen = new Set<string>();
+    for (const slug of serviceAccounts ?? []) {
+        if (!slug || slug !== slug.trim())
+            throw new ParameterError(`Invalid service account slug: "${slug}"`);
+        if (seen.has(slug))
+            throw new ParameterError(`Duplicate service account slug: ${slug}`);
+        seen.add(slug);
+    }
     return {
         version: CONTENT_AS_CODE_VERSION,
         name: requireString(value, 'name', 'group', source),
         members: requireStringArray(value, 'members', 'group', source),
+        ...(serviceAccounts === undefined ? {} : { serviceAccounts }),
     };
 };
 
@@ -226,6 +293,7 @@ export const parseUserAttributeAsCode = (
         'attributeDefaults',
         'users',
         'groups',
+        'serviceAccounts',
     ]);
     const name = requireString(value, 'name', label, source);
     if (name !== name.trim()) {
@@ -248,8 +316,8 @@ export const parseUserAttributeAsCode = (
         return [...new Set(values)].sort();
     };
     const parseAssignments = (
-        key: 'users' | 'groups',
-        identityKey: 'email' | 'name',
+        key: 'users' | 'groups' | 'serviceAccounts',
+        identityKey: 'email' | 'name' | 'slug',
     ) => {
         const assignments = value[key];
         if (!Array.isArray(assignments)) {
@@ -274,12 +342,16 @@ export const parseUserAttributeAsCode = (
                         : rawIdentity;
                 if (identity !== identity.trim()) {
                     throw new ParameterError(
-                        `Invalid user attribute ${identityKey}: ${identity}`,
+                        identityKey === 'slug'
+                            ? `Invalid service account slug: "${identity}"`
+                            : `Invalid user attribute ${identityKey}: ${identity}`,
                     );
                 }
                 if (identities.has(identity)) {
                     throw new ParameterError(
-                        `Duplicate user attribute ${identityKey}: ${identity}`,
+                        identityKey === 'slug'
+                            ? `Duplicate service account slug: ${identity}`
+                            : `Duplicate user attribute ${identityKey}: ${identity}`,
                     );
                 }
                 identities.add(identity);
@@ -287,6 +359,12 @@ export const parseUserAttributeAsCode = (
             })
             .sort((a, b) => a.identity.localeCompare(b.identity));
     };
+    const serviceAccounts =
+        value.serviceAccounts === undefined
+            ? []
+            : parseAssignments('serviceAccounts', 'slug').map(
+                  ({ identity, values }) => ({ slug: identity, values }),
+              );
     const defaults =
         value.attributeDefaults === null
             ? null
@@ -302,5 +380,6 @@ export const parseUserAttributeAsCode = (
         groups: parseAssignments('groups', 'name').map(
             ({ identity, values }) => ({ name: identity, values }),
         ),
+        ...(value.serviceAccounts !== undefined ? { serviceAccounts } : {}),
     };
 };

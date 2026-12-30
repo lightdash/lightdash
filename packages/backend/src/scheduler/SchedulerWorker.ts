@@ -31,6 +31,7 @@ import { UsageHistoryBackfill } from '../analytics/eventStream/UsageHistoryBackf
 import { DEFAULT_DB_MAX_CONNECTIONS } from '../knexfile';
 import Logger from '../logging/logger';
 import { type AgentActionLogModel } from '../models/AgentActionLogModel';
+import type { OAuth2Model } from '../models/OAuth2Model';
 import {
     type RetentionCleanupOptions,
     type RetentionCleanupResult,
@@ -74,6 +75,7 @@ type ApiSourceCallLog = {
 
 export type SchedulerWorkerArguments = SchedulerTaskArguments & {
     agentActionLogModel: AgentActionLogModel;
+    oauthModel: Pick<OAuth2Model, 'deleteExpiredDynamicRegistrations'>;
     apiSourceCallLog?: ApiSourceCallLog;
     usageDimensionsModel: UsageDimensionsModel;
     usageHistoryModel: UsageHistoryModel;
@@ -231,6 +233,8 @@ export class SchedulerWorker extends SchedulerTask {
 
     private readonly agentActionLogModel: AgentActionLogModel;
 
+    private readonly oauthModel: SchedulerWorkerArguments['oauthModel'];
+
     private readonly apiSourceCallLog: ApiSourceCallLog | undefined;
 
     private readonly approvalRequestCleanupMaxBatches: number;
@@ -238,6 +242,7 @@ export class SchedulerWorker extends SchedulerTask {
     constructor(schedulerWorkerArgs: SchedulerWorkerArguments) {
         super(schedulerWorkerArgs);
         this.agentActionLogModel = schedulerWorkerArgs.agentActionLogModel;
+        this.oauthModel = schedulerWorkerArgs.oauthModel;
         this.apiSourceCallLog = schedulerWorkerArgs.apiSourceCallLog;
         this.approvalRequestCleanupMaxBatches =
             schedulerWorkerArgs.approvalRequestCleanupMaxBatches ?? 50;
@@ -1032,6 +1037,15 @@ export class SchedulerWorker extends SchedulerTask {
                 pattern: '47 * * * *', // Hourly, off the top of the hour
                 options: {
                     backfillPeriod: 2 * 3600 * 1000, // 2 hours in ms
+                    maxAttempts: 3,
+                },
+            },
+            {
+                task: SCHEDULER_TASKS.CLEAN_EXPIRED_OAUTH_REGISTRATIONS,
+                pattern: '*/5 * * * *',
+                options: {
+                    queueName: 'oauth-registration-cleanup',
+                    backfillPeriod: 0,
                     maxAttempts: 3,
                 },
             },
@@ -2342,6 +2356,13 @@ export class SchedulerWorker extends SchedulerTask {
                 Logger.info(
                     `Mobile app links cleanup completed. Deleted links: ${links}, rate counters: ${rateCounters}, sign-in codes: ${signInCodes}, sign-in rate limit events: ${rateLimitEvents}`,
                 );
+            },
+            [SCHEDULER_TASKS.CLEAN_EXPIRED_OAUTH_REGISTRATIONS]: async () => {
+                const deletedCount =
+                    await this.oauthModel.deleteExpiredDynamicRegistrations();
+                Logger.info('oauth_client_registration_cleanup', {
+                    deletedCount,
+                });
             },
             [SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE]: async () => {
                 Logger.info('Starting deprecated route usage cleanup job');

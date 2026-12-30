@@ -1,4 +1,8 @@
-import { assertRegisteredAccount, getObjectValue } from '@lightdash/common';
+import {
+    assertRegisteredAccount,
+    getObjectValue,
+    NotFoundError,
+} from '@lightdash/common';
 import express, { type RequestHandler, type Router } from 'express';
 import {
     allowApiKeyAuthentication,
@@ -17,6 +21,17 @@ const registeredOnly: RequestHandler = (req, _res, next) => {
         next(error);
     }
 };
+
+export const withChartTypeHint = (error: unknown): unknown =>
+    error instanceof NotFoundError
+        ? new NotFoundError(
+              'Saved chart not found. Verify the type of chart.',
+              {
+                  documentationUrl:
+                      'https://docs.lightdash.com/api-reference/v1/recipes#fetch-a-chart-using-the-api',
+              },
+          )
+        : error;
 
 savedChartRouter.get(
     '/:savedQueryUuidOrSlug',
@@ -41,7 +56,7 @@ savedChartRouter.get(
                     results,
                 });
             })
-            .catch(next);
+            .catch((error) => next(withChartTypeHint(error)));
     },
 );
 

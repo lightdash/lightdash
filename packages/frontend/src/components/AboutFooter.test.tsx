@@ -9,6 +9,7 @@ import { renderWithProviders } from '../testing/testUtils';
 import AboutFooter from './AboutFooter';
 import {
     getChangesSinceVersionUrl,
+    isNewerVersionAvailable,
     RELEASE_NOTES_URL,
     UPDATE_LIGHTDASH_DOCS_URL,
 } from './upgradeNoticeLinks';
@@ -154,6 +155,7 @@ describe.each([false, true])('AboutFooter (minimal=%s)', (minimal) => {
 
     it.each([
         { ...behindHealth, latest: { version: '2.500.0' } },
+        { ...behindHealth, latest: { version: '2.499.0' } },
         { ...behindHealth, mode: LightdashMode.CLOUD_BETA },
         { ...behindHealth, latest: { version: '' } },
     ])('omits the badge when no update applies: %j', async (health) => {
@@ -216,4 +218,21 @@ describe('getChangesSinceVersionUrl', () => {
             'https://github.com/lightdash/lightdash/compare/2.1.0...2.3.4',
         );
     });
+});
+
+describe('isNewerVersionAvailable', () => {
+    it.each([
+        { current: '2.500.0', latest: '2.580.0', expected: true },
+        { current: '2.99.0', latest: '2.100.0', expected: true },
+        { current: '2.500.0', latest: '2.500.0', expected: false },
+        { current: '2.580.0', latest: '2.500.0', expected: false },
+        { current: '2.100.0', latest: '2.99.0', expected: false },
+        { current: '0.0.0-dev', latest: '2.580.0', expected: false },
+        { current: '2.500.0', latest: 'latest', expected: false },
+    ])(
+        '$current with latest $latest is $expected',
+        ({ current, latest, expected }) => {
+            expect(isNewerVersionAvailable(current, latest)).toBe(expected);
+        },
+    );
 });

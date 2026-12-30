@@ -1,6 +1,8 @@
 import {
     AuthTokenPrefix,
     CreateServiceAccount,
+    generateSlug,
+    MAX_CONTENT_SLUG_LENGTH,
     NotFoundError,
     OrganizationMemberRole,
     ParameterError,
@@ -8,6 +10,7 @@ import {
     ServiceAccountScope,
     ServiceAccountWithToken,
     SessionUser,
+    truncateSlug,
     UnexpectedDatabaseError,
     UpdateServiceAccount,
 } from '@lightdash/common';
@@ -37,6 +40,35 @@ import {
     DbUpdateServiceAccount,
     ServiceAccountsTableName,
 } from '../database/entities/serviceAccounts';
+
+const SERVICE_ACCOUNT_SLUG_LOCK_NAMESPACE = 6;
+
+const generateUniqueSlug = async (
+    trx: Knex.Transaction,
+    organizationUuid: string,
+    description: string,
+): Promise<string> => {
+    const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    const canSlugify = /[a-z0-9]/.test(description.toLowerCase());
+    const raw = canSlugify ? generateSlug(description) : '';
+    const base = !raw || uuidPattern.test(raw) ? 'service-account' : raw;
+
+    for (let i = 0; ; i += 1) {
+        const suffix = i ? `-${i}` : '';
+        const limit = MAX_CONTENT_SLUG_LENGTH - suffix.length;
+        const slug = truncateSlug(base, limit) + suffix;
+        // eslint-disable-next-line no-await-in-loop
+        await trx.raw('SELECT pg_advisory_xact_lock(?, hashtext(?))', [
+            SERVICE_ACCOUNT_SLUG_LOCK_NAMESPACE,
+            `${organizationUuid}:${slug}`,
+        ]);
+        // eslint-disable-next-line no-await-in-loop
+        const existing = await trx(ServiceAccountsTableName)
+            .where({ organization_uuid: organizationUuid, slug })
+            .first('slug');
+        if (!existing) return slug;
+    }
+};
 
 const USER_GRANT_TABLES = [
     SpaceUserAccessTableName,
@@ -92,6 +124,7 @@ export class ServiceAccountModel {
         }
         return {
             uuid: data.service_account_uuid,
+            slug: data.slug,
             organizationUuid: data.organization_uuid,
             createdAt: data.created_at,
             expiresAt: data.expires_at,
@@ -295,12 +328,15 @@ export class ServiceAccountModel {
                 role_uuid: data.roleUuid ?? null,
             });
 
+            const { organizationUuid: orgUuid, description } = data;
+            const slug = await generateUniqueSlug(trx, orgUuid, description);
             const [row] = await trx(ServiceAccountsTableName)
                 .insert({
+                    slug,
                     created_by_user_uuid: user?.userUuid || null,
-                    organization_uuid: data.organizationUuid,
+                    organization_uuid: orgUuid,
                     expires_at: data.expiresAt,
-                    description: data.description,
+                    description,
                     token_hash: tokenHash,
                     scopes,
                     service_account_user_uuid: saUser.user_uuid,

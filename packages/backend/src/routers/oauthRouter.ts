@@ -34,6 +34,10 @@ import {
     DEFAULT_OAUTH_CLIENT_ID,
     isMobileOAuthClient,
 } from '../models/OAuth2Model';
+import {
+    oauthDynamicExpiryRefusals,
+    oauthDynamicRegistrations,
+} from '../prometheus/oauthRegistrationMetrics';
 import { MobileSignInOAuthError } from '../services/MobileSignInService/MobileSignInOAuthError';
 import { isClientIdMetadataDocumentUrl } from '../services/OAuthService/clientIdMetadataDocument';
 import { InvalidRedirectUriError } from '../services/OAuthService/InvalidRedirectUriError';
@@ -95,6 +99,32 @@ const sendInvalidRedirectResponse = (res: express.Response) =>
         error: 'invalid_request',
         error_description: 'Invalid client_id or redirect_uri',
     });
+
+const refuseUnavailableDynamicRegistration = async (
+    req: express.Request,
+    res: express.Response,
+    clientId: unknown,
+): Promise<boolean> => {
+    if (typeof clientId !== 'string' || !/^mcp-[\w-]{16}$/.test(clientId))
+        return false;
+    const status =
+        await getOAuthService(req).getDynamicRegistrationStatus(clientId);
+    if (status === 'active') return false;
+    const expired = status === 'expired';
+    Logger.info('oauth_client_authorization_refused', {
+        clientId,
+        reason: expired ? 'registration_expired' : 'unknown_client',
+        method: req.method,
+    });
+    if (expired) oauthDynamicExpiryRefusals.inc();
+    res.status(400).json({
+        error: 'invalid_request',
+        error_description: expired
+            ? 'This connection request expired. Start again from your app.'
+            : 'Unknown OAuth client. Start again from your app.',
+    });
+    return true;
+};
 
 const sendOAuthRedirectResponse = async (
     req: express.Request,
@@ -283,6 +313,9 @@ oauthRouter.get('/authorize', refuseCaptureGrant, async (req, res, next) => {
         ) {
             return res.status(400).send('Missing required parameters');
         }
+
+        if (await refuseUnavailableDynamicRegistration(req, res, client_id))
+            return undefined;
 
         const identity = resolveOAuthIdentity(req.user);
         if ('missingField' in identity) {
@@ -509,6 +542,14 @@ oauthRouter.post('/authorize', refuseCaptureGrant, async (req, res, next) => {
         )
             return undefined;
 
+        if (
+            await refuseUnavailableDynamicRegistration(
+                req,
+                res,
+                req.body.client_id,
+            )
+        )
+            return undefined;
         const redirectUrl = await getValidatedRedirectUrl(req, {
             clientId: req.body.client_id,
             redirectUri: req.body.redirect_uri,
@@ -567,6 +608,14 @@ oauthRouter.post('/authorize', refuseCaptureGrant, async (req, res, next) => {
                 'Redirecting you back to your application...',
             );
         } catch (error) {
+            if (
+                await refuseUnavailableDynamicRegistration(
+                    req,
+                    res,
+                    req.body.client_id,
+                )
+            )
+                return undefined;
             Logger.error(`Authorization error: ${error}`);
             const errorUrl = new URL(req.body.redirect_uri);
             const strict = await oauthService.isSecurityStrict(req.user);
@@ -847,6 +896,7 @@ oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
             ...describeRegistrationRequest(req),
             clientId: client.clientId,
         });
+        oauthDynamicRegistrations.inc();
 
         return res.status(201).json({
             client_id: client.clientId,

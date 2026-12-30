@@ -622,6 +622,7 @@ export const CASL_CHECKED_ROUTES: readonly string[] = [
     'SqlRunnerController.getSavedSqlChartBySlug',
     'SqlRunnerController.getTableFields',
     'SqlRunnerController.getTables',
+    'SqlRunnerController.getTablesFields',
     'SqlRunnerController.promoteSqlChart',
     'SqlRunnerController.promoteSqlChartDiff',
     'SqlRunnerController.refreshSqlRunnerCatalog',

@@ -738,11 +738,13 @@ export class GroupsModel {
         organizationUuid,
         name,
         memberEmails,
+        serviceAccountUserUuids,
         actorUserUuid,
     }: {
         organizationUuid: string;
         name: string;
         memberEmails: string[];
+        serviceAccountUserUuids?: string[];
         actorUserUuid: string;
     }): Promise<{
         action:
@@ -762,7 +764,7 @@ export class GroupsModel {
             const normalizedEmails = memberEmails.map((email) =>
                 email.toLowerCase(),
             );
-            const members =
+            const people =
                 normalizedEmails.length === 0
                     ? []
                     : await trx(UserTableName)
@@ -797,7 +799,7 @@ export class GroupsModel {
                           );
 
             const resolvedEmails = new Set(
-                members.map((member) => member.email.toLowerCase()),
+                people.map((member) => member.email.toLowerCase()),
             );
             const unresolvedEmails = normalizedEmails.filter(
                 (email) => !resolvedEmails.has(email),
@@ -808,6 +810,20 @@ export class GroupsModel {
                 );
             }
 
+            const members: Pick<DbUser, 'user_id'>[] = [...people];
+            if (serviceAccountUserUuids?.length) {
+                const internal = await GroupsModel.findEligibleMembers(
+                    trx,
+                    organization.organization_id,
+                    serviceAccountUserUuids,
+                    true,
+                );
+                if (internal.length !== serviceAccountUserUuids.length)
+                    throw new ParameterError(
+                        'Service account is not a member of this organization',
+                    );
+                members.push(...internal);
+            }
             const existingGroup = await trx(GroupTableName)
                 .where({
                     organization_id: organization.organization_id,
@@ -843,7 +859,6 @@ export class GroupsModel {
                 };
             }
 
-            // The file only lists people: service account members stay.
             const existingMemberships = await trx(GroupMembershipTableName)
                 .innerJoin(
                     UserTableName,
@@ -851,7 +866,10 @@ export class GroupsModel {
                     `${GroupMembershipTableName}.user_id`,
                 )
                 .where('group_uuid', existingGroup.group_uuid)
-                .where(`${UserTableName}.is_internal`, false)
+                .modify((query) => {
+                    if (serviceAccountUserUuids === undefined)
+                        void query.where(`${UserTableName}.is_internal`, false);
+                })
                 .select<Pick<DbGroupMembership, 'user_id'>[]>(
                     `${GroupMembershipTableName}.user_id`,
                 );

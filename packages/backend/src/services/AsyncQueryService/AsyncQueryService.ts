@@ -160,6 +160,7 @@ import {
     XlsxExportContent,
     type AgentIdentityClaim,
     type AiExecutionPlan,
+    type AndFilterGroup,
     type ApiCompiledMergeQueryResults,
     type ApiConnectorType,
     type ApiDownloadAsyncQueryResults,
@@ -334,8 +335,10 @@ import { sanitizeDuckdbError } from '../../utils/duckdb/sanitizeDuckdbError';
 import { isAiAgentEmbedAccount } from '../../utils/embedAiAgentAccount';
 import { redactItemsMapSql } from '../../utils/embedCompiledSql';
 import {
-    canSearchEmbedDashboardFilterValues,
+    canSearchEmbedFilterField,
     getEffectiveEmbedDashboardFilters,
+    getEmbedFilterValueSearchScope,
+    getEmbedSearchSiblingFilters,
     isEmbedParameterOptionsField,
 } from '../../utils/embedDashboardFilters';
 import { getSavedTileDateZoom } from '../../utils/embedDateZoom';
@@ -9498,7 +9501,8 @@ export class AsyncQueryService extends ProjectService {
      * chart explores — parity with the embed searchFilterValues endpoint.
      * Other JWT content types must use the embed-specific search endpoint.
      * Returns the dashboard's saved parameter values, the trusted defaults
-     * merged under any viewer-supplied parameters.
+     * merged under any viewer-supplied parameters, and the sibling filters
+     * the token may narrow the search with.
      */
     private async getEmbedFieldValueSearchScope({
         account,
@@ -9506,13 +9510,18 @@ export class AsyncQueryService extends ProjectService {
         table,
         fieldId,
         savedChartUuid,
+        filters,
     }: {
         account: AnonymousAccount;
         projectUuid: string;
         table: string;
         fieldId: string;
         savedChartUuid: string | undefined;
-    }): Promise<{ dashboardParameterValues: ParametersValuesMap | undefined }> {
+        filters: AndFilterGroup | undefined;
+    }): Promise<{
+        dashboardParameterValues: ParametersValuesMap | undefined;
+        filters: AndFilterGroup | undefined;
+    }> {
         const { dashboardUuid } = account.access.content;
         if (!dashboardUuid) {
             throw new ForbiddenError(
@@ -9525,18 +9534,32 @@ export class AsyncQueryService extends ProjectService {
                 `Dashboard ${dashboardUuid} is not embedded`,
             );
         }
-        const canSearchFilterValues = canSearchEmbedDashboardFilterValues(
+        const searchScope = getEmbedFilterValueSearchScope(
             account,
             this.createAuditedAbility(account),
             projectUuid,
         );
         const filterInteractivityError = new ForbiddenError(
-            'Filter interactivity is not enabled for this embedded dashboard',
+            searchScope === 'none'
+                ? 'Filter interactivity is not enabled for this embedded dashboard'
+                : `Field ${fieldId} is not an allowed filter on this embedded dashboard`,
         );
 
         const dashboard = await this.dashboardModel.getByIdOrSlug(
             dashboardUuid,
             { projectUuid },
+        );
+        const canSearchFilterValues = canSearchEmbedFilterField(
+            searchScope,
+            account,
+            dashboard,
+            fieldId,
+        );
+        const siblingFilters = getEmbedSearchSiblingFilters(
+            searchScope,
+            account,
+            dashboard,
+            filters,
         );
         if (savedChartUuid) {
             // Chart custom dimensions are only searched by dashboard filters
@@ -9550,6 +9573,7 @@ export class AsyncQueryService extends ProjectService {
                 dashboardParameterValues: convertDashboardParametersToValuesMap(
                     dashboard.parameters,
                 ),
+                filters: siblingFilters,
             };
         }
         const savedChartUuids = [
@@ -9606,6 +9630,7 @@ export class AsyncQueryService extends ProjectService {
             dashboardParameterValues: convertDashboardParametersToValuesMap(
                 dashboard.parameters,
             ),
+            filters: siblingFilters,
         };
     }
 
@@ -9644,15 +9669,17 @@ export class AsyncQueryService extends ProjectService {
         }
 
         let acceptedParameters = parameters;
+        let acceptedFilters = filters;
         let dashboardParameterValues: ParametersValuesMap | undefined;
         if (isJwtUser(account)) {
-            ({ dashboardParameterValues } =
+            ({ dashboardParameterValues, filters: acceptedFilters } =
                 await this.getEmbedFieldValueSearchScope({
                     account,
                     projectUuid,
                     table,
                     fieldId: initialFieldId,
                     savedChartUuid,
+                    filters,
                 }));
             // Viewer-supplied parameters are only trusted when the JWT
             // grants parameter interactivity — parity with the embed
@@ -9711,7 +9738,7 @@ export class AsyncQueryService extends ProjectService {
                       search,
                       limit,
                       maxLimit,
-                      filters,
+                      filters: acceptedFilters,
                       exploreResolver: this.projectModel,
                       userAttributes: mergedUserAttributes,
                   })
@@ -9723,7 +9750,7 @@ export class AsyncQueryService extends ProjectService {
                       search,
                       limit,
                       maxLimit,
-                      filters,
+                      filters: acceptedFilters,
                       exploreResolver: this.projectModel,
                       userAttributes: mergedUserAttributes,
                   });
@@ -9752,7 +9779,7 @@ export class AsyncQueryService extends ProjectService {
                     fieldId: initialFieldId,
                     search,
                     limit,
-                    filters,
+                    filters: acceptedFilters,
                     forceRefresh,
                     parameters: combinedParameters,
                 };
@@ -9964,7 +9991,7 @@ export class AsyncQueryService extends ProjectService {
             fieldId: initialFieldId,
             search,
             limit,
-            filters,
+            filters: acceptedFilters,
             forceRefresh,
             parameters: combinedParameters,
             savedChartUuid,

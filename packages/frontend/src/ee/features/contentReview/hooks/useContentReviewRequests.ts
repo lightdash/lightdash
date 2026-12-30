@@ -53,7 +53,6 @@ export const usePendingContentReviewRequest = (
                 contentUuid!,
             ),
         enabled: enabled && !!projectUuid && !!contentUuid,
-        retry: (_, error) => error.error.statusCode !== 403,
     });
 };
 

@@ -12,5 +12,5 @@ describeContentAsCodeSchemaContract({
         'updatedByUserUuid',
         'uuid',
     ],
-    documentOnlyFields: ['members', 'version'],
+    documentOnlyFields: ['members', 'serviceAccounts', 'version'],
 });

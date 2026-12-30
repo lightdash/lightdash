@@ -316,6 +316,7 @@ export const SCHEDULER_TASKS = {
     BACKFILL_USAGE_QUERY_HISTORY: 'backfillUsageQueryHistory',
     POLL_EMAIL_WHITELABEL: 'pollEmailWhitelabelVerification',
     CLEAN_MOBILE_APP_LINKS: 'cleanMobileAppLinks',
+    CLEAN_EXPIRED_OAUTH_REGISTRATIONS: 'cleanExpiredOauthRegistrations',
     CLEAN_WAREHOUSE_CONNECT_CODES: 'cleanWarehouseConnectCodes',
     CLEAN_DEPRECATED_ROUTE_USAGE: 'cleanDeprecatedRouteUsage',
     CLEAR_DUE_RESULTS_CACHES: 'clearDueResultsCaches',
@@ -387,6 +388,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.BACKFILL_USAGE_QUERY_HISTORY]: TraceTaskBase;
     [SCHEDULER_TASKS.POLL_EMAIL_WHITELABEL]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_MOBILE_APP_LINKS]: TraceTaskBase;
+    [SCHEDULER_TASKS.CLEAN_EXPIRED_OAUTH_REGISTRATIONS]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_WAREHOUSE_CONNECT_CODES]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_DEPRECATED_ROUTE_USAGE]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAR_DUE_RESULTS_CACHES]: TraceTaskBase;

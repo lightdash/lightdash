@@ -235,7 +235,7 @@ export class UserAttributesModel {
                 (DbUserAttribute &
                     DbOrganizationMemberUserAttribute & {
                         user_uuid: string;
-                        email: string;
+                        email: string | null;
                         organization_uuid: string;
                     } & {
                         group_uuid: string;
@@ -273,6 +273,8 @@ export class UserAttributesModel {
 
         const results = orgAttributes.reduce<Record<string, UserAttribute>>(
             (acc, orgAttribute) => {
+                // Keep the v1 response unchanged: internal users have null email at runtime.
+                const email = orgAttribute.email!;
                 const userVals = coalesceValues(
                     orgAttribute.values,
                     orgAttribute.value,
@@ -298,7 +300,7 @@ export class UserAttributesModel {
                             userUuid: orgAttribute.user_uuid,
                             values: userVals,
                             value: userVals[0] ?? '',
-                            email: orgAttribute.email,
+                            email,
                         });
                     }
                     if (
@@ -331,7 +333,7 @@ export class UserAttributesModel {
                                       userUuid: orgAttribute.user_uuid,
                                       values: userVals,
                                       value: userVals[0] ?? '',
-                                      email: orgAttribute.email,
+                                      email,
                                   },
                               ]
                             : [],
@@ -450,6 +452,7 @@ export class UserAttributesModel {
         organizationUuid: string,
         orgAttributeUuid: string,
         orgAttribute: CreateUserAttribute,
+        preserveInternalUsers = false,
     ): Promise<UserAttribute> {
         const [organization] = await this.database(OrganizationTableName)
             .select('organization_id')
@@ -465,15 +468,19 @@ export class UserAttributesModel {
         }));
         const attributeDefaults = getAttributeDefaultValues(orgAttribute);
 
-        // Delete all users and groups
-        // Update the attribute
-        // Add all users and groups back in
         await this.database.transaction(async (trx) => {
-            await trx
-                .delete()
-                .from(OrganizationMemberUserAttributesTable)
+            const assignments = trx(OrganizationMemberUserAttributesTable)
                 .where('user_attribute_uuid', orgAttributeUuid)
                 .andWhere('organization_id', organization.organization_id);
+            if (preserveInternalUsers) {
+                void assignments.whereIn(
+                    'user_id',
+                    trx(UserTableName)
+                        .select('user_id')
+                        .where('is_internal', false),
+                );
+            }
+            await assignments.delete();
 
             await trx
                 .delete()
