@@ -1,11 +1,6 @@
 {
     "revision": "046b7d77612d329114fd4e807f2638f06281815c",
     "outputs": {
-        "login": {
-            "stdout": "",
-            "stderr": "Cannot sign in with email/password: Rejected postgres_password_dbt_cloud_user_first.last\n\n🤖 Coding agents: If your password has special characters (like !), read:\n   packages/cli/README.md#claude-code--agentic-tools-passwords-with-special-characters\nLooks like you did not authenticate or the personal access token expired.\n\n👀 See https://docs.lightdash.com/guides/cli/cli-authentication for help and examples\n\n💡 Run lightdash diagnostics for more info.\n\n",
-            "code": 1
-        },
         "config": {
             "stdout": "",
             "stderr": "\nCurrent project:\n\n  Name: postgres_password_dbt_cloud_user_first.last\n  UUID: 44444444-4444-4444-8444-444444444444\n\nDone 🕶\n",

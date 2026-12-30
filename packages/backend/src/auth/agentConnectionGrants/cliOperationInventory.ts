@@ -689,24 +689,7 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['UserController.createPersonalAccessToken'],
             'Human login and credential issuance cannot use an agent connection grant.',
         ),
-        allowed('handlers/login.ts:108', 'GET', 'userInfoUrl', [
-            'UserController.getAuthenticatedUser',
-        ]),
-        refused(
-            'handlers/login.ts:137',
-            'POST',
-            'loginUrl',
-            ['authRouter POST /login'],
-            'Human login and credential issuance cannot use an agent connection grant.',
-        ),
-        refused(
-            'handlers/login.ts:165',
-            'POST',
-            'patUrl',
-            ['UserController.createPersonalAccessToken'],
-            'Human login and credential issuance cannot use an agent connection grant.',
-        ),
-        allowed('handlers/login.ts:197', 'GET', 'userInfoUrl', [
+        allowed('handlers/login.ts:97', 'GET', 'userInfoUrl', [
             'UserController.getAuthenticatedUser',
         ]),
         refused(

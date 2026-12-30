@@ -851,6 +851,10 @@ export class ServiceRepository
                         this.models.getOrganizationAllowedEmailDomainsModel(),
                     getOrganizationService: () => this.getOrganizationService(),
                     verifier: new OidcTokenVerifier(),
+                    organizationModel: this.models.getOrganizationModel(),
+                    inviteLinkModel: this.models.getInviteLinkModel(),
+                    emailClient: this.clients.getEmailClient(),
+                    analytics: this.context.lightdashAnalytics,
                 }),
         );
     }

@@ -2642,19 +2642,38 @@ type AuthMicrosoftManagedSignInConfig = {
     androidClientId: string | undefined;
 };
 
+export type AuthTrustedProvisionerAdminEmailDomains =
+    | { type: 'any' }
+    | { type: 'only'; domains: string[] };
+
 export type AuthTrustedProvisionerConfig = {
     issuer: string;
     audience: string;
     subjects: string[];
-    ownerEmailDomain: string;
+    ownerEmailDomain: string | null;
+    adminEmailDomains: AuthTrustedProvisionerAdminEmailDomains | null;
 };
+
+const parseTrustedProvisionerAdminEmailDomains =
+    (): AuthTrustedProvisionerAdminEmailDomains | null => {
+        const value =
+            process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS?.trim() ?? '';
+        if (value === '*') return { type: 'any' };
+        const domains = value
+            .split(',')
+            .map((domain) => domain.trim().toLowerCase())
+            .filter((domain) => domain.length > 0);
+        return domains.length > 0 ? { type: 'only', domains } : null;
+    };
 
 const parseTrustedProvisionerConfig =
     (): AuthTrustedProvisionerConfig | null => {
         const issuer = process.env.TRUSTED_PROVISIONER_ISSUER?.trim();
         const audience = process.env.TRUSTED_PROVISIONER_AUDIENCE?.trim();
         const ownerEmailDomain =
-            process.env.TRUSTED_PROVISIONER_OWNER_EMAIL_DOMAIN?.trim().toLowerCase();
+            process.env.TRUSTED_PROVISIONER_OWNER_EMAIL_DOMAIN?.trim().toLowerCase() ||
+            null;
+        const adminEmailDomains = parseTrustedProvisionerAdminEmailDomains();
         const subjects = (process.env.TRUSTED_PROVISIONER_SUBJECTS ?? '')
             .split(',')
             .map((subject) => subject.trim())
@@ -2662,7 +2681,7 @@ const parseTrustedProvisionerConfig =
         if (
             !issuer ||
             !audience ||
-            !ownerEmailDomain ||
+            (ownerEmailDomain === null && adminEmailDomains === null) ||
             subjects.length === 0
         ) {
             return null;
@@ -2672,6 +2691,7 @@ const parseTrustedProvisionerConfig =
             audience,
             subjects,
             ownerEmailDomain,
+            adminEmailDomains,
         };
     };
 

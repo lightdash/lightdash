@@ -25,6 +25,7 @@ export const localPassportStrategy = ({
                         ip: getRequestClientAddress(req),
                         userAgent: req.get('user-agent'),
                     },
+                    req.body?.recaptchaToken,
                 );
                 return done(null, user);
             } catch (e) {

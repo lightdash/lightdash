@@ -49,6 +49,7 @@ import {
 import { lightdashConfig } from '../../config/lightdashConfig';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import Logger from '../../logging/logger';
+import { sanitizeRequestUrl } from '../../logging/sanitizeRequestUrl';
 import { isCrossSiteRequest } from '../../middlewares/crossSiteWriteGuard/crossSiteWriteGuard';
 import {
     agentExecutionContext,
@@ -805,7 +806,9 @@ export const invalidUserErrorHandler: ErrorRequestHandler = (
                 /^\/invite\/([A-Za-z0-9_-]{30})$/,
             )
         ) {
-            Logger.info(`Invalid user, redirecting to ${req.path}`);
+            Logger.info(
+                `Invalid user, redirecting to ${sanitizeRequestUrl(req.path)}`,
+            );
             res.redirect(req.path);
             return;
         }

@@ -126,7 +126,6 @@ it('starts with no consented MCP tools', () => {
 
 it('maps every API inventory operation to a reviewed capability key or a bootstrap endpoint', () => {
     const bootstrap = new Set([
-        'authRouter POST /login',
         'oauthRouter POST /token',
         'oauthRouter POST /revoke',
         'WarehouseConnectController.deposit',

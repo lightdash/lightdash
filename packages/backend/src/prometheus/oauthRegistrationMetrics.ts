@@ -1,5 +1,7 @@
 import prometheus from 'prom-client';
 
+export const oauthDynamicApprovalResources = ['mcp', 'other'] as const;
+
 export const oauthDynamicRegistrations = new prometheus.Counter({
     name: 'lightdash_oauth_dynamic_registrations_total',
     help: 'Successfully saved dynamic OAuth clients',
@@ -26,3 +28,11 @@ export const oauthDynamicExpiryRefusals = new prometheus.Counter({
     help: 'Signed-in authorization attempts refused because the client registration expired',
     registers: [],
 });
+
+export function initializeOauthRegistrationMetrics(): void {
+    // Seed labelled series at zero so the first scrape is a baseline, not the first approval.
+    for (const resource of oauthDynamicApprovalResources) {
+        oauthDynamicFirstApprovals.inc({ resource }, 0);
+        oauthDynamicApprovalTime.zero({ resource });
+    }
+}

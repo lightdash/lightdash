@@ -177,6 +177,16 @@ function isRetryableSmtpError(error: unknown): boolean {
     );
 }
 
+// The message is left out: a mail server can echo the content it rejected.
+function describeSmtpError(error: unknown): string {
+    if (!isNodemailerSmtpError(error)) return 'name: unknown';
+    return [
+        `name: ${error.name}`,
+        ...(error.code ? [`code: ${error.code}`] : []),
+        ...(error.responseCode ? [`responseCode: ${error.responseCode}`] : []),
+    ].join(', ');
+}
+
 // Timeout configurations based on Nodemailer defaults, adjusted for scheduler compatibility
 export const SMTP_CONNECTION_CONFIG = {
     connectionTimeout: 120000, // 2 minutes - max time to establish connection (default)
@@ -493,7 +503,7 @@ export default class EmailClient {
                             await this.recreateTransporter();
                         } catch (recreateError) {
                             Logger.error(
-                                `Failed to recreate transporter: ${recreateError}`,
+                                `Failed to recreate transporter (${describeSmtpError(recreateError)})`,
                             );
                         }
                     }
@@ -501,7 +511,7 @@ export default class EmailClient {
                     // Calculate exponential backoff delay
                     const delay = baseDelay * 2 ** (attempt - 1);
                     Logger.warn(
-                        `Email sending failed (attempt ${attempt}/${maxRetries}), retrying in ${delay}ms: ${error}`,
+                        `Email sending failed (attempt ${attempt}/${maxRetries}), retrying in ${delay}ms (${describeSmtpError(error)})`,
                     );
 
                     await new Promise((resolve) => {

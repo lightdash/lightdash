@@ -39,10 +39,10 @@ import {
     IconRefresh,
     IconSearch,
     IconShieldLock,
+    IconTag,
     IconTextCaption,
     IconTrash,
     IconUser,
-    IconUsersGroup,
     IconX,
 } from '@tabler/icons-react';
 import { useCallback, useMemo, useState, type FC } from 'react';
@@ -55,14 +55,15 @@ import {
 import MantineIcon from '../../../components/common/MantineIcon';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useOrganizationGroups } from '../../../hooks/useOrganizationGroups';
+import { useUserAttributes } from '../../../hooks/useUserAttributes';
 import { useCustomRoles } from '../customRoles/useCustomRoles';
 import { ProjectsHoverCard } from './ProjectsHoverCard';
-import { ServiceAccountHoverCard } from './ServiceAccountHoverCard';
 import { ServiceAccountsDeleteModal } from './ServiceAccountsDeleteModal';
 import { ServiceAccountsEditModal } from './ServiceAccountsEditModal';
 import { ServiceAccountsRotateModal } from './ServiceAccountsRotateModal';
 import classes from './ServiceAccountsToolbar.module.css';
 import { isServiceAccountStale, STALE_THRESHOLD_DAYS } from './staleness';
+import { UserAttributesCell } from './UserAttributesCell';
 
 // Display labels for the SA scope vocabulary. Both the new system-role
 // aliases and the legacy `org:*` shorthands map to a single human-readable
@@ -171,6 +172,8 @@ export const ServiceAccountsTable: FC<Props> = ({
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [selectedCreators, setSelectedCreators] = useState<string[]>([]);
 
+    const { data: attributes, isLoading: isLoadingAttributes } =
+        useUserAttributes();
     const { data: groups } = useOrganizationGroups({ includeMembers: 1 });
     const groupsByUserUuid = useMemo(() => {
         const byUser = new Map<string, OrganizationGroup[]>(
@@ -448,47 +451,27 @@ export const ServiceAccountsTable: FC<Props> = ({
                     },
                 },
                 {
-                    id: 'groups',
-                    header: 'Groups',
+                    id: 'userAttributes',
+                    header: 'User attributes',
                     enableSorting: false,
-                    size: 120,
+                    size: 150,
                     Header: ({ column }) => (
                         <Group gap="two" wrap="nowrap">
-                            <MantineIcon icon={IconUsersGroup} color="dimmed" />
+                            <MantineIcon icon={IconTag} color="dimmed" />
                             {column.columnDef.header}
                         </Group>
                     ),
                     Cell: ({ row }) => {
-                        const memberships = groupsByUserUuid.get(
-                            row.original.userUuid,
-                        );
-                        if (!memberships?.length) return null;
+                        if (isLoadingAttributes || !groups) return null;
+                        const { userUuid } = row.original;
                         return (
-                            <ServiceAccountHoverCard
-                                title="User attributes from groups"
-                                target={
-                                    <Badge radius="xs" size="sm">
-                                        {memberships.length}{' '}
-                                        {memberships.length === 1
-                                            ? 'group'
-                                            : 'groups'}
-                                    </Badge>
+                            <UserAttributesCell
+                                userUuid={userUuid}
+                                attributes={attributes ?? []}
+                                memberships={
+                                    groupsByUserUuid.get(userUuid) ?? []
                                 }
-                            >
-                                <ScrollArea.Autosize mah={200}>
-                                    <Stack gap={2}>
-                                        {memberships.map((group) => (
-                                            <Text size="sm" key={group.uuid}>
-                                                {group.name}
-                                            </Text>
-                                        ))}
-                                    </Stack>
-                                </ScrollArea.Autosize>
-                                <Text size="xs" c="dimmed">
-                                    Access comes from the account's own role and
-                                    project access.
-                                </Text>
-                            </ServiceAccountHoverCard>
+                            />
                         );
                     },
                 },
@@ -720,6 +703,9 @@ export const ServiceAccountsTable: FC<Props> = ({
             ],
             [
                 rolesByUuid,
+                attributes,
+                isLoadingAttributes,
+                groups,
                 groupsByUserUuid,
                 handleOpenEdit,
                 handleCopyUserUuid,

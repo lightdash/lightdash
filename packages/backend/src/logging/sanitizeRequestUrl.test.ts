@@ -1,5 +1,5 @@
 import qs from 'qs';
-import { sanitizeRequestUrl } from './winston';
+import { sanitizeRequestUrl } from './sanitizeRequestUrl';
 
 describe('sanitizeRequestUrl', () => {
     it('redacts download tokens without redacting file identifiers', () => {
@@ -200,5 +200,60 @@ it.each([
     '/api/v2/user/agent-connections/requests/request-uuid/unrelated',
     '/other?agent_request_hint=value&agent_request.value=ordinary',
 ])('preserves ordinary locator lookalike %s', (url) => {
+    expect(sanitizeRequestUrl(url)).toBe(url);
+});
+
+const invitePaths = [
+    ['/api/v1/invite-links/', ''],
+    ['/api/v1/invite-links/', '/activate'],
+    ['/API/V1/Invite-Links/', '/Activate/'],
+    ['/invite/', ''],
+    ['/INVITE/', '/'],
+];
+
+it.each(invitePaths)(
+    'redacts the invite code in %s<code>%s',
+    (path, suffix) => {
+        for (const prefix of [
+            '',
+            '/team',
+            'https://app.example.org',
+            'GET ',
+            'POST https://app.example.org/team',
+        ]) {
+            for (const tail of ['', '?from=email', '#part']) {
+                expect(
+                    sanitizeRequestUrl(
+                        `${prefix}${path}synthetic-invite-code${suffix}${tail}`,
+                    ),
+                ).toBe(`${prefix}${path}[REDACTED]${suffix}${tail}`);
+            }
+        }
+    },
+);
+
+it.each(['inviteCode', 'INVITECODE', 'invite%43ode', 'inviteCode[]'])(
+    'redacts the %s query parameter',
+    (name) => {
+        expect(
+            sanitizeRequestUrl(
+                `/api/v1/login/google?redirect=%2F&${name}=synthetic-invite-code`,
+            ),
+        ).toBe(`/api/v1/login/google?redirect=%2F&${name}=[REDACTED]`);
+    },
+);
+
+it.each([
+    '/api/v1/invite-links',
+    '/api/v1/invite-links/',
+    '/api/v1/invite-links?from=email',
+    '/api/v1/invite-links-other/x',
+    '/invite',
+    '/invited',
+    '/invited/x',
+    'GET /api/v1/invite-links/:inviteLinkCode',
+    'POST /api/v1/invite-links/{inviteCode}/activate',
+    '/invite/:inviteCode',
+])('leaves %s unchanged', (url) => {
     expect(sanitizeRequestUrl(url)).toBe(url);
 });

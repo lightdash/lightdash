@@ -624,3 +624,26 @@ describe('LightdashTraceContextPropagator', () => {
         });
     });
 });
+
+describe('incoming request span URLs', () => {
+    it.each(['requestHook', 'applyCustomAttributesOnSpan'] as const)(
+        '%s keeps invite codes out',
+        (hook) => {
+            const http = createOtelInstrumentations()[0]!;
+            const config = http.getConfig() as Record<
+                typeof hook,
+                (span: unknown, request: unknown) => void
+            >;
+            const span = { setAttributes: vi.fn() };
+            config[hook](span, {
+                url: '/invite/synthetic-invite-code?from=email',
+            });
+            expect(span.setAttributes).toHaveBeenCalledExactlyOnceWith({
+                'http.target': '/invite/[REDACTED]',
+                'http.url': '/invite/[REDACTED]',
+                'url.path': '/invite/[REDACTED]',
+                'url.query': '',
+            });
+        },
+    );
+});

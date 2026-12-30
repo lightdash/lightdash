@@ -7,6 +7,7 @@ import * as nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer';
 import type SMTPConnection from 'nodemailer/lib/smtp-connection';
 import { PassThrough, Readable } from 'stream';
+import Logger from '../../logging/logger';
 import EmailClient from './EmailClient';
 import {
     expectedTransporterArgs,
@@ -625,8 +626,9 @@ describe('EmailClient', () => {
         });
 
         test('should retry up to 3 times with retryable error and recreate transporter on last retry', async () => {
+            const warn = vi.spyOn(Logger, 'warn');
             const mockSendMail = vi.fn().mockRejectedValue(
-                new MockNodeMailerSmtpError('read ECONNRESET', {
+                new MockNodeMailerSmtpError('read ECONNRESET synthetic-echo', {
                     code: 'ECONNRESET',
                 }),
             );
@@ -653,6 +655,14 @@ describe('EmailClient', () => {
 
             // Should have tried 3 times (initial + 2 retries)
             expect(mockSendMail).toHaveBeenCalledTimes(3);
+
+            const retryLogs = warn.mock.calls
+                .map(([message]) => String(message))
+                .filter((message) => message.includes('retrying in'));
+            expect(retryLogs).toHaveLength(2);
+            expect(retryLogs[0]).toContain('code: ECONNRESET');
+            expect(retryLogs.join()).not.toContain('synthetic-echo');
+            warn.mockRestore();
 
             // Should have recreated transporter on the second attempt (maxRetries - 1)
             expect(mockClose).toHaveBeenCalledTimes(1);

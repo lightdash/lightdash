@@ -539,6 +539,7 @@ const Login: FC<{}> = () => {
     );
 
     const { mutate, isLoading, isSuccess, isIdle } = useLoginWithEmailMutation({
+        recaptchaSiteKey: health.data?.auth.recaptchaSiteKey,
         onSuccess: (data) => handleLoginSuccess(data, LocalIssuerTypes.EMAIL),
         onError: ({ error }) => {
             showToastApiError({

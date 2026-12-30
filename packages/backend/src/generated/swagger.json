@@ -80375,6 +80375,86 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "ProvisionedAdmin": {
+                "properties": {
+                    "inviteEmailSent": {
+                        "type": "boolean",
+                        "description": "false when status is 'joined'"
+                    },
+                    "inviteExpiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true,
+                        "description": "null when status is 'joined'"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["invited", "joined"],
+                        "description": "'joined': a verified account with no organization was added directly."
+                    },
+                    "userUuid": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "inviteEmailSent",
+                    "inviteExpiresAt",
+                    "status",
+                    "userUuid",
+                    "email"
+                ],
+                "type": "object"
+            },
+            "ProvisionedInvitedOrganization": {
+                "properties": {
+                    "admins": {
+                        "items": {
+                            "$ref": "#/components/schemas/ProvisionedAdmin"
+                        },
+                        "type": "array"
+                    },
+                    "organizationUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": ["admins", "organizationUuid"],
+                "type": "object"
+            },
+            "ApiSuccess_ProvisionedInvitedOrganization_": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ProvisionedInvitedOrganization"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiProvisionInvitedOrganizationResponse": {
+                "$ref": "#/components/schemas/ApiSuccess_ProvisionedInvitedOrganization_"
+            },
+            "ProvisionInvitedOrganizationRequest": {
+                "properties": {
+                    "adminEmails": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "organizationName": {
+                        "type": "string"
+                    }
+                },
+                "required": ["adminEmails", "organizationName"],
+                "type": "object"
+            },
             "ApiSavedChartResponse": {
                 "properties": {
                     "results": {
@@ -84692,7 +84772,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.559.0",
+        "version": "3.560.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

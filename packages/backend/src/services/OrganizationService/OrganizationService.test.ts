@@ -68,6 +68,7 @@ const userModel = {
 };
 const groupsModel = {
     createGroup: vi.fn<GroupsModel['createGroup']>(),
+    find: vi.fn<GroupsModel['find']>(),
 };
 const isAnalyticsProjectEnabled = vi.fn(() => true);
 const featureFlagModel = {
@@ -655,6 +656,67 @@ describe('organization service', () => {
         });
     });
 
+    describe('listGroupsInOrganization', () => {
+        const paginateArgs = { page: 1, pageSize: 10 };
+        const group = {
+            uuid: 'groupUuid',
+            name: 'Group',
+            organizationUuid: user.organizationUuid!,
+            createdAt: new Date(),
+            createdByUserUuid: null,
+            updatedAt: new Date(),
+            updatedByUserUuid: null,
+        };
+
+        it('does not search or report totals for a user who cannot view groups', async () => {
+            const result = await organizationService.listGroupsInOrganization(
+                { ...user, ability: new Ability<PossibleAbilities>([]) },
+                undefined,
+                paginateArgs,
+                'jane@example.com',
+            );
+
+            expect(groupsModel.find).not.toHaveBeenCalled();
+            expect(result).toEqual({
+                data: [],
+                pagination: {
+                    ...paginateArgs,
+                    totalPageCount: 0,
+                    totalResults: 0,
+                },
+            });
+        });
+
+        it('searches groups for a user who can view them', async () => {
+            const pagination = {
+                ...paginateArgs,
+                totalPageCount: 1,
+                totalResults: 1,
+            };
+            groupsModel.find.mockResolvedValue({ data: [group], pagination });
+
+            const result = await organizationService.listGroupsInOrganization(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        {
+                            action: 'view',
+                            subject: 'Group',
+                            conditions: {
+                                organizationUuid: user.organizationUuid,
+                            },
+                        },
+                    ]),
+                },
+                undefined,
+                paginateArgs,
+                'jane@example.com',
+            );
+
+            expect(result).toEqual({ data: [group], pagination });
+        });
+    });
+
     describe('getImpersonationEnabled', () => {
         const orgCondition = { organizationUuid: user.organizationUuid };
 
@@ -1008,5 +1070,36 @@ describe('organization service', () => {
             ).rejects.toThrow('User already has an organization');
             expectNothingWritten();
         });
+    });
+
+    it('creates an organization with no member for the trusted provisioner', async () => {
+        await expect(
+            organizationService.createOrgWithoutMembersForTrustedProvisioner(
+                { name: 'Acme' },
+                { subject: 'workload-1', adminCount: 2 },
+            ),
+        ).resolves.toEqual(organization);
+
+        expect(userModel.joinOrg).not.toHaveBeenCalled();
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'organization_created',
+                actor: expect.objectContaining({ uuid: 'unknown' }),
+                resource: expect.objectContaining({
+                    organizationUuid: organization.organizationUuid,
+                    metadata: expect.objectContaining({
+                        basis: 'trusted_provisioner',
+                        provisionerSubject: 'workload-1',
+                        adminCount: 2,
+                    }),
+                }),
+            }),
+        );
+        expect(analyticsMock.track).toHaveBeenCalledWith(
+            expect.objectContaining({
+                event: 'organization.created',
+                anonymousId: expect.any(String),
+            }),
+        );
     });
 });

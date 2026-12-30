@@ -24,12 +24,7 @@ beforeAll(async () => {
     const server = createServer((req, res) => {
         calls.push(req.url!);
         res.setHeader('Content-Type', 'application/json');
-        if (req.url === '/api/v1/login') {
-            res.statusCode = 401;
-            res.end(
-                JSON.stringify({ error: { message: `Rejected ${words}` } }),
-            );
-        } else if (req.url === '/api/v1/user') {
+        if (req.url === '/api/v1/user') {
             res.end(
                 JSON.stringify({
                     status: 'ok',
@@ -113,7 +108,11 @@ beforeAll(async () => {
                 credentials: true,
             },
         ];
-        await cases.reduce(async (previous, testCase) => {
+        const activeCases = cases.filter(
+            ({ name }) =>
+                name !== 'login' || !process.env.CLI_OUTPUT_MAIN_ENTRY,
+        );
+        await activeCases.reduce(async (previous, testCase) => {
             await previous;
             const config = {
                 user: { anonymousUuid: 'test' },
@@ -139,7 +138,6 @@ beforeAll(async () => {
                     'postgres://postgres:password@localhost:5432/analytics',
                 HTTPS_PROXY: 'https://dbt_cloud_user@proxy.internal:3128',
                 NO_PROXY: 'localhost,127.0.0.1',
-                LIGHTDASH_CLI_PASSWORD: 'password',
                 CLI_OUTPUT_TEST_SERVER: instance,
                 FORCE_COLOR: '0',
                 NO_COLOR: '1',
@@ -197,13 +195,13 @@ beforeAll(async () => {
                 },
             );
         }, Promise.resolve());
-        expect(calls).toContain('/api/v1/login');
+        expect(calls).not.toContain('/api/v1/login');
+        expect(calls).not.toContain('/api/v1/user/me/personal-access-tokens');
         expect(calls).toContain(`/api/v1/projects/${project}/sqlRunner/tables`);
         expect(calls.some((url) => url.includes('/sqlRunner/fields?'))).toBe(
             true,
         );
         if (process.env.CLI_OUTPUT_MAIN_ENTRY) {
-            expect(outputs.login.code).toBe(1);
             for (const name of [
                 'config',
                 'configVerboseAbsent',
@@ -226,15 +224,17 @@ beforeAll(async () => {
     }
 }, 120_000);
 
-it('preserves the password sign-in error and email local part through the real entry point', () => {
-    expect(outputs.login).toEqual(baseline.outputs.login);
-    expect(outputs.login.stderr).toContain(
-        `Cannot sign in with email/password: Rejected ${words}`,
-    );
-    expect(outputs.login.stdout + outputs.login.stderr).not.toContain(
-        '[redacted]',
-    );
-});
+it.skipIf(!!process.env.CLI_OUTPUT_MAIN_ENTRY)(
+    'rejects the removed email flag and directs callers to supported login methods',
+    () => {
+        expect(outputs.login.code).toBe(1);
+        expect(outputs.login.stdout).toBe('');
+        expect(outputs.login.stderr).toContain("unknown option '--email'");
+        expect(outputs.login.stderr).toContain(
+            'browser OAuth or use --token for automation',
+        );
+    },
+);
 it('preserves get-project stdout and its project name byte for byte', () => {
     expect(outputs.config).toEqual(baseline.outputs.config);
     expect(outputs.config.stderr).toContain(`Name: ${words}`);

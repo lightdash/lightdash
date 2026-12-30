@@ -3726,3 +3726,84 @@ describe('signup mode', () => {
         },
     );
 });
+
+describe('trusted provisioner configuration', () => {
+    const trust = () => {
+        process.env.TRUSTED_PROVISIONER_ISSUER = 'https://issuer.example.com';
+        process.env.TRUSTED_PROVISIONER_AUDIENCE = 'https://app.example.com';
+        process.env.TRUSTED_PROVISIONER_SUBJECTS = '1, 2';
+    };
+    const parsed = () => parseConfig().auth.trustedProvisioner;
+
+    it('is off without either domain setting', () => {
+        trust();
+        expect(parsed()).toBeNull();
+    });
+
+    it('reads the owner variables as before', () => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_OWNER_EMAIL_DOMAIN = 'demo.example.com';
+        expect(parsed()).toEqual({
+            issuer: 'https://issuer.example.com',
+            audience: 'https://app.example.com',
+            subjects: ['1', '2'],
+            ownerEmailDomain: 'demo.example.com',
+            adminEmailDomains: null,
+        });
+    });
+
+    it.each([
+        ['*,', ['*']],
+        ['*,example.com', ['*', 'example.com']],
+    ])('reads %j as a list, not as any domain', (value, domains) => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS = value;
+        expect(parsed()?.adminEmailDomains).toEqual({ type: 'only', domains });
+    });
+
+    it.each(['', '  ', ' , '])(
+        'treats the admin domain setting %j as unset',
+        (value) => {
+            trust();
+            process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS = value;
+            expect(parsed()).toBeNull();
+        },
+    );
+
+    it('allows the owner domain alone', () => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_OWNER_EMAIL_DOMAIN =
+            ' Demo.Example.com ';
+        expect(parsed()).toMatchObject({
+            ownerEmailDomain: 'demo.example.com',
+            adminEmailDomains: null,
+        });
+    });
+
+    it('allows any admin domain alone', () => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS = ' * ';
+        expect(parsed()).toMatchObject({
+            subjects: ['1', '2'],
+            ownerEmailDomain: null,
+            adminEmailDomains: { type: 'any' },
+        });
+    });
+
+    it('trims and lowercases a list of admin domains', () => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS =
+            ' Acme.com, other.example ,';
+        expect(parsed()?.adminEmailDomains).toEqual({
+            type: 'only',
+            domains: ['acme.com', 'other.example'],
+        });
+    });
+
+    it('is off without a subject', () => {
+        trust();
+        process.env.TRUSTED_PROVISIONER_ADMIN_EMAIL_DOMAINS = '*';
+        process.env.TRUSTED_PROVISIONER_SUBJECTS = ' ';
+        expect(parsed()).toBeNull();
+    });
+});

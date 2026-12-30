@@ -1,6 +1,7 @@
 import { ForbiddenError } from '@lightdash/common';
 import type { Request, RequestHandler } from 'express';
 import Logger from '../../logging/logger';
+import { sanitizeRequestUrl } from '../../logging/sanitizeRequestUrl';
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -84,7 +85,7 @@ export const createCrossSiteWriteGuard =
         }
         Logger.warn('Refused a cross-site write on a signed-in session', {
             method: req.method,
-            path: req.path,
+            path: sanitizeRequestUrl(req.path),
             origin: req.get('origin'),
             fetchSite: req.get('sec-fetch-site'),
         });

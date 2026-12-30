@@ -41,7 +41,6 @@ import { DbUser, UserTableName } from '../database/entities/users';
 import KnexPaginate from '../database/pagination';
 import { ServiceAccountsTableName } from '../ee/database/entities/serviceAccounts';
 import { clearGroupExtraRoles } from './roleSetUtils';
-import { getColumnMatchRegexQuery } from './SearchModel/utils/search';
 
 type DbGroupMemberProfile = Pick<
     DbUser,
@@ -179,7 +178,7 @@ export class GroupsModel {
     async find(
         filters: {
             organizationUuid: string;
-            searchQuery?: string; // will fuzzy search on name
+            searchQuery?: string; // whole-phrase match on group name, member name or member email
             name?: string; // will exact match on name
             sort?: GroupSort;
         },
@@ -210,11 +209,48 @@ export class GroupsModel {
             query = query.where('groups.name', filters.name);
         }
 
-        // Fuzzy search using regex if searchQuery is provided
-        if (filters.searchQuery) {
-            query = getColumnMatchRegexQuery(query, filters.searchQuery, [
-                'name',
-            ]);
+        // Match the whole phrase: per-word matching returns every group
+        // sharing a common word or separator like "-"
+        const normalizedSearchQuery = filters.searchQuery
+            ?.trim()
+            .replace(/\s+/g, ' ');
+        if (normalizedSearchQuery) {
+            const pattern = `%${normalizedSearchQuery.replace(/[\\%_]/g, '\\$&')}%`;
+            // Stored names keep repeated spaces as typed, so collapse them too
+            const collapseSpaces = (sql: string) =>
+                `regexp_replace(${sql}, '[[:space:]]+', ' ', 'g')`;
+            const matchingMember = trx(GroupMembershipTableName)
+                .select(trx.raw('1'))
+                .innerJoin(
+                    UserTableName,
+                    `${GroupMembershipTableName}.user_id`,
+                    `${UserTableName}.user_id`,
+                )
+                .modify(GroupsModel.joinMemberEmail)
+                .whereRaw('?? = ??', [
+                    `${GroupMembershipTableName}.group_uuid`,
+                    `${GroupTableName}.group_uuid`,
+                ])
+                .where((member) =>
+                    member
+                        .whereRaw(
+                            `${collapseSpaces("concat_ws(' ', ??, ??)")} ILIKE ?`,
+                            [
+                                `${UserTableName}.first_name`,
+                                `${UserTableName}.last_name`,
+                                pattern,
+                            ],
+                        )
+                        .orWhere(`${EmailTableName}.email`, 'ILIKE', pattern),
+                );
+            query = query.where((match) =>
+                match
+                    .whereRaw(`${collapseSpaces('??')} ILIKE ?`, [
+                        'groups.name',
+                        pattern,
+                    ])
+                    .orWhereExists(matchingMember),
+            );
         }
 
         if (filters.sort) {

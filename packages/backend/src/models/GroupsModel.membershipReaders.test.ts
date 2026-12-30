@@ -33,7 +33,7 @@ test(reviewMessage, () => {
         'models/DashboardAccessModel.ts': 5,
         'models/DirectAccessModel.ts': 4,
         'models/DocumentAccessModel.ts': 5,
-        'models/GroupsModel.ts': 33,
+        'models/GroupsModel.ts': 36,
         'models/OrganizationMemberProfileModel.ts': 4,
         'models/ProjectModel/ProjectModel.ts': 8,
         'models/SavedChartAccessModel.ts': 5,

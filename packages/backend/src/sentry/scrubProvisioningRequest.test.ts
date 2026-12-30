@@ -11,14 +11,19 @@ const eventFor = (url: string): ErrorEvent => ({
 });
 
 describe('scrubProvisioningRequest', () => {
-    it('removes the token and body from provisioning requests', () => {
+    it.each([
+        '/api/v1/provisioning/organizations',
+        '/api/v2/provisioning/organizations',
+        '/API/V1/PROVISIONING/organizations',
+        '/Api/V2/Provisioning/Organizations',
+    ])('removes the token and body from requests to %s', (path) => {
         const scrubbed = scrubProvisioningRequest(
-            eventFor(
-                'https://lightdash.example/api/v1/provisioning/organizations',
-            ),
+            eventFor(`https://lightdash.example${path}`),
         );
 
-        expect(scrubbed.request?.headers).toEqual({ 'user-agent': 'worker' });
+        expect(scrubbed.request?.headers).toEqual({
+            'user-agent': 'worker',
+        });
         expect(scrubbed.request?.data).toBeUndefined();
     });
 

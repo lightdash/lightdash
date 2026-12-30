@@ -860,3 +860,30 @@ describe('logAuditEvent', () => {
         );
     });
 });
+
+describe('request logs for invite routes', () => {
+    it('keeps the code out of the pre-response log', () => {
+        const log = vi.spyOn(winstonLogger, 'log').mockReturnThis();
+        const { mode } = lightdashConfig;
+        lightdashConfig.mode = LightdashMode.DEFAULT;
+        try {
+            expressWinstonPreResponseMiddleware(
+                {
+                    method: 'GET',
+                    url: '/invite/synthetic-invite-code',
+                    headers: {},
+                    header: () => undefined,
+                    socket: {},
+                } as unknown as Request,
+                {} as Response,
+                () => undefined,
+            );
+            const entry = JSON.stringify(log.mock.calls);
+            expect(entry).toContain('/invite/[REDACTED]');
+            expect(entry).not.toContain('synthetic-invite-code');
+        } finally {
+            lightdashConfig.mode = mode;
+            log.mockRestore();
+        }
+    });
+});

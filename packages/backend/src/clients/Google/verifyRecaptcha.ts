@@ -12,6 +12,7 @@ const verificationMetricName = 'lightdash_recaptcha_verifications_total';
 const verificationOutcomes = ['passed', 'rejected', 'unavailable'] as const;
 const recaptchaActions = [
     'password_reset',
+    'password_login',
     'login_email_otp_request',
     'login_options',
     'signup_email_otp_request',

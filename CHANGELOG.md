@@ -1,3 +1,15 @@
+## [3.560.0] (2026-12-23)
+
+- fix(oauth): export zero baselines for dynamic approval metrics
+- fix(logging): keep invite codes out of request logs, Sentry and traces
+- feat(auth): provision an organization and invite its admins in one trusted call
+- feat(service-accounts): show user attribute values and sources
+- feat(auth): require reCAPTCHA for every password login
+- feat(cli): remove password login
+- fix(backend): search groups by member name or email
+- fix(backend): match groups search as a whole phrase
+- feat(auth): require CAPTCHA after repeated password failures
+
 ## [3.559.0] (2026-12-22)
 
 - fix(data-apps): refresh untouched capture handlers when an app is upgraded

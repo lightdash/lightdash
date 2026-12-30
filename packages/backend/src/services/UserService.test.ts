@@ -1418,6 +1418,82 @@ describe('UserService', () => {
         });
     });
 
+    describe('password login CAPTCHA', () => {
+        const buildService = (enabled = true, mode = LightdashMode.DEFAULT) =>
+            createUserService({
+                ...lightdashConfigMock,
+                mode,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    recaptcha: {
+                        enabled,
+                        siteKey: 'key',
+                        projectId: 'project',
+                    },
+                },
+            });
+
+        test.each([undefined, false])(
+            'checks the password without a token when shared CAPTCHA is %s',
+            async (enabled) => {
+                const service =
+                    enabled === undefined ? userService : buildService(enabled);
+                await service.loginWithPassword('user@example.com', 'password');
+                expect(
+                    userModel.getUserByPrimaryEmailAndPassword,
+                ).toHaveBeenCalledWith('user@example.com', 'password');
+            },
+        );
+
+        test.each([LightdashMode.DEFAULT, LightdashMode.CLOUD_BETA])(
+            'rejects the first password attempt without CAPTCHA in %s',
+            async (mode) => {
+                await expect(
+                    buildService(true, mode).loginWithPassword(
+                        'user@example.com',
+                        'password',
+                    ),
+                ).rejects.toMatchObject({ statusCode: 403 });
+                expect(
+                    userModel.getUserByPrimaryEmailAndPassword,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        test('verifies the password action and still checks the password after a passing CAPTCHA', async () => {
+            const request = vi
+                .spyOn(GoogleAuth.prototype, 'request')
+                .mockResolvedValueOnce({
+                    data: {
+                        tokenProperties: {
+                            valid: true,
+                            hostname: new URL(lightdashConfigMock.siteUrl)
+                                .hostname,
+                            action: 'password_login',
+                        },
+                        riskAnalysis: { score: 0.9 },
+                    },
+                } as Awaited<ReturnType<GoogleAuth['request']>>);
+            try {
+                await buildService().loginWithPassword(
+                    'user@example.com',
+                    'password',
+                    undefined,
+                    'token',
+                );
+                expect(
+                    userModel.getUserByPrimaryEmailAndPassword,
+                ).toHaveBeenCalledWith('user@example.com', 'password');
+                expect(request.mock.invocationCallOrder[0]).toBeLessThan(
+                    userModel.getUserByPrimaryEmailAndPassword.mock
+                        .invocationCallOrder[0],
+                );
+            } finally {
+                request.mockRestore();
+            }
+        });
+    });
+
     describe('organization selection during login', () => {
         const selectedOrganization = {
             organizationUuid: 'selected-organization-uuid',

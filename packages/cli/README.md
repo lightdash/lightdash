@@ -233,7 +233,6 @@ The `--non-interactive` flag is designed for environments where interactive prom
 | Command    | Flag               | Description                                              |
 | ---------- | ------------------ | -------------------------------------------------------- |
 | `login`    | `--token <token>`  | Authenticate with personal access token (bypasses OAuth) |
-| `login`    | `--email <email>`  | Login with email and password                            |
 | `login`    | `--project <uuid>` | Select a specific project by UUID after login            |
 | `deploy`   | `-y, --assume-yes` | Answer yes to all confirmation prompts                   |
 | `generate` | `-y, --assume-yes` | Answer yes to prompts                                    |
@@ -268,7 +267,7 @@ Personal logins accept HTTP and HTTPS instance URLs, including internal hosts. B
 
 Browser login saves OAuth access and refresh tokens in `personal-logins.yaml` beside the CLI config, with file mode `0600`. Commands refresh access tokens as needed. The session lasts eight hours by default; after it expires, run `lightdash login` again. If a refresh does not complete, sign in again to avoid reusing a refresh token.
 
-Run `lightdash logout` to revoke the configured instance's browser session and remove the local login. If the server cannot be reached, the CLI keeps the login so you can retry. For a saved API key, logout removes the key locally; revoke a personal access token in your account settings. `--token` and `--email` logins continue to save an API key and replace any browser login for that instance.
+Run `lightdash logout` to revoke the configured instance's browser session and remove the local login. If the server cannot be reached, the CLI keeps the login so you can retry. For a saved API key, logout removes the key locally; revoke a personal access token in your account settings. Logging in with `--token` saves the API key and replaces any browser login for that instance.
 
 For a selected connection, see [Scoped CLI credentials](#scoped-cli-credentials)
 for credential selection and local program access.
@@ -286,16 +285,6 @@ lightdash login https://app.lightdash.cloud \
   --token $LIGHTDASH_API_KEY \
   --project abc-123-uuid \
   --non-interactive
-
-# Login with email/password
-# Option 1: Use environment variables (recommended - avoids shell history)
-export LIGHTDASH_CLI_EMAIL=demo@lightdash.com
-export LIGHTDASH_CLI_PASSWORD='your_password'
-lightdash login http://localhost:3000
-
-# Option 2: Interactive password prompt (password not in shell history)
-lightdash login http://localhost:3000 --email demo@lightdash.com
-# You will be prompted to enter your password securely
 
 # Deploy to existing project non-interactively
 lightdash deploy \
@@ -323,58 +312,7 @@ When `--non-interactive` is set (or `CI=true`):
 
 - **Project selection**: Automatically selects the first available project
 - **Confirmation prompts**: Fail with descriptive error unless `--assume-yes` is provided
-- **OAuth login**: Not available - use `--token` or `--email` with `LIGHTDASH_CLI_PASSWORD` env var instead
-
-### Email/Password Login
-
-You can use email/password authentication with the CLI:
-
-```bash
-# Option 1: Environment variables (recommended)
-export LIGHTDASH_CLI_EMAIL=demo@lightdash.com
-export LIGHTDASH_CLI_PASSWORD='your_password'
-lightdash login http://localhost:3000
-
-# Option 2: Interactive password prompt
-lightdash login http://localhost:3000 --email demo@lightdash.com
-# Password will be prompted securely (not visible in shell history)
-```
-
-**Note**: For production CI/CD pipelines, consider using `--token` with a personal access token instead.
-
-### Claude Code / Agentic Tools: Passwords with Special Characters
-
-When using Claude Code or similar agentic coding tools, passwords containing special characters like `!` will fail with "Email and password not recognized" even when the credentials are correct.
-
-**Why this happens**: Characters like `!` have special meaning in bash (history expansion). Even with single quotes, some shells still interpret them, causing the password to be mangled before it reaches the CLI.
-
-**Solution**: Write the password to a file using a heredoc, which treats content as completely literal:
-
-```bash
-# Write password to file using heredoc (bypasses all shell escaping)
-cat > /tmp/lightdash_pass.txt << 'EOF'
-your_password_with_special_chars!
-EOF
-
-# Set environment variables from the file
-export LIGHTDASH_CLI_EMAIL=demo@lightdash.com
-export LIGHTDASH_CLI_PASSWORD=$(cat /tmp/lightdash_pass.txt)
-
-# Login using environment variables
-lightdash login http://localhost:3000 --non-interactive
-
-# Clean up
-rm /tmp/lightdash_pass.txt
-```
-
-**Important**: The `<< 'EOF'` syntax (with quotes around EOF) is critical - it prevents any shell interpretation of the content.
-
-The CLI supports these environment variables for authentication:
-
-| Variable                 | Description                                    |
-| ------------------------ | ---------------------------------------------- |
-| `LIGHTDASH_CLI_EMAIL`    | Email for login (alternative to `--email`)     |
-| `LIGHTDASH_CLI_PASSWORD` | Password for email login (used with `--email`) |
+- **Authentication**: Use `--token` or set `LIGHTDASH_API_KEY` for scripts that run without a browser.
 
 ### Instance URLs and proxies for agent connections
 

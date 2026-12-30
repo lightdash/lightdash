@@ -250,6 +250,69 @@ describe('Self-serve sign-up (PostgreSQL)', () => {
         });
     });
 
+    describe('UserModel.joinOrg', () => {
+        const createOrganization = async () => {
+            const [organization] = await database('organizations')
+                .insert({ organization_name: 'Join test' })
+                .returning('organization_uuid');
+            return organization.organization_uuid as string;
+        };
+
+        test('reads an account with no organization back as null', async () => {
+            const user = await users.createUser(
+                { firstName: '', lastName: '', email: uniqueEmail() },
+                true,
+                false,
+                true,
+            );
+
+            const found = await users.findUserByEmail(user.email!);
+            expect(found?.organizationUuid).toBeNull();
+        });
+
+        test('lets only one of several joins at once succeed', async () => {
+            const user = await users.createUser(
+                { firstName: '', lastName: '', email: uniqueEmail() },
+                true,
+                false,
+                true,
+            );
+            const organizationUuids = await Promise.all(
+                Array.from({ length: 6 }, createOrganization),
+            );
+
+            const joins = await Promise.allSettled(
+                organizationUuids.map((organizationUuid) =>
+                    users.joinOrg(
+                        user.userUuid,
+                        organizationUuid,
+                        OrganizationMemberRole.ADMIN,
+                        undefined,
+                    ),
+                ),
+            );
+
+            expect(
+                joins.filter(({ status }) => status === 'fulfilled'),
+            ).toHaveLength(1);
+            joins
+                .filter(({ status }) => status === 'rejected')
+                .forEach((join) =>
+                    expect(join).toMatchObject({
+                        reason: { name: 'ForbiddenError' },
+                    }),
+                );
+            const memberships = await database('organization_memberships')
+                .join(
+                    'users',
+                    'users.user_id',
+                    'organization_memberships.user_id',
+                )
+                .where('users.user_uuid', user.userUuid);
+            expect(memberships).toHaveLength(1);
+        });
+    });
+
     describe('UserModel.deleteUnclaimedUser', () => {
         const createUser = (isEmailVerified: boolean) =>
             users.createUser(

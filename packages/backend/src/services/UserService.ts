@@ -189,6 +189,7 @@ import {
     type SnowflakeAgentClientResolver,
 } from './AiAccessService/SnowflakeAgentClientResolver';
 import { BaseService } from './BaseService';
+import { createInviteCode, resolveInviteeAccount } from './inviteeAccount';
 import { type InviteRenewalAuthorization } from './InviteRenewalAuthorization';
 import { getOrganizationSettingsInstanceDefaults } from './OrganizationSettingsService/getInstanceDefaults';
 import {
@@ -987,7 +988,7 @@ export class UserService extends BaseService {
             createInviteLink.expiresAt < maximumExpiresAt
                 ? createInviteLink.expiresAt
                 : maximumExpiresAt;
-        const inviteCode = nanoid(30);
+        const inviteCode = createInviteCode();
 
         const existingUserWithEmail =
             await this.userModel.findUserByEmail(email);
@@ -1003,7 +1004,6 @@ export class UserService extends BaseService {
             }
         }
 
-        let userUuid: string;
         const canGrantRoles = auditedAbility.can(
             'manage',
             subject('OrganizationMemberProfile', { organizationUuid }),
@@ -1057,72 +1057,53 @@ export class UserService extends BaseService {
             });
         }
 
-        // Anyone can pre-register an email they don't own, so an org-less
-        // account with an unverified email is replaced, never joined.
-        const existingUser =
-            existingUserWithEmail &&
-            !existingUserWithEmail.organizationUuid &&
-            (await this.userModel.deleteUnclaimedUser(
-                existingUserWithEmail.userUuid,
-            ))
-                ? undefined
-                : existingUserWithEmail;
+        const account = await resolveInviteeAccount({
+            userModel: this.userModel,
+            organizationUuid,
+            email,
+            role: userRole,
+            existingUser: existingUserWithEmail,
+        });
+        const { userUuid } = account;
 
-        if (!existingUser) {
-            const pendingUser = await this.userModel.createPendingUser(
-                organizationUuid,
-                {
-                    email,
-                    firstName: '',
-                    lastName: '',
-                    role: userRole,
-                },
-                true,
-                false,
-            );
-            userUuid = pendingUser.userUuid;
-            emitAuthAuditEvent({
-                actor: auditActor,
-                action: 'user_created',
-                resourceType: 'User',
-                status: 'allowed',
-                organizationUuid,
-                metadata: {
-                    email: email.toLowerCase(),
-                    basis: 'invite',
+        switch (account.kind) {
+            case 'created':
+                emitAuthAuditEvent({
+                    actor: auditActor,
+                    action: 'user_created',
+                    resourceType: 'User',
+                    status: 'allowed',
+                    organizationUuid,
+                    metadata: {
+                        email: email.toLowerCase(),
+                        basis: 'invite',
+                        userUuid,
+                    },
+                    context: user.requestContext,
+                });
+                break;
+            case 'joined':
+                // An existing account is joined here rather than at invite
+                // activation (which it can no longer self-activate, see SEC-576),
+                // so apply the allowed-domain project defaults at the join instead.
+                await this.applyAllowedDomainProjectMemberships({
                     userUuid,
-                },
-                context: user.requestContext,
-            });
-        } else {
-            userUuid = existingUser.userUuid;
-        }
-
-        if (existingUser && !existingUser.organizationUuid) {
-            Logger.warn(
-                `User with verified email ${email} already exists but has no org, so we invite them to join`,
-            );
-            await this.userModel.joinOrg(
-                existingUser.userUuid,
-                organizationUuid,
-                userRole,
-                undefined,
-            );
-            // An existing account is joined here rather than at invite
-            // activation (which it can no longer self-activate, see SEC-576),
-            // so apply the allowed-domain project defaults at the join instead.
-            await this.applyAllowedDomainProjectMemberships({
-                userUuid: existingUser.userUuid,
-                organizationUuid,
-                role: userRole,
-                email,
-            });
-        } else if (existingUser && purpose === InviteLinkPurpose.Setup) {
-            await this.organizationMemberProfileModel.updateOrganizationMember(
-                organizationUuid,
-                existingUser.userUuid,
-                { role: OrganizationMemberRole.ADMIN },
-            );
+                    organizationUuid,
+                    role: userRole,
+                    email,
+                });
+                break;
+            case 'member':
+                if (purpose === InviteLinkPurpose.Setup) {
+                    await this.organizationMemberProfileModel.updateOrganizationMember(
+                        organizationUuid,
+                        userUuid,
+                        { role: OrganizationMemberRole.ADMIN },
+                    );
+                }
+                break;
+            default:
+                return assertUnreachable(account, 'Unknown invitee account');
         }
 
         const inviteLink = await this.inviteLinkModel.upsert(
@@ -1155,7 +1136,7 @@ export class UserService extends BaseService {
                     name: organization.name,
                     userRole,
                 },
-                newUser: existingUser === undefined,
+                newUser: account.kind === 'created',
                 generatedInvite: true,
             },
         });
@@ -2206,6 +2187,7 @@ export class UserService extends BaseService {
         email: string,
         password: string,
         context?: AuthAuditContext,
+        recaptchaToken?: string,
     ): Promise<LightdashUser> {
         const emitFailure = (reason: string) =>
             emitAuthAuditEvent({
@@ -2225,6 +2207,21 @@ export class UserService extends BaseService {
                 : ORGANIZATION_SSO_REQUIRED_MESSAGE;
             emitFailure(reason);
             throw new ForbiddenError(reason);
+        }
+
+        try {
+            await verifyRecaptchaIfEnabled(
+                this.lightdashConfig,
+                recaptchaToken,
+                'password_login',
+            );
+        } catch (error) {
+            emitFailure(
+                error instanceof ForbiddenError
+                    ? 'CAPTCHA verification failed'
+                    : 'CAPTCHA verification unavailable',
+            );
+            throw error;
         }
 
         try {

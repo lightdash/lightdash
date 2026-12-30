@@ -264,12 +264,10 @@ ${styles.bold('Examples:')}
   )} --token 12345 ${styles.secondary(
       '-- Logs in with API token using saved URL (bypasses OAuth)',
   )}
-  ${styles.title('⚡')}️lightdash ${styles.bold(
-      'login',
-  )} http://localhost:3000 --email demo@lightdash.com ${styles.secondary(
-      '-- Local dev only: prompts for password securely',
-  )}
 `,
+    )
+    .showHelpAfterError(
+        'Run lightdash login <url> for browser OAuth or use --token for automation.',
     )
     .option('--token <token>', 'Login with an API access token', undefined)
     .addOption(
@@ -280,7 +278,6 @@ ${styles.bold('Examples:')}
             .argParser(parseProjectArgument)
             .conflicts('skipProjectSelection'),
     )
-    .option('--email <email>', 'Login with email and password', undefined)
     .option(
         '--oauth-port <port>',
         'Port for the local OAuth callback server (default: random available port)',

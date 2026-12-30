@@ -101,7 +101,10 @@ export const useFetchLoginOptions = ({
     });
 };
 
-const loginQuery = async (lightdashApi: LightdashApi, data: LoginParams) =>
+const loginQuery = async (
+    lightdashApi: LightdashApi,
+    data: LoginParams & { recaptchaToken?: string },
+) =>
     lightdashApi<LightdashUser>({
         url: `/login`,
         method: 'POST',
@@ -112,13 +115,24 @@ const loginQuery = async (lightdashApi: LightdashApi, data: LoginParams) =>
 export const useLoginWithEmailMutation = ({
     onSuccess,
     onError,
+    recaptchaSiteKey,
 }: {
     onSuccess: (user: LightdashUser) => void;
     onError: (error: ApiError) => void;
+    recaptchaSiteKey?: string;
 }) => {
     const lightdashApi = useLightdashApi();
     return useMutation<LightdashUser, ApiError, LoginParams>(
-        (data: LoginParams) => loginQuery(lightdashApi, data),
+        async (data) =>
+            loginQuery(lightdashApi, {
+                ...data,
+                recaptchaToken: recaptchaSiteKey
+                    ? await getRecaptchaToken(
+                          recaptchaSiteKey,
+                          'password_login',
+                      )
+                    : undefined,
+            }),
         {
             mutationKey: ['login'],
             onSuccess: onSuccess,

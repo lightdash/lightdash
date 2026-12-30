@@ -43,6 +43,59 @@ describe('GroupsModel', () => {
             await model.find({ organizationUuid: 'organization-uuid' });
             expect(tracker.history.select[0].sql).not.toContain('order by');
         });
+
+        it('matches a multi-word search as one phrase', async () => {
+            await model.find({
+                organizationUuid: 'organization-uuid',
+                searchQuery: '  sales -   emea ',
+            });
+            const [{ sql, bindings }] = tracker.history.select;
+            // stored names can hold repeated spaces, so both sides collapse
+            expect(sql).toContain(
+                `regexp_replace("groups"."name", '[[:space:]]+', ' ', 'g') ILIKE`,
+            );
+            expect(sql).not.toContain('~*');
+            expect(bindings).toContain('%sales - emea%');
+        });
+
+        it('also matches groups by member name or email', async () => {
+            await model.find({
+                organizationUuid: 'organization-uuid',
+                searchQuery: 'jane doe',
+            });
+            const [{ sql, bindings }] = tracker.history.select;
+            expect(sql).toContain(
+                `or exists (select 1 from "group_memberships" inner join "users"`,
+            );
+            expect(sql).toContain(
+                `"group_memberships"."group_uuid" = "groups"."group_uuid"`,
+            );
+            expect(sql).toContain(
+                `regexp_replace(concat_ws(' ', "users"."first_name", "users"."last_name"), '[[:space:]]+', ' ', 'g') ILIKE`,
+            );
+            expect(sql).toContain(`"emails"."email" ilike`);
+            expect(
+                bindings.filter((binding) => binding === '%jane doe%'),
+            ).toHaveLength(3);
+        });
+
+        it('escapes LIKE wildcards in the search', async () => {
+            await model.find({
+                organizationUuid: 'organization-uuid',
+                searchQuery: '100%_a\\b',
+            });
+            expect(tracker.history.select[0].bindings).toContain(
+                '%100\\%\\_a\\\\b%',
+            );
+        });
+
+        it('ignores a blank search', async () => {
+            await model.find({
+                organizationUuid: 'organization-uuid',
+                searchQuery: '   ',
+            });
+            expect(tracker.history.select[0].sql).not.toContain('ILIKE');
+        });
     });
 
     it('only updates allowed project access fields', async () => {

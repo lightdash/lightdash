@@ -88,7 +88,7 @@ import {
     registerAuditProjectOrganizationLookup,
 } from './logging/auditResourceOwner';
 import Logger from './logging/logger';
-import { redactFileAccessPath } from './logging/redactFileAccessPath';
+import { sanitizeRequestUrl } from './logging/sanitizeRequestUrl';
 import {
     expressWinstonMiddleware,
     expressWinstonPreResponseMiddleware,
@@ -1131,7 +1131,7 @@ export default class App {
                 }
                 if (!isExpectedError(errorResponse)) {
                     Logger.error(
-                        `Handled error of type ${errorResponse.name} on [${req.method}] ${redactFileAccessPath(req.path)}`,
+                        `Handled error of type ${errorResponse.name} on [${req.method}] ${sanitizeRequestUrl(req.path)}`,
                         errorResponse,
                     );
 
@@ -1148,7 +1148,7 @@ export default class App {
                         properties: {
                             name: errorResponse.name,
                             statusCode: errorResponse.statusCode,
-                            route: redactFileAccessPath(req.path),
+                            route: sanitizeRequestUrl(req.path),
                             method: req.method,
                         },
                     });

@@ -62,7 +62,7 @@ import {
 import * as Sentry from '@sentry/node';
 import { registerTelemetry } from 'ai';
 import Logger from '../logging/logger';
-import { redactFileAccessPath } from '../logging/redactFileAccessPath';
+import { sanitizeRequestUrl } from '../logging/sanitizeRequestUrl';
 import { VERSION } from '../version';
 
 type TraceSpanOptions = Parameters<typeof Sentry.startSpan>[0];
@@ -579,22 +579,26 @@ class NamedKnexInstrumentation extends KnexInstrumentation {
     }
 }
 
+const redactRequestSpanUrl = (span: OtelSpan, request: object) => {
+    if (!('url' in request) || typeof request.url !== 'string') return;
+    const redacted = sanitizeRequestUrl(request.url);
+    if (redacted === request.url) return;
+    const path = redacted.split(/[?#]/u)[0];
+    span.setAttributes({
+        'http.target': path,
+        'http.url': path,
+        'url.path': path,
+        'url.query': '',
+    });
+};
+
 export const createOtelInstrumentations = () => [
     new HttpInstrumentation({
         ignoreIncomingRequestHook: (req) =>
             isIgnoredIncomingRequest(req.url ?? '', req.headers['user-agent']),
-        applyCustomAttributesOnSpan: (span, request) => {
-            if (!('url' in request) || typeof request.url !== 'string') return;
-            const redacted = redactFileAccessPath(request.url);
-            if (redacted === request.url) return;
-            const path = redacted.split(/[?#]/u)[0];
-            span.setAttributes({
-                'http.target': path,
-                'http.url': path,
-                'url.path': path,
-                'url.query': '',
-            });
-        },
+        // requestHook also covers responses that end in an error.
+        requestHook: redactRequestSpanUrl,
+        applyCustomAttributesOnSpan: redactRequestSpanUrl,
     }),
     new ExpressInstrumentation({
         // A span per middleware layer floods traces; the request handler layer

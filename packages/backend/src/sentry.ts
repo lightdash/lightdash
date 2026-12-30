@@ -1,8 +1,8 @@
-import type { NodeOptions } from '@sentry/node';
+import type { Event, NodeOptions } from '@sentry/node';
 import * as Sentry from '@sentry/node';
 import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import { lightdashConfig } from './config/lightdashConfig';
-import { redactFileAccessPath } from './logging/redactFileAccessPath';
+import { sanitizeRequestUrl } from './logging/sanitizeRequestUrl';
 import { initOtelHttpMetrics } from './prometheus/otelHttpMetrics';
 import { dropIgnoredErrors } from './sentry/ignoredErrors';
 import {
@@ -156,6 +156,31 @@ const tracesSampler: NodeOptions['tracesSampler'] = (context) => {
     return lightdashConfig.sentry.tracesSampleRate;
 };
 
+const redactEventUrls = <T extends Event>(event: T): T => {
+    const { request, transaction } = event;
+    const redacted = {
+        ...event,
+        ...(transaction && { transaction: sanitizeRequestUrl(transaction) }),
+    };
+    if (!request) return redacted;
+    const { referer } = request.headers ?? {};
+    const headers = referer
+        ? { ...request.headers, referer: sanitizeRequestUrl(referer) }
+        : request.headers;
+    const url = request.url && sanitizeRequestUrl(request.url);
+    return {
+        ...redacted,
+        request: {
+            ...request,
+            ...(headers && { headers }),
+            ...(url !== request.url && {
+                url: url?.split(/[?#]/u)[0],
+                query_string: undefined,
+            }),
+        },
+    };
+};
+
 Sentry.init({
     release: VERSION,
     enabled: process.env.NODE_ENV !== 'test',
@@ -180,33 +205,28 @@ Sentry.init({
               ...anrIntegrations,
           ]
         : selfHostedIntegrations(),
-    beforeSend: (event) => {
-        const { request } = event;
-        const url = request?.url && redactFileAccessPath(request.url);
-        const redactedEvent =
-            url && url !== request?.url
-                ? {
-                      ...event,
-                      request: {
-                          ...request,
-                          url: url.split(/[?#]/u)[0],
-                          query_string: undefined,
-                      },
-                  }
-                : event;
-        return dropIgnoredErrors(
-            scrubConnectionRequest(scrubProvisioningRequest(redactedEvent)),
-        );
-    },
+    beforeSend: (event) =>
+        dropIgnoredErrors(
+            scrubConnectionRequest(
+                scrubProvisioningRequest(redactEventUrls(event)),
+            ),
+        ),
+    beforeSendTransaction: (event) => redactEventUrls(event),
     beforeSendSpan(span) {
         const data = { ...span.data };
         const description =
-            span.description && redactFileAccessPath(span.description);
+            span.description && sanitizeRequestUrl(span.description);
         let redactedPath = description !== span.description;
-        for (const key of ['http.target', 'http.url', 'url.full', 'url.path']) {
+        for (const key of [
+            'http.target',
+            'http.url',
+            'url.full',
+            'url.path',
+            'http.request.header.referer',
+        ]) {
             const value = data[key];
             if (typeof value === 'string') {
-                const redacted = redactFileAccessPath(value);
+                const redacted = sanitizeRequestUrl(value);
                 if (redacted !== value) {
                     [data[key]] = redacted.split(/[?#]/u);
                     redactedPath = true;
@@ -231,7 +251,7 @@ Sentry.init({
     beforeBreadcrumb(rawBreadcrumb) {
         const breadcrumb = scrubOutboundQuery(rawBreadcrumb);
         if (breadcrumb.category === 'http' && breadcrumb.data?.url) {
-            const redacted = redactFileAccessPath(breadcrumb.data.url);
+            const redacted = sanitizeRequestUrl(breadcrumb.data.url);
             if (redacted !== breadcrumb.data.url) {
                 return {
                     ...breadcrumb,

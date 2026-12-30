@@ -47,6 +47,7 @@ import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../auth/account';
 import { verifyRecaptchaIfEnabled } from '../../clients/Google/verifyRecaptcha';
 import { LightdashConfig } from '../../config/parseConfig';
+import { createUnknownAuthActor } from '../../logging/auditLog';
 import {
     emitAuthAuditEvent,
     type AuthAuditContext,
@@ -736,6 +737,42 @@ export class OrganizationService extends BaseService {
         );
     }
 
+    /** Only for the trusted provisioner, which has already proved its identity. */
+    async createOrgWithoutMembersForTrustedProvisioner(
+        data: CreateOrganization,
+        provisioner: { subject: string; adminCount: number },
+    ): Promise<Organization> {
+        const org = await this.organizationModel.create(data);
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(),
+            action: 'organization_created',
+            resourceType: 'Organization',
+            status: 'allowed',
+            organizationUuid: org.organizationUuid,
+            metadata: {
+                basis: 'trusted_provisioner',
+                signupMode: this.lightdashConfig.signupMode,
+                organizationUuid: org.organizationUuid,
+                provisionerSubject: provisioner.subject,
+                adminCount: provisioner.adminCount,
+            },
+        });
+        this.analytics.track({
+            event: 'organization.created',
+            anonymousId: LightdashAnalytics.anonymousId,
+            properties: {
+                type:
+                    this.lightdashConfig.mode === LightdashMode.CLOUD_BETA
+                        ? 'cloud'
+                        : 'self-hosted',
+                organizationId: org.organizationUuid,
+                organizationName: org.name,
+                onboardingFlow: 'new',
+            },
+        });
+        return org;
+    }
+
     private async createOrgForCaller(
         user: SessionUser,
         data: CreateOrganization,
@@ -925,6 +962,25 @@ export class OrganizationService extends BaseService {
         if (user.organizationUuid === undefined) {
             throw new ForbiddenError();
         }
+        const auditedAbility = this.createAuditedAbility(user);
+        // Group access is organization-wide. Check before querying so the
+        // search and its totals reveal nothing to a user who can't view groups
+        if (
+            auditedAbility.cannot(
+                'view',
+                subject('Group', { organizationUuid: user.organizationUuid }),
+            )
+        ) {
+            return {
+                data: [],
+                pagination: paginateArgs && {
+                    ...paginateArgs,
+                    totalPageCount: 0,
+                    totalResults: 0,
+                },
+            };
+        }
+
         const { pagination, data: groups } = await this.groupsModel.find(
             {
                 organizationUuid: user.organizationUuid,
@@ -934,7 +990,6 @@ export class OrganizationService extends BaseService {
             paginateArgs,
         );
 
-        const auditedAbility = this.createAuditedAbility(user);
         const accessResults = auditedAbility.canBulk(
             'view',
             groups.map((group) =>

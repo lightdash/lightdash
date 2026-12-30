@@ -1,11 +1,15 @@
 import type { ErrorEvent } from '@sentry/node';
 
-const PROVISIONING_PATH = '/api/v1/provisioning/';
+const PROVISIONING_PATHS = ['/api/v1/provisioning/', '/api/v2/provisioning/'];
 
-/** Keeps the caller's identity token and the owner password out of error reports. */
+/** Keeps the caller's identity token and the request body out of error reports. */
 export const scrubProvisioningRequest = (event: ErrorEvent): ErrorEvent => {
     const { request } = event;
-    if (!request?.url?.includes(PROVISIONING_PATH)) return event;
+    // Express matches paths whatever their case.
+    const url = request?.url?.toLowerCase();
+    if (!request || !url || !PROVISIONING_PATHS.some((p) => url.includes(p))) {
+        return event;
+    }
     const headers = Object.fromEntries(
         Object.entries(request.headers ?? {}).filter(
             ([name]) => name.toLowerCase() !== 'authorization',

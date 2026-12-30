@@ -26,6 +26,10 @@ vi.mock('../providers/Tracking/useTracking', () => ({
     default: () => ({ track: vi.fn() }),
 }));
 
+vi.mock('../utils/recaptcha', () => ({
+    getRecaptchaToken: vi.fn(),
+}));
+
 import { sharedLightdashApi } from '../api';
 import { useServiceAccounts } from '../ee/features/serviceAccounts/useServiceAccounts';
 import { useTestConnection } from '../features/externalConnections/hooks/useTestConnection';
@@ -33,6 +37,7 @@ import { useTestConnectionConfig } from '../features/externalConnections/hooks/u
 import { useTestLiveSource } from '../features/liveSources/hooks/useTestLiveSource';
 import { useTestLiveSourceConfig } from '../features/liveSources/hooks/useTestLiveSourceConfig';
 import { useLoginWithEmailMutation } from '../features/users/hooks/useLogin';
+import { getRecaptchaToken } from '../utils/recaptcha';
 import { getGdriveAccessToken } from './gdrive/useGdrive';
 import { useRotateAccessToken } from './useAccessToken';
 import { usePasswordResetMutation } from './usePasswordReset';
@@ -67,6 +72,36 @@ describe('credential-bearing requests are marked sensitive', () => {
         mockApi.mockResolvedValue(undefined);
     });
 
+    it('sends a CAPTCHA token on the first password login request', async () => {
+        vi.mocked(getRecaptchaToken).mockResolvedValueOnce('test-token');
+        const { result } = renderHook(
+            () =>
+                useLoginWithEmailMutation({
+                    recaptchaSiteKey: 'site-key',
+                    onSuccess: vi.fn(),
+                    onError: vi.fn(),
+                }),
+            { wrapper: createWrapper() },
+        );
+        const credentials = { email: 'a@b.com', password: 'test-password' };
+
+        await result.current.mutateAsync(credentials);
+
+        expect(getRecaptchaToken).toHaveBeenCalledExactlyOnceWith(
+            'site-key',
+            'password_login',
+        );
+        expect(mockApi).toHaveBeenCalledExactlyOnceWith({
+            url: '/login',
+            method: 'POST',
+            body: JSON.stringify({
+                ...credentials,
+                recaptchaToken: 'test-token',
+            }),
+            sensitive: true,
+        });
+    });
+
     it('login', async () => {
         const { result } = renderHook(
             () =>
@@ -82,6 +117,7 @@ describe('credential-bearing requests are marked sensitive', () => {
             password: 'hunter2',
         });
 
+        expect(getRecaptchaToken).not.toHaveBeenCalled();
         expect(mockApi).toHaveBeenCalledWith(
             expect.objectContaining({
                 url: '/login',

@@ -118,6 +118,8 @@ it('exchanges a token without a resource parameter with a user agent and saves O
 });
 it('removes the saved API key from context on browser login while preserving the env override warning', async () => {
     vi.stubEnv('LIGHTDASH_API_KEY', 'env-wins');
+    vi.stubEnv('LIGHTDASH_CLI_EMAIL', 'legacy@example.test');
+    vi.stubEnv('LIGHTDASH_CLI_PASSWORD', 'legacy-password');
     const { login } = await import('./login');
     await login(instance, { verbose: false, project: 'project' });
     const stored = yaml.load(await fs.readFile(configPath, 'utf8')) as {
@@ -149,46 +151,6 @@ it.each([instance, 'http://internal.example:8080'])(
         expect(stored.context.apiKey).toBe('explicit-pat');
     },
 );
-it.each([instance, 'http://internal.example:8080'])(
-    'replaces the OAuth record with a cookie-backed PAT at %s',
-    async (targetInstance) => {
-        vi.stubEnv('LIGHTDASH_CLI_PASSWORD', 'password');
-        const { PersonalLoginStore } = await import('../personalLogin/store');
-        const store = new PersonalLoginStore();
-        await store.save(targetInstance, loginFixture());
-        mocks.fetch.mockImplementation(async (url: string) => ({
-            ok: true,
-            status: 200,
-            headers: { get: () => 'session=cookie' },
-            json: async () =>
-                url.endsWith('/personal-access-tokens')
-                    ? { results: { token: 'email-pat' } }
-                    : {
-                          results: {
-                              userUuid: loginFixture().personUuid,
-                              organizationUuid: loginFixture().organizationUuid,
-                          },
-                      },
-        }));
-        const { login } = await import('./login');
-        await login(targetInstance, {
-            verbose: false,
-            email: 'person@example.com',
-            project: 'project',
-        });
-        const pat = mocks.fetch.mock.calls.find(([url]) =>
-            url.endsWith('/personal-access-tokens'),
-        )!;
-        expect(pat[1].headers).toEqual(
-            expect.objectContaining({
-                Cookie: 'session=cookie',
-                'User-Agent': `lightdash-cli/${CLI_VERSION}`,
-            }),
-        );
-        expect(await store.read(targetInstance)).toBeNull();
-    },
-);
-
 it('exchanges browser login tokens over HTTP on an internal host', async () => {
     const targetInstance = 'http://internal.example:8080';
     const { loginWithOauth } = await import('./oauthLogin');

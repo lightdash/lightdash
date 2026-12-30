@@ -621,6 +621,19 @@ export class SmptError extends LightdashError {
     }
 }
 
+export class InviteEmailsNotSentError extends LightdashError {
+    constructor(
+        message = 'No invite email could be sent, so the organization was not created',
+    ) {
+        super({
+            message,
+            name: 'InviteEmailsNotSentError',
+            statusCode: 502,
+            data: {},
+        });
+    }
+}
+
 export class AlreadyProcessingError extends LightdashError {
     constructor(message: string) {
         super({

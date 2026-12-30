@@ -2386,6 +2386,14 @@ export class UserModel {
         }
 
         await this.database.transaction(async (trx) => {
+            // Holds the user so two joins cannot both pass the check below.
+            const [lockedUser] = await trx(UserTableName)
+                .where('user_id', user.user_id)
+                .forUpdate()
+                .select('user_id');
+            if (!lockedUser) {
+                throw new NotFoundError('Cannot find user');
+            }
             const [existingUserMemberships] = await trx(
                 OrganizationMembershipsTableName,
             )

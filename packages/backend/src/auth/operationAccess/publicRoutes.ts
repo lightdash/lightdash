@@ -120,6 +120,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, PublicRoute>> = {
         kind: 'secret',
         reason: 'Off unless a trusted provisioner is configured; verifies a single-use identity token.',
     },
+    'ProvisioningControllerV2.provisionInvitedOrganization': {
+        kind: 'secret',
+        reason: 'Off unless a trusted provisioner is configured; verifies a single-use identity token.',
+    },
     'ScimRootController.getResourceType': scimDiscovery,
     'ScimRootController.getResourceTypes': scimDiscovery,
     'ScimRootController.getSchema': scimDiscovery,
